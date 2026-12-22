@@ -16,6 +16,7 @@ use super::super::{
 use super::cell_metadata::WorkbookCellMetadata;
 use super::cell_text::{decode_cell_text, encode_cell_text, text_needs_space_preserved};
 use super::formula_grammar::{file_formula_to_model, model_formula_to_file};
+use super::prune::prune_emptied_containers;
 use excel_model::{
     CellData, ConditionalFormatOwner, FormulaGroup, FormulaGroupKind, WorksheetData,
     WorksheetStructuralOwners,
@@ -34,6 +35,8 @@ use std::io::{Cursor, Write};
 
 const EXCEL_MAX_ROW_INDEX: u32 = ExcelLimits::MAX_ROW_INDEX;
 const EXCEL_MAX_COLUMN_INDEX: u32 = ExcelLimits::MAX_COLUMN_INDEX;
+const SPREADSHEET_DRAWING_NAMESPACE: &[u8] =
+    b"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 const EXCEL_2010_SPREADSHEET_NAMESPACE: &[u8] =
     b"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 const EXCEL_MAIN_NAMESPACE: &[u8] = b"http://schemas.microsoft.com/office/excel/2006/main";
@@ -336,8 +339,13 @@ fn shift_worksheet_element(
         return Ok(Some(shifted));
     }
     let range_attributes: &[&[u8]] = match local_name {
-        b"mergeCell" | b"hyperlink" | b"autoFilter" => &[b"ref"],
-        b"dataValidation" | b"conditionalFormatting" => &[b"sqref"],
+        b"mergeCell" | b"hyperlink" | b"autoFilter" | b"sortState" | b"sortCondition" => &[b"ref"],
+        b"dataValidation"
+        | b"conditionalFormatting"
+        | b"protectedRange"
+        | b"ignoredError"
+        | b"scenarios" => &[b"sqref"],
+        b"inputCells" | b"cellWatch" => &[b"r"],
         b"selection" => &[b"sqref", b"activeCell"],
         b"pane" => &[b"topLeftCell"],
         b"col" => &[b"min", b"max"],
@@ -398,12 +406,15 @@ fn shift_worksheet_element(
                 let Some(value) = value_of(name) else {
                     continue;
                 };
-                let moved = if name == b"sqref" {
-                    replay_shifts_on_sqref(shifts, &value)?
-                } else {
-                    let rect = parse_bounded_a1_rect(&value.replace('$', ""), "worksheet", "cell")?;
-                    replay_shifts_on_rect(shifts, rect).map(|rect| rect_reference(&rect))
-                };
+                // Some writers leave `#REF!` in a selection. A place that is not one is dropped.
+                let places = value
+                    .split_whitespace()
+                    .filter(|place| {
+                        parse_bounded_a1_rect(&place.replace('$', ""), "worksheet", "cell").is_ok()
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let moved = replay_shifts_on_sqref(shifts, &places)?;
                 // A selection or pane origin on deleted cells returns to A1, as Excel does.
                 replacements.push((name, moved.unwrap_or_else(|| "A1".to_string())));
             }
@@ -419,7 +430,13 @@ fn shift_worksheet_element(
                 replay_shifts_on_ref(shifts, &value)?
             };
             match moved {
+                // A merge that shrinks to one cell is no merge.
+                Some(moved) if local_name == b"mergeCell" && !moved.contains(':') => {
+                    return Ok(None);
+                }
                 Some(moved) => replacements.push((name, moved)),
+                // The result cells of the scenarios are optional.
+                None if local_name == b"scenarios" => attributes.retain(|(key, _)| key != name),
                 None => return Ok(None),
             }
         }
@@ -437,9 +454,105 @@ fn shift_worksheet_element(
     Ok(Some(shifted))
 }
 
+/// Moves a manual or automatic page break with the row or column after it. `None` means that row or
+/// column was deleted.
+fn shift_page_break(
+    element: &BytesStart<'_>,
+    axis: StructuralAxis,
+    shifts: &[StructuralShift],
+) -> OmResult<Option<BytesStart<'static>>> {
+    let mut shifted =
+        BytesStart::new(String::from_utf8_lossy(element.name().as_ref()).into_owned());
+    for attribute in element.attributes() {
+        let attribute = attribute.map_err(xml_error)?;
+        let id = (attribute.key.as_ref() == b"id")
+            .then(|| {
+                std::str::from_utf8(&attribute.value)
+                    .ok()?
+                    .trim()
+                    .parse::<u32>()
+                    .ok()
+            })
+            .flatten();
+        let Some(id) = id else {
+            shifted.push_attribute(attribute);
+            continue;
+        };
+        let moved = shifts
+            .iter()
+            .filter(|shift| shift.axis == axis && shift.is_whole())
+            .try_fold(id.saturating_add(1), |next, shift| shift.shift_index(next));
+        let Some(moved) = moved else {
+            return Ok(None);
+        };
+        shifted.push_attribute(("id", (moved - 1).to_string().as_str()));
+    }
+    Ok(Some(shifted))
+}
+
+/// The cell anchor of a form control or embedded object, which the rewriter moves with its cells.
+#[derive(Default)]
+struct ObjectAnchor {
+    moves: bool,
+    resizes: bool,
+    /// How far the first corner went, by row and by column. An object that does not resize takes
+    /// its second corner along.
+    moved_by: [i64; 2],
+}
+
+impl ObjectAnchor {
+    fn new(element: &BytesStart<'_>) -> OmResult<Self> {
+        let flag = |name: &str| -> OmResult<bool> {
+            Ok(element
+                .try_get_attribute(name)
+                .map_err(xml_error)?
+                .is_some_and(|value| matches!(value.value.as_ref(), b"1" | b"true")))
+        };
+        Ok(Self {
+            moves: flag("moveWithCells")?,
+            resizes: flag("sizeWithCells")?,
+            moved_by: [0; 2],
+        })
+    }
+
+    fn shift(
+        &mut self,
+        axis: StructuralAxis,
+        second: bool,
+        value: &str,
+        shifts: &[StructuralShift],
+    ) -> String {
+        let Ok(index) = value.trim().parse::<u32>() else {
+            return value.to_string();
+        };
+        let slot = usize::from(axis == StructuralAxis::Columns);
+        let moved = if !self.moves && !self.resizes {
+            index
+        } else if second && !self.resizes {
+            u32::try_from(i64::from(index) + self.moved_by[slot]).unwrap_or(index)
+        } else {
+            shifts
+                .iter()
+                .filter(|shift| shift.axis == axis && shift.is_whole())
+                .fold(index, |index, shift| match shift.shift_index(index + 1) {
+                    Some(moved) => moved - 1,
+                    // An edge on a deleted row or column goes to the first one after it.
+                    None if shift.insert => index,
+                    None => shift.first - 1,
+                })
+        };
+        if !second {
+            self.moved_by[slot] = i64::from(moved) - i64::from(index);
+        }
+        moved.to_string()
+    }
+}
+
 /// Worksheet element text the rewriter moves through recorded structural shifts.
 #[derive(Clone, Copy)]
 enum StructuralText {
+    /// The row or column of an object anchor's first or second corner.
+    Anchor { axis: StructuralAxis, second: bool },
     /// A validation or conditional-format formula on the edited sheet.
     Formula,
     /// An x14 `xm:sqref` range list.
@@ -2425,6 +2538,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
         spill_owners,
         formula_groups,
         structural_owners: WorksheetStructuralOwners {
+            pivot_table_ranges: Vec::new(),
             merged_ranges,
             data_validation_ranges,
             data_validation_formulas,
@@ -3037,6 +3151,7 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
         remap_shifted_cells(shifts, &mut cell_templates);
         remap_shifted_cells(shifts, &mut cell_element_names);
         remap_shifted_cells(shifts, &mut cell_content_segments);
+        remap_shifted_cells(shifts, &mut formula_templates);
         // A raw fragment carries its source `r`, so a moved cell is always rewritten.
         raw_cell_fragments.retain(|key, _| replay_shifts_on_cell(shifts, *key) == Some(*key));
         row_templates = std::mem::take(&mut row_templates)
@@ -3067,6 +3182,9 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
     // element closes so it can be rewritten through the recorded structural shifts.
     let mut structural_text: Option<(StructuralText, String)> = None;
     let mut x14_range_owner_depth = None;
+    let mut page_break_axis = StructuralAxis::Rows;
+    let mut object_anchor = ObjectAnchor::default();
+    let mut in_second_corner = false;
     let support_part_dimension_coords = collect_support_part_dimension_coords(support_parts);
     let anchored_dirty_cells = support_part_dimension_coords
         .iter()
@@ -3092,12 +3210,26 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
             ),
     );
     let mut depth = 0usize;
-    let mut has_dimension = false;
     let mut has_sheet_data = false;
     let mut inserted_dimension = false;
     let mut inserted_sheet_data = false;
     let worksheet_dimension_name = qualified_name_like(&worksheet_element_name, "dimension");
     let worksheet_sheet_data_name = qualified_name_like(&worksheet_element_name, "sheetData");
+    // Some writers leave a stray element, such as a `row`, before the cells they do have.
+    let has_element = |name: &str| {
+        let start_tag = format!("<{name}");
+        worksheet
+            .source_xml
+            .windows(start_tag.len())
+            .any(|window| window == start_tag.as_bytes())
+    };
+    let sheet_data_follows = has_element(&worksheet_sheet_data_name);
+    let dimension_follows = has_element(&worksheet_dimension_name);
+    let missing_dimension = || {
+        let mut dimension = BytesStart::new(worksheet_dimension_name.as_str());
+        dimension.push_attribute(("ref", dimension_ref.as_str()));
+        Event::Empty(dimension)
+    };
     let mut rows = BTreeMap::<u32, BTreeMap<u32, Option<&CellData>>>::new();
     let dirty_rows = worksheet
         .dirty_cells
@@ -3310,12 +3442,20 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                 format!("{first}:{last}")
             }
         });
+        // A fixed-size array names its range on its anchor.
+        let legacy_array_reference = formula_group_owner
+            .filter(|(anchor, group)| {
+                group.kind == FormulaGroupKind::LegacyArray && *anchor == coordinates
+            })
+            .map(|(_, group)| rect_reference(&group.range));
         let write_formula_xml =
             |writer: &mut Writer<Cursor<Vec<u8>>>, formula: &FormulaSource| -> OmResult<()> {
                 let mut formula_tag = BytesStart::new(formula_name.as_str());
                 if let Some(attributes) = formula_templates.get(&coordinates) {
                     for (key, value) in attributes {
-                        if is_dynamic_array_formula && matches!(key.as_str(), "t" | "ref" | "si") {
+                        if (is_dynamic_array_formula || legacy_array_reference.is_some())
+                            && matches!(key.as_str(), "t" | "ref" | "si")
+                        {
                             continue;
                         }
                         if !is_dynamic_array_formula
@@ -3328,9 +3468,12 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                         formula_tag.push_attribute((key.as_str(), value.as_str()));
                     }
                 }
-                if let Some(spill_reference) = spill_reference.as_deref() {
+                if let Some(array_reference) = spill_reference
+                    .as_deref()
+                    .or(legacy_array_reference.as_deref())
+                {
                     formula_tag.push_attribute(("t", "array"));
-                    formula_tag.push_attribute(("ref", spill_reference));
+                    formula_tag.push_attribute(("ref", array_reference));
                 }
                 writer
                     .write_event(Event::Start(formula_tag))
@@ -3930,7 +4073,6 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                     b"dimension",
                 ) =>
             {
-                has_dimension = true;
                 inserted_dimension = true;
                 let dimension_name = qualified_name_like(element.name().as_ref(), "dimension");
                 let mut dimension = BytesStart::new(dimension_name.as_str());
@@ -3947,7 +4089,6 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                     b"dimension",
                 ) =>
             {
-                has_dimension = true;
                 inserted_dimension = true;
                 let dimension_name = qualified_name_like(element.name().as_ref(), "dimension");
                 let mut dimension = BytesStart::new(dimension_name.as_str());
@@ -3968,6 +4109,10 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
             {
                 has_sheet_data = true;
                 inserted_sheet_data = true;
+                if !inserted_dimension && !dimension_follows {
+                    writer.write_event(missing_dimension()).map_err(xml_error)?;
+                    inserted_dimension = true;
+                }
                 write_sheet_data(&mut writer, element.into_owned())?;
             }
             Ok((namespace, Event::Start(element)))
@@ -3980,9 +4125,21 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
             {
                 has_sheet_data = true;
                 inserted_sheet_data = true;
+                if !inserted_dimension && !dimension_follows {
+                    writer.write_event(missing_dimension()).map_err(xml_error)?;
+                    inserted_dimension = true;
+                }
                 write_sheet_data(&mut writer, element.to_owned())?;
                 skipping_sheet_data = 1;
                 depth += 1;
+            }
+            // Rows outside the cells were read as rows, which the cells now hold.
+            Ok((_, Event::Empty(element)))
+                if depth == 1 && element.local_name().as_ref() == b"row" => {}
+            Ok((_, Event::Start(element)))
+                if depth == 1 && element.local_name().as_ref() == b"row" =>
+            {
+                skipping_moved_away = 1;
             }
             Ok((namespace, Event::Empty(element))) => {
                 let element_namespace_is_spreadsheet = matches!(
@@ -3992,17 +4149,17 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                 );
                 let local_name = element.local_name();
                 let local_name = element_namespace_is_spreadsheet.then_some(local_name.as_ref());
-                if depth == 1 && !inserted_dimension && local_name != Some(b"dimension".as_slice())
+                if depth == 1
+                    && !inserted_dimension
+                    && !dimension_follows
+                    && !matches!(local_name, Some(b"sheetPr" | b"dimension"))
                 {
-                    let mut dimension = BytesStart::new(worksheet_dimension_name.as_str());
-                    dimension.push_attribute(("ref", dimension_ref.as_str()));
-                    writer
-                        .write_event(Event::Empty(dimension))
-                        .map_err(xml_error)?;
+                    writer.write_event(missing_dimension()).map_err(xml_error)?;
                     inserted_dimension = true;
                 }
                 if depth == 1
                     && !inserted_sheet_data
+                    && !sheet_data_follows
                     && local_name != Some(b"sheetData".as_slice())
                     && !matches!(
                         local_name,
@@ -4017,7 +4174,12 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                     )?;
                     inserted_sheet_data = true;
                 }
-                if let Some(element) = shift_worksheet_element(&element, local_name, worksheet)? {
+                let shifted = if local_name == Some(b"brk") {
+                    shift_page_break(&element, page_break_axis, &worksheet.structural_shifts)?
+                } else {
+                    shift_worksheet_element(&element, local_name, worksheet)?
+                };
+                if let Some(element) = shifted {
                     writer
                         .write_event(Event::Empty(element))
                         .map_err(xml_error)?;
@@ -4031,17 +4193,17 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                 );
                 let local_name = element.local_name();
                 let local_name = element_namespace_is_spreadsheet.then_some(local_name.as_ref());
-                if depth == 1 && !inserted_dimension && local_name != Some(b"dimension".as_slice())
+                if depth == 1
+                    && !inserted_dimension
+                    && !dimension_follows
+                    && !matches!(local_name, Some(b"sheetPr" | b"dimension"))
                 {
-                    let mut dimension = BytesStart::new(worksheet_dimension_name.as_str());
-                    dimension.push_attribute(("ref", dimension_ref.as_str()));
-                    writer
-                        .write_event(Event::Empty(dimension))
-                        .map_err(xml_error)?;
+                    writer.write_event(missing_dimension()).map_err(xml_error)?;
                     inserted_dimension = true;
                 }
                 if depth == 1
                     && !inserted_sheet_data
+                    && !sheet_data_follows
                     && local_name != Some(b"sheetData".as_slice())
                     && !matches!(
                         local_name,
@@ -4061,8 +4223,37 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                     quick_xml::name::ResolveResult::Bound(namespace)
                         if namespace.as_ref() == EXCEL_MAIN_NAMESPACE
                 );
+                match local_name {
+                    Some(b"rowBreaks") => page_break_axis = StructuralAxis::Rows,
+                    Some(b"colBreaks") => page_break_axis = StructuralAxis::Columns,
+                    Some(b"anchor") => {
+                        object_anchor = ObjectAnchor::new(&element)?;
+                    }
+                    _ => {}
+                }
+                match element.local_name().as_ref() {
+                    b"from" => in_second_corner = false,
+                    b"to" => in_second_corner = true,
+                    _ => {}
+                }
+                let anchor_axis = matches!(
+                    namespace,
+                    quick_xml::name::ResolveResult::Bound(namespace)
+                        if namespace.as_ref() == SPREADSHEET_DRAWING_NAMESPACE
+                )
+                .then(|| match element.local_name().as_ref() {
+                    b"row" => Some(StructuralAxis::Rows),
+                    b"col" => Some(StructuralAxis::Columns),
+                    _ => None,
+                })
+                .flatten();
                 let text_kind = if worksheet.structural_shifts.is_empty() {
                     None
+                } else if let Some(axis) = anchor_axis {
+                    Some(StructuralText::Anchor {
+                        axis,
+                        second: in_second_corner,
+                    })
                 } else if matches!(local_name, Some(b"formula" | b"formula1" | b"formula2"))
                     || (x14_range_owner_depth.is_some()
                         && in_main_namespace
@@ -4083,7 +4274,7 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                         if namespace.as_ref() == EXCEL_2010_SPREADSHEET_NAMESPACE
                 ) && matches!(
                     element.local_name().as_ref(),
-                    b"dataValidation" | b"conditionalFormatting"
+                    b"dataValidation" | b"conditionalFormatting" | b"sparkline" | b"ignoredError"
                 );
                 match shift_worksheet_element(&element, local_name, worksheet)? {
                     Some(element) => {
@@ -4119,15 +4310,15 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                 if let Some((kind, value)) = structural_text.take() {
                     let shifts = worksheet.structural_shifts.as_slice();
                     let rewritten = match kind {
+                        StructuralText::Anchor { axis, second } => {
+                            object_anchor.shift(axis, second, &value, shifts)
+                        }
                         StructuralText::Formula => shifts.iter().fold(value, |formula, shift| {
                             retarget_unqualified_references(&formula, *shift)
                         }),
+                        // A rule left without ranges is taken out once the worksheet is written.
                         StructuralText::Sqref => {
-                            replay_shifts_on_sqref(shifts, &value)?.ok_or_else(|| {
-                                OmError::unsupported(format!(
-                                    "structural removal of extension range list {value} is not implemented"
-                                ))
-                            })?
+                            replay_shifts_on_sqref(shifts, &value)?.unwrap_or_default()
                         }
                     };
                     writer
@@ -4147,12 +4338,8 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                         b"worksheet",
                     )
                 {
-                    if !has_dimension && !inserted_dimension {
-                        let mut dimension = BytesStart::new(worksheet_dimension_name.as_str());
-                        dimension.push_attribute(("ref", dimension_ref.as_str()));
-                        writer
-                            .write_event(Event::Empty(dimension))
-                            .map_err(xml_error)?;
+                    if !inserted_dimension {
+                        writer.write_event(missing_dimension()).map_err(xml_error)?;
                         inserted_dimension = true;
                     }
                     if !has_sheet_data && !inserted_sheet_data {
@@ -4178,7 +4365,16 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
         buffer.clear();
     }
 
-    Ok(writer.into_inner().into_inner())
+    let xml = writer.into_inner().into_inner();
+    if worksheet
+        .structural_shifts
+        .iter()
+        .any(|shift| !shift.insert)
+    {
+        prune_emptied_containers(xml)
+    } else {
+        Ok(xml)
+    }
 }
 
 #[cfg_attr(not(test), allow(dead_code))]

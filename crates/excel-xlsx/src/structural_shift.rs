@@ -7,7 +7,10 @@ use super::{
     relationships_part_uri_for_part, replay_shifts_on_ref, xml_error, xml_local_name,
 };
 use excel_model::{WorkbookState, WorksheetData};
-use office_common::{OmError, OmResult, StructuralAxis, StructuralShift, new_table_column_names};
+use office_common::{
+    OmError, OmResult, StructuralAxis, StructuralShift, new_table_column_names,
+    retarget_unqualified_references,
+};
 use office_opc::OpcPackage;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, Writer};
@@ -15,13 +18,12 @@ use std::collections::BTreeSet;
 use std::io::Cursor;
 
 /// Rewrites every `comment@ref` in a comments part and removes the comments whose cells are
-/// deleted. Removing every comment would leave an empty part, which is refused.
+/// deleted. A part that loses every comment stays with an empty list, which the schema allows.
 pub(crate) fn shift_comment_part(xml: &[u8], shift: StructuralShift) -> OmResult<Vec<u8>> {
     let mut reader = Reader::from_reader(Cursor::new(xml));
     reader.config_mut().trim_text(false);
     let mut writer = Writer::new(Cursor::new(Vec::new()));
     let mut buffer = Vec::new();
-    let (mut kept, mut removed) = (0usize, 0usize);
     // Depth inside a removed comment element, whose events are skipped.
     let mut skipping = 0usize;
     loop {
@@ -39,12 +41,8 @@ pub(crate) fn shift_comment_part(xml: &[u8], shift: StructuralShift) -> OmResult
         let event = match event {
             Event::Start(element) if xml_local_name(element.name().as_ref()) == b"comment" => {
                 match shift_comment_element(&element, shift)? {
-                    Some(element) => {
-                        kept += 1;
-                        Event::Start(element)
-                    }
+                    Some(element) => Event::Start(element),
                     None => {
-                        removed += 1;
                         skipping = 1;
                         buffer.clear();
                         continue;
@@ -53,12 +51,8 @@ pub(crate) fn shift_comment_part(xml: &[u8], shift: StructuralShift) -> OmResult
             }
             Event::Empty(element) if xml_local_name(element.name().as_ref()) == b"comment" => {
                 match shift_comment_element(&element, shift)? {
-                    Some(element) => {
-                        kept += 1;
-                        Event::Empty(element)
-                    }
+                    Some(element) => Event::Empty(element),
                     None => {
-                        removed += 1;
                         buffer.clear();
                         continue;
                     }
@@ -69,11 +63,6 @@ pub(crate) fn shift_comment_part(xml: &[u8], shift: StructuralShift) -> OmResult
         };
         writer.write_event(event).map_err(xml_error)?;
         buffer.clear();
-    }
-    if removed > 0 && kept == 0 {
-        return Err(OmError::unsupported(
-            "structural removal of every comment in a comments part is not implemented",
-        ));
     }
     Ok(writer.into_inner().into_inner())
 }
@@ -257,8 +246,46 @@ pub(crate) fn shift_table_part(xml: &[u8], shifts: &[StructuralShift]) -> OmResu
             &[b"table", b"autoFilter", b"sortState", b"sortCondition"],
             "table reference",
         )?;
+        xml = retarget_table_formulas(&xml, shift)?;
     }
     Ok(xml)
+}
+
+/// Moves the references of a table's column and totals formulas. Like the formulas of its cells,
+/// they read the table's own sheet unless they name another.
+fn retarget_table_formulas(xml: &[u8], shift: StructuralShift) -> OmResult<Vec<u8>> {
+    let mut reader = Reader::from_reader(xml);
+    let mut output = Vec::with_capacity(xml.len());
+    let mut copied = 0usize;
+    let position =
+        |reader: &Reader<&[u8]>| usize::try_from(reader.buffer_position()).unwrap_or(xml.len());
+    loop {
+        match reader.read_event().map_err(xml_error)? {
+            Event::Start(element)
+                if matches!(
+                    xml_local_name(element.name().as_ref()),
+                    b"calculatedColumnFormula" | b"totalsRowFormula"
+                ) =>
+            {
+                let start = position(&reader);
+                let text = reader.read_text(element.name()).map_err(xml_error)?;
+                let end = start + text.len();
+                let formula = quick_xml::escape::unescape(&text).map_err(xml_error)?;
+                let moved = retarget_unqualified_references(&formula, shift);
+                if moved != formula {
+                    output.extend_from_slice(&xml[copied..start]);
+                    output.extend_from_slice(
+                        quick_xml::escape::partial_escape(moved.as_str()).as_bytes(),
+                    );
+                    copied = end;
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    output.extend_from_slice(&xml[copied..]);
+    Ok(output)
 }
 
 /// Adds or removes the `tableColumn` entries of a table that a whole-column shift edits inside
@@ -756,8 +783,8 @@ fn replace_tag_text(
 
 impl WorksheetSupportParts {
     /// Moves the worksheet snapshot's hyperlink references through a whole-row or whole-column
-    /// shift so save validation expects the rewritten worksheet. Shifts that would remove a
-    /// hyperlink, or that would need comment and VML anchors moved, are refused.
+    /// shift so save validation expects the rewritten worksheet, and drops the hyperlinks on
+    /// deleted cells. Their relationships stay in the part, unused.
     pub fn apply_structural_shift(&mut self, shift: StructuralShift) -> OmResult<()> {
         if self.comment_part_uris.len() != self.comment_part_source_bytes.len()
             || self.vml_drawing_part_uris.len() != self.vml_drawing_part_source_bytes.len()
@@ -810,27 +837,57 @@ impl WorksheetSupportParts {
             }
         }
         let shifts = [shift];
-        let moved = |reference: &str| -> OmResult<String> {
-            replay_shifts_on_ref(&shifts, reference)?.ok_or_else(|| {
-                OmError::unsupported(format!(
-                    "structural hyperlink removal is not implemented for hyperlink {reference}"
-                ))
-            })
-        };
-        for reference in &mut self.hyperlink_refs {
-            *reference = moved(reference)?;
+        let moved = |reference: &str| replay_shifts_on_ref(&shifts, reference);
+        let mut references = Vec::with_capacity(self.hyperlink_refs.len());
+        for reference in &self.hyperlink_refs {
+            references.extend(moved(reference)?);
         }
-        for summary in &mut self.hyperlink_summaries {
-            summary.reference = moved(&summary.reference)?;
+        self.hyperlink_refs = references;
+        let mut summaries = Vec::with_capacity(self.hyperlink_summaries.len());
+        for mut summary in std::mem::take(&mut self.hyperlink_summaries) {
+            if let Some(reference) = moved(&summary.reference)? {
+                summary.reference = reference;
+                summaries.push(summary);
+            }
         }
-        for binding in &mut self.hyperlink_bindings {
-            binding.reference = moved(&binding.reference)?;
+        self.hyperlink_summaries = summaries;
+        let mut bindings = Vec::with_capacity(self.hyperlink_bindings.len());
+        for mut binding in std::mem::take(&mut self.hyperlink_bindings) {
+            if let Some(reference) = moved(&binding.reference)? {
+                binding.reference = reference;
+                bindings.push(binding);
+            }
         }
-        if let Some(summary) = self.hyperlinks_part_summary.as_mut() {
-            for attributes in &mut summary.hyperlink_attr_maps {
+        self.hyperlink_bindings = bindings;
+        if let Some(mut summary) = self.hyperlinks_part_summary.take() {
+            let mut attr_maps = Vec::new();
+            let mut inner_xmls = Vec::new();
+            for (mut attributes, inner_xml) in summary
+                .hyperlink_attr_maps
+                .into_iter()
+                .zip(summary.hyperlink_inner_xmls)
+            {
                 if let Some(reference) = attributes.get_mut("ref") {
-                    *reference = moved(reference)?;
+                    let Some(moved) = moved(reference)? else {
+                        let name = summary
+                            .root_child_names
+                            .iter()
+                            .position(|name| xml_local_name(name.as_bytes()) == b"hyperlink");
+                        if let Some(index) = name {
+                            summary.root_child_names.remove(index);
+                        }
+                        continue;
+                    };
+                    *reference = moved;
                 }
+                attr_maps.push(attributes);
+                inner_xmls.push(inner_xml);
+            }
+            summary.hyperlink_attr_maps = attr_maps;
+            summary.hyperlink_inner_xmls = inner_xmls;
+            // The worksheet drops an emptied `hyperlinks` element.
+            if !summary.hyperlink_attr_maps.is_empty() {
+                self.hyperlinks_part_summary = Some(summary);
             }
         }
         Ok(())
@@ -966,8 +1023,9 @@ mod tests {
             removed.contains(r#"<commentList><comment ref="A1" authorId="0"/></commentList>"#),
             "{removed}"
         );
-        let error = shift_comment_part(xml, rows(1, 4, false)).unwrap_err();
-        assert!(error.message.contains("every comment"), "{error:?}");
+        let emptied =
+            String::from_utf8(shift_comment_part(xml, rows(1, 4, false)).unwrap()).unwrap();
+        assert!(emptied.contains("<commentList></commentList>"), "{emptied}");
     }
 
     #[test]

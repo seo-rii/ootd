@@ -32,6 +32,7 @@
 
     mod array_idioms;
     mod everyday_formulas;
+    mod structural_edits;
     mod chart_paste_fail_closed;
     mod chart_paste_handle_lifecycle;
     mod chart_paste_values_transaction;

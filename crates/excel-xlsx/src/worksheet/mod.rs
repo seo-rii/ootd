@@ -4,6 +4,7 @@ mod cells;
 mod formula_grammar;
 mod layout;
 mod normalize;
+mod prune;
 mod table;
 
 pub use cell_metadata::WorkbookCellMetadata;

@@ -492,7 +492,9 @@ Active order:
    without their `_xlnm.` prefix. External workbook references in cell and name formulas read
    the cached values and names in `externalLink` parts. 3D and relative-name owners, bands that reach tables,
    drawings, or part of a merge, deletions of table headers or of structurally referenced table
-   columns, and deletions of threaded or last comments still fail closed. The
+   columns, and deletions of threaded comments still fail closed. References that only the package
+   holds (sparklines, page breaks, protected ranges, form controls, linked shapes, pivot cache
+   sources) move in their own parts, and pivot tables move whole or refuse. The
    contract is `docs/interfaces/defined_name_evaluation.md`.
 
 Every numbered work unit starts with a failing regression and lands as its own reviewable commit.

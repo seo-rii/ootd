@@ -45,6 +45,7 @@ mod encryption;
 mod external_data;
 mod external_link_cache;
 mod pivot;
+mod reference_shift;
 mod relationships;
 mod shared_strings;
 mod state_validation;
@@ -52,6 +53,7 @@ mod structural_shift;
 mod support_snapshot;
 mod worksheet;
 mod xml;
+mod xml_tree;
 
 use encryption::is_encrypted_ooxml_compound_file;
 use external_data::collect_external_data_inventory;
@@ -1882,6 +1884,7 @@ impl XlsxCodec {
             &relationships,
             &package,
         );
+        reference_shift::inventory_pivot_tables(&mut state, &package)?;
         ensure_workbook_grid_coordinates_are_valid(&state)?;
         record_source_defects(&mut package, &state, &support_parts);
 
@@ -2485,6 +2488,25 @@ impl XlsxCodec {
                     && workbook_depth == 2
                     && matches!(&event, Event::End(_))
                     && event_is(b"sheets");
+                let starts_defined_names_or_later = at_workbook_child
+                    && matches!(&event, Event::Start(_) | Event::Empty(_))
+                    && (event_is(b"definedNames")
+                        || event_is(b"calcPr")
+                        || insert_before_following_element);
+                if rewrite_defined_names
+                    && !wrote_defined_names
+                    && starts_defined_names_or_later
+                {
+                    write_defined_names(
+                        &mut writer,
+                        &workbook.state.defined_names,
+                        &saved_workbook.sheet_positions,
+                        workbook_element_name.as_deref().ok_or_else(|| {
+                            OmError::invalid_state("workbook root QName was not captured")
+                        })?,
+                    )?;
+                    wrote_defined_names = true;
+                }
                 if rewrite_calculation_properties
                     && !saved_workbook.has_calc_pr
                     && !wrote_calc_pr
@@ -2670,22 +2692,6 @@ impl XlsxCodec {
                             &resolver,
                         )?))
                         .map_err(xml_error)?,
-                    Event::End(element)
-                        if rewrite_defined_names && exits_sheets =>
-                    {
-                        writer
-                            .write_event(Event::End(element.into_owned()))
-                            .map_err(xml_error)?;
-                        write_defined_names(
-                            &mut writer,
-                            &workbook.state.defined_names,
-                            &saved_workbook.sheet_positions,
-                            workbook_element_name.as_deref().ok_or_else(|| {
-                                OmError::invalid_state("workbook root QName was not captured")
-                            })?,
-                        )?;
-                        wrote_defined_names = true;
-                    }
                     Event::End(element)
                         if rewrite_defined_names
                             && !wrote_defined_names
@@ -3904,38 +3910,7 @@ impl XlsxCodec {
             package.replace_part_bytes(drawing_part_uri, writer.into_inner().into_inner())?;
         }
 
-        for chart in workbook.state.charts.values().filter(|chart| chart.dirty) {
-            let chart_part_uri = chart.raw_part_uri.as_deref().ok_or_else(|| {
-                OmError::new(
-                    OmErrorCode::InvalidState,
-                    "dirty state-only charts require package graph materialization before save",
-                )
-            })?;
-            let source_xml = package
-                .part(chart_part_uri)
-                .ok_or_else(|| {
-                    OmError::new(
-                        OmErrorCode::InvalidState,
-                        format!("dirty chart part is missing: {chart_part_uri}"),
-                    )
-                })?
-                .bytes
-                .clone();
-            let encoded_xml = encode_chart_model_xml(Some(source_xml.as_slice()), chart)?;
-            let encoded_summary = parse_chart_part_summary(encoded_xml.as_slice())?;
-            let encoded_chart_type = chart_type_from_summary(Some(&encoded_summary));
-            if encoded_chart_type != chart.chart_type {
-                return Err(OmError::new(
-                    OmErrorCode::InvalidState,
-                    format!(
-                        "chart XML encoder produced {:?} for {:?}: {chart_part_uri}",
-                        encoded_chart_type, chart.chart_type
-                    ),
-                ));
-            }
-            package.replace_part_bytes(chart_part_uri, encoded_xml)?;
-        }
-
+        reference_shift::save_chart_parts(&mut package, &workbook.state)?;
         structural_shift::shift_drawing_parts(&mut package, &workbook.state)?;
         ensure_support_parts_present_for_save(&package, &workbook.support_parts)?;
         ensure_worksheet_support_parts_present_for_save(
@@ -3967,6 +3942,7 @@ impl XlsxCodec {
             }
         }
 
+        reference_shift::shift_opaque_references(&mut package, &workbook.state)?;
         if options.active_content_policy != ActiveContentPolicy::Strip {
             package.validate_content_types_for_save()?;
             ensure_package_relationship_closure(&package)?;
@@ -4018,6 +3994,7 @@ impl XlsxCodec {
                     saved_worksheet_data.structural_owners.clone(),
                 )?;
             }
+            next_state.reference_shifts.clear();
             next_state.opaque_parts = std::mem::take(&mut next_loaded.state.opaque_parts);
             next_loaded.state = next_state;
         }

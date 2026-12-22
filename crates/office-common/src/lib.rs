@@ -1432,7 +1432,7 @@ pub struct CellRef {
     pub col: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Hash)]
 pub struct Rect {
     pub row_first: u32,
     pub row_last: u32,

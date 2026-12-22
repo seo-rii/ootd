@@ -645,7 +645,7 @@ fn range_structural_shifts_reject_intersecting_data_validations_atomically() {
     .expect("worksheet utf8");
     let validation_xml = source_xml.replace(
         "</sheetData>",
-        "</sheetData>\n  <dataValidations count=\"1\"><dataValidation type=\"whole\" sqref=\"D4:E5 F8\"><formula1>1</formula1><formula2>10</formula2></dataValidation></dataValidations>",
+        "</sheetData>\n  <dataValidations count=\"1\"><dataValidation type=\"whole\" sqref=\"D4:E5 F8\"><formula1>$A$9</formula1><formula2>10</formula2></dataValidation></dataValidations>",
     );
     assert_ne!(
         validation_xml, source_xml,
@@ -842,7 +842,7 @@ fn range_structural_shifts_inventory_x14_data_validation_owners() {
     .expect("worksheet utf8");
     let range_xml = source_xml.replace(
         "</worksheet>",
-        r#"  <extLst><ext uri="{CCE6A557-97BC-4B89-ADB6-D9C93CAAB3DF}"><x14:dataValidations xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main" count="1"><x14:dataValidation><x14:formula1><xm:f>1</xm:f></x14:formula1><xm:sqref>D4:E5 F8</xm:sqref></x14:dataValidation></x14:dataValidations></ext></extLst>
+        r#"  <extLst><ext uri="{CCE6A557-97BC-4B89-ADB6-D9C93CAAB3DF}"><x14:dataValidations xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main" count="1"><x14:dataValidation><x14:formula1><xm:f>$A$9</xm:f></x14:formula1><xm:sqref>D4:E5 F8</xm:sqref></x14:dataValidation></x14:dataValidations></ext></extLst>
 </worksheet>"#,
     );
     assert_ne!(range_xml, source_xml, "x14 range fixture replacement");
@@ -947,7 +947,7 @@ fn range_structural_shifts_inventory_x14_data_validation_owners() {
     );
     assert_eq!(
         reopened_owners.data_validation_formulas,
-        vec!["1".to_string()],
+        vec!["$A$10".to_string()],
     );
 
     let mut formula_package =
@@ -1163,7 +1163,7 @@ fn range_structural_shifts_use_resolved_table_range_owners() {
     .expect("formula table utf8")
     .replace(
         r#"<tableColumn id="1" name="Left"/>"#,
-        r#"<tableColumn id="1" name="Left"><calculatedColumnFormula>=$A$1+1</calculatedColumnFormula></tableColumn>"#,
+        r#"<tableColumn id="1" name="Left"><calculatedColumnFormula>=Sheet1!$A$1+1</calculatedColumnFormula></tableColumn>"#,
     );
     formula_package
         .replace_part_bytes("xl/tables/table1.xml", formula_table_xml.into_bytes())
@@ -1594,8 +1594,9 @@ fn range_structural_shifts_inventory_chart_source_owners() {
         "Sheet1!$A$2:$C$2"
     );
 
-    let mut blocked_runtime = ExcelRuntime::new();
-    let blocked_workbook = blocked_runtime
+    // A source on deleted cells reads `#REF!`, and the chart keeps its cached values.
+    let mut deleted_runtime = ExcelRuntime::new();
+    let deleted_workbook = deleted_runtime
         .open_workbook(OpenWorkbookSpec {
             bytes: input.clone(),
             format_hint: Some(FileFormat::Xlsx),
@@ -1603,23 +1604,34 @@ fn range_structural_shifts_inventory_chart_source_owners() {
             read_only: false,
         })
         .unwrap_or_else(|error| panic!("open deleted chart source fixture: {error:?}"));
-    let blocked_worksheet = worksheet_handle(&mut blocked_runtime, blocked_workbook);
-    let blocked_target = range_handle(&mut blocked_runtime, blocked_worksheet, "A1:B1");
-    assert_structural_failure_is_atomic(
-        &mut blocked_runtime,
-        blocked_workbook,
-        blocked_target,
+    let deleted_worksheet = worksheet_handle(&mut deleted_runtime, deleted_workbook);
+    shift(
+        &mut deleted_runtime,
+        deleted_worksheet,
+        "A1:B1",
         "Delete",
         XL_SHIFT_UP,
-        OmErrorCode::Unsupported,
-        &[
-            "structural chart source retarget",
-            "series 1",
-            "x-values",
-            "range on deleted cells",
-        ],
-        "band deleting a whole chart source",
     );
+    let (saved, _) = saved_sheet_xml(&deleted_runtime, deleted_workbook);
+    let chart = String::from_utf8(
+        OpcPackage::from_bytes(&saved)
+            .expect("saved package")
+            .part("xl/charts/chart1.xml")
+            .expect("chart part")
+            .bytes
+            .clone(),
+    )
+    .expect("chart XML");
+    assert!(chart.contains("<c:f>Sheet1!#REF!</c:f>"), "{chart}");
+    let mut reopened = ExcelRuntime::new();
+    reopened
+        .open_workbook(OpenWorkbookSpec {
+            bytes: saved,
+            format_hint: Some(FileFormat::Xlsx),
+            profile: ExcelProfile::Excel365,
+            read_only: false,
+        })
+        .expect("reopen a chart without its source");
 }
 
 #[test]
@@ -2033,12 +2045,13 @@ fn whole_row_and_column_shifts_move_worksheet_structure() {
         );
     }
 
-    let target = range_handle(&mut runtime, worksheet, "A13:XFD13");
-    let error = runtime
-        .dispatch_invoke(target, "Delete", &[OmValue::Number(f64::from(XL_SHIFT_UP))])
-        .expect_err("deleting through a merged range fails closed");
-    assert_eq!(error.code, OmErrorCode::Unsupported);
-    assert!(error.message.contains("merged-cell"), "{error:?}");
+    // A merge that loses a row shrinks.
+    shift(&mut runtime, worksheet, "A13:XFD13", "Delete", XL_SHIFT_UP);
+    let (_, sheet) = saved_sheet_xml(&runtime, workbook);
+    assert!(
+        sheet.contains(r#"<mergeCell ref="E12:F12"/>"#),
+        "a merge that lost a row in:\n{sheet}"
+    );
 
     let mut reopened = ExcelRuntime::new();
     let reopened_workbook = reopened
@@ -2446,18 +2459,26 @@ fn structural_deletes_remove_comments_on_deleted_cells() {
         "{vml}"
     );
 
-    // Removing the last comment would leave an empty comments part.
-    let target = range_handle(&mut runtime, worksheet, "A1:A1048576");
-    assert_structural_failure_is_atomic(
+    // The last comment leaves an empty list.
+    shift(
         &mut runtime,
-        workbook,
-        target,
+        worksheet,
+        "A1:A1048576",
         "Delete",
         XL_SHIFT_TO_LEFT,
-        OmErrorCode::Unsupported,
-        &["removal of every comment"],
-        "deleting the last comment",
     );
+    let (saved, _) = saved_sheet_xml(&runtime, workbook);
+    let saved_package = OpcPackage::from_bytes(&saved).expect("saved package");
+    let part = |name: &str| {
+        String::from_utf8(saved_package.part(name).expect(name).bytes.clone()).expect("utf-8")
+    };
+    let comments = part("xl/comments1.xml");
+    assert!(
+        comments.contains("<commentList></commentList>"),
+        "{comments}"
+    );
+    let vml = part("xl/drawings/vmlDrawing1.vml");
+    assert!(!vml.contains("<v:shape "), "{vml}");
 }
 
 #[test]
@@ -2732,9 +2753,9 @@ fn whole_column_edits_inside_tables_add_and_remove_table_columns() {
         assert!(table.contains(expected), "missing {expected} in {table}");
     }
 
-    // Deleting a column that a structured reference may name would leave it dangling.
+    // Deleting a column that a structured reference names would leave it dangling.
     set_formula(&mut runtime, worksheet, "J1", "=SUM(Table1[Left])");
-    let target = range_handle(&mut runtime, worksheet, "E1:E1048576");
+    let target = range_handle(&mut runtime, worksheet, "D1:D1048576");
     assert_structural_failure_is_atomic(
         &mut runtime,
         workbook,
@@ -2745,6 +2766,15 @@ fn whole_column_edits_inside_tables_add_and_remove_table_columns() {
         &["table column removal", "Table1"],
         "deleting a referenced table column",
     );
+    shift(
+        &mut runtime,
+        worksheet,
+        "E1:E1048576",
+        "Delete",
+        XL_SHIFT_TO_LEFT,
+    );
+    let (_, table) = table_xml(&runtime);
+    assert!(table.contains(r#"ref="D4:D6""#), "{table}");
 }
 
 #[test]

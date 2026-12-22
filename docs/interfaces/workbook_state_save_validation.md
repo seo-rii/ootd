@@ -227,92 +227,32 @@ compatibility gap.
 `WorkbookState::shift_cells_with_change` owns the cell-payload plan for `Range.Insert` and
 `Range.Delete`. Up/down shifts use the selected columns from the first selected row through the
 Excel row limit; left/right shifts use the selected rows from the first selected column through the
-column limit. Before corridor planning, the command inventories cell-formula and defined-name
-owners across the workbook. Any R1C1 owner, or any A1 owner whose common lexical detector finds a
-bounded cell or whole-axis reference outside a quoted string, returns stable `Unsupported` before
-mutation. Defined-name diagnostics include the workbook/worksheet scope and display name. The check
-is deliberately workbook-wide until a common reference AST can resolve owner sheet and target
-intersection safely; reference-free cell formulas and A1-family defined-name constants remain
-eligible and retain their exact payload.
+column limit. What moves with the cells, what is rewritten, and what is refused is the contract of
+[defined-name evaluation, Structural Retargeting](defined_name_evaluation.md#structural-retargeting).
+This document owns the boundary around it:
 
-Loaded worksheet `mergeCells` metadata is separately parsed by expanded name into bounded `Rect`
-owners. The model compares those ranges with the exact up/down or left/right shift corridor on the
-target worksheet. An intersection returns stable `Unsupported` with sheet and range coordinates
-before spill or cell planning; a merge on another sheet or outside the corridor remains eligible,
-and an unrelated Insert preserves the merge inventory across save/reopen. Missing, out-of-grid, or
-inverted `mergeCell@ref` values fail during load instead of becoming an ambiguous owner.
-
-The command then rejects any geometric intersection between the complete corridor and a
-dynamic-array anchor, materialized owner, or spill range. This includes a spill child with no cached
-`CellData`. It snapshots only stored cells in the corridor, clears every source coordinate in a
-final replacement map, and overlays Delete survivors or Insert targets. Every Insert target is
-bounds-checked before the one batch commit. Late row/column overflow, all four anchor/child
-intersections, unmaterialized-child failures, and reference-owner preflight failures require exact
-workbook, dirty-domain, and Find/clipboard session rollback. A successful multi-lane Insert
-preserves reference-free formula text and cache through synthetic save/reopen; the replacement plan
-carries the complete `CellData`, including style identity.
-
-This is deliberately a cell-payload atomicity boundary, not complete Excel structural-edit parity.
-Direct A1/R1C1 cell-formula and defined-name references plus intersecting merged-cell and standard
-data-validation ranges are fail-closed rather than retargeted. Standard SpreadsheetML
-`dataValidation@sqref` is inventoried as bounded, whitespace-separated multi-area rectangles;
-malformed owner ranges fail load, while a non-intersecting structural edit preserves the original
-validation XML through save/reopen. Direct standard `formula1`/`formula2` text and CDATA are also
-inventoried in source order. The Office 2010 extension path is bounded to a direct worksheet
-`extLst`/`ext` owner, exact x14 `dataValidations`/`dataValidation` elements, and exact xm `sqref` and
-formula `f` values; malformed or ambiguous extension owners fail load. Any standard or x14 formula
-containing an A1-family reference fails structural mutation workbook-wide before corridor planning;
-reference-free number or string formulas retain the bounded non-intersecting path.
-
-Direct worksheet `tableParts/tablePart@r:id` markers are inventoried with the active
-Strict/Transitional SpreadsheetML and Office Document Relationships namespaces. Each marker must
-resolve through the corresponding exact-dialect table relationship to an internal, existing target
-whose content type and root QName identify a SpreadsheetML table. Empty or duplicate markers,
-unmarked table relationships, external or wrong-type targets, missing parts, wrong content types, and
-malformed table roots fail load with relationship and part context. Foreign or nested same-local
-trees do not create owners.
-
-The resolved typed owner records the relationship ID, canonical part URI, bounded `table@ref`, and
-direct `calculatedColumnFormula`/`totalsRowFormula` simple content. An A1-family reference in either
-formula blocks structural mutation workbook-wide; a table range blocks only a shift corridor that
-intersects it. A reference-free table outside the corridor therefore remains eligible and preserves
-its part plus typed owner inventory through synthetic save/reopen. Marker/owner drift also fails
-save validation instead of falling back to an unsafe edit. Actual table range/formula retargeting,
-charts, and drawings remain outside this command.
-
-Direct `sheetData/row` elements with attributes other than the identity `r`, or with direct non-cell
-opaque content, are inventoried as full-row owners. Direct `cols/col` elements become full-column
-owners from their bounded `min`/`max` attributes. The parser uses the active SpreadsheetML namespace
-and direct-parent depth, ignores foreign or nested same-local nodes, and rejects missing, malformed,
-out-of-grid, or inverted column ranges plus duplicate direct row indices with worksheet-part context.
-A shift corridor intersecting either owner fails before mutation; a non-intersecting Insert preserves
-the raw row/column XML and typed inventory through synthetic save/reopen. Typed metadata retargeting
-and formatting-inheritance semantics remain unsupported, and no desktop Excel Oracle claim is
-attached to the current behavior.
-
-Chart series sources are checked at the same pre-mutation boundary. The command inventories
-`name`, `x_values`, `values`, and `bubble_size`, including each source's optional full reference.
-A typed range must belong to the current workbook and contain valid bounded areas. A single-sheet
-area blocks only when it belongs to the target worksheet and intersects the exact shift corridor;
-the error identifies the chart, one-based series, source slot, worksheet, and rectangle. An
-unresolved A1/R1C1 source or a 3D range is rejected globally because the command cannot prove a safe
-target. Literal/value/array/error/external sources with no workbook range remain eligible. Synthetic
-runtime coverage requires intersecting Insert/Delete to preserve workbook, dirty-domain, and
-Find/clipboard snapshots, while a non-intersecting Insert moves its cell and preserves all loaded
-chart formulas through save/reopen. Actual chart-source retargeting and desktop Excel evidence remain
-separate `OOTD-079` work.
-
-Drawing anchors complete the current structural-owner inventory. For a drawing hosted by the target
-worksheet, typed chart-frame one-cell and two-cell markers are converted from DrawingML's zero-based
-coordinates to checked one-based Excel grid rectangles. A corridor intersection fails with the
-drawing ID, object ID, worksheet, and rectangle before any cell or session mutation. An
-absolute/free-floating anchor owns no worksheet cell and remains eligible. An opaque shape/image/OLE
-anchor, a missing/unsupported chart-frame anchor, or an absolute anchor carrying a cell-bound
-placement cannot be localized safely and therefore rejects structural mutation on its host sheet.
-Synthetic runtime coverage requires two-cell Insert/Delete failures and opaque-owner failure to
-preserve workbook, dirty-domain, and Find/clipboard snapshots; a non-intersecting Insert moves its
-cell and preserves the exact drawing XML plus typed markers through save/reopen. Actual anchor
-retargeting and broader shape lifecycle remain separate `OOTD-082` work.
+- **Atomicity.** Every owner is checked before the first mutation. The command snapshots only stored
+  cells in the corridor, clears every source coordinate in a final replacement map, and overlays
+  Delete survivors or Insert targets. Every Insert target is bounds-checked before the one batch
+  commit. A refusal preserves the workbook, its dirty domains, and the Find/clipboard session, and
+  the replacement plan carries the complete `CellData`, including style identity.
+- **Inventory.** The owners that a shift consults are parsed at load. Malformed owners fail the load
+  rather than become ambiguous:
+  - `mergeCell@ref` and `dataValidation@sqref` as bounded rectangles, with direct
+    `formula1`/`formula2` text and CDATA in source order, and the Office 2010 extension forms (a
+    direct worksheet `extLst`/`ext` owner, x14 `dataValidations`/`dataValidation`, xm `sqref` and `f`);
+  - direct `tableParts/tablePart@r:id` markers, resolved through the exact-dialect table
+    relationship to an internal, existing target whose content type and root QName identify a
+    SpreadsheetML table. The typed owner records the relationship ID, canonical part URI, bounded
+    `table@ref`, and the `calculatedColumnFormula`/`totalsRowFormula` text. Empty or duplicate
+    markers, unmarked relationships, external or wrong-type targets, and malformed roots fail load,
+    and marker/owner drift fails save validation;
+  - direct `sheetData/row` elements with attributes other than `r` or with non-cell content, and
+    direct `cols/col` elements with bounded `min`/`max`;
+  - chart series sources (`name`, `x_values`, `values`, `bubble_size`, and their optional full
+    references), whose typed ranges must belong to the workbook;
+  - drawing anchors of the target worksheet, converted from DrawingML's zero-based coordinates to
+    checked one-based rectangles.
 
 ### Worksheet-data ownership map
 

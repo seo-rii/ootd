@@ -4,10 +4,10 @@ use office_common::r1c1::{convert_formula_a1_to_r1c1, convert_formula_r1c1_to_a1
 use office_common::{
     CellValue, ChartId, DefinedName, DefinedNameId, DrawingId, ExcelLimits, FormulaSource,
     NameScope, NameValidationMode, ObjectPlacement, OmArray, OmError, OmErrorCode, OmResult,
-    OmValue, OpaquePart, RangeRef, RangeSet, Rect, ReferenceTarget, SheetId, SheetKind, SheetMatch,
-    SheetScope, SheetVisibility, StructuralAxis, StructuralShift, StyleId, WorkbookId,
-    WorkbookModel, WorksheetModel, formula_contains_a1_reference, new_table_column_names,
-    retarget_formula_references, retarget_unqualified_references,
+    OmValue, OpaquePart, RangeRef, RangeSet, Rect, ReferenceTarget, RetargetBlocker, SheetId,
+    SheetKind, SheetMatch, SheetScope, SheetVisibility, StructuralAxis, StructuralShift, StyleId,
+    WorkbookId, WorkbookModel, WorksheetModel, formula_contains_a1_reference,
+    new_table_column_names, retarget_formula_references, retarget_unqualified_references,
 };
 
 mod charts;
@@ -107,6 +107,8 @@ pub struct WorksheetStructuralOwners {
     pub table_relationship_ids: Vec<String>,
     pub table_owners: Vec<TableStructuralOwner>,
     pub conditional_formats: Vec<ConditionalFormatOwner>,
+    /// Where the worksheet's pivot tables are, page fields included.
+    pub pivot_table_ranges: Vec<Rect>,
     /// Whether the worksheet has drawings, notes, or controls that were kept without being decoded.
     pub undecoded_drawings: bool,
 }
@@ -224,18 +226,40 @@ fn raw_anchor_cell_rect(raw_anchor_xml: &str) -> Option<Option<Rect>> {
     }))
 }
 
+/// Whether a deletion removes the top-left cell that a rule's relative references start from while
+/// other cells of the rule remain, and the rule has relative references the deletion moves. Excel
+/// restates such a rule for its new first cell, which is not modeled.
+fn loses_relative_anchor(shift: StructuralShift, first: Option<&Rect>, formula: &str) -> bool {
+    first.is_some_and(|range| {
+        shift
+            .shift_cell((range.row_first, range.col_first))
+            .is_none()
+            && !shift.insert
+            && shift.shift_rect(*range).is_some()
+            && retarget_formula_references(formula, shift, true, |qualifier| match qualifier {
+                None => SheetMatch::Edited,
+                Some(_) => SheetMatch::Other,
+            }) == Err(RetargetBlocker::RelativeReference)
+    })
+}
+
+/// A dynamic or fixed-size array taken off its cells while they move.
+struct DetachedArray {
+    anchor: (u32, u32),
+    group: Option<FormulaGroup>,
+    spill_range: Option<Rect>,
+    children: Vec<(u32, u32)>,
+}
+
 /// Whether a table can follow a whole-row or whole-column shift. Rows may be inserted anywhere and
 /// deleted from the body while the header and one data row survive. Columns inserted or deleted
-/// inside a table add or remove table columns, unless its calculated-column or totals formulas or
-/// a query binding would need rewriting, or every column would go.
+/// inside a table add or remove table columns, unless a query binding would need rewriting or
+/// every column would go.
 fn table_follows_structural_shift(owner: &TableStructuralOwner, shift: StructuralShift) -> bool {
     let range = owner.range;
-    // Whole columns inserted or deleted inside a table become table columns added or removed,
-    // unless the table's own formulas or query binding would need rewriting.
+    // Whole columns inserted or deleted inside a table become table columns added or removed.
     if owner.column_edit(shift).is_some() {
-        return owner.formulas.is_empty()
-            && !owner.query_table
-            && shift.shift_rect(range).is_some();
+        return !owner.query_table && shift.shift_rect(range).is_some();
     }
     if !shift.is_whole() {
         // Shifting part of a table's rows or columns is not modeled.
@@ -352,6 +376,56 @@ impl WorksheetData {
         Ok(())
     }
 
+    /// Takes the arrays anchored at `anchors` off their cells.
+    fn detach_arrays(&mut self, anchors: &[(u32, u32)]) -> Vec<DetachedArray> {
+        anchors
+            .iter()
+            .map(|&anchor| {
+                self.dynamic_array_formulas.remove(&anchor);
+                let children = self
+                    .spill_owners
+                    .iter()
+                    .filter_map(|(&child, &owner)| (owner == anchor).then_some(child))
+                    .collect::<Vec<_>>();
+                for child in &children {
+                    self.spill_owners.remove(child);
+                }
+                DetachedArray {
+                    anchor,
+                    group: self.formula_groups.remove(&anchor),
+                    spill_range: self.spill_ranges.remove(&anchor),
+                    children,
+                }
+            })
+            .collect()
+    }
+
+    /// Puts arrays back on the cells `shift` moved theirs to, dropping the ones it deleted.
+    fn attach_arrays(&mut self, arrays: Vec<DetachedArray>, shift: Option<StructuralShift>) {
+        let cell = |key| shift.map_or(Some(key), |shift| shift.shift_cell(key));
+        let rect = |range| shift.map_or(Some(range), |shift| shift.shift_rect(range));
+        for array in arrays {
+            let Some(anchor) = cell(array.anchor) else {
+                continue;
+            };
+            if let Some(mut group) = array.group {
+                group.range = rect(group.range).unwrap_or(group.range);
+                self.formula_groups.insert(anchor, group);
+                continue;
+            }
+            self.dynamic_array_formulas.insert(anchor);
+            if let Some(range) = array.spill_range.and_then(rect) {
+                self.spill_ranges.insert(anchor, range);
+            }
+            self.spill_owners.extend(
+                array
+                    .children
+                    .into_iter()
+                    .filter_map(|child| cell(child).map(|child| (child, anchor))),
+            );
+        }
+    }
+
     fn prepare_cell_for_edit(&mut self, key: (u32, u32)) {
         self.prepare_cell_for_edit_with_change(key);
     }
@@ -436,6 +510,17 @@ pub struct WorkbookState {
     /// External link caches in `externalReferences` order: `[n]` names entry `n - 1`. Links that
     /// are not workbooks (DDE, OLE) keep their place as `None`.
     pub external_books: Vec<Option<ExternalBookCache>>,
+    /// Structural shifts since the package was read, in order. The save replays them onto the
+    /// references of parts that keep their source text, such as charts and pivot caches.
+    pub reference_shifts: Vec<ReferenceShift>,
+}
+
+/// A structural shift with the sheet it edited, as references named that sheet then.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReferenceShift {
+    pub sheet_id: SheetId,
+    pub sheet_name: String,
+    pub shift: StructuralShift,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -472,6 +557,7 @@ impl WorkbookState {
             chart_sheets,
             opaque_parts,
             external_books: Vec::new(),
+            reference_shifts: Vec::new(),
         };
         state.validate_for_save()?;
         Ok(state)
@@ -488,6 +574,7 @@ impl WorkbookState {
             chart_sheets,
             opaque_parts,
             external_books: _,
+            reference_shifts: _,
         } = self;
         WorkbookStateParts {
             model,
@@ -1975,8 +2062,8 @@ impl WorkbookState {
             },
             Some(name) => match sheet_names.get(&name.to_lowercase()) {
                 Some(&id) if id == sheet_id => SheetMatch::Edited,
-                Some(_) => SheetMatch::Other,
-                None => SheetMatch::Unknown,
+                // A sheet the workbook does not have holds no cell this edit moves.
+                Some(_) | None => SheetMatch::Other,
             },
         };
         let mut formula_rewrites = Vec::<(SheetId, (u32, u32), String)>::new();
@@ -2084,14 +2171,11 @@ impl WorkbookState {
                             .formulas
                             .iter()
                             .any(|formula| formula_contains_a1_reference(formula));
-                    // An extension conditional format keeps its ranges in element text, which the
-                    // save cannot remove.
-                    let removes_extension = format.extension
-                        && format
-                            .ranges
-                            .iter()
-                            .all(|range| shift.shift_rect(*range).is_none());
-                    if splits_references || removes_extension {
+                    if splits_references
+                        || format.formulas.iter().any(|formula| {
+                            loses_relative_anchor(shift, format.ranges.first(), formula)
+                        })
+                    {
                         return Err(OmError::unsupported(format!(
                             "Range.{member} structural conditional-format retarget is not implemented for worksheet {} ranges {}",
                             owner_sheet_id.0,
@@ -2147,11 +2231,31 @@ impl WorkbookState {
             }
             for table_owner in &owner.structural_owners.table_owners {
                 for (formula_index, formula) in table_owner.formulas.iter().enumerate() {
+                    // The save rewrites the formulas of the edited sheet's own tables, as it does
+                    // validation formulas.
                     let needs_retarget = match structural_shift {
-                        Some(shift) => retarget_formula_references(formula, shift, false, |q| {
-                            classify(Some(owner_sheet_id), q)
-                        })
-                        .map_or(true, |rewritten| rewritten != *formula),
+                        Some(shift) => {
+                            let first_data_row = Rect {
+                                row_first: table_owner.range.row_first
+                                    + u32::from(table_owner.header_row),
+                                ..table_owner.range
+                            };
+                            retarget_formula_references(formula, shift, false, |q| {
+                                classify(Some(owner_sheet_id), q)
+                            })
+                            .map_or(true, |rewritten| {
+                                rewritten != *formula
+                                    && (owner_sheet_id != sheet_id
+                                        || retarget_unqualified_references(formula, shift)
+                                            != rewritten
+                                        || shift.axis == StructuralAxis::Rows
+                                            && loses_relative_anchor(
+                                                shift,
+                                                Some(&first_data_row),
+                                                formula,
+                                            ))
+                            })
+                        }
                         None => formula_contains_a1_reference(formula),
                     };
                     if needs_retarget {
@@ -2478,16 +2582,33 @@ impl WorkbookState {
                 && range.col_first <= affected_rect.col_last
         };
         // Whole-row and whole-column shifts move merged ranges, validation ranges, and row and
-        // column metadata. They still refuse a deletion that cuts through a merged range or
-        // removes a whole validation range, and validation formulas they would have to rewrite.
+        // column metadata, and drop the ones they delete. They refuse a band that cuts through a
+        // merged range and rules whose relative references would need a new starting cell.
         if worksheet.structural_owners.undecoded_drawings {
             return Err(OmError::unsupported(format!(
                 "Range.{member} structural retarget is not implemented for the undecoded drawings of worksheet {}",
                 sheet_id.0,
             )));
         }
+        // A merged range that loses rows or columns shrinks. Whether the value of a deleted
+        // top-left cell moves to the new one is not established, so that deletion is refused.
         let merged_blocks = |range: &&Rect| match structural_shift {
-            Some(shift) => shift.partially_deletes(**range) || shift.cuts(**range),
+            Some(shift) => {
+                // Excel unmerges ranges that a partial shift crosses.
+                shift.cuts(**range)
+                    || shift.partially_deletes(**range)
+                        && (!shift.is_whole()
+                            || shift
+                                .shift_cell((range.row_first, range.col_first))
+                                .is_none()
+                                && worksheet
+                                    .cells
+                                    .get(&(range.row_first, range.col_first))
+                                    .is_some_and(|cell| {
+                                        cell.formula.is_some()
+                                            || !matches!(cell.value, CellValue::Blank)
+                                    }))
+            }
             None => in_corridor(range),
         };
         if let Some(merged_range) = worksheet
@@ -2505,8 +2626,12 @@ impl WorkbookState {
                 merged_range.col_last,
             )));
         }
+        let validation_formulas = &worksheet.structural_owners.data_validation_formulas;
         let validation_blocks = |range: &&Rect| match structural_shift {
-            Some(shift) => shift.shift_rect(**range).is_none() || shift.cuts(**range),
+            Some(shift) => validation_formulas.iter().any(|formula| {
+                (shift.cuts(**range) && formula_contains_a1_reference(formula))
+                    || loses_relative_anchor(shift, Some(range), formula)
+            }),
             None => in_corridor(range),
         };
         if let Some(validation_range) = worksheet
@@ -2522,6 +2647,27 @@ impl WorkbookState {
                 validation_range.col_first,
                 validation_range.row_last,
                 validation_range.col_last,
+            )));
+        }
+        // Excel lets no edit change the size of a pivot table.
+        if let Some(shift) = structural_shift
+            && let Some(range) =
+                worksheet
+                    .structural_owners
+                    .pivot_table_ranges
+                    .iter()
+                    .find(|range| {
+                        shift.cuts(**range)
+                            || shift.shift_rect(**range).is_none_or(|moved| {
+                                moved.row_last - moved.row_first != range.row_last - range.row_first
+                                    || moved.col_last - moved.col_first
+                                        != range.col_last - range.col_first
+                            })
+                    })
+        {
+            return Err(OmError::unsupported(format!(
+                "Range.{member} cannot change part of the pivot table of worksheet {} at R{}C{}:R{}C{}",
+                sheet_id.0, range.row_first, range.col_first, range.row_last, range.col_last,
             )));
         }
         if let Some(table_owner) =
@@ -2553,21 +2699,53 @@ impl WorkbookState {
         // Deleting table columns would leave structured references to them dangling.
         if let Some(shift) = structural_shift {
             for table_owner in &worksheet.structural_owners.table_owners {
-                if !matches!(
-                    table_owner.column_edit(shift),
-                    Some(TableColumnEdit::Delete(_))
-                ) {
+                let Some(TableColumnEdit::Delete(deleted)) = table_owner.column_edit(shift) else {
                     continue;
-                }
-                let marker = format!("{}[", table_owner.name.to_lowercase());
+                };
+                // Column names in references escape special characters with an apostrophe.
+                let deleted_names = deleted
+                    .iter()
+                    .filter_map(|&index| table_owner.column_names.get(index as usize))
+                    .map(|name| name.to_lowercase())
+                    .collect::<Vec<_>>();
+                let table_name = table_owner.name.to_lowercase();
+                let refers_to_deleted = |text: &str, own_formula: bool| {
+                    let text = text.to_lowercase();
+                    text.contains('[')
+                        && (own_formula || text.contains(&format!("{table_name}[")))
+                        && {
+                            let unescaped = text.replace('\'', "");
+                            deleted_names.iter().any(|name| {
+                                let name = name.replace('\'', "");
+                                unescaped.contains(&format!("[{name}]"))
+                                    || unescaped.contains(&format!("[@{name}]"))
+                            })
+                        }
+                };
+                let in_table = |key: (u32, u32)| {
+                    let range = table_owner.range;
+                    (range.row_first..=range.row_last).contains(&key.0)
+                        && (range.col_first..=range.col_last).contains(&key.1)
+                };
                 let referenced = table_owner.name.is_empty()
+                    || table_owner
+                        .formulas
+                        .iter()
+                        .any(|formula| refers_to_deleted(formula, true))
+                    || self.worksheet_data.iter().any(|(&owner_id, data)| {
+                        data.cells.iter().any(|(&key, cell)| {
+                            cell.formula.as_ref().is_some_and(|formula| {
+                                refers_to_deleted(
+                                    &formula.text,
+                                    owner_id == sheet_id && in_table(key),
+                                )
+                            })
+                        })
+                    })
                     || self
-                        .worksheet_data
-                        .values()
-                        .flat_map(|data| data.cells.values())
-                        .filter_map(|cell| cell.formula.as_ref())
-                        .chain(self.defined_names.iter().map(|name| &name.refers_to))
-                        .any(|formula| formula.text.to_lowercase().contains(&marker));
+                        .defined_names
+                        .iter()
+                        .any(|name| refers_to_deleted(&name.refers_to.text, false));
                 if referenced {
                     return Err(OmError::unsupported(format!(
                         "Range.{member} structural table column removal is not implemented for table '{}' with structured references",
@@ -2601,30 +2779,50 @@ impl WorkbookState {
             )));
         }
         let mut protected_keys = Vec::new();
-        for spill_range in worksheet.spill_ranges.values() {
-            if affected_rect.row_first <= spill_range.row_last
-                && spill_range.row_first <= affected_rect.row_last
-                && affected_rect.col_first <= spill_range.col_last
-                && spill_range.col_first <= affected_rect.col_last
+        // An array moves with its cells or goes with them. An edit inside one would resize it,
+        // which Excel refuses for a fixed-size array and answers with a new spill otherwise.
+        let mut moved_arrays = Vec::new();
+        let single_cell_arrays = worksheet
+            .dynamic_array_formulas
+            .iter()
+            .filter(|anchor| !worksheet.spill_ranges.contains_key(anchor))
+            .map(|&anchor| (anchor, Rect::single_cell(anchor.0, anchor.1)));
+        let fixed_arrays = worksheet
+            .formula_groups
+            .iter()
+            .filter(|(_, group)| group.kind == FormulaGroupKind::LegacyArray)
+            .map(|(&anchor, group)| (anchor, group.range));
+        for (anchor, range) in worksheet
+            .spill_ranges
+            .iter()
+            .map(|(&anchor, &range)| (anchor, range))
+            .chain(single_cell_arrays)
+            .chain(fixed_arrays)
+        {
+            if affected_rect.row_first > range.row_last
+                || range.row_first > affected_rect.row_last
+                || affected_rect.col_first > range.col_last
+                || range.col_first > affected_rect.col_last
             {
-                protected_keys.push((
-                    affected_rect.row_first.max(spill_range.row_first),
-                    affected_rect.col_first.max(spill_range.col_first),
-                ));
+                continue;
             }
-        }
-        for &anchor in &worksheet.dynamic_array_formulas {
-            if (affected_rect.row_first..=affected_rect.row_last).contains(&anchor.0)
-                && (affected_rect.col_first..=affected_rect.col_last).contains(&anchor.1)
-            {
-                protected_keys.push(anchor);
-            }
-        }
-        for &child in worksheet.spill_owners.keys() {
-            if (affected_rect.row_first..=affected_rect.row_last).contains(&child.0)
-                && (affected_rect.col_first..=affected_rect.col_last).contains(&child.1)
-            {
-                protected_keys.push(child);
+            let moved = structural_shift
+                .filter(|shift| !shift.cuts(range))
+                .map(|shift| shift.shift_rect(range))
+                .filter(|moved| {
+                    moved.is_none_or(|moved| {
+                        moved.width() == range.width() && moved.height() == range.height()
+                    })
+                });
+            match moved {
+                // An insert at the end of the grid would push cells off it.
+                Some(moved) if moved.is_some() || operation == "delete" => {
+                    moved_arrays.push(anchor);
+                }
+                _ => protected_keys.push((
+                    affected_rect.row_first.max(range.row_first),
+                    affected_rect.col_first.max(range.col_first),
+                )),
             }
         }
         let affected_contains = |key: (u32, u32)| {
@@ -2646,7 +2844,8 @@ impl WorkbookState {
                         .chain(group.members.iter().copied())
                         .filter(|&key| affected_contains(key)),
                 ),
-                FormulaGroupKind::DataTable | FormulaGroupKind::LegacyArray => {
+                FormulaGroupKind::LegacyArray => {}
+                FormulaGroupKind::DataTable => {
                     let range = group.range;
                     if affected_rect.row_first <= range.row_last
                         && range.row_first <= affected_rect.row_last
@@ -2755,13 +2954,22 @@ impl WorkbookState {
                 removed_groups.push((owner_sheet_id, anchor, group));
             }
         }
+        let detached_arrays = self
+            .worksheet_data_for_sheet_mut(sheet_id)?
+            .detach_arrays(&moved_arrays);
         let mut changed = match self.apply_cell_batch_with_change(
             sheet_id,
             replacements,
             CellBatchMutationKind::Rearrange,
         ) {
-            Ok(changed) => changed,
+            Ok(changed) => {
+                self.worksheet_data_for_sheet_mut(sheet_id)?
+                    .attach_arrays(detached_arrays, structural_shift);
+                changed
+            }
             Err(error) => {
+                self.worksheet_data_for_sheet_mut(sheet_id)?
+                    .attach_arrays(detached_arrays, None);
                 for (owner_sheet_id, anchor, group) in removed_groups {
                     self.worksheet_data_for_sheet_mut(owner_sheet_id)?
                         .formula_groups
@@ -2852,14 +3060,22 @@ impl WorkbookState {
                 worksheet.dirty_cells.insert(key);
             }
             let owners = &mut worksheet.structural_owners;
-            for ranges in [
-                &mut owners.merged_ranges,
-                &mut owners.data_validation_ranges,
-            ] {
-                *ranges = ranges
-                    .iter()
-                    .filter_map(|range| shift.shift_rect(*range))
-                    .collect();
+            // A merge that shrinks to one cell is no merge.
+            owners.merged_ranges = owners
+                .merged_ranges
+                .iter()
+                .filter_map(|range| shift.shift_rect(*range))
+                .filter(|range| range.width() > 1 || range.height() > 1)
+                .collect();
+            owners.data_validation_ranges = owners
+                .data_validation_ranges
+                .iter()
+                .flat_map(|range| shift.shift_rect_split(*range))
+                .collect();
+            for table_owner in &mut owners.table_owners {
+                for formula in &mut table_owner.formulas {
+                    *formula = retarget_unqualified_references(formula, shift);
+                }
             }
             for formula in &mut owners.data_validation_formulas {
                 *formula = retarget_unqualified_references(formula, shift);
@@ -2875,8 +3091,23 @@ impl WorkbookState {
                 }
                 !format.ranges.is_empty()
             });
+            for range in &mut worksheet.structural_owners.pivot_table_ranges {
+                *range = shift.shift_rect(*range).unwrap_or(*range);
+            }
             worksheet.structural_shifts.push(shift);
             worksheet.dirty = true;
+            if let Some(sheet_name) = self
+                .worksheets
+                .iter()
+                .find(|worksheet| worksheet.id == sheet_id)
+                .map(|worksheet| worksheet.name.clone())
+            {
+                self.reference_shifts.push(ReferenceShift {
+                    sheet_id,
+                    sheet_name,
+                    shift,
+                });
+            }
             changed = true;
         }
         Ok(changed)
@@ -2885,8 +3116,8 @@ impl WorkbookState {
     /// Charts and drawings after a whole-row or whole-column shift of `sheet_id`, prepared on
     /// copies so a refused shift changes nothing. Series sources on the edited sheet move like
     /// formulas, and chart frames hosted on it move their cell anchors; a move-only frame keeps its
-    /// extent. Unresolved or 3D sources, sources whose whole range is deleted, opaque drawing
-    /// objects, and cell-bound absolute anchors are refused.
+    /// extent. A source whose cells are deleted becomes `#REF!`. Unresolved or 3D sources, opaque
+    /// drawing objects, and cell-bound absolute anchors are refused.
     fn prepare_structural_graphic_retargets(
         &self,
         sheet_id: SheetId,
@@ -2933,23 +3164,25 @@ impl WorkbookState {
                             continue;
                         };
                         let mut areas = Vec::with_capacity(range.areas().len());
-                        let mut moved = false;
+                        let (mut moved, mut deleted) = (false, false);
                         for area in range.areas() {
                             let mut area = *area;
                             match area.scope {
                                 SheetScope::Multi3D { .. } => return Err(blocked("3D range")),
                                 SheetScope::Single(owner) if owner == sheet_id => {
-                                    let rect = shift
-                                        .shift_rect(area.rect)
-                                        .ok_or_else(|| blocked("range on deleted cells"))?;
-                                    moved |= rect != area.rect;
-                                    area.rect = rect;
+                                    match shift.shift_rect(area.rect) {
+                                        Some(rect) => {
+                                            moved |= rect != area.rect;
+                                            area.rect = rect;
+                                        }
+                                        None => deleted = true,
+                                    }
                                 }
                                 SheetScope::Single(_) => {}
                             }
                             areas.push(area);
                         }
-                        if !moved {
+                        if !moved && !deleted {
                             continue;
                         }
                         if raw.is_r1c1 {
@@ -2957,7 +3190,13 @@ impl WorkbookState {
                         }
                         raw.text = retarget_formula_references(&raw.text, shift, false, classify)
                             .map_err(|_| blocked("reference text"))?;
-                        *range = RangeSet::new(range.workbook_id(), areas)?;
+                        if deleted {
+                            // The source reads `Sheet1!#REF!`, and the chart keeps the values it
+                            // cached, as it does when a file already holds such a source.
+                            *resolved = None;
+                        } else {
+                            *range = RangeSet::new(range.workbook_id(), areas)?;
+                        }
                         source_changed = true;
                     }
                     if source_changed {
@@ -2967,8 +3206,11 @@ impl WorkbookState {
                 }
             }
             if chart_changed {
-                chart.content_dirty = true;
-                chart.dirty = true;
+                // The save moves the references of a chart part, which keeps the rest of its text.
+                if chart.raw_part_uri.is_none() {
+                    chart.content_dirty = true;
+                    chart.dirty = true;
+                }
             }
         }
 
@@ -3563,6 +3805,7 @@ mod tests {
             chart_sheets: BTreeMap::new(),
             opaque_parts: Vec::new(),
             external_books: Vec::new(),
+            reference_shifts: Vec::new(),
         }
     }
 
@@ -4119,7 +4362,23 @@ mod tests {
             Some("A2+B1")
         );
 
-        for (formula_text, is_r1c1) in [("Missing!A1", false), ("SUM(Sheet1:Sheet1!A1)", false)] {
+        let mut missing_sheet = sample_state();
+        missing_sheet
+            .worksheet_data
+            .get_mut(&SheetId(3))
+            .expect("worksheet data")
+            .cells
+            .get_mut(&(10, 10))
+            .map(|cell| cell.formula = Some(formula_source("Missing!A1")));
+        missing_sheet
+            .shift_cells_with_change(
+                SheetId(3),
+                Rect::single_cell(1, 1),
+                CellShiftDirection::Down,
+            )
+            .expect("a sheet the workbook does not have holds no moved cell");
+
+        for (formula_text, is_r1c1) in [("SUM(Sheet1:Sheet1!A1)", false)] {
             let mut state = sample_state();
             state
                 .worksheet_data
@@ -4262,16 +4521,17 @@ mod tests {
                 vec![series_model_with_values(chart_source(blocked.model.id))],
             ),
         );
-        let before = blocked.clone();
-        let error = blocked
+        let mut deleted = blocked;
+        deleted
             .shift_cells_with_change(SheetId(3), chart_range, CellShiftDirection::Up)
-            .expect_err("deleting a whole chart source must fail closed");
-        assert_eq!(error.code, OmErrorCode::Unsupported);
-        assert_eq!(
-            error.message,
-            "Range.Delete structural chart source retarget is not implemented for chart 11 series 1 values range on deleted cells",
-        );
-        assert_eq!(blocked, before);
+            .expect("deleting a whole chart source");
+        let source = deleted.charts[&chart_id].series[0]
+            .values
+            .as_ref()
+            .expect("values source");
+        assert_eq!(source.raw.text, "Sheet1!#REF!");
+        assert_eq!(source.resolved, None);
+        assert!(source.dirty);
 
         let mut full_reference = sample_state();
         full_reference.charts.insert(
@@ -4294,18 +4554,17 @@ mod tests {
                 })],
             ),
         );
-        let before = full_reference.clone();
-        let error = full_reference
+        full_reference
             .shift_cells_with_change(SheetId(3), chart_range, CellShiftDirection::Up)
-            .expect_err("deleting a whole full chart source must fail closed");
-        assert_eq!(error.code, OmErrorCode::Unsupported);
-        assert!(
-            error
-                .message
-                .contains("chart 11 series 1 values range on deleted cells"),
-            "{error:?}",
-        );
-        assert_eq!(full_reference, before);
+            .expect("deleting a whole full chart source");
+        let source = full_reference.charts[&chart_id].series[0]
+            .values
+            .as_ref()
+            .expect("values source");
+        assert_eq!(source.raw.text, "42");
+        let full = source.full_reference.as_ref().expect("full reference");
+        assert_eq!(full.raw.text, "Sheet1!#REF!");
+        assert_eq!(full.resolved, None);
 
         let mut unresolved = sample_state();
         unresolved.charts.insert(
@@ -4671,6 +4930,7 @@ mod tests {
             .expect("worksheet data")
             .structural_owners = WorksheetStructuralOwners {
             data_validation_ranges: vec![validation_range],
+            data_validation_formulas: vec!["$A$9".to_string()],
             ..WorksheetStructuralOwners::default()
         };
         let before = blocked.clone();
@@ -4909,7 +5169,7 @@ mod tests {
         formula_blocked
             .worksheet_data_for_sheet_mut(SheetId(3))
             .expect("worksheet data")
-            .structural_owners = owners(vec!["=$A$1+1".to_string()]);
+            .structural_owners = owners(vec!["=Sheet1!$A$1+1".to_string()]);
         let formula_before = formula_blocked.clone();
         let formula_error = formula_blocked
             .shift_cells_with_change(
