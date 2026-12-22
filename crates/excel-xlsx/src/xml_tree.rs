@@ -4,6 +4,7 @@ use super::{xml_error, xml_local_name};
 use office_common::OmResult;
 use quick_xml::Reader;
 use quick_xml::events::Event;
+use std::borrow::Cow;
 use std::ops::Range;
 
 pub(crate) struct Element {
@@ -100,4 +101,59 @@ pub(crate) fn replace_spans(xml: &[u8], mut edits: Vec<(Range<usize>, Vec<u8>)>)
     }
     output.extend_from_slice(&xml[copied..]);
     output
+}
+
+/// The XML that a reader without any extension sees: each `mc:AlternateContent` gives way to what
+/// is in its `Fallback`, or to nothing.
+pub(crate) fn with_fallback_content(xml: &[u8]) -> OmResult<Cow<'_, [u8]>> {
+    const NAME: &[u8] = b"AlternateContent";
+    let mut xml = Cow::Borrowed(xml);
+    // Content that was in a fallback can hold alternatives of its own.
+    while xml.windows(NAME.len()).any(|name| name == NAME) {
+        let Some(root) = parse_root(&xml, |_| true)? else {
+            break;
+        };
+        let mut edits = Vec::new();
+        collect_fallbacks(&xml, &root, &mut edits);
+        if edits.is_empty() {
+            break;
+        }
+        xml = Cow::Owned(replace_spans(&xml, edits));
+    }
+    Ok(xml)
+}
+
+fn collect_fallbacks(xml: &[u8], element: &Element, edits: &mut Vec<(Range<usize>, Vec<u8>)>) {
+    for child in &element.children {
+        if child.local_name != b"AlternateContent" {
+            collect_fallbacks(xml, child, edits);
+            continue;
+        }
+        let content = child
+            .child(b"Fallback")
+            .and_then(|fallback| {
+                Some(fallback.children.first()?.span.start..fallback.children.last()?.span.end)
+            })
+            .map_or(Vec::new(), |content| xml[content].to_vec());
+        edits.push((child.span.clone(), content));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn alternatives_give_way_to_their_fallback() {
+        let read = |xml: &str| {
+            String::from_utf8(with_fallback_content(xml.as_bytes()).unwrap().into_owned()).unwrap()
+        };
+        assert_eq!(
+            read(
+                r#"<fonts><font/><mc:AlternateContent><mc:Choice Requires="hs"><font hs:x="1"/></mc:Choice><mc:Fallback><font><b/></font></mc:Fallback></mc:AlternateContent><mc:AlternateContent><mc:Choice Requires="x"><font/></mc:Choice></mc:AlternateContent></fonts>"#
+            ),
+            "<fonts><font/><font><b/></font></fonts>"
+        );
+        assert_eq!(read("<fonts><font/></fonts>"), "<fonts><font/></fonts>");
+    }
 }

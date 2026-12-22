@@ -84,6 +84,8 @@ fn counting_passes_over_errors() {
         ),
         ("=SUBTOTAL(2,A1:A6)", number(2.0)),
         ("=SUBTOTAL(3,A1:A6)", number(5.0)),
+        ("=SUBTOTAL(2,#REF!)", error(CellError::Ref)),
+        ("=SUBTOTAL(103,#REF!)", error(CellError::Ref)),
         ("=RANK(B1,(B1:B2,B4),1)", number(2.0)),
         ("=VLOOKUP(9,B1:B4,0,FALSE)", error(CellError::NA)),
         ("=VLOOKUP(1,B1:B4,0,FALSE)", error(CellError::Value)),

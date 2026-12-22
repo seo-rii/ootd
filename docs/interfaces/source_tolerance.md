@@ -64,6 +64,11 @@ do not match their type are still refused.
   in the part, counts for `localSheetId`, and has no worksheet in the model.
 - An international macro sheet (`xlIntlMacrosheet`) loads as a macro sheet.
 - An empty `tableParts` element declares no table.
+- A cell style may go without a `name`, which the schema leaves optional. Hancom Office writes its
+  normal style so.
+- `mc:AlternateContent` in the stylesheet stands for what is in its `Fallback`, because OOTD knows
+  none of the extensions a `Choice` requires. Hancom Office wraps fonts and cell formats this way.
+  The part itself keeps both.
 - A Strict workbook may use the Transitional VML relationship type, because VML has no Strict form.
 - A Strict drawing graph is kept without being decoded, and the worksheet is marked with
   `undecoded_drawings`. Row and column edits on it are `Unsupported`, because they would have to

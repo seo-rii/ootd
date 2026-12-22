@@ -7410,6 +7410,7 @@ fn ensure_support_parts_present_with_options(
 
 
 fn parse_stylesheet_summary(styles_xml: &[u8]) -> OmResult<StylesheetSummary> {
+    let styles_xml = &xml_tree::with_fallback_content(styles_xml)?[..];
     let main_prefix = root_element_prefix(styles_xml);
     let main_name = |name: &[u8]| -> Vec<u8> {
         name.strip_prefix(main_prefix.as_slice()).unwrap_or(name).to_vec()
@@ -7667,20 +7668,15 @@ fn parse_stylesheet_summary(styles_xml: &[u8]) -> OmResult<StylesheetSummary> {
                 _ => {}
             }
         }
-        let name = name.ok_or_else(|| {
-            OmError::new(
-                OmErrorCode::InvalidState,
-                "styles.xml <cellStyle> is missing required name",
-            )
-        })?;
-        if name.is_empty() {
+        // The schema lets a style go without a name, as Hancom Office writes its normal style.
+        if name.as_deref() == Some("") {
             return Err(OmError::new(
                 OmErrorCode::InvalidState,
                 "styles.xml <cellStyle> name must not be empty",
             ));
         }
         Ok(CellStyleSummary {
-            name,
+            name: name.unwrap_or_default(),
             xf_id: xf_id.ok_or_else(|| {
                 OmError::new(
                     OmErrorCode::InvalidState,
@@ -13915,7 +13911,7 @@ fn parse_stylesheet_summary(styles_xml: &[u8]) -> OmResult<StylesheetSummary> {
     let mut cell_style_names = BTreeSet::new();
     let mut cell_style_builtin_ids = BTreeSet::new();
     for (cell_style_index, cell_style) in cell_styles.iter().enumerate() {
-        if !cell_style_names.insert(cell_style.name.clone()) {
+        if !cell_style.name.is_empty() && !cell_style_names.insert(cell_style.name.clone()) {
             inconsistencies.push(format!(
                     "styles.xml must not contain duplicate cellStyle name {:?}",
                     cell_style.name

@@ -515,3 +515,49 @@ two</v></c></row></sheetData></worksheet>"#
     expected.extend([("A1", lines.clone()), ("B1", lines)]);
     assert_values(&mut reopened, sheet, &expected);
 }
+
+#[test]
+fn a_hancom_office_stylesheet_is_read_through_its_fallbacks() {
+    let main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    // Hancom Office writes what its own extension changes twice, and its normal style has no name.
+    let twice = |own: &str, plain: &str| {
+        format!(
+            r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:hs="http://schemas.haansoft.com/office/spreadsheet/8.0" Requires="hs">{own}</mc:Choice><mc:Fallback>{plain}</mc:Fallback></mc:AlternateContent>"#
+        )
+    };
+    let font = twice(
+        r#"<x:font hs:extension="1"><x:name val="Batang"/><x:sz val="9"/><hs:ratio val="100"/></x:font>"#,
+        r#"<x:font><x:name val="Batang"/><x:sz val="9"/></x:font>"#,
+    );
+    let format = r#"<x:xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/>"#;
+    let styles = format!(
+        r#"<x:styleSheet xmlns:x="{main}"><x:fonts count="2"><x:font><x:name val="Gulim"/><x:sz val="11"/></x:font>{font}</x:fonts><x:fills count="1"><x:fill><x:patternFill patternType="none"/></x:fill></x:fills><x:borders count="1"><x:border/></x:borders><x:cellStyleXfs count="1"><x:xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></x:cellStyleXfs><x:cellXfs count="2"><x:xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>{}</x:cellXfs><x:cellStyles count="1"><x:cellStyle xfId="0" builtinId="0"/></x:cellStyles></x:styleSheet>"#,
+        twice(format, format),
+    );
+    let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
+    add(
+        &mut package,
+        "xl/styles.xml",
+        Some("application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"),
+        &styles,
+    );
+    edit(&mut package, "xl/_rels/workbook.xml.rels", |rels| {
+        rels.replace(
+            "</Relationships>",
+            &format!(
+                r#"<Relationship Id="rIdStyles" Type="{OFFICE}/styles" Target="styles.xml"/></Relationships>"#
+            ),
+        )
+    });
+    edit(&mut package, "xl/worksheets/sheet1.xml", |_| {
+        format!(
+            r#"<x:worksheet xmlns:x="{main}"><x:sheetData><x:row r="1"><x:c r="A1" s="1"><x:v>5</x:v></x:c></x:row></x:sheetData></x:worksheet>"#
+        )
+    });
+    let (mut runtime, workbook, sheet) = open(package.to_bytes().expect("bytes"));
+    insert_row(&mut runtime, sheet, 1.0).expect("insert row");
+    assert_values(&mut runtime, sheet, &[("A2", OmValue::Number(5.0))]);
+    let saved = save(&runtime, workbook);
+    assert_eq!(text(&saved, "xl/styles.xml"), styles);
+    assert!(text(&saved, "xl/worksheets/sheet1.xml").contains(r#"<x:c r="A2" s="1">"#));
+}

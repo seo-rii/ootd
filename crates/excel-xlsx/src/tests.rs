@@ -26900,7 +26900,7 @@
     }
 
     #[test]
-    fn load_rejects_cell_style_without_name() {
+    fn load_accepts_cell_style_without_name() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26920,18 +26920,15 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when cellStyle name is missing");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(
-            error
-                .message
-                .contains("styles.xml <cellStyle> is missing required name")
-        );
+            .expect("the schema leaves the name optional");
+        codec
+            .save(&loaded, office_common::SaveOptions::default())
+            .expect("save keeps the unnamed style");
     }
 
     #[test]
@@ -108820,7 +108817,7 @@
     }
 
     #[test]
-    fn save_rejects_cell_style_without_name() {
+    fn save_rejects_a_cell_style_that_lost_its_name() {
         let codec = XlsxCodec;
         let input = workbook_with_styles_and_theme_bytes();
         let mut loaded = codec
@@ -108846,10 +108843,8 @@
 
         let error = codec
             .save(&loaded, office_common::SaveOptions::default())
-            .expect_err("save should fail when cellStyle name is missing");
+            .expect_err("save should fail when the source had a name");
         assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("cellStyle"));
-        assert!(error.message.contains("missing required name"));
     }
 
     #[test]

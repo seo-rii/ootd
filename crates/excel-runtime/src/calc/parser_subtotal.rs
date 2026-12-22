@@ -255,6 +255,10 @@ impl FormulaParser<'_, '_, '_> {
                     }
                 }
                 ArgumentValues::One(FormulaValueProbe::Error(_)) if ignore_errors => {}
+                // A reference that a deletion took away is not a value to count around.
+                ArgumentValues::One(FormulaValueProbe::Error(FormulaEvalError::Ref)) => {
+                    return Err(FormulaEvalError::Ref);
+                }
                 ArgumentValues::One(value) => {
                     filled += 1;
                     match self.typed_number(value) {
