@@ -2,6 +2,8 @@
 //! formula results.
 
 use super::*;
+use excel_model::WorksheetData;
+use std::collections::HashSet;
 
 /// The 1900-system serial of the system clock in UTC, used by tests that bracket `NOW()` under the
 /// default environment.
@@ -24,12 +26,43 @@ pub(crate) struct CalcContext {
     locale: RuntimeLocale,
     tables: std::cell::OnceCell<TableIndex>,
     ranges: std::cell::RefCell<range_values::RangeCache>,
+    formula_cells: std::cell::RefCell<HashMap<SheetId, Rc<FormulaCellIndex>>>,
+    /// Areas whose formula cells all have results.
+    settled_areas: std::cell::RefCell<HashSet<(SheetId, Rect)>>,
     layouts: std::cell::RefCell<HashMap<SheetId, Rc<excel_xlsx::WorksheetLayout>>>,
     workbook_path: Option<std::path::PathBuf>,
 }
 
-pub(super) type CalcCellResults = std::collections::BTreeMap<(SheetId, u32, u32), CalcCellResult>;
+pub(super) type CalcCellResults = HashMap<(SheetId, u32, u32), CalcCellResult>;
 pub(super) type CalcCellResult = Result<CellValue, FormulaEvalError>;
+
+/// The formula cells of a worksheet by column, with ascending rows.
+#[derive(Default)]
+pub(super) struct FormulaCellIndex(std::collections::BTreeMap<u32, Vec<u32>>);
+
+impl FormulaCellIndex {
+    fn new(worksheet: &WorksheetData) -> Self {
+        let mut columns = std::collections::BTreeMap::<u32, Vec<u32>>::new();
+        for (&(row, column), cell) in &worksheet.cells {
+            if cell.formula.is_some() {
+                columns.entry(column).or_default().push(row);
+            }
+        }
+        Self(columns)
+    }
+
+    /// The formula cells of a rectangle, row by row.
+    pub(super) fn cells_in(&self, rect: Rect) -> Vec<(u32, u32)> {
+        let mut cells = Vec::new();
+        for (&column, rows) in self.0.range(rect.col_first..=rect.col_last) {
+            let first = rows.partition_point(|&row| row < rect.row_first);
+            let last = rows.partition_point(|&row| row <= rect.row_last);
+            cells.extend(rows[first..last].iter().map(|&row| (row, column)));
+        }
+        cells.sort_unstable();
+        cells
+    }
+}
 
 impl CalcContext {
     pub(crate) fn new(environment: &RuntimeEnvironment, date1904: bool, random_state: u64) -> Self {
@@ -49,6 +82,8 @@ impl CalcContext {
             locale: environment.locale,
             tables: std::cell::OnceCell::new(),
             ranges: Default::default(),
+            formula_cells: Default::default(),
+            settled_areas: Default::default(),
             layouts: Default::default(),
             workbook_path: None,
         }
@@ -99,6 +134,42 @@ impl CalcContext {
     pub(crate) fn forget_cell_results(&self) {
         self.cell_results.borrow_mut().clear();
         self.ranges.borrow_mut().clear();
+        self.formula_cells.borrow_mut().clear();
+        self.settled_areas.borrow_mut().clear();
+    }
+
+    /// The formula cells of an area that have no result yet, row by row.
+    pub(super) fn unsettled_formula_cells(
+        &self,
+        state: &WorkbookState,
+        sheet_id: SheetId,
+        rect: Rect,
+    ) -> Vec<(u32, u32)> {
+        if self.settled_areas.borrow().contains(&(sheet_id, rect)) {
+            return Vec::new();
+        }
+        let index = {
+            let mut indexes = self.formula_cells.borrow_mut();
+            Rc::clone(indexes.entry(sheet_id).or_insert_with(|| {
+                Rc::new(
+                    state
+                        .formula_sheet_data(sheet_id)
+                        .map(FormulaCellIndex::new)
+                        .unwrap_or_default(),
+                )
+            }))
+        };
+        let results = self.cell_results.borrow();
+        let mut cells = index.cells_in(rect);
+        cells.retain(|&(row, column)| !results.contains_key(&(sheet_id, row, column)));
+        if cells.is_empty() {
+            self.settled_areas.borrow_mut().insert((sheet_id, rect));
+        }
+        cells
+    }
+
+    pub(super) fn has_cell_result(&self, key: (SheetId, u32, u32)) -> bool {
+        self.cell_results.borrow().contains_key(&key)
     }
 
     /// The range contents this cycle has read.
@@ -117,6 +188,7 @@ impl CalcContext {
     pub(super) fn forget_cell_result(&self, key: (SheetId, u32, u32)) {
         self.cell_results.borrow_mut().remove(&key);
         self.ranges.borrow_mut().clear();
+        self.settled_areas.borrow_mut().clear();
     }
 
     /// The workbook's tables, which one calculation cycle does not change.

@@ -151,10 +151,11 @@ impl<'a> FormulaEvaluator<'a> {
         resolve_structured_references(text, self.context.tables(self.state), sheet_id, position)
     }
 
-    /// Formula cells a formula references lexically, through A1, 3D, and defined-name references.
+    /// Formula cells without a result that a formula references lexically, through A1, 3D, and
+    /// defined-name references.
     /// Function-call names and string literals are skipped; references computed at run time
     /// (`INDIRECT`, `OFFSET`) are resolved by ordinary evaluation instead.
-    pub(super) fn lexical_formula_precedents(
+    fn unsettled_formula_precedents(
         &mut self,
         key: (SheetId, u32, u32),
     ) -> Vec<(SheetId, u32, u32)> {
@@ -201,17 +202,12 @@ impl<'a> FormulaEvaluator<'a> {
         }
         let mut precedents = Vec::new();
         for (area_sheet_id, rect) in areas {
-            let Some(worksheet) = self.state.formula_sheet_data(area_sheet_id) else {
-                continue;
-            };
-            for ((cell_row, cell_col), cell) in worksheet
-                .cells
-                .range((rect.row_first, rect.col_first)..=(rect.row_last, rect.col_last))
-            {
-                if (rect.col_first..=rect.col_last).contains(cell_col) && cell.formula.is_some() {
-                    precedents.push((area_sheet_id, *cell_row, *cell_col));
-                }
-            }
+            precedents.extend(
+                self.context
+                    .unsettled_formula_cells(self.state, area_sheet_id, rect)
+                    .into_iter()
+                    .map(|(cell_row, cell_col)| (area_sheet_id, cell_row, cell_col)),
+            );
         }
         precedents
     }
@@ -244,12 +240,12 @@ impl<'a> FormulaEvaluator<'a> {
                 if provisional.remove(&key) {
                     self.context.forget_cell_result(key);
                 }
-                if key != root && self.context.cell_result(key).is_none() {
+                if key != root && !self.context.has_cell_result(key) {
                     let _ = self.evaluate_cell(key.0, key.1, key.2);
                 }
                 continue;
             }
-            if finished.contains(&key) || self.context.cell_result(key).is_some() {
+            if finished.contains(&key) || self.context.has_cell_result(key) {
                 continue;
             }
             if path_members.contains(&key) {
@@ -265,8 +261,8 @@ impl<'a> FormulaEvaluator<'a> {
             }
             path_members.insert(key);
             stack.push((key, true));
-            for precedent in self.lexical_formula_precedents(key).into_iter().rev() {
-                if !finished.contains(&precedent) && self.context.cell_result(precedent).is_none() {
+            for precedent in self.unsettled_formula_precedents(key).into_iter().rev() {
+                if !finished.contains(&precedent) {
                     stack.push((precedent, false));
                 }
             }

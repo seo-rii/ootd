@@ -375,8 +375,8 @@ impl ExcelRuntime {
         scope: Option<Rect>,
         context: &CalcContext,
     ) -> OmResult<CalculationReport> {
-        let snapshot = self.runtime_workbook(workbook)?.loaded.state.clone();
-        let worksheet = snapshot.worksheet_data_for_sheet(sheet_id)?;
+        let state = &self.runtime_workbook(workbook)?.loaded.state;
+        let worksheet = state.worksheet_data_for_sheet(sheet_id)?;
         let formula_cells = worksheet
             .cells
             .iter()
@@ -469,7 +469,7 @@ impl ExcelRuntime {
                 external_cells.insert((row, col));
             }
             if let Some(range) = legacy_array_range {
-                let mut evaluator = FormulaEvaluator::new(&snapshot, context);
+                let mut evaluator = FormulaEvaluator::new(state, context);
                 let result = match evaluator
                     .evaluate_dynamic_array_formula_cell_result(sheet_id, row, col)
                 {
@@ -509,7 +509,7 @@ impl ExcelRuntime {
                 };
                 legacy_array_updates.push((range, result));
             } else if is_dynamic {
-                let mut evaluator = FormulaEvaluator::new(&snapshot, context);
+                let mut evaluator = FormulaEvaluator::new(state, context);
                 match evaluator.evaluate_dynamic_array_formula_cell_result(sheet_id, row, col) {
                     Ok(result) => {
                         if let Some(CellValue::Error(error)) = result.values.first() {
@@ -685,7 +685,7 @@ impl ExcelRuntime {
         }
 
         if !scalar_formula_cells.is_empty() {
-            let scalar_snapshot = self.runtime_workbook(workbook)?.loaded.state.clone();
+            let state = &self.runtime_workbook(workbook)?.loaded.state;
             let mut scalar_updates = Vec::with_capacity(scalar_formula_cells.len());
             for (row, col) in scalar_formula_cells {
                 let calculation_cell = CalculationCell {
@@ -693,7 +693,7 @@ impl ExcelRuntime {
                     row,
                     column: col,
                 };
-                let mut evaluator = FormulaEvaluator::new(&scalar_snapshot, context);
+                let mut evaluator = FormulaEvaluator::new(state, context);
                 match evaluator.evaluate_formula_cell_result(sheet_id, row, col) {
                     Ok(CellValue::Error(error)) => {
                         report.errors.push(CalculationCellError {
