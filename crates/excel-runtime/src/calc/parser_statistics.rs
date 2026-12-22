@@ -905,6 +905,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     }
 
     pub(super) fn parse_t_test_function(&mut self) -> Result<f64, FormulaEvalError> {
+        let start = self.index;
         let first_values = self.parse_aggregate_argument()?;
         self.skip_whitespace();
         if !self.consume_char(',') {
@@ -931,9 +932,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
 
         let (t_statistic, degrees) = match test_type {
             1 => {
-                if first_values.len() != second_values.len() {
-                    return Err(FormulaEvalError::NA);
-                }
+                let end = std::mem::replace(&mut self.index, start);
+                let (first_values, second_values) = self.parse_paired_arguments()?;
+                self.index = end;
                 let differences = first_values
                     .iter()
                     .zip(second_values.iter())
@@ -1583,6 +1584,66 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             return Ok(deviation_sum / (values.len() - 1) as f64);
         }
         Ok((deviation_sum / (values.len() - 1) as f64).sqrt())
+    }
+
+    /// Two arguments whose values belong together by position, such as the known values of
+    /// `SLOPE`. A position without a number on either side is left out on both.
+    pub(super) fn parse_paired_arguments(
+        &mut self,
+    ) -> Result<(Vec<f64>, Vec<f64>), FormulaEvalError> {
+        self.skip_whitespace();
+        let (first_count, first) = self.parse_positioned_numbers()?;
+        self.skip_whitespace();
+        if !self.consume_char(',') {
+            return Err(FormulaEvalError::Unsupported);
+        }
+        self.skip_whitespace();
+        let (second_count, second) = self.parse_positioned_numbers()?;
+        if first_count != second_count {
+            return Err(FormulaEvalError::NA);
+        }
+        let mut second = second.into_iter().peekable();
+        Ok(first
+            .into_iter()
+            .filter_map(|(position, first)| {
+                while second.next_if(|(other, _)| *other < position).is_some() {}
+                let (_, second) = second.next_if(|(other, _)| *other == position)?;
+                Some((first, second))
+            })
+            .unzip())
+    }
+
+    /// The number of values in an argument, and the numbers among them with their positions.
+    fn parse_positioned_numbers(&mut self) -> Result<(u64, Vec<(u64, f64)>), FormulaEvalError> {
+        let mut count = 0;
+        let mut numbers = Vec::new();
+        let mut read = |position: u64, value: &CellValue| match value {
+            CellValue::Number(number) => {
+                numbers.push((position, *number));
+                Ok(())
+            }
+            CellValue::Error(error) => Err(formula_eval_error_from_cell_error(error.clone())),
+            _ => Ok(()),
+        };
+        if let Some(reference) = self.parse_reference_set_before_boundary(&[',', ')'])? {
+            for (sheet_id, rect) in reference.areas() {
+                for (offset, value) in self.evaluator.range_values(*sheet_id, *rect)?.iter() {
+                    read(count + offset, value)?;
+                }
+                count += u64::from(rect.width()) * u64::from(rect.height());
+            }
+            return Ok((count, numbers));
+        }
+        match self.parse_typed_comparison()? {
+            FormulaValueProbe::Array(array) => {
+                for value in &array.values {
+                    read(count, value)?;
+                    count += 1;
+                }
+                Ok((count, numbers))
+            }
+            value => Ok((1, vec![(0, self.typed_number(value)?)])),
+        }
     }
 
     pub(super) fn parse_aggregate_argument(&mut self) -> Result<Vec<f64>, FormulaEvalError> {

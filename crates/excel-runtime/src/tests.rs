@@ -7570,7 +7570,7 @@
                 OmValue::Number(2.0),
                 OmValue::Number(1.5),
                 OmValue::Number(0.0),
-                OmValue::Error(CellError::Div0),
+                OmValue::Error(CellError::Num),
                 OmValue::Error(CellError::Div0),
                 OmValue::Error(CellError::Div0),
                 OmValue::Error(CellError::Div0),
@@ -7996,8 +7996,8 @@
                             OmValue::Text("=INTERCEPT(B1:B6, A1:A6)".to_string()),
                             OmValue::Text("=RSQ(B1:B6, A1:A6)".to_string()),
                             OmValue::Text("=CORREL(A1:A5, A1:A5)".to_string()),
-                            OmValue::Text("=CORREL(A1:A6, D1:D5)".to_string()),
-                            OmValue::Text("=SLOPE(B1:B6, D1:D5)".to_string()),
+                            OmValue::Text("=CORREL(A1:A5, D1:D5)".to_string()),
+                            OmValue::Text("=SLOPE(B1:B5, D1:D5)".to_string()),
                             OmValue::Text("=COVARIANCE.P(A6, B6)".to_string()),
                             OmValue::Text("=COVARIANCE.S(A1, B1)".to_string()),
                             OmValue::Text("=CORREL(A1:A5, B1:B4)".to_string()),
@@ -15325,7 +15325,7 @@
                 OmValue::Bool(false),
                 OmValue::Bool(true),
                 OmValue::Error(CellError::Value),
-                OmValue::Error(CellError::Value),
+                OmValue::Bool(true),
             ]
         );
     }

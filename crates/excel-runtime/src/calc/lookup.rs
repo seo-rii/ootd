@@ -178,11 +178,13 @@ impl LookupVector {
     }
 
     /// The last value not above the lookup value by the binary search Excel makes, which reads
-    /// past blanks, errors, and values of other types.
+    /// past blanks, errors, and values of other types. Once it has met an equal value, only
+    /// others beside it can take its place.
     fn last_not_above(&self, lookup_value: &FormulaValueProbe) -> Option<usize> {
         let mut low = 0;
         let mut high = self.len;
         let mut best = None;
+        let mut equal = false;
         while low < high {
             let middle = low + (high - 1 - low) / 2;
             let found = self
@@ -195,7 +197,8 @@ impl LookupVector {
                         .map(|ordering| (offset as usize, ordering))
                 });
             match found {
-                Some((position, ordering)) if ordering.is_le() => {
+                Some((position, ordering)) if ordering.is_eq() || (ordering.is_lt() && !equal) => {
+                    equal |= ordering.is_eq();
                     best = Some(position);
                     low = position + 1;
                 }

@@ -321,7 +321,7 @@ impl FormulaGroupByAggregation {
             Self::Min => Ok(FormulaValueProbe::Number(
                 numbers.iter().copied().reduce(f64::min).unwrap_or(0.0),
             )),
-            Self::Product => Ok(FormulaValueProbe::Number(numbers.iter().product())),
+            Self::Product => Ok(FormulaValueProbe::Number(formula_product(&numbers))),
         }
     }
 }
@@ -386,6 +386,24 @@ fn formula_cell_value_from_probe(value: FormulaValueProbe) -> Option<CellValue> 
         FormulaValueProbe::Omitted
         | FormulaValueProbe::Lambda { .. }
         | FormulaValueProbe::Array(_) => None,
+    }
+}
+
+/// The logical that a condition reads from text, which other operators do not convert.
+fn formula_logical_text(text: &str) -> Option<bool> {
+    if text.eq_ignore_ascii_case("TRUE") {
+        Some(true)
+    } else {
+        text.eq_ignore_ascii_case("FALSE").then_some(false)
+    }
+}
+
+/// The product of the numbers, which is 0 when there is none.
+fn formula_product(numbers: &[f64]) -> f64 {
+    if numbers.is_empty() {
+        0.0
+    } else {
+        numbers.iter().product()
     }
 }
 
@@ -965,7 +983,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             return self.parse_error_type_function();
         }
         if name.eq_ignore_ascii_case("N") {
-            let value = self.parse_value_probe_argument()?;
+            let value = self.parse_first_value_argument()?;
             self.skip_whitespace();
             if !self.consume_char(')') {
                 return Err(FormulaEvalError::Unsupported);
@@ -2038,19 +2056,13 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             if self.consume_char(')') {
                 return Err(FormulaEvalError::Value);
             }
-            let first_values = self.parse_aggregate_argument()?;
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            self.skip_whitespace();
-            let second_values = self.parse_aggregate_argument()?;
+            let (first_values, second_values) = self.parse_paired_arguments()?;
             self.skip_whitespace();
             if !self.consume_char(')') {
                 return Err(FormulaEvalError::Unsupported);
             }
-            if first_values.len() != second_values.len() {
-                return Err(FormulaEvalError::NA);
+            if first_values.is_empty() {
+                return Err(FormulaEvalError::Div0);
             }
             let mut total = 0.0_f64;
             for (first_value, second_value) in first_values.iter().zip(second_values.iter()) {
@@ -2075,18 +2087,12 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 return Err(FormulaEvalError::Unsupported);
             }
             self.skip_whitespace();
-            let known_y = self.parse_aggregate_argument()?;
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            self.skip_whitespace();
-            let known_x = self.parse_aggregate_argument()?;
+            let (known_y, known_x) = self.parse_paired_arguments()?;
             self.skip_whitespace();
             if !self.consume_char(')') {
                 return Err(FormulaEvalError::Unsupported);
             }
-            if known_y.len() != known_x.len() || known_y.is_empty() {
+            if known_y.is_empty() {
                 return Err(FormulaEvalError::NA);
             }
             let count = known_y.len() as f64;
@@ -2128,20 +2134,10 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             || name.eq_ignore_ascii_case("RSQ")
             || name.eq_ignore_ascii_case("STEYX")
         {
-            self.skip_whitespace();
-            let first_values = self.parse_aggregate_argument()?;
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            self.skip_whitespace();
-            let second_values = self.parse_aggregate_argument()?;
+            let (first_values, second_values) = self.parse_paired_arguments()?;
             self.skip_whitespace();
             if !self.consume_char(')') {
                 return Err(FormulaEvalError::Unsupported);
-            }
-            if first_values.len() != second_values.len() {
-                return Err(FormulaEvalError::NA);
             }
             let count = first_values.len();
             if count == 0 {
@@ -2209,15 +2205,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             return Ok(correlation);
         }
         if name.eq_ignore_ascii_case("PROB") {
-            let x_values = self.parse_aggregate_argument()?;
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let probabilities = self.parse_aggregate_argument()?;
-            if x_values.len() != probabilities.len() {
-                return Err(FormulaEvalError::NA);
-            }
+            let (x_values, probabilities) = self.parse_paired_arguments()?;
             let mut probability_sum = 0.0_f64;
             for probability in &probabilities {
                 if !probability.is_finite() {
@@ -2597,7 +2585,13 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                         saw_value = true;
                         false_count += 1;
                     }
-                    FormulaValueProbe::Text(_) => return Err(FormulaEvalError::Value),
+                    FormulaValueProbe::Text(text) => {
+                        saw_value = true;
+                        match formula_logical_text(&text).ok_or(FormulaEvalError::Value)? {
+                            true => true_count += 1,
+                            false => false_count += 1,
+                        }
+                    }
                     FormulaValueProbe::Error(error) => return Err(error),
                     FormulaValueProbe::Omitted
                     | FormulaValueProbe::Lambda { .. }

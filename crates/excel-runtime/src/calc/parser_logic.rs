@@ -171,8 +171,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             return Ok(formula_select(condition, when_true, when_false));
         }
         let selected = self
-            .typed_number(condition)
-            .map(|condition| usize::from(condition == 0.0));
+            .typed_condition(condition)
+            .map(|holds| usize::from(!holds));
         let arguments = self.parse_selected_branch(selected.unwrap_or(usize::MAX))?;
         selected?;
         Ok(arguments.unwrap_or(FormulaValueProbe::Bool(false)))
@@ -239,7 +239,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         let end = self.call_end(self.index)?;
         loop {
             let condition = self.parse_value_probe_argument()?;
-            let holds = self.typed_number(condition)? != 0.0;
+            let holds = self.typed_condition(condition)?;
             self.skip_whitespace();
             if !self.consume_char(',') {
                 return Err(FormulaEvalError::Unsupported);

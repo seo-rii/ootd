@@ -192,13 +192,14 @@ pub(crate) fn formula_date_serial_from_args(
         .ok_or(FormulaEvalError::Num)?;
     let normalized_year = div_floor(total_months, 12);
     let normalized_month = total_months - normalized_year * 12 + 1;
-    if normalized_year == 1900 && normalized_month == 2 && day == 29 {
-        return Ok(60.0);
-    }
-    let days = days_from_civil(normalized_year, normalized_month as u32, 1)
-        .checked_add(day - 1)
+    // The days count on in serial numbers, which hold a 29 February 1900.
+    let first = days_from_civil(normalized_year, normalized_month as u32, 1);
+    let serial = (first - days_from_civil(1899, 12, 31))
+        .checked_add(i64::from(first >= days_from_civil(1900, 3, 1)))
+        .and_then(|serial| serial.checked_add(day - 1))
+        .filter(|serial| (0..=2_958_465).contains(serial))
         .ok_or(FormulaEvalError::Num)?;
-    formula_serial_from_civil_days(days).map(|serial| serial as f64)
+    Ok(serial as f64)
 }
 
 pub(super) fn formula_ymd_from_serial(serial: f64) -> Result<(i64, u32, u32), FormulaEvalError> {
@@ -496,20 +497,6 @@ pub(super) fn normalize_year_month(year: i64, month: i64) -> Result<(i64, u32), 
         return Err(FormulaEvalError::Num);
     }
     Ok((normalized_year, normalized_month))
-}
-
-pub(super) fn formula_serial_from_civil_days(days: i64) -> Result<i64, FormulaEvalError> {
-    let min_days = days_from_civil(1899, 12, 31);
-    let max_days = days_from_civil(9999, 12, 31);
-    if days < min_days || days > max_days {
-        return Err(FormulaEvalError::Num);
-    }
-    let base_days = days_from_civil(1899, 12, 31);
-    let mut serial = days - base_days;
-    if days >= days_from_civil(1900, 3, 1) {
-        serial += 1;
-    }
-    Ok(serial)
 }
 
 pub(super) fn days_in_excel_month(year: i64, month: u32) -> u32 {

@@ -386,7 +386,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             });
         }
         if name.eq_ignore_ascii_case("T") {
-            let value = self.parse_value_probe_argument()?;
+            let value = self.parse_first_value_argument()?;
             self.skip_whitespace();
             if !self.consume_char(')') {
                 return Err(FormulaEvalError::Unsupported);
@@ -1551,9 +1551,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             return Err(FormulaEvalError::Unsupported);
         }
         let old_text = self.parse_text_value_argument()?;
-        if old_text.is_empty() {
-            return Err(FormulaEvalError::Value);
-        }
         self.skip_whitespace();
         if !self.consume_char(',') {
             return Err(FormulaEvalError::Unsupported);
@@ -1561,6 +1558,10 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         let new_text = self.parse_text_value_argument()?;
         self.skip_whitespace();
         if self.consume_char(')') {
+            // Nothing is found where there is nothing to look for.
+            if old_text.is_empty() {
+                return Ok(text);
+            }
             return Ok(text.replace(old_text.as_str(), new_text.as_str()));
         }
         if !self.consume_char(',') {
@@ -1570,6 +1571,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         self.skip_whitespace();
         if !self.consume_char(')') {
             return Err(FormulaEvalError::Unsupported);
+        }
+        if old_text.is_empty() {
+            return Ok(text);
         }
         let mut match_count = 0_usize;
         for (byte_index, _) in text.match_indices(old_text.as_str()) {

@@ -326,13 +326,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 continue;
             }
             self.index = span.start;
-            let value = if matches!(name, "N" | "T")
-                && let Some(reference) = self.parse_reference_set_before_boundary(&[')'])?
-            {
-                // `N` and `T` read the first cell of a range.
-                let (sheet_id, rect) = reference.single_area()?;
-                self.evaluator
-                    .lookup_result_at(sheet_id, rect.row_first, rect.col_first)?
+            let value = if matches!(name, "N" | "T") {
+                self.parse_first_value_argument()?
             } else {
                 self.evaluator.range_operands_are_arrays |=
                     !takes_element && takes_array_arguments(name);

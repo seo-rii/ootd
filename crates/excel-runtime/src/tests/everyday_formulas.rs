@@ -25,6 +25,9 @@ fn rounding_uses_the_decimal_digits_a_cell_shows() {
         ("=NORM.S.INV(0.975)", number(1.959_963_984_540_054)),
         ("=ERFC(2.5)", number(4.069_520_174_449_588_6e-4)),
         ("=AVEDEV(Y1:Y2)", error(CellError::Num)),
+        ("=DEVSQ(Y1:Y2)", error(CellError::Num)),
+        ("=PRODUCT(Y1:Y2)", number(0.0)),
+        ("=PRODUCT(Y1:Y2,3)", number(3.0)),
     ];
     check_formulas(&[], &cases);
 }
@@ -36,6 +39,11 @@ fn dates_start_at_day_zero() {
         ("=MONTH(Y1)", number(1.0)),
         ("=DAY(0)", number(0.0)),
         ("=DATE(1900,1,0)", number(0.0)),
+        ("=DATE(1900,2,29)", number(60.0)),
+        ("=DATE(1900,3,0)", number(60.0)),
+        ("=DATE(1900,1,61)", number(61.0)),
+        ("=DATE(1900,1,-1)", error(CellError::Num)),
+        ("=DATE(9999,12,32)", error(CellError::Num)),
         ("=EDATE(0,1)", number(31.0)),
         ("=EOMONTH(0,0)", number(31.0)),
         ("=WEEKDAY(1)", number(1.0)),
@@ -140,6 +148,95 @@ fn references_made_from_arrays_calculate_one_by_one() {
             "=SUMPRODUCT(COUNTIF(INDIRECT({\"A1:A2\",\"A3\"}),\">1\"))",
             number(2.0),
         ),
+    ];
+    check_formulas(&seeds, &cases);
+}
+
+#[test]
+fn paired_values_keep_their_rows_around_blank_cells() {
+    let seeds = [
+        ("A1", number(1.0)),
+        ("A3", number(3.0)),
+        ("A4", number(4.0)),
+        ("A5", number(5.0)),
+        ("B1", number(2.0)),
+        ("B2", number(4.0)),
+        ("B3", number(6.0)),
+        ("B4", text("n/a")),
+        ("B5", number(10.0)),
+        ("C1", number(0.25)),
+        ("C3", number(0.25)),
+        ("C5", number(0.5)),
+        ("D3", text("=NA()")),
+    ];
+    let cases = [
+        ("=SLOPE(B1:B5,A1:A5)", number(2.0)),
+        ("=INTERCEPT(B1:B5,A1:A5)", number(0.0)),
+        ("=CORREL(A1:A5,B1:B5)", number(1.0)),
+        ("=FORECAST(6,B1:B5,A1:A5)", number(12.0)),
+        ("=SUMXMY2(A1:A5,B1:B5)", number(35.0)),
+        ("=SUMX2PY2(A1:A2,B4:B5)", error(CellError::Div0)),
+        ("=SUMXMY2(A1:A5,{2,4,6,\"\",10})", number(35.0)),
+        ("=SUMXMY2(A1:A5,B1:B4)", error(CellError::NA)),
+        ("=CORREL(A1:A5,D1:D5)", error(CellError::NA)),
+        ("=PROB(A1:A5,C1:C5,3,5)", number(0.75)),
+        (
+            "=ROUND(T.TEST(A1:A5,B1:B5,2,1)-T.DIST.2T(3/SQRT(4/3),2),12)",
+            number(0.0),
+        ),
+    ];
+    check_formulas(&seeds, &cases);
+}
+
+#[test]
+fn text_reads_as_a_condition_and_as_a_first_value() {
+    let seeds = [
+        ("A1", text("=UPPER(\"true\")")),
+        ("B1", text("first")),
+        ("B2", text("second")),
+        ("C1", number(7.0)),
+        ("C2", number(8.0)),
+    ];
+    let cases = [
+        ("=IF(\"tRue\",\"A\",\"B\")", text("A")),
+        ("=IF(\"FALSE\",\"A\",\"B\")", text("B")),
+        ("=IF(\"yes\",\"A\",\"B\")", error(CellError::Value)),
+        ("=IF(A1,\"A\",\"B\")", text("A")),
+        ("=IF(\"1\",\"A\",\"B\")", error(CellError::Value)),
+        ("=AND(\"1\",1)", error(CellError::Value)),
+        ("=SUM(Y1:Y2)&\"\"", text("0")),
+        ("=TEXT(SUMSQ(Y1:Y2),\"0.0\")", text("0.0")),
+        ("=AND(\"TRUE\",1)", OmValue::Bool(true)),
+        ("=OR(\"false\",0)", OmValue::Bool(false)),
+        ("=AND(\"x\",1)", error(CellError::Value)),
+        ("=T(B1:B2)", text("first")),
+        ("=N(C1:C2)", number(7.0)),
+        ("=SUBSTITUTE(\"as is\",\"\",\"!\")", text("as is")),
+        ("=SUBSTITUTE(\"as is\",\"\",\"!\",1)", text("as is")),
+    ];
+    check_formulas(&seeds, &cases);
+}
+
+#[test]
+fn an_approximate_lookup_stays_with_an_equal_value() {
+    let seeds = [
+        ("A1", number(0.0)),
+        ("A2", number(1.0)),
+        ("A3", number(534.0)),
+        ("A4", number(-9.0)),
+        ("A5", number(-2.0)),
+        ("B1", number(1.0)),
+        ("B2", number(2.0)),
+        ("B3", number(2.0)),
+        ("B4", number(2.0)),
+        ("B5", number(3.0)),
+    ];
+    let cases = [
+        ("=MATCH(534,A1:A5)", number(3.0)),
+        ("=MATCH(2,B1:B5)", number(4.0)),
+        ("=MATCH(2.5,B1:B5)", number(4.0)),
+        ("=LOOKUP(2,1/(B1:B5=2),A1:A5)", number(-9.0)),
+        ("=LOOKUP(1,1/(B1:B5=2),A1:A5)", number(-9.0)),
     ];
     check_formulas(&seeds, &cases);
 }

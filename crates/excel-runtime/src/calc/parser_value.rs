@@ -696,6 +696,33 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
     }
 
+    /// A condition of `IF` or `IFS`: a logical, the name of one as text, or a number other
+    /// than 0. Text that reads as a number is no condition.
+    pub(super) fn typed_condition(
+        &self,
+        value: FormulaValueProbe,
+    ) -> Result<bool, FormulaEvalError> {
+        match value {
+            FormulaValueProbe::Text(text) => {
+                formula_logical_text(&text).ok_or(FormulaEvalError::Value)
+            }
+            value => Ok(self.typed_number(value)? != 0.0),
+        }
+    }
+
+    /// The argument of `N` or `T`, which read the first cell of a range.
+    pub(super) fn parse_first_value_argument(
+        &mut self,
+    ) -> Result<FormulaValueProbe, FormulaEvalError> {
+        if let Some(reference) = self.parse_reference_set_before_boundary(&[')'])? {
+            let (sheet_id, rect) = reference.single_area()?;
+            return self
+                .evaluator
+                .lookup_result_at(sheet_id, rect.row_first, rect.col_first);
+        }
+        self.parse_value_probe_argument()
+    }
+
     /// An operand of `&`: numbers in their general text form, logicals as TRUE or FALSE.
     pub(super) fn typed_text(&self, value: FormulaValueProbe) -> Result<String, FormulaEvalError> {
         match value {

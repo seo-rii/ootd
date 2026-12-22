@@ -129,7 +129,7 @@ impl FormulaAggregateFunction {
 
         match self {
             FormulaAggregateFunction::Sum => Ok(values.iter().sum()),
-            FormulaAggregateFunction::Product => Ok(values.iter().product()),
+            FormulaAggregateFunction::Product => Ok(formula_product(values)),
             FormulaAggregateFunction::SumSq => Ok(values.iter().map(|value| value * value).sum()),
             FormulaAggregateFunction::Min => {
                 Ok(values.iter().copied().reduce(f64::min).unwrap_or(0.0))
@@ -315,6 +315,7 @@ impl FormulaAggregateFunction {
                 Ok(values.iter().map(|value| (value - mean).abs()).sum::<f64>()
                     / values.len() as f64)
             }
+            FormulaAggregateFunction::DevSq if values.is_empty() => Err(FormulaEvalError::Num),
             FormulaAggregateFunction::DevSq => deviation_sum(values),
             FormulaAggregateFunction::VarP => Ok(deviation_sum(values)? / values.len() as f64),
             FormulaAggregateFunction::VarS => {
