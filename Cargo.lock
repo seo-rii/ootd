@@ -183,6 +183,7 @@ dependencies = [
  "excel-runtime",
  "office-codegen",
  "office-common",
+ "office-opc",
  "serde",
  "serde_json",
  "sha2",

@@ -3,8 +3,10 @@ use std::path::PathBuf;
 
 use excel_oracle::{ORACLE_SCHEMA_VERSION, PinnedSuiteArtifacts};
 
+mod sweep_command;
+
 const MAX_FRAGMENT_ROOTS: usize = 4_096;
-const HELP: &str = "Usage:\n  excel-oracle capture-plan --suite-root PATH\n  excel-oracle assemble-run --suite-root PATH --fragment-root PATH... --output-root PATH\n\nOptions:\n  --suite-root PATH     Root containing manifest/suite_manifest.json\n  --fragment-root PATH  Case-run fragment root; repeat for every fragment\n  --output-root PATH    Fresh destination for the complete run bundle\n  -h, --help            Show this help message";
+const HELP: &str = "Usage:\n  excel-oracle capture-plan --suite-root PATH\n  excel-oracle assemble-run --suite-root PATH --fragment-root PATH... --output-root PATH\n  excel-oracle corpus-sweep --root PATH... [--details PATH] [--output-dir PATH] [--jobs N] [--timeout-seconds N]\n\nOptions:\n  --suite-root PATH     Root containing manifest/suite_manifest.json\n  --fragment-root PATH  Case-run fragment root; repeat for every fragment\n  --output-root PATH    Fresh destination for the complete run bundle\n  --root PATH           Workbook file or directory to sweep; repeatable\n  --details PATH        Write one JSON record per workbook\n  --output-dir PATH     Keep every saved workbook for external verification\n  --jobs N              Probe processes to run at once\n  --timeout-seconds N   Time budget per workbook (default 60)\n  -h, --help            Show this help message";
 
 fn main() {
     let mut args = std::env::args_os().skip(1);
@@ -19,6 +21,8 @@ fn main() {
         }
         Some("capture-plan") => "capture-plan",
         Some("assemble-run") => "assemble-run",
+        Some("corpus-sweep") => return sweep_command::corpus_sweep(args),
+        Some("corpus-probe") => return sweep_command::corpus_probe(args),
         Some(value) => {
             eprintln!("excel-oracle: unknown command {value}\n\n{HELP}");
             std::process::exit(2);

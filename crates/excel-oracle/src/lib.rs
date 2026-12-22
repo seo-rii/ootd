@@ -8,6 +8,7 @@ use std::fmt::{Display, Formatter};
 mod corpus;
 mod report;
 mod runtime;
+mod sweep;
 
 pub use corpus::{
     PinnedSuiteArtifacts, RUN_MANIFEST_PATH, RepeatedExcelRunEvidence, SUITE_MANIFEST_PATH,
@@ -15,6 +16,10 @@ pub use corpus::{
 };
 pub use report::{RunBundle, build_behavioral_differential_report};
 pub use runtime::{RuntimeCaseOutput, run_runtime_case};
+pub use sweep::{
+    SWEEP_STAGES, SweepCalculation, SweepFile, SweepFormulaSample, SweepStage, SweepStageSummary,
+    SweepStatus, SweepSummary, discover_workbooks, probe_workbook, summarize_sweep,
+};
 
 pub const ORACLE_SCHEMA_VERSION: u32 = 1;
 
