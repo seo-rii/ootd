@@ -506,3 +506,33 @@ fn defined_names_keep_their_place_in_the_workbook_part() {
         assert_eq!(saved.matches("<definedNames").count(), 1, "{saved}");
     }
 }
+
+#[test]
+fn text_an_array_puts_in_other_cells_is_saved_as_a_formula_result() {
+    let sheet = r#"<sheetData><row r="1"><c r="C1"><f t="array" ref="C1:D1">{"x","y"}</f></c><c r="D1" t="str"><v>old</v></c></row></sheetData>"#;
+    let mut book = Book::new(sheet);
+    let anchor = expect_object_handle(
+        book.runtime
+            .dispatch_invoke(book.sheet, "Range", &[OmValue::Text("F1".to_string())])
+            .expect("Range"),
+    );
+    book.runtime
+        .dispatch_set(
+            anchor,
+            "Formula2",
+            OmValue::Text("={\"a\";\"b\"}".to_string()),
+            &[],
+        )
+        .expect("Formula2");
+    book.runtime
+        .calculate_workbook_with_report(book.workbook)
+        .expect("calculate");
+    assert_contains(
+        &book.saved_sheet(),
+        &[
+            r#"<c r="D1" t="str"><v>y</v></c>"#,
+            r#"<c r="F2" t="str"><v>b</v></c>"#,
+        ],
+        &["inlineStr"],
+    );
+}

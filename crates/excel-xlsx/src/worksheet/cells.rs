@@ -3324,6 +3324,11 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
         let inline_string_name = qualified_name_like(element_name_reference, "is");
         let text_name = qualified_name_like(element_name_reference, "t");
         let style = cell.style_id.map(|style_id| style_id.0.to_string());
+        // Excel writes the text that an array formula put in another cell as a formula result.
+        let is_array_result = worksheet.spill_owners.contains_key(&(row_index, col_index))
+            || worksheet
+                .formula_group_owner_for_key((row_index, col_index))
+                .is_some_and(|(_, group)| group.kind == FormulaGroupKind::LegacyArray);
         if cell.formula.is_some() && matches!(cell.value, CellValue::RichText(_)) {
             return Err(OmError::invalid_state(format!(
                 "worksheet cell {reference} cannot use rich text as a formula cache"
@@ -3341,6 +3346,7 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
         } else {
             match cell.value {
                 CellValue::Bool(_) => Some("b"),
+                CellValue::Text(_) if is_array_result => Some("str"),
                 CellValue::Text(_) => Some("inlineStr"),
                 CellValue::Error(_) => Some("e"),
                 CellValue::IsoDateTime(_) => Some("d"),
@@ -3607,7 +3613,7 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                                 .map_err(xml_error)?;
                             wrote_value = true;
                         }
-                        CellValue::Text(value) if cell.formula.is_some() => {
+                        CellValue::Text(value) if cell.formula.is_some() || is_array_result => {
                             writer
                                 .write_event(Event::Start(BytesStart::new(value_name.as_str())))
                                 .map_err(xml_error)?;
@@ -3680,6 +3686,7 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                     CellContentSegment::InlineString => {
                         if let CellValue::Text(value) = &cell.value
                             && cell.formula.is_none()
+                            && !is_array_result
                         {
                             writer
                                 .write_event(Event::Start(BytesStart::new(
@@ -3745,7 +3752,7 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                         .write_event(Event::End(BytesEnd::new(value_name.as_str())))
                         .map_err(xml_error)?;
                 }
-                CellValue::Text(value) if cell.formula.is_some() => {
+                CellValue::Text(value) if cell.formula.is_some() || is_array_result => {
                     writer
                         .write_event(Event::Start(BytesStart::new(value_name.as_str())))
                         .map_err(xml_error)?;
