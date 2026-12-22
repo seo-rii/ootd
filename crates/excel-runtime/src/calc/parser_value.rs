@@ -496,7 +496,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             }
         }
         let upper = name.to_ascii_uppercase();
-        if let Some(elements) = ElementArguments::of(&upper) {
+        if let Some(elements) = ElementArguments::of(&upper)
+            .or_else(|| self.reference_elements(&upper, arguments_start))
+        {
             if let Some(value) = self.parse_element_call(&upper, elements, arguments_start)? {
                 return Ok(value);
             }
@@ -538,8 +540,10 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             let index = (row - rect.row_first) as usize * width + (col - rect.col_first) as usize;
             values[index] = match self.evaluator.cell_value_or_blank(sheet_id, row, col) {
                 Ok(value) => value,
-                Err(FormulaEvalError::Unsupported) => return Err(FormulaEvalError::Unsupported),
-                Err(error) => return Ok(FormulaValueProbe::Error(error)),
+                Err(FormulaEvalError::Circular) => return Err(FormulaEvalError::Circular),
+                Err(error) => error
+                    .into_cell_value()
+                    .ok_or(FormulaEvalError::Unsupported)?,
             };
         }
         Ok(FormulaValueProbe::Array(FormulaArrayResult {

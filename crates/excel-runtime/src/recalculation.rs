@@ -341,17 +341,14 @@ impl ExcelRuntime {
     /// Opens one calculation cycle: a single clock reading in the workbook date system plus the
     /// current session random stream.
     pub(super) fn calc_context(&self, workbook: WorkbookHandle) -> OmResult<CalcContext> {
-        let date1904 = self
-            .runtime_workbook(workbook)?
-            .loaded
-            .state
-            .model()
-            .date1904;
+        let runtime_workbook = self.runtime_workbook(workbook)?;
+        let date1904 = runtime_workbook.loaded.state.model().date1904;
         let context = CalcContext::new(
             &self.environment,
             date1904,
             self.random_state.load(std::sync::atomic::Ordering::Relaxed),
-        );
+        )
+        .with_workbook_path(runtime_workbook.source_path.clone());
         let separator = |text: &str| text.chars().next();
         Ok(
             match (

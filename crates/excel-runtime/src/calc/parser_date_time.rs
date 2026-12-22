@@ -217,6 +217,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
 
     pub(super) fn parse_weekend_argument(&mut self) -> Result<[bool; 7], FormulaEvalError> {
         self.skip_whitespace();
+        if matches!(self.peek_char(), Some(',' | ')')) {
+            return Ok(formula_standard_weekend_mask());
+        }
         if let Some(value) = self.parse_string_literal()? {
             return formula_weekend_mask_from_string(value.as_str());
         }
@@ -233,6 +236,20 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 .map(formula_serial_integer)
                 .collect::<Result<Vec<_>, _>>();
         }
-        Ok(vec![formula_serial_integer(self.parse_comparison()?)?])
+        if self.peek_char() == Some(')') {
+            return Ok(Vec::new());
+        }
+        match self.parse_value_probe_argument()? {
+            FormulaValueProbe::Array(array) => array
+                .values
+                .into_iter()
+                .filter(|value| !matches!(value, CellValue::Blank))
+                .map(|value| {
+                    self.typed_number(formula_value_probe_from_cell_value(value))
+                        .and_then(formula_serial_integer)
+                })
+                .collect(),
+            value => Ok(vec![formula_serial_integer(self.typed_number(value)?)?]),
+        }
     }
 }

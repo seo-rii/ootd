@@ -14,6 +14,7 @@ use super::super::{
 };
 
 use super::cell_metadata::WorkbookCellMetadata;
+use super::cell_text::{decode_cell_text, encode_cell_text, text_needs_space_preserved};
 use super::formula_grammar::{file_formula_to_model, model_formula_to_file};
 use excel_model::{
     CellData, ConditionalFormatOwner, FormulaGroup, FormulaGroupKind, WorksheetData,
@@ -3468,9 +3469,9 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                                 .write_event(Event::Start(BytesStart::new(value_name.as_str())))
                                 .map_err(xml_error)?;
                             writer
-                                .write_event(Event::Text(BytesText::from_escaped(partial_escape(
-                                    value.as_str(),
-                                ))))
+                                .write_event(Event::Text(BytesText::from_escaped(
+                                    encode_cell_text(value),
+                                )))
                                 .map_err(xml_error)?;
                             writer
                                 .write_event(Event::End(BytesEnd::new(value_name.as_str())))
@@ -3484,12 +3485,12 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                                 )))
                                 .map_err(xml_error)?;
                             writer
-                                .write_event(Event::Start(BytesStart::new(text_name.as_str())))
+                                .write_event(Event::Start(text_tag(text_name.as_str(), value)))
                                 .map_err(xml_error)?;
                             writer
-                                .write_event(Event::Text(BytesText::from_escaped(partial_escape(
-                                    value.as_str(),
-                                ))))
+                                .write_event(Event::Text(BytesText::from_escaped(
+                                    encode_cell_text(value),
+                                )))
                                 .map_err(xml_error)?;
                             writer
                                 .write_event(Event::End(BytesEnd::new(text_name.as_str())))
@@ -3543,12 +3544,12 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                                 )))
                                 .map_err(xml_error)?;
                             writer
-                                .write_event(Event::Start(BytesStart::new(text_name.as_str())))
+                                .write_event(Event::Start(text_tag(text_name.as_str(), value)))
                                 .map_err(xml_error)?;
                             writer
-                                .write_event(Event::Text(BytesText::from_escaped(partial_escape(
-                                    value.as_str(),
-                                ))))
+                                .write_event(Event::Text(BytesText::from_escaped(
+                                    encode_cell_text(value),
+                                )))
                                 .map_err(xml_error)?;
                             writer
                                 .write_event(Event::End(BytesEnd::new(text_name.as_str())))
@@ -3606,8 +3607,8 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                         .write_event(Event::Start(BytesStart::new(value_name.as_str())))
                         .map_err(xml_error)?;
                     writer
-                        .write_event(Event::Text(BytesText::from_escaped(partial_escape(
-                            value.as_str(),
+                        .write_event(Event::Text(BytesText::from_escaped(encode_cell_text(
+                            value,
                         ))))
                         .map_err(xml_error)?;
                     writer
@@ -3619,11 +3620,11 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                         .write_event(Event::Start(BytesStart::new(inline_string_name.as_str())))
                         .map_err(xml_error)?;
                     writer
-                        .write_event(Event::Start(BytesStart::new(text_name.as_str())))
+                        .write_event(Event::Start(text_tag(text_name.as_str(), value)))
                         .map_err(xml_error)?;
                     writer
-                        .write_event(Event::Text(BytesText::from_escaped(partial_escape(
-                            value.as_str(),
+                        .write_event(Event::Text(BytesText::from_escaped(encode_cell_text(
+                            value,
                         ))))
                         .map_err(xml_error)?;
                     writer
@@ -4226,6 +4227,15 @@ pub(crate) fn cell_reference(row: u32, col: u32) -> String {
     format!("{label}{row}")
 }
 
+/// The start of a cell's `<t>` element.
+fn text_tag<'a>(name: &'a str, text: &str) -> BytesStart<'a> {
+    let mut tag = BytesStart::new(name);
+    if text_needs_space_preserved(text) {
+        tag.push_attribute(("xml:space", "preserve"));
+    }
+    tag
+}
+
 const KNOWN_CELL_TYPES: [&str; 7] = ["b", "d", "e", "inlineStr", "n", "s", "str"];
 
 fn validate_cell_type(
@@ -4319,7 +4329,7 @@ fn resolve_cell_value(
                 ))
             })
         }
-        Some("str") => Ok(CellValue::Text(lexical)),
+        Some("str") => Ok(CellValue::Text(decode_cell_text(lexical))),
         None | Some("n") => CellValue::parse_number_lexical(&lexical)
             .map(CellValue::Number)
             .map_err(|error| OmError::parse(format!("{} {}", context(), error.message))),

@@ -20,6 +20,7 @@ struct TableEntry {
     range: Rect,
     header_row: bool,
     totals_row: bool,
+    filtered: bool,
     columns: Vec<String>,
 }
 
@@ -70,6 +71,7 @@ impl TableIndex {
                     range: owner.range,
                     header_row: owner.header_row,
                     totals_row: owner.totals_row,
+                    filtered: owner.filtered,
                     columns: owner
                         .column_names
                         .iter()
@@ -79,6 +81,16 @@ impl TableIndex {
             }
         }
         Self { tables }
+    }
+
+    /// Whether an active table filter covers a row.
+    pub(super) fn row_is_filtered(&self, sheet_id: SheetId, row: u32) -> bool {
+        self.tables.iter().any(|table| {
+            table.filtered
+                && table.sheet_id == sheet_id
+                && row >= table.range.row_first + u32::from(table.header_row)
+                && row + u32::from(table.totals_row) <= table.range.row_last
+        })
     }
 
     fn named(&self, name: &str) -> Option<&TableEntry> {
@@ -467,6 +479,7 @@ mod tests {
                 range,
                 header_row: true,
                 totals_row,
+                filtered: false,
                 columns: columns.iter().map(|name| table_text_key(name)).collect(),
             };
         TableIndex {

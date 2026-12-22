@@ -576,6 +576,40 @@ impl<'de> Deserialize<'de> for RichTextValue {
     }
 }
 
+/// Reads the `_xHHHH_` spelling of a UTF-16 code unit that SpreadsheetML gives characters XML
+/// cannot hold, such as `_x000D_` for a carriage return.
+pub fn decode_spreadsheet_text(text: &str) -> std::borrow::Cow<'_, str> {
+    let unit_at = |index: usize| {
+        let escape = text.as_bytes().get(index..index + 7)?;
+        (escape.starts_with(b"_x") && escape[6] == b'_')
+            .then(|| std::str::from_utf8(&escape[2..6]).ok())
+            .flatten()
+            .filter(|digits| digits.bytes().all(|digit| digit.is_ascii_hexdigit()))
+            .and_then(|digits| u16::from_str_radix(digits, 16).ok())
+    };
+    if !text.contains("_x") {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut decoded = String::with_capacity(text.len());
+    let mut index = 0;
+    while let Some(ch) = text[index..].chars().next() {
+        let units = (ch == '_').then(|| unit_at(index)).flatten().map(|unit| {
+            let pair = (0xd800..0xdc00).contains(&unit).then(|| unit_at(index + 7));
+            [Some(unit), pair.flatten()]
+        });
+        let escaped = units.and_then(|units| {
+            let character = char::decode_utf16(units.into_iter().flatten())
+                .next()?
+                .ok()?;
+            Some((character, 7 * character.len_utf16()))
+        });
+        let (character, length) = escaped.unwrap_or((ch, ch.len_utf8()));
+        decoded.push(character);
+        index += length;
+    }
+    std::borrow::Cow::Owned(decoded)
+}
+
 impl RichTextValue {
     pub fn try_from_preserved_ooxml(
         raw_item_xml: Vec<u8>,
@@ -1137,9 +1171,13 @@ impl RichTextValue {
             return Err(invalid("payload does not contain one complete source item"));
         }
 
+        let decode = |text: String| match decode_spreadsheet_text(&text) {
+            std::borrow::Cow::Borrowed(_) => text,
+            std::borrow::Cow::Owned(decoded) => decoded,
+        };
         Ok(Self {
-            display_text,
-            phonetic_text,
+            display_text: decode(display_text),
+            phonetic_text: decode(phonetic_text),
             source,
             spreadsheet_namespace,
             requires_raw_preservation,

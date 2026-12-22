@@ -489,7 +489,15 @@ pub(super) fn formula_detect_language_tag(text: &str) -> &'static str {
 }
 
 pub(crate) fn formula_sheet_address_qualifier(sheet_name: &str) -> String {
-    if excel_reference_qualifier_needs_quotes(sheet_name) {
+    // `[Book1]Sheet1` needs quotes only when one of its names does.
+    let names = sheet_name
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once(']'))
+        .map_or(["Sheet1", sheet_name], |(book, sheet)| [book, sheet]);
+    if names
+        .into_iter()
+        .any(excel_reference_qualifier_needs_quotes)
+    {
         format!("'{}'!", sheet_name.replace('\'', "''"))
     } else {
         format!("{sheet_name}!")
@@ -504,24 +512,7 @@ pub(super) fn formula_fixed_number_text(
     if !number.is_finite() || !(-127..=127).contains(&decimals) {
         return Err(FormulaEvalError::Value);
     }
-    let rounded = if decimals >= 0 {
-        let factor = formula_round_factor(decimals as f64)?;
-        let scaled = number * factor;
-        if !scaled.is_finite() {
-            return Err(FormulaEvalError::Num);
-        }
-        round_half_away_from_zero(scaled) / factor
-    } else {
-        let factor = formula_round_factor((-decimals) as f64)?;
-        let scaled = number / factor;
-        if !scaled.is_finite() {
-            return Err(FormulaEvalError::Num);
-        }
-        round_half_away_from_zero(scaled) * factor
-    };
-    if !rounded.is_finite() {
-        return Err(FormulaEvalError::Num);
-    }
+    let rounded = DecimalRounding::Nearest.apply(number, decimals as f64)?;
     let negative = rounded < 0.0;
     let precision = decimals.max(0) as usize;
     let mut body = format!("{:.*}", precision, rounded.abs());

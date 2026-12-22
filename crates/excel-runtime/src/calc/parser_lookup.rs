@@ -37,9 +37,23 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                     .cell_value_or_blank(target_sheet_id, row, col)?;
                 Ok(formula_value_probe_from_cell_value(value))
             }
-            "filename" => Ok(FormulaValueProbe::Text(String::new())),
+            "filename" => self.parse_cell_file_name(target_sheet_id),
+            // A cell without a style has the General format and is locked. What another style
+            // says is not modeled.
+            "format" | "color" | "parentheses" | "prefix" | "protect"
+                if self
+                    .evaluator
+                    .state
+                    .formula_sheet_data(target_sheet_id)
+                    .and_then(|worksheet| worksheet.cells.get(&(row, col)))
+                    .and_then(|cell| cell.style_id)
+                    .is_some_and(|style| style.0 != 0) =>
+            {
+                Err(FormulaEvalError::Unsupported)
+            }
             "format" => Ok(FormulaValueProbe::Text("G".to_string())),
-            "color" | "parentheses" | "protect" => Ok(FormulaValueProbe::Number(0.0)),
+            "color" | "parentheses" => Ok(FormulaValueProbe::Number(0.0)),
+            "protect" => Ok(FormulaValueProbe::Number(1.0)),
             "prefix" => Ok(FormulaValueProbe::Text(String::new())),
             "type" => {
                 let value = self
@@ -57,8 +71,47 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                     .to_string(),
                 ))
             }
-            "width" => Ok(FormulaValueProbe::Number(8.0)),
+            "width" => Ok(FormulaValueProbe::Number(
+                self.evaluator
+                    .worksheet_layout(target_sheet_id)?
+                    .column_characters(col),
+            )),
             _ => Err(FormulaEvalError::Value),
+        }
+    }
+
+    /// `CELL("filename")`: `C:\Folder\[Book.xlsx]Sheet1`.
+    fn parse_cell_file_name(
+        &self,
+        sheet_id: SheetId,
+    ) -> Result<FormulaValueProbe, FormulaEvalError> {
+        let state = self.evaluator.state;
+        let sheet = state
+            .worksheets()
+            .iter()
+            .find(|sheet| sheet.id == sheet_id)
+            .ok_or(FormulaEvalError::Ref)?;
+        if let Some(path) = self.evaluator.context.workbook_path() {
+            let folder = path.with_file_name("");
+            let file = path.file_name().unwrap_or_default();
+            return Ok(FormulaValueProbe::Text(format!(
+                "{}[{}]{}",
+                folder.display(),
+                file.to_string_lossy(),
+                sheet.name
+            )));
+        }
+        // A workbook read from memory has no path to report, so a saved value stays.
+        let has_saved_value = self.current_position.is_some_and(|position| {
+            state
+                .formula_sheet_data(self.sheet_id)
+                .and_then(|worksheet| worksheet.cells.get(&position))
+                .is_some_and(|cell| !matches!(cell.value, CellValue::Blank))
+        });
+        if has_saved_value {
+            Err(FormulaEvalError::Unsupported)
+        } else {
+            Ok(FormulaValueProbe::Text(String::new()))
         }
     }
 

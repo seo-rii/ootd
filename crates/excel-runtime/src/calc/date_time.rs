@@ -203,8 +203,11 @@ pub(crate) fn formula_date_serial_from_args(
 
 pub(super) fn formula_ymd_from_serial(serial: f64) -> Result<(i64, u32, u32), FormulaEvalError> {
     let serial = formula_serial_integer(serial)?;
-    if serial == 60 {
-        return Ok((1900, 2, 29));
+    // Excel's calendar starts at 0 January 1900 and has a 29 February in that year.
+    match serial {
+        0 => return Ok((1900, 1, 0)),
+        60 => return Ok((1900, 2, 29)),
+        _ => {}
     }
     let base_days = days_from_civil(1899, 12, 31);
     let adjusted_serial = if serial > 60 { serial - 1 } else { serial };
@@ -223,7 +226,7 @@ pub(super) fn formula_serial_integer(serial: f64) -> Result<i64, FormulaEvalErro
         return Err(FormulaEvalError::Value);
     }
     let serial = serial.floor();
-    if serial < 1.0 || serial > i64::MAX as f64 {
+    if serial < 0.0 || serial > i64::MAX as f64 {
         return Err(FormulaEvalError::Num);
     }
     Ok(serial as i64)
@@ -260,6 +263,15 @@ impl DateSystem {
         formula_ymd_from_serial(serial + self.offset_days() as f64)
     }
 
+    /// A date of the securities functions, to which day 0 is no date and any bad date is
+    /// `#VALUE!`.
+    pub(super) fn security_date(self, serial: f64) -> Result<i64, FormulaEvalError> {
+        formula_serial_integer(serial)
+            .ok()
+            .filter(|&serial| self.serial_1900(serial) > 0 && self.ymd(serial as f64).is_ok())
+            .ok_or(FormulaEvalError::Value)
+    }
+
     pub(super) fn serial_from_args(
         self,
         year: f64,
@@ -291,8 +303,8 @@ impl DateSystem {
 }
 
 pub(super) fn formula_weekday_monday0_from_serial(serial: i64) -> i64 {
-    let adjusted_serial = if serial > 60 { serial - 1 } else { serial };
-    (adjusted_serial - 1).rem_euclid(7)
+    // Excel counts weekdays through its 29 February 1900, so 1 January is a Sunday.
+    (serial + 5).rem_euclid(7)
 }
 
 pub(super) fn formula_standard_weekend_mask() -> [bool; 7] {
@@ -487,7 +499,7 @@ pub(super) fn normalize_year_month(year: i64, month: i64) -> Result<(i64, u32), 
 }
 
 pub(super) fn formula_serial_from_civil_days(days: i64) -> Result<i64, FormulaEvalError> {
-    let min_days = days_from_civil(1900, 1, 1);
+    let min_days = days_from_civil(1899, 12, 31);
     let max_days = days_from_civil(9999, 12, 31);
     if days < min_days || days > max_days {
         return Err(FormulaEvalError::Num);

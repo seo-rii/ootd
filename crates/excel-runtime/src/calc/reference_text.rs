@@ -460,10 +460,21 @@ pub(crate) fn format_external_address_qualifier(
 }
 
 pub(super) fn excel_reference_qualifier_needs_quotes(value: &str) -> bool {
-    value.is_empty()
-        || value
-            .chars()
-            .any(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.')
+    let is_name = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '.');
+    // A name that reads as a number or a cell address needs quotes too: `'2024'`, `'Q1'`.
+    let reads_as_address = || {
+        let upper = value.to_ascii_uppercase();
+        let (row, col) = upper.split_once('C').unwrap_or((&upper, ""));
+        parse_rect_a1(value).is_ok()
+            || (row
+                .strip_prefix('R')
+                .is_some_and(|row| row.bytes().all(|ch| ch.is_ascii_digit()))
+                || row.is_empty())
+                && col.bytes().all(|ch| ch.is_ascii_digit())
+    };
+    !value.starts_with(|ch: char| is_name(ch) && !ch.is_numeric() && ch != '.')
+        || !value.chars().all(is_name)
+        || reads_as_address()
 }
 
 /// Gives every shared-formula child the master formula translated to the child's position, so

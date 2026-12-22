@@ -227,6 +227,7 @@ pub(crate) fn parse_table_structural_owner(
     let mut header_row = true;
     let mut totals_row = false;
     let mut query_table = false;
+    let mut filtered = false;
     let mut column_names = Vec::new();
     let mut element_depth = 0usize;
     let mut root_seen = false;
@@ -240,6 +241,7 @@ pub(crate) fn parse_table_structural_owner(
     loop {
         match reader.read_resolved_event_into(&mut buffer) {
             Ok((namespace, Event::Start(element))) => {
+                filtered |= element.local_name().as_ref() == b"filterColumn";
                 let is_table = resolved_element_is(
                     &namespace,
                     element.local_name(),
@@ -316,6 +318,7 @@ pub(crate) fn parse_table_structural_owner(
                 element_depth += 1;
             }
             Ok((namespace, Event::Empty(element))) => {
+                filtered |= element.local_name().as_ref() == b"filterColumn";
                 if element_depth == 0 {
                     if root_seen
                         || !resolved_element_is(
@@ -486,6 +489,7 @@ pub(crate) fn parse_table_structural_owner(
         column_names,
         header_row,
         totals_row,
+        filtered,
         query_table,
     })
 }

@@ -24,6 +24,8 @@ pub(crate) struct CalcContext {
     locale: RuntimeLocale,
     tables: std::cell::OnceCell<TableIndex>,
     ranges: std::cell::RefCell<range_values::RangeCache>,
+    layouts: std::cell::RefCell<HashMap<SheetId, Rc<excel_xlsx::WorksheetLayout>>>,
+    workbook_path: Option<std::path::PathBuf>,
 }
 
 pub(super) type CalcCellResults = std::collections::BTreeMap<(SheetId, u32, u32), CalcCellResult>;
@@ -47,6 +49,8 @@ impl CalcContext {
             locale: environment.locale,
             tables: std::cell::OnceCell::new(),
             ranges: Default::default(),
+            layouts: Default::default(),
+            workbook_path: None,
         }
     }
 
@@ -56,6 +60,23 @@ impl CalcContext {
         self.locale.decimal_separator = decimal;
         self.locale.group_separator = group;
         self
+    }
+
+    /// Gives the file the workbook is stored in, which `CELL("filename")` reports.
+    pub(crate) fn with_workbook_path(mut self, path: Option<std::path::PathBuf>) -> Self {
+        self.workbook_path = path;
+        self
+    }
+
+    pub(super) fn workbook_path(&self) -> Option<&std::path::Path> {
+        self.workbook_path.as_deref()
+    }
+
+    /// The worksheet layouts this cycle has read.
+    pub(super) fn layouts(
+        &self,
+    ) -> &std::cell::RefCell<HashMap<SheetId, Rc<excel_xlsx::WorksheetLayout>>> {
+        &self.layouts
     }
 
     pub(super) fn locale(&self) -> RuntimeLocale {

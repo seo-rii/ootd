@@ -155,7 +155,8 @@ impl LookupVector {
         if last { matches.last() } else { matches.next() }
     }
 
-    /// The positions of values of the lookup value's type, with their order against it.
+    /// The positions of values with their order against the lookup value, where numbers come
+    /// before text and text before logicals.
     fn ordered<'v>(
         &'v self,
         lookup_value: &'v FormulaValueProbe,
@@ -163,6 +164,15 @@ impl LookupVector {
         self.values.iter().filter_map(|(offset, value)| {
             let value = formula_value_probe_from_cell_value(value.clone());
             formula_value_probe_ordering(&value, lookup_value)
+                .or_else(|| {
+                    let rank = |value: &FormulaValueProbe| match value {
+                        FormulaValueProbe::Number(_) | FormulaValueProbe::Blank => Some(0),
+                        FormulaValueProbe::Text(_) => Some(1),
+                        FormulaValueProbe::Bool(_) => Some(2),
+                        _ => None,
+                    };
+                    Some(rank(&value)?.cmp(&rank(lookup_value)?))
+                })
                 .map(|ordering| (offset as usize, ordering))
         })
     }

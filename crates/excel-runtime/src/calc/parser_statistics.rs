@@ -1,4 +1,4 @@
-//! Formula parser methods for conditional aggregates, SUBTOTAL/AGGREGATE, statistical tests, regression and forecasting, GROUPBY/PIVOTBY, and cube stubs.
+//! Formula parser methods for conditional aggregates, statistical tests, regression and forecasting, GROUPBY/PIVOTBY, and cube stubs.
 
 use super::*;
 
@@ -432,69 +432,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             return Ok(period as f64);
         }
         if is_confint {
-            let inverse_standard_normal = |probability: f64| -> Result<f64, FormulaEvalError> {
-                if !probability.is_finite() {
-                    return Err(FormulaEvalError::Value);
-                }
-                if probability <= 0.0 || probability >= 1.0 {
-                    return Err(FormulaEvalError::Num);
-                }
-                const A: [f64; 6] = [
-                    -3.969683028665376e1,
-                    2.209460984245205e2,
-                    -2.759285104469687e2,
-                    1.383577518672690e2,
-                    -3.066479806614716e1,
-                    2.506628277459239,
-                ];
-                const B: [f64; 5] = [
-                    -5.447609879822406e1,
-                    1.615858368580409e2,
-                    -1.556989798598866e2,
-                    6.680131188771972e1,
-                    -1.328068155288572e1,
-                ];
-                const C: [f64; 6] = [
-                    -7.784894002430293e-3,
-                    -3.223964580411365e-1,
-                    -2.400758277161838,
-                    -2.549732539343734,
-                    4.374664141464968,
-                    2.938163982698783,
-                ];
-                const D: [f64; 4] = [
-                    7.784695709041462e-3,
-                    3.224671290700398e-1,
-                    2.445134137142996,
-                    3.754408661907416,
-                ];
-                const P_LOW: f64 = 0.02425;
-                const P_HIGH: f64 = 1.0 - P_LOW;
-                if probability < P_LOW {
-                    let q = (-2.0 * probability.ln()).sqrt();
-                    let numerator =
-                        (((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q) + C[5];
-                    let denominator = ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q) + 1.0;
-                    Ok(numerator / denominator)
-                } else if probability <= P_HIGH {
-                    let q = probability - 0.5;
-                    let r = q * q;
-                    let numerator =
-                        (((((A[0] * r + A[1]) * r + A[2]) * r + A[3]) * r + A[4]) * r) + A[5];
-                    let denominator =
-                        (((((B[0] * r + B[1]) * r + B[2]) * r + B[3]) * r + B[4]) * r) + 1.0;
-                    Ok(numerator * q / denominator)
-                } else {
-                    let q = (-2.0 * (1.0 - probability).ln()).sqrt();
-                    let numerator =
-                        (((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q) + C[5];
-                    let denominator = ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q) + 1.0;
-                    Ok(-numerator / denominator)
-                }
-            };
             let horizon = target_index.saturating_sub(completed_values.len() - 1) as f64;
             return formula_checked_numeric_result(
-                inverse_standard_normal(0.5 + confidence_level / 2.0)?
+                formula_normal_inverse(0.5 + confidence_level / 2.0)?
                     * rmse
                     * (1.0 + horizon / completed_values.len() as f64).sqrt(),
             );
@@ -1112,7 +1052,10 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             return Err(FormulaEvalError::Div0);
         }
         let z = (mean - x) / denominator;
-        formula_standard_normal_cdf(z)
+        if !z.is_finite() {
+            return Err(FormulaEvalError::Value);
+        }
+        Ok(formula_normal_cdf(z))
             .and_then(|cdf| formula_checked_numeric_result((1.0 - cdf).clamp(0.0, 1.0)))
     }
 
@@ -1568,342 +1511,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         Ok(total)
     }
 
-    pub(super) fn parse_aggregate_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let function_num = formula_integer_argument(self.parse_comparison()?)?;
-        if !(1..=19).contains(&function_num) {
-            return Err(FormulaEvalError::Value);
-        }
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let options = formula_integer_argument(self.parse_comparison()?)?;
-        if !(0..=7).contains(&options) {
-            return Err(FormulaEvalError::Value);
-        }
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-
-        let ignore_nested = matches!(options, 0..=3);
-        let ignore_errors = matches!(options, 2 | 3 | 6 | 7);
-        let percentile_value =
-            |mut values: Vec<f64>, k: f64, exclusive: bool| -> Result<f64, FormulaEvalError> {
-                if values.is_empty() || !k.is_finite() {
-                    return Err(FormulaEvalError::Num);
-                }
-                values.sort_by(|left, right| left.total_cmp(right));
-                if exclusive {
-                    if k <= 0.0 || k >= 1.0 {
-                        return Err(FormulaEvalError::Num);
-                    }
-                    let rank = k * (values.len() as f64 + 1.0);
-                    if rank < 1.0 || rank > values.len() as f64 {
-                        return Err(FormulaEvalError::Num);
-                    }
-                    let lower_rank = rank.floor();
-                    let upper_rank = rank.ceil();
-                    if lower_rank == upper_rank {
-                        return Ok(values[lower_rank as usize - 1]);
-                    }
-                    let lower_index = lower_rank as usize - 1;
-                    let upper_index = upper_rank as usize - 1;
-                    let fraction = rank - lower_rank;
-                    return Ok(values[lower_index]
-                        + (values[upper_index] - values[lower_index]) * fraction);
-                }
-                if !(0.0..=1.0).contains(&k) {
-                    return Err(FormulaEvalError::Num);
-                }
-                let rank = k * (values.len() as f64 - 1.0);
-                let lower_index = rank.floor() as usize;
-                let upper_index = rank.ceil() as usize;
-                if lower_index == upper_index {
-                    return Ok(values[lower_index]);
-                }
-                let fraction = rank - lower_index as f64;
-                Ok(values[lower_index] + (values[upper_index] - values[lower_index]) * fraction)
-            };
-        let mut values = Vec::new();
-        let mut counta = 0_u64;
-
-        macro_rules! is_nested_aggregate_cell {
-            ($sheet_id:expr, $row:expr, $col:expr) => {{
-                self.evaluator
-                    .state
-                    .formula_sheet_data($sheet_id)
-                    .and_then(|worksheet| worksheet.cells.get(&($row, $col)))
-                    .and_then(|cell| cell.formula.as_ref())
-                    .is_some_and(|formula| {
-                        formula_source_has_top_level_function(formula, "SUBTOTAL")
-                            || formula_source_has_top_level_function(formula, "AGGREGATE")
-                    })
-            }};
-        }
-
-        macro_rules! record_numeric_value {
-            ($value:expr) => {{
-                match $value {
-                    FormulaValueProbe::Number(number) => values.push(number),
-                    FormulaValueProbe::Error(error) if ignore_errors => {
-                        let _ = error;
-                    }
-                    FormulaValueProbe::Error(error) => return Err(error),
-                    FormulaValueProbe::Blank
-                    | FormulaValueProbe::Bool(_)
-                    | FormulaValueProbe::Text(_)
-                    | FormulaValueProbe::Omitted
-                    | FormulaValueProbe::Lambda { .. }
-                    | FormulaValueProbe::Array(_) => {}
-                }
-            }};
-        }
-
-        macro_rules! collect_numeric_argument {
-            () => {{
-                if let Some(reference) = self.parse_reference_set_before_boundary(&[',', ')'])? {
-                    for (target_sheet_id, rect) in reference.areas() {
-                        for row in rect.row_first..=rect.row_last {
-                            for col in rect.col_first..=rect.col_last {
-                                if ignore_nested
-                                    && is_nested_aggregate_cell!(*target_sheet_id, row, col)
-                                {
-                                    continue;
-                                }
-                                let value = self.evaluator.cell_value_or_blank(
-                                    *target_sheet_id,
-                                    row,
-                                    col,
-                                )?;
-                                record_numeric_value!(formula_value_probe_from_cell_value(value));
-                            }
-                        }
-                    }
-                } else {
-                    match self.parse_catchable_argument()? {
-                        Ok(value) => values.push(value),
-                        Err(error) if ignore_errors => {
-                            let _ = error;
-                        }
-                        Err(error) => return Err(error),
-                    }
-                }
-            }};
-        }
-
-        macro_rules! collect_counta_argument {
-            () => {{
-                if let Some(reference) = self.parse_reference_set_before_boundary(&[',', ')'])? {
-                    for (target_sheet_id, rect) in reference.areas() {
-                        for row in rect.row_first..=rect.row_last {
-                            for col in rect.col_first..=rect.col_last {
-                                if ignore_nested
-                                    && is_nested_aggregate_cell!(*target_sheet_id, row, col)
-                                {
-                                    continue;
-                                }
-                                let value = self.evaluator.cell_value_or_blank(
-                                    *target_sheet_id,
-                                    row,
-                                    col,
-                                )?;
-                                match value {
-                                    CellValue::Error(error) if ignore_errors => {
-                                        let _ = error;
-                                    }
-                                    CellValue::Error(error) => {
-                                        return Err(formula_eval_error_from_cell_error(error));
-                                    }
-                                    CellValue::Blank => {}
-                                    CellValue::Bool(_)
-                                    | CellValue::Number(_)
-                                    | CellValue::Text(_)
-                                    | CellValue::IsoDateTime(_)
-                                    | CellValue::RichText(_) => counta += 1,
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    match self.parse_value_probe_argument()? {
-                        FormulaValueProbe::Error(error) if ignore_errors => {
-                            let _ = error;
-                        }
-                        FormulaValueProbe::Error(error) => return Err(error),
-                        FormulaValueProbe::Blank => {}
-                        FormulaValueProbe::Bool(_)
-                        | FormulaValueProbe::Number(_)
-                        | FormulaValueProbe::Text(_) => counta += 1,
-                        FormulaValueProbe::Omitted
-                        | FormulaValueProbe::Lambda { .. }
-                        | FormulaValueProbe::Array(_) => {}
-                    }
-                }
-            }};
-        }
-
-        let finish_numeric = |values: &[f64]| -> Result<f64, FormulaEvalError> {
-            let aggregate_function = match function_num {
-                1 => Some(FormulaAggregateFunction::Average),
-                2 => Some(FormulaAggregateFunction::Count),
-                4 => Some(FormulaAggregateFunction::Max),
-                5 => Some(FormulaAggregateFunction::Min),
-                6 => Some(FormulaAggregateFunction::Product),
-                7 => Some(FormulaAggregateFunction::StDevS),
-                8 => Some(FormulaAggregateFunction::StDevP),
-                9 => Some(FormulaAggregateFunction::Sum),
-                10 => Some(FormulaAggregateFunction::VarS),
-                11 => Some(FormulaAggregateFunction::VarP),
-                12 => Some(FormulaAggregateFunction::Median),
-                13 => Some(FormulaAggregateFunction::ModeSngl),
-                _ => None,
-            };
-            aggregate_function
-                .ok_or(FormulaEvalError::Value)?
-                .evaluate(values)
-        };
-
-        if (14..=19).contains(&function_num) {
-            collect_numeric_argument!();
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let k = self.parse_comparison()?;
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            if function_num == 14 || function_num == 15 {
-                let k = formula_integer_argument(k)?;
-                if values.is_empty() || k < 1 || k > values.len() as i64 {
-                    return Err(FormulaEvalError::Num);
-                }
-                values.sort_by(|left, right| left.total_cmp(right));
-                let index = if function_num == 14 {
-                    values.len() - k as usize
-                } else {
-                    k as usize - 1
-                };
-                return Ok(values[index]);
-            }
-            if function_num == 17 || function_num == 19 {
-                if !k.is_finite() {
-                    return Err(FormulaEvalError::Value);
-                }
-                if k < i64::MIN as f64 || k > i64::MAX as f64 {
-                    return Err(FormulaEvalError::Num);
-                }
-                let quart = k.trunc() as i64;
-                let exclusive = function_num == 19;
-                if exclusive {
-                    if !(1..=3).contains(&quart) {
-                        return Err(FormulaEvalError::Num);
-                    }
-                } else if !(0..=4).contains(&quart) {
-                    return Err(FormulaEvalError::Num);
-                }
-                return percentile_value(values, quart as f64 / 4.0, exclusive);
-            }
-            return percentile_value(values, k, function_num == 18);
-        }
-
-        let mut saw_argument = false;
-        loop {
-            self.skip_whitespace();
-            if self.consume_char(')') {
-                if !saw_argument {
-                    return Err(FormulaEvalError::Value);
-                }
-                return if function_num == 3 {
-                    Ok(counta as f64)
-                } else {
-                    finish_numeric(values.as_slice())
-                };
-            }
-            saw_argument = true;
-            if function_num == 3 {
-                collect_counta_argument!();
-            } else {
-                collect_numeric_argument!();
-            }
-            self.skip_whitespace();
-            if self.consume_char(',') {
-                continue;
-            }
-            if self.consume_char(')') {
-                return if function_num == 3 {
-                    Ok(counta as f64)
-                } else {
-                    finish_numeric(values.as_slice())
-                };
-            }
-            return Err(FormulaEvalError::Unsupported);
-        }
-    }
-
-    pub(super) fn parse_subtotal_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let function_num = formula_integer_argument(self.parse_comparison()?)?;
-        let function_num = match function_num {
-            1..=11 => function_num,
-            101..=111 => function_num - 100,
-            _ => return Err(FormulaEvalError::Value),
-        };
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-
-        let aggregate_function = match function_num {
-            1 => Some(FormulaAggregateFunction::Average),
-            2 => Some(FormulaAggregateFunction::Count),
-            3 => None,
-            4 => Some(FormulaAggregateFunction::Max),
-            5 => Some(FormulaAggregateFunction::Min),
-            6 => Some(FormulaAggregateFunction::Product),
-            7 => Some(FormulaAggregateFunction::StDevS),
-            8 => Some(FormulaAggregateFunction::StDevP),
-            9 => Some(FormulaAggregateFunction::Sum),
-            10 => Some(FormulaAggregateFunction::VarS),
-            11 => Some(FormulaAggregateFunction::VarP),
-            _ => unreachable!("validated SUBTOTAL function number"),
-        };
-        let mut saw_argument = false;
-        let mut values = Vec::new();
-        let mut counta = 0_u64;
-
-        loop {
-            self.skip_whitespace();
-            if self.consume_char(')') {
-                if !saw_argument {
-                    return Err(FormulaEvalError::Value);
-                }
-                return match aggregate_function {
-                    Some(function) => function.evaluate(values.as_slice()),
-                    None => Ok(counta as f64),
-                };
-            }
-            saw_argument = true;
-            if aggregate_function.is_some() {
-                values.extend(self.parse_subtotal_numeric_argument()?);
-            } else {
-                counta += self.parse_subtotal_counta_argument()?;
-            }
-            self.skip_whitespace();
-            if self.consume_char(',') {
-                continue;
-            }
-            if self.consume_char(')') {
-                return match aggregate_function {
-                    Some(function) => function.evaluate(values.as_slice()),
-                    None => Ok(counta as f64),
-                };
-            }
-            return Err(FormulaEvalError::Unsupported);
-        }
-    }
-
     pub(super) fn parse_counta_function(&mut self) -> Result<f64, FormulaEvalError> {
         let mut count = 0_u64;
         loop {
@@ -2045,34 +1652,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
     }
 
-    pub(super) fn parse_subtotal_numeric_argument(&mut self) -> Result<Vec<f64>, FormulaEvalError> {
-        if let Some(reference) = self.parse_reference_set_before_boundary(&[',', ')'])? {
-            let mut values = Vec::new();
-            for (target_sheet_id, rect) in reference.areas() {
-                values.extend(
-                    self.evaluator
-                        .subtotal_numeric_values_in_rect(*target_sheet_id, *rect)?,
-                );
-            }
-            return Ok(values);
-        }
-        Ok(vec![self.parse_comparison()?])
-    }
-
-    pub(super) fn parse_subtotal_counta_argument(&mut self) -> Result<u64, FormulaEvalError> {
-        if let Some(reference) = self.parse_reference_set_before_boundary(&[',', ')'])? {
-            let mut count = 0_u64;
-            for (target_sheet_id, rect) in reference.areas() {
-                count += self
-                    .evaluator
-                    .subtotal_counta_values_in_rect(*target_sheet_id, *rect)?;
-            }
-            return Ok(count);
-        }
-        self.parse_comparison()?;
-        Ok(1)
-    }
-
     pub(super) fn parse_aggregate_a_argument(&mut self) -> Result<Vec<f64>, FormulaEvalError> {
         if let Some(reference) = self.parse_reference_set_before_boundary(&[',', ')'])? {
             let mut values = Vec::new();
@@ -2104,7 +1683,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 .into_iter()
                 .filter_map(|value| match value {
                     CellValue::Blank => None,
-                    CellValue::Bool(value) => Some(Ok(f64::from(u8::from(value)))),
+                    // Unlike a range's, an array's logicals do not count.
+                    CellValue::Bool(_) => None,
                     CellValue::Number(value) => Some(Ok(value)),
                     CellValue::Error(error) => Some(Err(formula_eval_error_from_cell_error(error))),
                     _ => Some(Ok(0.0)),

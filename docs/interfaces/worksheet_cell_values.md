@@ -38,6 +38,12 @@ Entity and character references inside `f` and `v` text are resolved on load (`&
 `&gt;`, `&quot;`, `&apos;`, `&#n;`, `&#xh;`); unknown entities fail closed. Rewrites re-escape the
 resolved text, so `=A1&"x"` survives load, dirty save, and reopen.
 
+String values (`t="str"`, inline, and shared) resolve the `_xHHHH_` escapes Excel writes for
+characters XML cannot hold or would normalize, so `_x000D_` loads as a carriage return. Rewrites
+escape control characters, carriage returns, and text that spells an escape (`_x005F_x000D_`), and
+mark text with leading or trailing white space, tabs, or line feeds with `xml:space="preserve"`;
+without the mark Excel trims it.
+
 ## Formula Cache Model
 
 - `Blank` + formula: uncomputed cache; no `v` element is written.

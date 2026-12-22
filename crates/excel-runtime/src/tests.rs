@@ -31,6 +31,7 @@
     use office_opc::{CompressionMethod, OpcPackage, OpcPart};
 
     mod array_idioms;
+    mod everyday_formulas;
     mod chart_paste_fail_closed;
     mod chart_paste_handle_lifecycle;
     mod chart_paste_values_transaction;
@@ -12402,7 +12403,7 @@
                 OmValue::Number(-2.0),
                 OmValue::Number(0.24),
                 OmValue::Error(CellError::Num),
-                OmValue::Error(CellError::Div0),
+                OmValue::Number(0.0),
                 OmValue::Number(0.0),
                 OmValue::Number(2.0),
                 OmValue::Number(-2.0),

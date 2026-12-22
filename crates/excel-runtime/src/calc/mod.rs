@@ -11,8 +11,9 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 use regex::{Regex, RegexBuilder};
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io::Cursor;
+use std::rc::Rc;
 
 mod aggregate_functions;
 mod context;
@@ -35,6 +36,7 @@ mod parser_lookup;
 mod parser_math;
 mod parser_reference;
 mod parser_statistics;
+mod parser_subtotal;
 mod parser_table_lookup;
 mod parser_text;
 mod parser_value;
@@ -886,6 +888,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if name.eq_ignore_ascii_case("AGGREGATE") {
             return self.parse_aggregate_function();
         }
+        if name.eq_ignore_ascii_case("COUNT") {
+            return self.parse_count_function();
+        }
         if name.eq_ignore_ascii_case("SUBTOTAL") {
             return self.parse_subtotal_function();
         }
@@ -1316,15 +1321,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                                     return Err(FormulaEvalError::Value);
                                 }
                             };
-                            let serial = formula_serial_integer(date)
-                                .and_then(|serial| {
-                                    self.evaluator
-                                        .context
-                                        .date_system()
-                                        .ymd(serial as f64)
-                                        .map(|_| serial)
-                                })
-                                .map_err(|_| FormulaEvalError::Value)?;
+                            let serial =
+                                self.evaluator.context.date_system().security_date(date)?;
                             dates.push(serial);
                         }
                     }
@@ -1344,15 +1342,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                         }
                     }
                     self.index = identifier_checkpoint;
-                    let serial = formula_serial_integer(self.parse_comparison()?)
-                        .and_then(|serial| {
-                            self.evaluator
-                                .context
-                                .date_system()
-                                .ymd(serial as f64)
-                                .map(|_| serial)
-                        })
-                        .map_err(|_| FormulaEvalError::Value)?;
+                    let date = self.parse_comparison()?;
+                    let serial = self.evaluator.context.date_system().security_date(date)?;
                     dates.push(serial);
                 }
             } else {
@@ -1370,15 +1361,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                     }
                 }
                 self.index = identifier_checkpoint;
-                let serial = formula_serial_integer(self.parse_comparison()?)
-                    .and_then(|serial| {
-                        self.evaluator
-                            .context
-                            .date_system()
-                            .ymd(serial as f64)
-                            .map(|_| serial)
-                    })
-                    .map_err(|_| FormulaEvalError::Value)?;
+                let date = self.parse_comparison()?;
+                let serial = self.evaluator.context.date_system().security_date(date)?;
                 dates.push(serial);
             }
 
@@ -1509,15 +1493,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                                     return Err(FormulaEvalError::Value);
                                 }
                             };
-                            let serial = formula_serial_integer(date)
-                                .and_then(|serial| {
-                                    self.evaluator
-                                        .context
-                                        .date_system()
-                                        .ymd(serial as f64)
-                                        .map(|_| serial)
-                                })
-                                .map_err(|_| FormulaEvalError::Value)?;
+                            let serial =
+                                self.evaluator.context.date_system().security_date(date)?;
                             dates.push(serial);
                         }
                     }
@@ -1537,15 +1514,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                         }
                     }
                     self.index = identifier_checkpoint;
-                    let serial = formula_serial_integer(self.parse_comparison()?)
-                        .and_then(|serial| {
-                            self.evaluator
-                                .context
-                                .date_system()
-                                .ymd(serial as f64)
-                                .map(|_| serial)
-                        })
-                        .map_err(|_| FormulaEvalError::Value)?;
+                    let date = self.parse_comparison()?;
+                    let serial = self.evaluator.context.date_system().security_date(date)?;
                     dates.push(serial);
                 }
             } else {
@@ -1563,15 +1533,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                     }
                 }
                 self.index = identifier_checkpoint;
-                let serial = formula_serial_integer(self.parse_comparison()?)
-                    .and_then(|serial| {
-                        self.evaluator
-                            .context
-                            .date_system()
-                            .ymd(serial as f64)
-                            .map(|_| serial)
-                    })
-                    .map_err(|_| FormulaEvalError::Value)?;
+                let date = self.parse_comparison()?;
+                let serial = self.evaluator.context.date_system().security_date(date)?;
                 dates.push(serial);
             }
 
@@ -2471,10 +2434,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             if !self.consume_char(',') {
                 return Err(FormulaEvalError::Unsupported);
             }
-            let (target_sheet_id, rect) = self.parse_reference_argument()?;
-            let values = self
-                .evaluator
-                .numeric_values_in_rect(target_sheet_id, rect)?;
+            let reference = self.parse_reference_set_argument()?;
+            let values = self.evaluator.numeric_values_in_reference(&reference)?;
             self.skip_whitespace();
             let ascending = if self.consume_char(')') {
                 false

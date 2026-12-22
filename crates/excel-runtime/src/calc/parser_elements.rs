@@ -90,6 +90,21 @@ impl ElementArguments {
     }
 }
 
+/// The single-value arguments of the functions that take a reference an array of offsets or names
+/// can make many of: `SUBTOTAL(3,OFFSET(A1,ROW(1:9),0))` counts nine cells one by one, and
+/// `SUMIF(INDIRECT(B1:B3&"!A:A"),"x")` sums over three sheets.
+fn reference_array_elements(name: &str) -> Option<ElementArguments> {
+    Some(match name {
+        "SUBTOTAL" | "N" | "T" => ElementArguments::At(&[0]),
+        "COUNTIF" | "SUMIF" | "AVERAGEIF" => ElementArguments::At(&[1]),
+        "COUNTIFS" => ElementArguments::At(&[1, 3, 5, 7, 9, 11, 13, 15]),
+        "SUMIFS" | "AVERAGEIFS" | "MAXIFS" | "MINIFS" => {
+            ElementArguments::At(&[2, 4, 6, 8, 10, 12, 14, 16])
+        }
+        _ => return None,
+    })
+}
+
 /// The arguments of a call, as spans of its text without surrounding white space.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct CallArguments {
@@ -205,6 +220,33 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             && !unquoted.eq_ignore_ascii_case("FALSE")
     }
 
+    /// The function of a call that is a whole argument and makes its reference from values.
+    fn reference_call(&self, span: &Range<usize>) -> Option<(&'static str, usize)> {
+        let text = &self.input[span.clone()];
+        let open = text.find('(')?;
+        let name = ["OFFSET", "INDIRECT"]
+            .into_iter()
+            .find(|name| text[..open].trim_end().eq_ignore_ascii_case(name))?;
+        let start = span.start + open + 1;
+        let end = self.call_arguments(start).ok()?.end;
+        (end == span.end).then_some((name, start))
+    }
+
+    /// The arguments of `name` that take one value because of a reference made from an array.
+    pub(super) fn reference_elements(
+        &self,
+        name: &str,
+        arguments_start: usize,
+    ) -> Option<ElementArguments> {
+        let elements = reference_array_elements(name)?;
+        self.call_arguments(arguments_start)
+            .ok()?
+            .spans
+            .iter()
+            .any(|span| self.reference_call(span).is_some())
+            .then_some(elements)
+    }
+
     /// Whether an argument in this text can hold an array although ranges read as single cells.
     fn text_can_hold_array(&self, text: &str) -> bool {
         text.contains('{')
@@ -236,15 +278,50 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         {
             return Ok(None);
         }
+        let expands_references = self.reference_elements(name, arguments_start).is_some();
         let mut text = String::with_capacity(arguments.end - arguments_start);
         let mut values = Vec::with_capacity(arguments.spans.len());
+        // The arguments of a reference that takes arrays are arguments of the call itself.
+        let mut pending = Vec::new();
         for (index, span) in arguments.spans.iter().enumerate() {
-            if index > 0 {
-                text.push(',');
+            let separator = if index > 0 { "," } else { "" };
+            if let Some((reference_name, start)) =
+                self.reference_call(span).filter(|_| expands_references)
+            {
+                let elements =
+                    ElementArguments::of(reference_name).ok_or(FormulaEvalError::Unsupported)?;
+                let inner = self.call_arguments(start)?.spans;
+                let count = inner.len();
+                for (index, span) in inner.into_iter().enumerate() {
+                    let before = if index == 0 {
+                        format!("{separator}{reference_name}(")
+                    } else {
+                        ",".to_string()
+                    };
+                    let after = if index + 1 == count { ")" } else { "" };
+                    pending.push((before, span, elements.includes(index), after));
+                }
+            } else {
+                let takes_element = elements.includes(index);
+                pending.push((separator.to_string(), span.clone(), takes_element, ""));
             }
-            let takes_element = elements.includes(index);
-            if span.is_empty() || (!takes_element && self.span_reads_as_reference(span)) {
+        }
+        if pending.len() > ELEMENT_MARKS {
+            return Ok(None);
+        }
+        let mut varies = Vec::with_capacity(pending.len());
+        for (index, (before, span, takes_element, after)) in pending.iter().enumerate() {
+            let takes_element = *takes_element;
+            text.push_str(before);
+            varies.push(takes_element);
+            // The criteria functions read their other arguments themselves.
+            if span.is_empty()
+                || (!takes_element
+                    && (reference_array_elements(name).is_some()
+                        || self.span_reads_as_reference(span)))
+            {
                 text.push_str(&self.input[span.clone()]);
+                text.push_str(after);
                 values.push(FormulaValueProbe::Omitted);
                 continue;
             }
@@ -270,13 +347,14 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             text.push(
                 char::from_u32(ELEMENT_MARK + index as u32).ok_or(FormulaEvalError::Unsupported)?,
             );
+            text.push_str(after);
             values.push(value);
         }
         text.push(')');
         self.index = arguments.end;
 
         let varies = |index: usize, value: &FormulaValueProbe| {
-            elements.includes(index) && matches!(value, FormulaValueProbe::Array(_))
+            varies[index] && matches!(value, FormulaValueProbe::Array(_))
         };
         let shape = values
             .iter()

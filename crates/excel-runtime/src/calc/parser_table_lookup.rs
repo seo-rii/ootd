@@ -412,9 +412,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if let FormulaValueProbe::Error(error) = lookup_value {
             return Err(error);
         }
-        if result_index < 1 {
-            return Err(FormulaEvalError::Value);
-        }
         let (orientation, results) = if horizontal {
             (FormulaLookupOrientation::FirstRow, table.rows())
         } else {
@@ -424,7 +421,11 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             return Err(FormulaEvalError::Ref);
         }
         let vector = self.lookup_vector(&table, orientation)?;
+        // A value that is not there is `#N/A` whatever the index is.
         let position = vector.position(&lookup_value, mode, self.evaluator.context)?;
+        if result_index < 1 {
+            return Err(FormulaEvalError::Value);
+        }
         let result = result_index as usize - 1;
         let (row, col) = if horizontal {
             (result, position)

@@ -1077,11 +1077,7 @@ pub(super) fn formula_round_to_decimal_places(
     value: f64,
     places: i32,
 ) -> Result<f64, FormulaEvalError> {
-    let factor = 10_f64.powi(places);
-    if !factor.is_finite() || factor == 0.0 {
-        return Err(FormulaEvalError::Num);
-    }
-    formula_checked_numeric_result(round_half_away_from_zero(value * factor) / factor)
+    DecimalRounding::Nearest.apply(value, f64::from(places))
 }
 
 pub(super) fn formula_round_to_significant_digits(

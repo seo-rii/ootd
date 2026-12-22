@@ -79,7 +79,7 @@ use state_validation::{
     ensure_workbook_grid_coordinates_are_valid, ensure_workbook_style_ids_are_valid,
     record_source_defects,
 };
-pub use worksheet::WorkbookCellMetadata;
+pub use worksheet::{WorkbookCellMetadata, WorksheetLayout};
 use worksheet::{
     SHEET_METADATA_CONTENT_TYPE, cell_reference, collect_support_part_dimension_coords,
     normalize_worksheet_cell_records,

@@ -423,3 +423,95 @@ fn provider_functions_keep_the_values_the_file_was_saved_with() {
         ],
     );
 }
+
+#[test]
+fn subtotals_leave_out_hidden_and_filtered_rows() {
+    let rows = |hidden: &str| {
+        (1..=4)
+            .map(|row| {
+                let hidden = if row == 3 { hidden } else { "" };
+                format!(r#"<row r="{row}"{hidden}><c r="A{row}"><v>{row}</v></c></row>"#)
+            })
+            .collect::<String>()
+    };
+    let formulas = r#"<row r="9"><c r="C9"><f>SUBTOTAL(9,A1:A4)</f><v>0</v></c><c r="D9"><f>SUBTOTAL(109,A1:A4)</f><v>0</v></c><c r="E9"><f>AGGREGATE(9,5,A1:A4)</f><v>0</v></c><c r="F9"><f>SUBTOTAL(103,A1:A4)</f><v>0</v></c></row>"#;
+    let filter = r#"<autoFilter ref="A1:A4"><filterColumn colId="0"><filters><filter val="2"/></filters></filterColumn></autoFilter>"#;
+    for (hidden, filter, expected) in [
+        ("", "", [10.0, 10.0, 10.0, 4.0]),
+        (r#" hidden="1""#, "", [10.0, 7.0, 7.0, 3.0]),
+        (r#" hidden="1""#, filter, [7.0, 7.0, 7.0, 3.0]),
+        // A filter button that filters nothing hides nothing.
+        (
+            r#" hidden="1""#,
+            r#"<autoFilter ref="A1:A4"/>"#,
+            [10.0, 7.0, 7.0, 3.0],
+        ),
+    ] {
+        let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
+        edit(&mut package, "xl/worksheets/sheet1.xml", |_| {
+            format!(
+                r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>{}{formulas}</sheetData>{filter}</worksheet>"#,
+                rows(hidden)
+            )
+        });
+        let (mut runtime, workbook, sheet) = open(package.to_bytes().expect("bytes"));
+        runtime
+            .calculate_workbook_with_report(workbook)
+            .expect("calculate");
+        let expected = ["C9", "D9", "E9", "F9"]
+            .into_iter()
+            .zip(expected.map(OmValue::Number))
+            .collect::<Vec<_>>();
+        assert_values(&mut runtime, sheet, &expected);
+    }
+}
+
+#[test]
+fn cell_text_keeps_characters_xml_cannot_hold_and_outer_spaces() {
+    let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
+    edit(&mut package, "xl/worksheets/sheet1.xml", |_| {
+        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>one_x000D_
+two</t></is></c><c r="B1" t="str"><f>A1</f><v>one_x000D_
+two</v></c></row></sheetData></worksheet>"#
+            .to_string()
+    });
+    let (mut runtime, workbook, sheet) = open(package.to_bytes().expect("bytes"));
+    let lines = OmValue::Text("one\r\ntwo".to_string());
+    assert_values(
+        &mut runtime,
+        sheet,
+        &[("A1", lines.clone()), ("B1", lines.clone())],
+    );
+    let written = [
+        ("A2", "  padded "),
+        ("A3", "a\r\nb\u{1}"),
+        ("A4", "literal _x000D_"),
+        ("A5", "plain"),
+    ];
+    for (address, value) in written {
+        let cell = expect_object_handle(
+            runtime
+                .dispatch_invoke(sheet, "Range", &[OmValue::Text(address.to_string())])
+                .expect("Range"),
+        );
+        runtime
+            .dispatch_set(cell, "Value2", OmValue::Text(value.to_string()), &[])
+            .expect("set text");
+    }
+    let saved = save(&runtime, workbook);
+    let xml = text(&saved, "xl/worksheets/sheet1.xml");
+    for expected in [
+        r#"<t xml:space="preserve">  padded </t>"#,
+        "a_x000D_\nb_x0001_",
+        "literal _x005F_x000D_",
+        "<t>plain</t>",
+    ] {
+        assert!(xml.contains(expected), "{expected} is not in {xml}");
+    }
+    let (mut reopened, _, sheet) = open(saved.to_bytes().expect("bytes"));
+    let mut expected = written
+        .map(|(address, value)| (address, OmValue::Text(value.to_string())))
+        .to_vec();
+    expected.extend([("A1", lines.clone()), ("B1", lines)]);
+    assert_values(&mut reopened, sheet, &expected);
+}

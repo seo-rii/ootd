@@ -309,6 +309,7 @@ impl FormulaAggregateFunction {
                             * population_standard_deviation),
                 )
             }
+            FormulaAggregateFunction::AveDev if values.is_empty() => Err(FormulaEvalError::Num),
             FormulaAggregateFunction::AveDev => {
                 let mean = mean(values)?;
                 Ok(values.iter().map(|value| (value - mean).abs()).sum::<f64>()

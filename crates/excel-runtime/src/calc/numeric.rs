@@ -3,11 +3,7 @@
 use super::*;
 
 pub(super) fn round_half_away_from_zero(value: f64) -> f64 {
-    if value.is_sign_negative() {
-        -((-value) + 0.5).floor()
-    } else {
-        (value + 0.5).floor()
-    }
+    value.round()
 }
 
 pub(super) fn round_away_from_zero(value: f64) -> f64 {
@@ -26,51 +22,12 @@ pub(super) fn round_toward_zero(value: f64) -> f64 {
     }
 }
 
-pub(super) fn formula_round_factor(digits: f64) -> Result<f64, FormulaEvalError> {
-    if !digits.is_finite() {
-        return Err(FormulaEvalError::Value);
-    }
-    let digits = digits.trunc();
-    if digits < i32::MIN as f64 || digits > i32::MAX as f64 {
-        return Err(FormulaEvalError::Num);
-    }
-    let factor = 10_f64.powi(digits as i32);
-    if !factor.is_finite() || factor == 0.0 {
-        return Err(FormulaEvalError::Num);
-    }
-    Ok(factor)
-}
-
 pub(super) fn formula_checked_numeric_result(value: f64) -> Result<f64, FormulaEvalError> {
     if value.is_finite() {
         Ok(value)
     } else {
         Err(FormulaEvalError::Num)
     }
-}
-
-pub(super) fn formula_erf_approx(value: f64) -> f64 {
-    let sign = if value.is_sign_negative() { -1.0 } else { 1.0 };
-    let x = value.abs();
-    let t = 1.0 / (1.0 + 0.5 * x);
-    let tau = t
-        * (-x * x - 1.26551223
-            + t * (1.00002368
-                + t * (0.37409196
-                    + t * (0.09678418
-                        + t * (-0.18628806
-                            + t * (0.27886807
-                                + t * (-1.13520398
-                                    + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))))
-            .exp();
-    sign * (1.0 - tau)
-}
-
-pub(super) fn formula_standard_normal_cdf(z: f64) -> Result<f64, FormulaEvalError> {
-    if !z.is_finite() {
-        return Err(FormulaEvalError::Value);
-    }
-    formula_checked_numeric_result(0.5 * (1.0 + formula_erf_approx(z / std::f64::consts::SQRT_2)))
 }
 
 pub(super) fn formula_gamma_ln_value(value: f64) -> f64 {
@@ -240,4 +197,211 @@ pub(super) fn formula_sample_mean_and_variance(
         .sum::<f64>();
     formula_checked_numeric_result(deviation_sum / (values.len() - 1) as f64)
         .map(|variance| (mean, variance))
+}
+
+/// `value` with its decimal point moved `digits` places to the right, computed on its decimal
+/// digits. Multiplying by a power of ten instead would make 1.15 times 100 less than 115.
+fn shift_decimal_point(text: &str, digits: i32) -> f64 {
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((text, "0"));
+    let exponent = exponent.parse::<i64>().unwrap_or(0) + i64::from(digits);
+    format!("{mantissa}e{exponent}").parse().unwrap_or(f64::NAN)
+}
+
+/// The number of decimal places an argument asks for.
+fn decimal_places(digits: f64) -> Result<i32, FormulaEvalError> {
+    if !digits.is_finite() {
+        return Err(FormulaEvalError::Value);
+    }
+    if digits.abs() > f64::from(i32::MAX) {
+        return Err(FormulaEvalError::Num);
+    }
+    Ok((digits.trunc() as i32).clamp(-400, 400))
+}
+
+/// The direction of a rounding to decimal places.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DecimalRounding {
+    Nearest,
+    AwayFromZero,
+    TowardZero,
+}
+
+impl DecimalRounding {
+    /// Rounds the decimal number Excel shows, not the binary one: `ROUND(2.675,2)` is 2.68.
+    pub(super) fn apply(self, value: f64, digits: f64) -> Result<f64, FormulaEvalError> {
+        let digits = decimal_places(digits)?;
+        if !value.is_finite() {
+            return Err(FormulaEvalError::Num);
+        }
+        let text = match self {
+            // The 15 significant digits a cell holds decide a tie.
+            Self::Nearest => format!("{value:.14e}"),
+            Self::AwayFromZero | Self::TowardZero => format!("{value:e}"),
+        };
+        let scaled = shift_decimal_point(&text, digits);
+        if !(scaled.abs() < 1e15) {
+            return Ok(value);
+        }
+        let rounded = match self {
+            Self::Nearest => scaled.round(),
+            Self::AwayFromZero => round_away_from_zero(scaled),
+            Self::TowardZero => round_toward_zero(scaled),
+        };
+        formula_checked_numeric_result(shift_decimal_point(&format!("{rounded:e}"), -digits))
+    }
+}
+
+/// How many times `multiple` goes into `value`, without the last binary digits that make 1.1
+/// more than 11 times 0.1.
+pub(super) fn formula_multiples(value: f64, multiple: f64) -> f64 {
+    let quotient = value / multiple;
+    format!("{quotient:.14e}").parse().unwrap_or(quotient)
+}
+
+/// The complementary error function, to double precision.
+pub(super) fn formula_erfc(x: f64) -> f64 {
+    if x < 2.0 {
+        return 1.0 - formula_erf(x);
+    }
+    // The continued fraction of `erfc`, evaluated from its tail.
+    let fraction = (1..=120)
+        .rev()
+        .fold(x, |tail, k| x + f64::from(k) / 2.0 / tail);
+    (-x * x).exp() / (std::f64::consts::PI.sqrt() * fraction)
+}
+
+/// The error function, to double precision.
+pub(super) fn formula_erf(x: f64) -> f64 {
+    if x.abs() >= 2.0 {
+        return (1.0 - formula_erfc(x.abs())).copysign(x);
+    }
+    let mut term = x;
+    let mut sum = x;
+    for n in 1..200 {
+        term *= 2.0 * x * x / f64::from(2 * n + 1);
+        sum += term;
+        if term.abs() <= sum.abs() * f64::EPSILON / 4.0 {
+            break;
+        }
+    }
+    std::f64::consts::FRAC_2_SQRT_PI * (-x * x).exp() * sum
+}
+
+/// The standard normal cumulative distribution.
+pub(super) fn formula_normal_cdf(z: f64) -> f64 {
+    0.5 * formula_erfc(-z / std::f64::consts::SQRT_2)
+}
+
+/// The inverse of the standard normal cumulative distribution.
+pub(super) fn formula_normal_inverse(probability: f64) -> Result<f64, FormulaEvalError> {
+    if !probability.is_finite() {
+        return Err(FormulaEvalError::Value);
+    }
+    if probability <= 0.0 || probability >= 1.0 {
+        return Err(FormulaEvalError::Num);
+    }
+    if probability > 0.5 {
+        return formula_normal_inverse(1.0 - probability).map(|z| -z);
+    }
+    // Acklam's rational approximation of the lower half, refined to double precision.
+    const A: [f64; 6] = [
+        -3.969683028665376e1,
+        2.209460984245205e2,
+        -2.759285104469687e2,
+        1.383577518672690e2,
+        -3.066479806614716e1,
+        2.506628277459239,
+    ];
+    const B: [f64; 6] = [
+        -5.447609879822406e1,
+        1.615858368580409e2,
+        -1.556989798598866e2,
+        6.680131188771972e1,
+        -1.328068155288572e1,
+        1.0,
+    ];
+    const C: [f64; 6] = [
+        -7.784894002430293e-3,
+        -3.223964580411365e-1,
+        -2.400758277161838,
+        -2.549732539343734,
+        4.374664141464968,
+        2.938163982698783,
+    ];
+    const D: [f64; 5] = [
+        7.784695709041462e-3,
+        3.224671290700398e-1,
+        2.445134137142996,
+        3.754408661907416,
+        1.0,
+    ];
+    let polynomial = |coefficients: &[f64], x: f64| {
+        coefficients
+            .iter()
+            .fold(0.0, |total, coefficient| total * x + coefficient)
+    };
+    let mut z = if probability < 0.02425 {
+        let q = (-2.0 * probability.ln()).sqrt();
+        polynomial(&C, q) / polynomial(&D, q)
+    } else {
+        let q = probability - 0.5;
+        polynomial(&A, q * q) * q / polynomial(&B, q * q)
+    };
+    for _ in 0..2 {
+        let density = (-0.5 * z * z).exp() / (2.0 * std::f64::consts::PI).sqrt();
+        if density == 0.0 {
+            break;
+        }
+        let step = (formula_normal_cdf(z) - probability) / density;
+        z -= step / (1.0 + z * step / 2.0);
+    }
+    formula_checked_numeric_result(z)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rounding_follows_the_decimal_digits() {
+        use DecimalRounding::{AwayFromZero, Nearest, TowardZero};
+        for (rounding, value, digits, expected) in [
+            (Nearest, 2.675, 2.0, 2.68),
+            (Nearest, 1.005, 2.0, 1.01),
+            (Nearest, -2.5, 0.0, -3.0),
+            (Nearest, 0.049999999999999996, 1.0, 0.1),
+            (Nearest, 1234.5, -2.0, 1200.0),
+            (Nearest, 1e300, 2.0, 1e300),
+            (Nearest, 5.0, -400.0, 0.0),
+            (TowardZero, 1.15, 2.0, 1.15),
+            (TowardZero, -1.159, 2.0, -1.15),
+            (AwayFromZero, 0.07, 2.0, 0.07),
+            (AwayFromZero, 1.01, 1.0, 1.1),
+            (AwayFromZero, 101.0, -2.0, 200.0),
+        ] {
+            assert_eq!(rounding.apply(value, digits), Ok(expected), "{value}");
+        }
+        assert_eq!(formula_multiples(1.1, 0.1), 11.0);
+        assert_eq!(formula_multiples(0.3, 0.1), 3.0);
+    }
+
+    #[test]
+    fn normal_distribution_has_double_precision() {
+        let close = |value: f64, expected: f64| {
+            assert!(
+                (value - expected).abs() <= expected.abs() * 1e-14,
+                "{value} is not {expected}"
+            );
+        };
+        close(formula_erf(0.5), 0.520_499_877_813_046_5);
+        close(formula_erf(-1.0), -0.842_700_792_949_714_9);
+        close(formula_erfc(2.5), 4.069_520_174_449_589e-4);
+        close(formula_erfc(5.0), 1.537_459_794_428_034_8e-12);
+        close(formula_normal_cdf(1.96), 0.975_002_104_851_779_5);
+        close(formula_normal_cdf(-6.0), 9.865_876_450_376_98e-10);
+        for probability in [1e-12, 0.01, 0.3, 0.5, 0.9, 0.975] {
+            let z = formula_normal_inverse(probability).expect("inverse");
+            assert!((formula_normal_cdf(z) - probability).abs() <= probability * 1e-13);
+        }
+    }
 }

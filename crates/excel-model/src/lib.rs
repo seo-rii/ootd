@@ -134,6 +134,8 @@ pub struct TableStructuralOwner {
     pub header_row: bool,
     /// Whether the table's last row is a totals row (`totalsRowCount` is present and not `0`).
     pub totals_row: bool,
+    /// Whether the table's filter hides rows now (`autoFilter` has a `filterColumn`).
+    pub filtered: bool,
     /// Whether the table is bound to a query (`tableType="queryTable"`).
     pub query_table: bool,
 }
@@ -4854,6 +4856,7 @@ mod tests {
                 column_names: vec!["A".to_string(), "B".to_string()],
                 header_row: true,
                 totals_row: false,
+                filtered: false,
                 query_table: false,
             }],
             ..WorksheetStructuralOwners::default()

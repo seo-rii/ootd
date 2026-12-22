@@ -418,8 +418,11 @@ Logical notes:
 Aggregate notes:
 
 - `SUMPRODUCT` supports scalar and rectangular range arguments with matching shapes; non-numeric range entries are treated as zero and error cells are propagated.
-- `AGGREGATE` supports function numbers `1` through `19`; options that ignore nested `SUBTOTAL` / `AGGREGATE` formulas and error values are honored, while hidden-row options are treated as visible because row visibility/filter state is not modeled yet.
-- `SUBTOTAL` supports function numbers `1` through `11` and `101` through `111`, skips nested top-level `SUBTOTAL` formulas in range arguments, and currently treats hidden or filtered rows the same as visible rows because row visibility/filter state is not modeled yet.
+- `COUNT` counts the numbers of ranges and arrays and the arguments that read as numbers; errors do not stop it. `COUNTA` counts errors too.
+- `SUBTOTAL` supports function numbers `1` through `11`, which leave out the rows an active filter hides, and `101` through `111`, which leave out every hidden row. A filter is active when an `autoFilter` of the worksheet or of a table has a `filterColumn`. Both skip cells that hold a `SUBTOTAL` or `AGGREGATE` formula.
+- `AGGREGATE` supports function numbers `1` through `19` and options `0` through `7` for nested subtotals, hidden rows, and errors. Functions `14` through `19` take arrays: `AGGREGATE(15,6,ROW(A1:A9)/(A1:A9="x"),1)`.
+- An array of offsets or names makes `SUBTOTAL`, `N`, `T`, and the criteria functions calculate once per reference: `SUBTOTAL(103,OFFSET(A1,ROW(1:9),0))`, `SUMIF(INDIRECT(B1:B3&"!A:A"),"x")`.
+- `ROUND`, `ROUNDUP`, `ROUNDDOWN`, `TRUNC`, `FIXED`, and `TEXT` round the 15 decimal digits a cell shows, not the binary value: `ROUND(2.675,2)` is `2.68`. `CEILING` and `FLOOR` count multiples the same way.
 
 ### Criteria aggregate helpers
 
@@ -498,7 +501,7 @@ Lookup notes:
 - `BYROW`, `BYCOL`, `MAP`, `SCAN`, `REDUCE`, `MAKEARRAY`, `FREQUENCY`, `MMULT`, `MINVERSE`, `MUNIT`, and `TEXTSPLIT` return whole arrays too, and all of these functions take ranges and computed arrays alike. A lambda argument can be a function name (`=BYROW(A1:B3,SUM)`). `GROUPBY`, `PIVOTBY`, `LINEST`, `LOGEST`, `TREND`, `GROWTH`, and `MODE.MULT` still return only their first value.
 - `GROUPBY` and `PIVOTBY` support first-group scalar aggregation over workbook ranges for `SUM`, `AVERAGE`, `COUNT`, `COUNTA`, `MAX`, `MIN`, and `PRODUCT`.
 - `AREAS` returns the explicit area count for supported reference sets; `ADDRESS` supports A1/R1C1 text output with absolute/relative flags and optional sheet text.
-- `CELL` supports focused metadata types such as `address`, `row`, `col`, `contents`, `type`, `format`, `filename`, `width`, `prefix`, `color`, `parentheses`, and `protect` for the upper-left cell of a reference.
+- `CELL` supports focused metadata types such as `address`, `row`, `col`, `contents`, `type`, `format`, `filename`, `width`, `prefix`, `color`, `parentheses`, and `protect` for the upper-left cell of a reference. `width` comes from the column records. `filename` is the path the workbook was opened from; without one, a saved value stays. The formatting types keep the saved value of a cell with a style.
 - `SHEET()` returns the current worksheet's 1-based workbook position; `SHEETS()` returns the workbook worksheet count and counts unique sheets in supported direct, 3D, named, and projected reference arguments.
 - `IF`, `IFS`, `SWITCH`, `CHOOSE`, `IFERROR`, and `IFNA` evaluate only the arguments they return, unless the condition or index is an array.
 - `INDEX`, `LOOKUP`, `VLOOKUP`, `HLOOKUP`, and `XLOOKUP` return scalar text results as `CellValue::Text`; numeric results still flow through the numeric evaluator.
@@ -534,7 +537,7 @@ Lookup notes:
 
 Date/time notes:
 
-- Date helpers use Excel's 1900 date system, including the compatibility serial `60` for `1900-02-29`.
+- Date helpers use Excel's 1900 date system, including the compatibility serial `60` for `1900-02-29` and day `0` (`1900-01-00`). Securities functions reject day 0.
 - `DATE` supports month and day rollover, such as month `13` and day `0`.
 - `DAYS360` supports the U.S. (NASD) and European methods.
 - `YEARFRAC` supports bases `0` through `4`, with basis `0`/`4` using the matching 30/360 day-count variants.
