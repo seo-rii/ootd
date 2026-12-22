@@ -1576,9 +1576,11 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
     let parse_row_metadata = |element: &BytesStart<'_>,
                               resolver: &NamespaceResolver,
                               decoder: quick_xml::encoding::Decoder|
-     -> OmResult<(u32, bool)> {
+     -> OmResult<(u32, bool, Option<StyleId>)> {
         let mut row_index = None;
         let mut has_metadata = false;
+        let mut style = None;
+        let mut has_custom_format = false;
         for attr in element.attributes() {
             let attr = attr.map_err(xml_error)?;
             if unqualified_attribute_is(resolver, attr.key, b"r") {
@@ -1604,6 +1606,11 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                 row_index = Some(parsed);
             } else {
                 has_metadata = true;
+                if unqualified_attribute_is(resolver, attr.key, b"s") {
+                    style = style_attribute(&attr.value);
+                } else if unqualified_attribute_is(resolver, attr.key, b"customFormat") {
+                    has_custom_format = matches!(attr.value.as_ref(), b"1" | b"true");
+                }
             }
         }
         let row_index = row_index.ok_or_else(|| {
@@ -1611,14 +1618,15 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                 "{worksheet_part_uri}: worksheet row is missing an r attribute"
             ))
         })?;
-        Ok((row_index, has_metadata))
+        Ok((row_index, has_metadata, style.filter(|_| has_custom_format)))
     };
     let parse_column_metadata_range = |element: &BytesStart<'_>,
                                        resolver: &NamespaceResolver,
                                        decoder: quick_xml::encoding::Decoder|
-     -> OmResult<Rect> {
+     -> OmResult<(Rect, Option<StyleId>)> {
         let mut first = None;
         let mut last = None;
+        let mut style = None;
         for attr in element.attributes() {
             let attr = attr.map_err(xml_error)?;
             let target = if unqualified_attribute_is(resolver, attr.key, b"min") {
@@ -1626,6 +1634,9 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
             } else if unqualified_attribute_is(resolver, attr.key, b"max") {
                 &mut last
             } else {
+                if unqualified_attribute_is(resolver, attr.key, b"style") {
+                    style = style_attribute(&attr.value);
+                }
                 continue;
             };
             if target.is_some() {
@@ -1658,12 +1669,13 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                 "{worksheet_part_uri}: invalid worksheet column metadata range: {first}:{last}"
             )));
         }
-        Ok(Rect {
+        let range = Rect {
             row_first: 1,
             row_last: EXCEL_MAX_ROW_INDEX,
             col_first: first,
             col_last: last,
-        })
+        };
+        Ok((range, style))
     };
     let mut metadata_reader = NsReader::from_reader(Cursor::new(worksheet_xml));
     metadata_reader.config_mut().trim_text(false);
@@ -1699,6 +1711,8 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
     let mut seen_row_indices = BTreeSet::new();
     let mut row_metadata_ranges = Vec::new();
     let mut column_metadata_ranges = Vec::new();
+    let mut row_styles = BTreeMap::new();
+    let mut column_styles = Vec::new();
     let mut conditional_format_depth = None;
     let mut conditional_format_text_depth = None;
     let mut current_conditional_format: Option<ConditionalFormatOwner> = None;
@@ -1787,11 +1801,12 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         b"row",
                     )
                 {
-                    let (row_index, has_metadata) = parse_row_metadata(
+                    let (row_index, has_metadata, style) = parse_row_metadata(
                         &element,
                         metadata_reader.resolver(),
                         metadata_reader.decoder(),
                     )?;
+                    row_styles.extend(style.map(|style| (row_index, style)));
                     if !seen_row_indices.insert(row_index) {
                         return Err(OmError::parse(format!(
                             "{worksheet_part_uri}: duplicate worksheet row index: {row_index}"
@@ -1817,11 +1832,13 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         b"col",
                     )
                 {
-                    column_metadata_ranges.push(parse_column_metadata_range(
+                    let (range, style) = parse_column_metadata_range(
                         &element,
                         metadata_reader.resolver(),
                         metadata_reader.decoder(),
-                    )?);
+                    )?;
+                    column_metadata_ranges.push(range);
+                    column_styles.extend(style.map(|style| (range, style)));
                 } else if element_depth == 1 && is_merge_cells {
                     merge_cells_depth = Some(element_depth + 1);
                 } else if element_depth == 1 && is_data_validations {
@@ -2027,11 +2044,12 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         b"row",
                     )
                 {
-                    let (row_index, has_metadata) = parse_row_metadata(
+                    let (row_index, has_metadata, style) = parse_row_metadata(
                         &element,
                         metadata_reader.resolver(),
                         metadata_reader.decoder(),
                     )?;
+                    row_styles.extend(style.map(|style| (row_index, style)));
                     if !seen_row_indices.insert(row_index) {
                         return Err(OmError::parse(format!(
                             "{worksheet_part_uri}: duplicate worksheet row index: {row_index}"
@@ -2063,11 +2081,13 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         b"col",
                     )
                 {
-                    column_metadata_ranges.push(parse_column_metadata_range(
+                    let (range, style) = parse_column_metadata_range(
                         &element,
                         metadata_reader.resolver(),
                         metadata_reader.decoder(),
-                    )?);
+                    )?;
+                    column_metadata_ranges.push(range);
+                    column_styles.extend(style.map(|style| (range, style)));
                 } else if worksheet_ext_depth == Some(element_depth)
                     && resolved_element_is(
                         &namespace,
@@ -2544,12 +2564,24 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
             data_validation_formulas,
             row_metadata_ranges,
             column_metadata_ranges,
+            row_styles,
+            column_styles,
             table_relationship_ids,
             table_owners: Vec::new(),
             conditional_formats,
             undecoded_drawings: false,
         },
     })
+}
+
+/// The style that a row or column names, unless it is no style number.
+fn style_attribute(value: &[u8]) -> Option<StyleId> {
+    std::str::from_utf8(value)
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+        .map(StyleId)
 }
 
 #[derive(Debug)]

@@ -1,10 +1,10 @@
+use super::super::calc::CellFormats;
 use super::super::{
     EXCEL_MAX_COLUMN_INDEX, EXCEL_MAX_ROW_INDEX, ExcelRuntime, RangeAddressReferenceStyle,
     RangeProjection, RuntimeObjectKind, XL_CREATOR_CODE, coerce_optional_bool_arg,
     coerce_optional_reference_style_arg, coerce_u32_arg, convert_formula_a1_to_r1c1,
     convert_formula_r1c1_to_a1, format_external_address_qualifier, format_rect_address_with_flags,
     format_rect_r1c1_address_with_flags, formula_sheet_address_qualifier, om_value_is_omitted,
-    render_range_text_value,
 };
 use office_common::{
     GetRangeValuesSpec, OmArray, OmError, OmErrorCode, OmResult, OmValue, RangeArea, RangeSet,
@@ -12,6 +12,38 @@ use office_common::{
 };
 
 impl ExcelRuntime {
+    /// `Range.Text` or `Range.NumberFormat`: what every cell of the areas has, or null when they
+    /// differ.
+    fn shared_cell_text(
+        &self,
+        workbook: WorkbookHandle,
+        areas: impl IntoIterator<Item = (SheetId, Rect)>,
+        member: &str,
+    ) -> OmResult<OmValue> {
+        let loaded = &self.runtime_workbook(workbook)?.loaded;
+        let formats = CellFormats::new(
+            loaded.support_parts.styles_summary.as_ref(),
+            self.calc_context(workbook)?,
+        );
+        let mut shared = None;
+        for (sheet_id, rect) in areas {
+            let worksheet = loaded.state.worksheet_data_for_sheet(sheet_id)?;
+            for row in rect.row_first..=rect.row_last {
+                for col in rect.col_first..=rect.col_last {
+                    let text = if member == "Text" {
+                        formats.text(worksheet, (row, col))
+                    } else {
+                        formats.number_format(worksheet, (row, col)).to_string()
+                    };
+                    if *shared.get_or_insert_with(|| text.clone()) != text {
+                        return Ok(OmValue::Null);
+                    }
+                }
+            }
+        }
+        Ok(OmValue::Text(shared.unwrap_or_default()))
+    }
+
     pub(crate) fn dispatch_get_range(
         &mut self,
         workbook: WorkbookHandle,
@@ -90,26 +122,8 @@ impl ExcelRuntime {
                     Ok(OmValue::Array(array))
                 }
             }
-            "Text" => {
-                let array = self.get_range_values(GetRangeValuesSpec {
-                    workbook,
-                    range: self.range_ref(workbook, sheet_id, rect)?,
-                })?;
-                let Some(first) = array.values.first() else {
-                    return Ok(OmValue::Text(String::new()));
-                };
-                let first_text = render_range_text_value(first);
-                if array.values.len() == 1 {
-                    Ok(OmValue::Text(first_text))
-                } else if array
-                    .values
-                    .iter()
-                    .all(|value| render_range_text_value(value) == first_text)
-                {
-                    Ok(OmValue::Text(first_text))
-                } else {
-                    Ok(OmValue::Null)
-                }
+            "Text" | "NumberFormat" | "NumberFormatLocal" => {
+                self.shared_cell_text(workbook, [(sheet_id, rect)], member)
             }
             "HasFormula" => {
                 let worksheet_data = self
@@ -350,41 +364,22 @@ impl ExcelRuntime {
                 Ok(OmValue::Object(self.register_areas_handle(workbook, range)))
             }
             "Address" => self.range_set_address(workbook, &range, args),
-            "Text" => {
+            "Text" | "NumberFormat" | "NumberFormatLocal" => {
                 if !args.is_empty() {
-                    return Err(OmError::invalid_argument(
-                        "Range.Text does not accept arguments",
-                    ));
+                    return Err(OmError::invalid_argument(format!(
+                        "Range.{member} does not accept arguments"
+                    )));
                 }
-                let state = &self.runtime_workbook(workbook)?.loaded.state;
-                let mut first_text = None;
+                let mut areas = Vec::new();
                 for area in range.areas() {
                     let SheetScope::Single(sheet_id) = area.scope else {
                         return Err(OmError::unsupported(
                             "3D range handles are not supported by this operation yet",
                         ));
                     };
-                    let worksheet_data = state.worksheet_data_for_sheet(sheet_id)?;
-                    for row in area.rect.row_first..=area.rect.row_last {
-                        for col in area.rect.col_first..=area.rect.col_last {
-                            let value = worksheet_data
-                                .cells
-                                .get(&(row, col))
-                                .map(|cell| OmValue::from(cell.value.clone()))
-                                .unwrap_or(OmValue::Empty);
-                            let text = render_range_text_value(&value);
-                            match &first_text {
-                                Some(first_text) if first_text != &text => {
-                                    return Ok(OmValue::Null);
-                                }
-                                Some(_) => {}
-                                None => first_text = Some(text),
-                            }
-                        }
-                    }
+                    areas.push((sheet_id, area.rect));
                 }
-
-                Ok(OmValue::Text(first_text.unwrap_or_default()))
+                self.shared_cell_text(workbook, areas, member)
             }
             "HasFormula" => {
                 if !args.is_empty() {

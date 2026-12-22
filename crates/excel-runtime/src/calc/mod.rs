@@ -5,7 +5,7 @@ use super::{
 use excel_model::{CellData, FormulaGroupKind, WorkbookState};
 use office_common::{
     CellError, CellValue, DefinedNameId, FormulaSource, NameScope, OmError, OmErrorCode, OmResult,
-    OmValue, Rect, SheetId, is_formula_name_char, is_formula_name_start,
+    Rect, SheetId, is_formula_name_char, is_formula_name_start,
 };
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -16,6 +16,7 @@ use std::io::Cursor;
 use std::rc::Rc;
 
 mod aggregate_functions;
+mod cell_text;
 mod context;
 mod criteria;
 mod date_time;
@@ -47,6 +48,7 @@ mod structured;
 mod text;
 
 use aggregate_functions::*;
+pub(crate) use cell_text::CellFormats;
 pub(super) use context::CalcContext;
 #[cfg(test)]
 pub(super) use context::formula_current_excel_serial;

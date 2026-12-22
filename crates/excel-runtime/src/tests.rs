@@ -31,6 +31,7 @@
     use office_opc::{CompressionMethod, OpcPackage, OpcPart};
 
     mod array_idioms;
+    mod cell_formats;
     mod everyday_formulas;
     mod chart_fidelity;
     mod structural_edits;

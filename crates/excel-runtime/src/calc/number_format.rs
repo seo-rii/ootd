@@ -1048,6 +1048,27 @@ fn section_text(
     Ok(if negative { format!("-{text}") } else { text })
 }
 
+/// Whether a section is the one for negative numbers, which writes its own sign.
+fn is_for_negatives(sections: &[Section], index: usize) -> bool {
+    use FormulaComparisonOperator as Is;
+    match sections[index].condition {
+        Some((operator, limit)) => {
+            limit == 0.0 && matches!(operator, Is::LessThan | Is::LessThanOrEqual)
+        }
+        None => {
+            index == 1
+                && sections[0].condition.is_none_or(|(operator, limit)| {
+                    limit == 0.0 && matches!(operator, Is::GreaterThan | Is::GreaterThanOrEqual)
+                })
+        }
+    }
+}
+
+/// Whether a format code can be read.
+pub(super) fn is_number_format(format: &str, locale: RuntimeLocale) -> bool {
+    parse_sections(format, locale).is_some()
+}
+
 /// `TEXT(value, format)`.
 pub(super) fn formula_format_text(
     value: &FormulaValueProbe,
@@ -1081,7 +1102,6 @@ pub(super) fn formula_format_text(
         sections.len()
     };
     let numeric = &sections[..count];
-    let has_condition = numeric.iter().any(|section| section.condition.is_some());
     let matches = |section: &Section, default: bool| match section.condition {
         Some((operator, limit)) => number
             .partial_cmp(&limit)
@@ -1089,26 +1109,26 @@ pub(super) fn formula_format_text(
         None => default,
     };
     let selected = match numeric {
-        [only] => matches(only, true).then_some(only),
+        [only] => matches(only, true).then_some(0),
         [first, second] => {
             if matches(first, number >= 0.0) {
-                Some(first)
+                Some(0)
             } else {
-                matches(second, true).then_some(second)
+                matches(second, true).then_some(1)
             }
         }
-        [first, second, third, ..] => {
+        [first, second, ..] => {
             if matches(first, number > 0.0) {
-                Some(first)
+                Some(0)
             } else if matches(second, number < 0.0) {
-                Some(second)
+                Some(1)
             } else {
-                Some(third)
+                Some(2)
             }
         }
         [] => None,
     };
-    let Some(section) = selected else {
+    let Some(selected) = selected else {
         let text = general_format_text(number);
         return Ok(if number < 0.0 {
             format!("-{text}")
@@ -1116,9 +1136,8 @@ pub(super) fn formula_format_text(
             text
         });
     };
-    // A section for negative numbers writes its own sign.
-    let own_sign = !has_condition && numeric.len() > 1;
-    let negative = number < 0.0 && !own_sign;
+    let section = &numeric[selected];
+    let negative = number < 0.0 && !is_for_negatives(numeric, selected);
     // Only the 1904 date system has negative dates and times.
     if section.is_date_or_time() && number < 0.0 && date_system == DateSystem::Excel1900 {
         return Err(FormulaEvalError::Value);
@@ -1219,6 +1238,10 @@ mod tests {
                 (0.0, "0;(0);\"zero\"", "zero"),
                 (150.0, "[>100]\"big\";[<0]\"neg\";0", "big"),
                 (-20.0, "[<-10]0\" low\";0", "-20 low"),
+                (-0.05, "[Blue][>0]0.0%;[Red][<0]-0.0%;0.0%", "-5.0%"),
+                (-5.0, "[<0]\"\";0%", ""),
+                (-5.0, "[>=0]0;(0)", "(5)"),
+                (-5.0, "[>100]0;[>50]0.0;0", "-5"),
                 (50.0, "[>100]\"big\";[<0]\"neg\";0", "50"),
                 (5.0, "[Red]0.0", "5.0"),
                 (5.0, ";;", ""),

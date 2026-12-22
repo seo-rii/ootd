@@ -634,12 +634,13 @@ impl ExcelRuntime {
                         cell.formula = None;
                         worksheet.spill_owners.insert(key, anchor);
                     } else {
+                        let style_id = worksheet.inherited_style(key);
                         worksheet.cells.insert(
                             key,
                             excel_model::CellData {
                                 value,
                                 formula: None,
-                                style_id: None,
+                                style_id,
                             },
                         );
                         worksheet.spill_owners.insert(key, anchor);

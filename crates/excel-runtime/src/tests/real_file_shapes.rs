@@ -2,7 +2,7 @@
 
 use super::*;
 
-fn open(bytes: Vec<u8>) -> (ExcelRuntime, WorkbookHandle, ObjectHandle) {
+pub(super) fn open(bytes: Vec<u8>) -> (ExcelRuntime, WorkbookHandle, ObjectHandle) {
     let mut runtime = ExcelRuntime::new();
     let workbook = runtime
         .open_workbook(OpenWorkbookSpec {
@@ -20,7 +20,7 @@ fn open(bytes: Vec<u8>) -> (ExcelRuntime, WorkbookHandle, ObjectHandle) {
     (runtime, workbook, sheet)
 }
 
-fn save(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> OpcPackage {
+pub(super) fn save(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> OpcPackage {
     let bytes = runtime
         .save_workbook(
             workbook,
@@ -64,18 +64,18 @@ fn assert_values(runtime: &mut ExcelRuntime, sheet: ObjectHandle, expected: &[(&
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-fn text(package: &OpcPackage, part: &str) -> String {
+pub(super) fn text(package: &OpcPackage, part: &str) -> String {
     String::from_utf8(package.part(part).expect(part).bytes.clone()).expect("utf8")
 }
 
-fn edit(package: &mut OpcPackage, part: &str, change: impl FnOnce(String) -> String) {
+pub(super) fn edit(package: &mut OpcPackage, part: &str, change: impl FnOnce(String) -> String) {
     let changed = change(text(package, part));
     package
         .replace_part_bytes(part, changed.into_bytes())
         .expect("replace part");
 }
 
-fn add(package: &mut OpcPackage, name: &str, content_type: Option<&str>, xml: &str) {
+pub(super) fn add(package: &mut OpcPackage, name: &str, content_type: Option<&str>, xml: &str) {
     if let Some(content_type) = content_type {
         edit(package, "[Content_Types].xml", |types| {
             types.replace(
@@ -95,7 +95,8 @@ fn add(package: &mut OpcPackage, name: &str, content_type: Option<&str>, xml: &s
 }
 
 const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
-const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+pub(super) const OFFICE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 #[test]
 fn shifted_hyperlinks_keep_their_text_and_relationships() {

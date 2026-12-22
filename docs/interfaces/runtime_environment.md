@@ -60,9 +60,8 @@ The regressions are in `crates/excel-runtime/src/tests/runtime_environment.rs`.
 
 - The offset is fixed; daylight-saving transitions and named time zones are the host's
   responsibility.
-- The locale covers text-to-number and text-to-date coercion only. Number formatting, month and
-  day names, list separators in `FormulaLocal`, and localized function names are not localized.
-- Number-format rendering outside formula evaluation (`Range.Text`) has not been audited for the
-  1904 system.
+- The locale covers text-to-number and text-to-date coercion, the separators of formatted numbers,
+  and the short date of `Range.Text` ([Cell text](cell_text.md)). Month and day names, list
+  separators in `FormulaLocal`, and localized function names are not localized.
 - Functions that validate a whole-day serial before converting it (`DAYS360`, `ISOWEEKNUM`,
   `YEARFRAC`) still reject serial 0, which is 1904-01-01 in the 1904 system.

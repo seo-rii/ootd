@@ -104,6 +104,9 @@ pub struct WorksheetStructuralOwners {
     pub data_validation_formulas: Vec<String>,
     pub row_metadata_ranges: Vec<Rect>,
     pub column_metadata_ranges: Vec<Rect>,
+    /// The styles that whole rows and columns give to the cells they do not store.
+    pub row_styles: BTreeMap<u32, StyleId>,
+    pub column_styles: Vec<(Rect, StyleId)>,
     pub table_relationship_ids: Vec<String>,
     pub table_owners: Vec<TableStructuralOwner>,
     pub conditional_formats: Vec<ConditionalFormatOwner>,
@@ -285,6 +288,19 @@ fn table_follows_structural_shift(owner: &TableStructuralOwner, shift: Structura
 }
 
 impl WorksheetData {
+    /// The style that a cell the worksheet does not store takes from its row or, failing that,
+    /// its column. A value written there keeps it.
+    pub fn inherited_style(&self, (row, col): (u32, u32)) -> Option<StyleId> {
+        let owners = &self.structural_owners;
+        owners.row_styles.get(&row).copied().or_else(|| {
+            owners
+                .column_styles
+                .iter()
+                .find(|(range, _)| (range.col_first..=range.col_last).contains(&col))
+                .map(|(_, style)| *style)
+        })
+    }
+
     fn spill_owner_for_key(&self, key: (u32, u32)) -> Option<(u32, u32)> {
         self.spill_owners.get(&key).copied().or_else(|| {
             self.spill_ranges.iter().find_map(|(anchor, spill_range)| {
@@ -1759,12 +1775,13 @@ impl WorkbookState {
             }
 
             if !matches!(value, CellValue::Blank) {
+                let style_id = worksheet.inherited_style(key);
                 worksheet.cells.insert(
                     key,
                     CellData {
                         value,
                         formula: None,
-                        style_id: None,
+                        style_id,
                     },
                 );
                 worksheet.dirty = true;
@@ -1947,12 +1964,13 @@ impl WorkbookState {
                 worksheet.dirty_cells.insert(key);
                 changed = true;
             } else if !matches!(cell_value, CellValue::Blank) || formula.is_some() {
+                let style_id = worksheet.inherited_style(key);
                 worksheet.cells.insert(
                     key,
                     CellData {
                         value: cell_value,
                         formula,
-                        style_id: None,
+                        style_id,
                     },
                 );
                 worksheet.dirty = true;
@@ -3012,6 +3030,28 @@ impl WorkbookState {
                 .iter()
                 .filter_map(|range| shift.shift_rect(*range))
                 .collect();
+            match shift.axis {
+                StructuralAxis::Rows => {
+                    owners.row_styles = std::mem::take(&mut owners.row_styles)
+                        .into_iter()
+                        .filter_map(|(row, style)| {
+                            let range = shift.shift_rect(Rect {
+                                row_first: row,
+                                col_first: 1,
+                                row_last: row,
+                                col_last: ExcelLimits::MAX_COLUMN_INDEX,
+                            })?;
+                            Some((range.row_first, style))
+                        })
+                        .collect();
+                }
+                StructuralAxis::Columns => {
+                    owners.column_styles = std::mem::take(&mut owners.column_styles)
+                        .into_iter()
+                        .filter_map(|(range, style)| Some((shift.shift_rect(range)?, style)))
+                        .collect();
+                }
+            }
             // Inserted table columns get unique names, which their header cells show.
             let mut header_cells = Vec::new();
             for table_owner in &mut owners.table_owners {
@@ -4368,8 +4408,14 @@ mod tests {
             .get_mut(&SheetId(3))
             .expect("worksheet data")
             .cells
-            .get_mut(&(10, 10))
-            .map(|cell| cell.formula = Some(formula_source("Missing!A1")));
+            .insert(
+                (10, 10),
+                CellData {
+                    value: CellValue::Blank,
+                    formula: Some(formula_source("Missing!A1")),
+                    style_id: None,
+                },
+            );
         missing_sheet
             .shift_cells_with_change(
                 SheetId(3),
@@ -4377,43 +4423,46 @@ mod tests {
                 CellShiftDirection::Down,
             )
             .expect("a sheet the workbook does not have holds no moved cell");
+        assert_eq!(
+            missing_sheet.worksheet_data[&SheetId(3)].cells[&(10, 10)].formula,
+            Some(formula_source("Missing!A1"))
+        );
 
-        for (formula_text, is_r1c1) in [("SUM(Sheet1:Sheet1!A1)", false)] {
-            let mut state = sample_state();
-            state
-                .worksheet_data
-                .get_mut(&SheetId(3))
-                .expect("worksheet data")
-                .cells
-                .insert(
-                    (10, 10),
-                    CellData {
-                        value: CellValue::Blank,
-                        formula: Some(FormulaSource {
-                            text: formula_text.to_string(),
-                            is_r1c1,
-                        }),
-                        style_id: None,
-                    },
-                );
-            let before = state.clone();
-
-            let error = state
-                .shift_cells_with_change(
-                    SheetId(3),
-                    Rect::single_cell(1, 1),
-                    CellShiftDirection::Down,
-                )
-                .expect_err("reference-bearing structural shift must fail closed");
-
-            assert_eq!(error.code, OmErrorCode::Unsupported, "{formula_text}");
-            assert_eq!(
-                error.message,
-                "Range.Insert structural formula retarget is not implemented for worksheet 3 cell R10C10",
-                "{formula_text}",
+        let formula_text = "SUM(Sheet1:Sheet1!A1)";
+        let mut state = sample_state();
+        state
+            .worksheet_data
+            .get_mut(&SheetId(3))
+            .expect("worksheet data")
+            .cells
+            .insert(
+                (10, 10),
+                CellData {
+                    value: CellValue::Blank,
+                    formula: Some(FormulaSource {
+                        text: formula_text.to_string(),
+                        is_r1c1: false,
+                    }),
+                    style_id: None,
+                },
             );
-            assert_eq!(state, before, "{formula_text}");
-        }
+        let before = state.clone();
+
+        let error = state
+            .shift_cells_with_change(
+                SheetId(3),
+                Rect::single_cell(1, 1),
+                CellShiftDirection::Down,
+            )
+            .expect_err("reference-bearing structural shift must fail closed");
+
+        assert_eq!(error.code, OmErrorCode::Unsupported, "{formula_text}");
+        assert_eq!(
+            error.message,
+            "Range.Insert structural formula retarget is not implemented for worksheet 3 cell R10C10",
+            "{formula_text}",
+        );
+        assert_eq!(state, before, "{formula_text}");
     }
 
     #[test]

@@ -2,18 +2,6 @@
 
 use super::*;
 
-pub(crate) fn render_range_text_value(value: &OmValue) -> String {
-    match value {
-        OmValue::Missing | OmValue::Empty | OmValue::Null => String::new(),
-        OmValue::Bool(true) => "TRUE".to_string(),
-        OmValue::Bool(false) => "FALSE".to_string(),
-        OmValue::Number(number) => number.to_string(),
-        OmValue::Text(text) => text.clone(),
-        OmValue::Error(error) => formula_cell_error_text(error).to_string(),
-        OmValue::Object(_) | OmValue::Array(_) => String::new(),
-    }
-}
-
 pub(crate) fn formula_cell_error_text(error: &CellError) -> &str {
     error.as_lexical_str()
 }
