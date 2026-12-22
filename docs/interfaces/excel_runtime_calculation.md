@@ -548,8 +548,13 @@ Date/time notes:
 Criteria notes:
 
 - `*IFS` family currently requires criteria ranges and value ranges to have the same shape.
-- criteria strings support numeric comparison prefixes such as `">3"`, text equality/inequality prefixes such as `"=north*"` and `"<>north*"`, the blank-string criterion `""`, and the nonblank criterion `"<>"`.
-- Text criteria support Excel-style `*` and `?` wildcards with `~` escaping.
+- A criterion is any value or expression (`">"&B1`, a cell, a name). An empty criterion cell is 0, and a criterion that is an array gives an array of results, so `SUM(COUNTIF(A1:A9,{"x","y"}))` adds both counts.
+- Text criteria start with an optional operator (`=`, `<>`, `<`, `<=`, `>`, `>=`). The rest is read as a number, date, logical, or error when it spells one. A number matches equal numbers and text that reads as that number; logicals and errors match only themselves.
+- `<`, `<=`, `>`, and `>=` compare values of the criterion's type only. `<>` selects every cell that `=` does not, including empty cells.
+- `""` selects empty cells and empty text, `"="` only empty cells, and `"<>"` the others.
+- Text compares without case and supports the `*` and `?` wildcards with `~` escaping.
+- An error in a criteria range is a value that does not match; an error among the selected cells of the value range is the result.
+- The nonblank values of a range are read once per calculation cycle and indexed by value (`calc/range_values.rs`), so whole-column ranges and repeated criteria stay fast.
 
 ### Database helpers
 
@@ -569,7 +574,8 @@ Criteria notes:
 Database notes:
 
 - `D*` helpers support a rectangular database with header row, numeric field indexes or field-name text, and criteria ranges where rows are OR clauses and nonblank columns are AND criteria.
-- Database criteria reuse the same numeric/text/wildcard matching rules as the criteria aggregate helpers.
+- Database criteria follow the criteria rules above, except that text without an operator selects text that begins with it (`="=text"` selects equal text).
+- `DCOUNT` and `DCOUNTA` without a field, or with field 0, count the matching records.
 
 ### Error and information helpers
 

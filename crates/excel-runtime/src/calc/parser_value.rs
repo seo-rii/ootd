@@ -200,6 +200,39 @@ pub(super) fn formula_lift1(
     Ok(formula_array_from_probes(array.rows, array.cols, values))
 }
 
+/// A numeric function applied to every element of its broadcast arguments. Arguments that are all
+/// single values give a single result.
+pub(super) fn formula_map_elements(
+    arguments: Vec<FormulaValueProbe>,
+    function: impl Fn(Vec<FormulaValueProbe>) -> Result<f64, FormulaEvalError>,
+) -> Result<FormulaValueProbe, FormulaEvalError> {
+    if !arguments
+        .iter()
+        .any(|argument| matches!(argument, FormulaValueProbe::Array(_)))
+    {
+        return function(arguments).and_then(formula_finite_number);
+    }
+    let (rows, cols) = arguments
+        .iter()
+        .map(formula_value_shape)
+        .fold((1, 1), |(rows, cols), shape| {
+            (rows.max(shape.0), cols.max(shape.1))
+        });
+    let mut values = Vec::with_capacity(rows * cols);
+    for row in 0..rows {
+        for col in 0..cols {
+            let elements = arguments
+                .iter()
+                .map(|argument| formula_value_element(argument, row, col))
+                .collect();
+            values.push(formula_error_value(
+                function(elements).and_then(formula_finite_number),
+            )?);
+        }
+    }
+    Ok(formula_array_from_probes(rows, cols, values))
+}
+
 /// The result of an arithmetic operator, or `#NUM!` when it leaves the finite numbers.
 fn formula_finite_number(value: f64) -> Result<FormulaValueProbe, FormulaEvalError> {
     if value.is_finite() {
@@ -247,16 +280,10 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             };
             let right = self.parse_typed_concatenation()?;
             value = formula_lift2(value, right, |left, right| {
-                formula_error_value(formula_compare_values(&left, &right).map(|ordering| {
-                    FormulaValueProbe::Bool(match operator {
-                        FormulaComparisonOperator::Equal => ordering == Ordering::Equal,
-                        FormulaComparisonOperator::NotEqual => ordering != Ordering::Equal,
-                        FormulaComparisonOperator::LessThan => ordering == Ordering::Less,
-                        FormulaComparisonOperator::LessThanOrEqual => ordering != Ordering::Greater,
-                        FormulaComparisonOperator::GreaterThan => ordering == Ordering::Greater,
-                        FormulaComparisonOperator::GreaterThanOrEqual => ordering != Ordering::Less,
-                    })
-                }))
+                formula_error_value(
+                    formula_compare_values(&left, &right)
+                        .map(|ordering| FormulaValueProbe::Bool(operator.holds(ordering))),
+                )
             })?;
         }
     }
@@ -621,6 +648,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             "DAVERAGE" | "DCOUNT" | "DCOUNTA" | "DGET" | "DMAX" | "DMIN" | "DPRODUCT"
             | "DSTDEV" | "DSTDEVP" | "DSUM" | "DVAR" | "DVARP" => {
                 Some(self.parse_database_value_function(name))
+            }
+            _ if CRITERIA_FUNCTION_NAMES.contains(&upper.as_str()) => {
+                Some(self.parse_criteria_function(name))
             }
             _ => None,
         };

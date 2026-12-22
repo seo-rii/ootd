@@ -1083,7 +1083,9 @@ pub(super) fn formula_format_text(
     let numeric = &sections[..count];
     let has_condition = numeric.iter().any(|section| section.condition.is_some());
     let matches = |section: &Section, default: bool| match section.condition {
-        Some((operator, limit)) => operator.evaluate(number, limit),
+        Some((operator, limit)) => number
+            .partial_cmp(&limit)
+            .is_some_and(|ordering| operator.holds(ordering)),
         None => default,
     };
     let selected = match numeric {

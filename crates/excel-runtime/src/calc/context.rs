@@ -23,6 +23,7 @@ pub(crate) struct CalcContext {
     iterative: bool,
     locale: RuntimeLocale,
     tables: std::cell::OnceCell<TableIndex>,
+    ranges: std::cell::RefCell<range_values::RangeCache>,
 }
 
 pub(super) type CalcCellResults = std::collections::BTreeMap<(SheetId, u32, u32), CalcCellResult>;
@@ -45,6 +46,7 @@ impl CalcContext {
             iterative: false,
             locale: environment.locale,
             tables: std::cell::OnceCell::new(),
+            ranges: Default::default(),
         }
     }
 
@@ -75,6 +77,12 @@ impl CalcContext {
     /// as newly committed spill ranges.
     pub(crate) fn forget_cell_results(&self) {
         self.cell_results.borrow_mut().clear();
+        self.ranges.borrow_mut().clear();
+    }
+
+    /// The range contents this cycle has read.
+    pub(super) fn ranges(&self) -> &std::cell::RefCell<range_values::RangeCache> {
+        &self.ranges
     }
 
     pub(super) fn cell_result(&self, key: (SheetId, u32, u32)) -> Option<CalcCellResult> {
@@ -87,6 +95,7 @@ impl CalcContext {
 
     pub(super) fn forget_cell_result(&self, key: (SheetId, u32, u32)) {
         self.cell_results.borrow_mut().remove(&key);
+        self.ranges.borrow_mut().clear();
     }
 
     /// The workbook's tables, which one calculation cycle does not change.

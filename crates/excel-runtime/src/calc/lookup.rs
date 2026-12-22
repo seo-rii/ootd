@@ -393,28 +393,3 @@ pub(super) fn formula_wildcard_tokens_match(
     let mut memo = vec![vec![None; chars.len() + 1]; tokens.len() + 1];
     matches_from(tokens, chars, accept_prefix, 0, 0, &mut memo)
 }
-
-pub(super) fn parse_formula_criteria_numeric_literal(
-    input: &str,
-) -> Option<(FormulaComparisonOperator, f64)> {
-    for (prefix, operator) in [
-        ("<>", FormulaComparisonOperator::NotEqual),
-        ("<=", FormulaComparisonOperator::LessThanOrEqual),
-        (">=", FormulaComparisonOperator::GreaterThanOrEqual),
-        ("=", FormulaComparisonOperator::Equal),
-        ("<", FormulaComparisonOperator::LessThan),
-        (">", FormulaComparisonOperator::GreaterThan),
-    ] {
-        if let Some(rest) = input.strip_prefix(prefix) {
-            let operand = rest.trim();
-            if operand.is_empty() {
-                return None;
-            }
-            return operand.parse::<f64>().ok().map(|value| (operator, value));
-        }
-    }
-    input
-        .parse::<f64>()
-        .ok()
-        .map(|value| (FormulaComparisonOperator::Equal, value))
-}

@@ -669,22 +669,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
     }
 
-    pub(super) fn parse_countif_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let (sheet_id, rect) = self.parse_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let criteria = self.parse_criteria_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        Ok(self
-            .evaluator
-            .countif_values_in_rect(sheet_id, rect, &criteria)? as f64)
-    }
-
     pub(super) fn parse_getpivotdata_value_function(
         &mut self,
     ) -> Result<FormulaValueProbe, FormulaEvalError> {
@@ -1299,7 +1283,12 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if !self.consume_char(',') {
             return Err(FormulaEvalError::Unsupported);
         }
-        let field = self.parse_value_probe_argument()?;
+        self.skip_whitespace();
+        let field = if self.peek_char() == Some(',') {
+            FormulaValueProbe::Omitted
+        } else {
+            self.parse_value_probe_argument()?
+        };
         self.skip_whitespace();
         if !self.consume_char(',') {
             return Err(FormulaEvalError::Unsupported);
@@ -1355,9 +1344,19 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 }
             }};
         }
-        let field_offset = database_field_offset!(field);
+        // `DCOUNT` and `DCOUNTA` without a field count the matching records.
+        let counts_records = matches!(
+            field,
+            FormulaValueProbe::Omitted | FormulaValueProbe::Blank | FormulaValueProbe::Number(0.0)
+        ) && (name.eq_ignore_ascii_case("DCOUNT")
+            || name.eq_ignore_ascii_case("DCOUNTA"));
+        let field_offset = if counts_records {
+            0
+        } else {
+            database_field_offset!(field)
+        };
 
-        let mut criteria_rows = Vec::<Vec<(u32, FormulaCriteria)>>::new();
+        let mut criteria_rows = Vec::<Vec<(u32, Criterion)>>::new();
         if criteria_rect.height() == 1 {
             criteria_rows.push(Vec::new());
         } else {
@@ -1369,22 +1368,10 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                         criteria_row,
                         criteria_col,
                     )?;
-                    let criteria = match criteria_value {
-                        CellValue::Blank => continue,
-                        CellValue::Number(value) => FormulaCriteria::from_numeric_value(value),
-                        CellValue::Bool(value) => {
-                            FormulaCriteria::from_numeric_value(if value { 1.0 } else { 0.0 })
-                        }
-                        CellValue::Text(value) => FormulaCriteria::from_string_literal(value),
-                        CellValue::IsoDateTime(value) => {
-                            FormulaCriteria::from_string_literal(value.into_string())
-                        }
-                        CellValue::RichText(value) => {
-                            FormulaCriteria::from_string_literal(value.into_string())
-                        }
-                        CellValue::Error(error) => {
-                            return Err(formula_eval_error_from_cell_error(error));
-                        }
+                    let Some(criterion) =
+                        Criterion::from_database_cell(criteria_value, self.evaluator.context)?
+                    else {
+                        continue;
                     };
                     let label = database_header_text!(
                         criteria_sheet_id,
@@ -1392,7 +1379,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                         criteria_col
                     );
                     let col_offset = database_field_offset!(FormulaValueProbe::Text(label));
-                    terms.push((col_offset, criteria));
+                    terms.push((col_offset, criterion));
                 }
                 criteria_rows.push(terms);
             }
@@ -1412,10 +1399,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                         row,
                         database_rect.col_first + *criteria_col_offset,
                     )?;
-                    if let CellValue::Error(error) = value {
-                        return Err(formula_eval_error_from_cell_error(error));
-                    }
-                    if !criteria.matches(&value) {
+                    if !criteria.matches(Some(&value), self.evaluator.context) {
                         matches_all_terms = false;
                         break;
                     }
@@ -1426,6 +1410,10 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 }
             }
             if !matches_any_criteria_row {
+                continue;
+            }
+            if counts_records {
+                counta += 1;
                 continue;
             }
             let field_value = self.evaluator.cell_value_or_blank(
@@ -1511,128 +1499,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         Ok(FormulaValueProbe::Number(
             function.evaluate(numeric_values.as_slice())?,
         ))
-    }
-
-    pub(super) fn parse_sumif_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let (criteria_sheet_id, criteria_rect) = self.parse_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let criteria = self.parse_criteria_argument()?;
-        self.skip_whitespace();
-        if self.consume_char(')') {
-            return self.evaluator.sumif_values_in_rect(
-                criteria_sheet_id,
-                criteria_rect,
-                &criteria,
-                criteria_sheet_id,
-                criteria_rect,
-            );
-        }
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let (sum_sheet_id, sum_rect) = self.parse_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        self.evaluator.sumif_values_in_rect(
-            criteria_sheet_id,
-            criteria_rect,
-            &criteria,
-            sum_sheet_id,
-            sum_rect,
-        )
-    }
-
-    pub(super) fn parse_averageif_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let (criteria_sheet_id, criteria_rect) = self.parse_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let criteria = self.parse_criteria_argument()?;
-        self.skip_whitespace();
-        if self.consume_char(')') {
-            return self.evaluator.averageif_values_in_rect(
-                criteria_sheet_id,
-                criteria_rect,
-                &criteria,
-                criteria_sheet_id,
-                criteria_rect,
-            );
-        }
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let (average_sheet_id, average_rect) = self.parse_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        self.evaluator.averageif_values_in_rect(
-            criteria_sheet_id,
-            criteria_rect,
-            &criteria,
-            average_sheet_id,
-            average_rect,
-        )
-    }
-
-    pub(super) fn parse_countifs_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let criteria_ranges = self.parse_criteria_ranges_arguments()?;
-        Ok(self
-            .evaluator
-            .countifs_values_in_rects(criteria_ranges.as_slice())? as f64)
-    }
-
-    pub(super) fn parse_sumifs_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let (sum_sheet_id, sum_rect) = self.parse_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let criteria_ranges = self.parse_criteria_ranges_arguments()?;
-        self.evaluator
-            .sumifs_values_in_rect(sum_sheet_id, sum_rect, criteria_ranges.as_slice())
-    }
-
-    pub(super) fn parse_averageifs_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let (average_sheet_id, average_rect) = self.parse_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let criteria_ranges = self.parse_criteria_ranges_arguments()?;
-        self.evaluator.averageifs_values_in_rect(
-            average_sheet_id,
-            average_rect,
-            criteria_ranges.as_slice(),
-        )
-    }
-
-    pub(super) fn parse_minifs_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let (min_sheet_id, min_rect) = self.parse_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let criteria_ranges = self.parse_criteria_ranges_arguments()?;
-        self.evaluator
-            .minifs_values_in_rect(min_sheet_id, min_rect, criteria_ranges.as_slice())
-    }
-
-    pub(super) fn parse_maxifs_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let (max_sheet_id, max_rect) = self.parse_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let criteria_ranges = self.parse_criteria_ranges_arguments()?;
-        self.evaluator
-            .maxifs_values_in_rect(max_sheet_id, max_rect, criteria_ranges.as_slice())
     }
 
     pub(super) fn parse_countblank_function(&mut self) -> Result<f64, FormulaEvalError> {
@@ -2258,42 +2124,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
         self.parse_comparison()?;
         Ok(0)
-    }
-
-    pub(super) fn parse_criteria_argument(&mut self) -> Result<FormulaCriteria, FormulaEvalError> {
-        self.skip_whitespace();
-        if let Some(literal) = self.parse_string_literal()? {
-            return Ok(FormulaCriteria::from_string_literal(literal));
-        }
-        Ok(FormulaCriteria::from_numeric_value(
-            self.parse_comparison()?,
-        ))
-    }
-
-    pub(super) fn parse_criteria_ranges_arguments(
-        &mut self,
-    ) -> Result<Vec<FormulaCriteriaRange>, FormulaEvalError> {
-        let mut criteria_ranges = Vec::new();
-        loop {
-            let (sheet_id, rect) = self.parse_reference_argument()?;
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let criteria = self.parse_criteria_argument()?;
-            criteria_ranges.push(FormulaCriteriaRange {
-                sheet_id,
-                rect,
-                criteria,
-            });
-            self.skip_whitespace();
-            if self.consume_char(')') {
-                return Ok(criteria_ranges);
-            }
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-        }
     }
 
     pub(super) fn parse_frequency_function(&mut self) -> Result<f64, FormulaEvalError> {

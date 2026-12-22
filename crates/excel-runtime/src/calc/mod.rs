@@ -16,6 +16,7 @@ use std::io::Cursor;
 
 mod aggregate_functions;
 mod context;
+mod criteria;
 mod date_time;
 mod engineering;
 mod evaluator;
@@ -32,6 +33,7 @@ mod parser_math;
 mod parser_statistics;
 mod parser_text;
 mod parser_value;
+mod range_values;
 mod reference_text;
 mod scalar_functions;
 mod structured;
@@ -41,6 +43,7 @@ use aggregate_functions::*;
 pub(super) use context::CalcContext;
 #[cfg(test)]
 pub(super) use context::formula_current_excel_serial;
+use criteria::*;
 #[cfg(test)]
 pub(super) use date_time::formula_date_serial_from_args;
 use date_time::*;
@@ -156,112 +159,17 @@ enum FormulaComparisonOperator {
 }
 
 impl FormulaComparisonOperator {
-    fn evaluate(self, left: f64, right: f64) -> bool {
+    /// Whether a left operand that orders so against the right one satisfies the operator.
+    fn holds(self, ordering: Ordering) -> bool {
         match self {
-            FormulaComparisonOperator::Equal => left == right,
-            FormulaComparisonOperator::NotEqual => left != right,
-            FormulaComparisonOperator::LessThan => left < right,
-            FormulaComparisonOperator::LessThanOrEqual => left <= right,
-            FormulaComparisonOperator::GreaterThan => left > right,
-            FormulaComparisonOperator::GreaterThanOrEqual => left >= right,
+            FormulaComparisonOperator::Equal => ordering.is_eq(),
+            FormulaComparisonOperator::NotEqual => ordering.is_ne(),
+            FormulaComparisonOperator::LessThan => ordering.is_lt(),
+            FormulaComparisonOperator::LessThanOrEqual => ordering.is_le(),
+            FormulaComparisonOperator::GreaterThan => ordering.is_gt(),
+            FormulaComparisonOperator::GreaterThanOrEqual => ordering.is_ge(),
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-enum FormulaCriteria {
-    Blank,
-    NonBlank,
-    Number {
-        operator: FormulaComparisonOperator,
-        value: f64,
-    },
-    Text {
-        operator: FormulaComparisonOperator,
-        pattern: String,
-    },
-}
-
-impl FormulaCriteria {
-    fn matches(&self, cell_value: &CellValue) -> bool {
-        match self {
-            FormulaCriteria::Blank => matches!(cell_value, CellValue::Blank),
-            FormulaCriteria::NonBlank => !matches!(cell_value, CellValue::Blank),
-            FormulaCriteria::Number {
-                operator,
-                value: expected,
-            } => match cell_value {
-                CellValue::Number(actual) => operator.evaluate(*actual, *expected),
-                CellValue::Bool(actual) => {
-                    operator.evaluate(if *actual { 1.0 } else { 0.0 }, *expected)
-                }
-                CellValue::Blank
-                | CellValue::Text(_)
-                | CellValue::Error(_)
-                | CellValue::IsoDateTime(_)
-                | CellValue::RichText(_) => false,
-            },
-            FormulaCriteria::Text { operator, pattern } => {
-                let Some(actual) = cell_value.as_text() else {
-                    return false;
-                };
-                match operator {
-                    FormulaComparisonOperator::Equal => {
-                        formula_wildcard_matches(pattern, actual, true)
-                    }
-                    FormulaComparisonOperator::NotEqual => {
-                        !formula_wildcard_matches(pattern, actual, true)
-                    }
-                    _ => false,
-                }
-            }
-        }
-    }
-
-    fn from_numeric_value(value: f64) -> Self {
-        Self::Number {
-            operator: FormulaComparisonOperator::Equal,
-            value,
-        }
-    }
-
-    fn from_string_literal(literal: String) -> Self {
-        if literal.is_empty() {
-            return Self::Blank;
-        }
-        if let Some((operator, value)) = parse_formula_criteria_numeric_literal(literal.as_str()) {
-            return Self::Number { operator, value };
-        }
-        if literal == "<>" {
-            return Self::NonBlank;
-        }
-        if let Some(pattern) = literal.strip_prefix("<>") {
-            return Self::Text {
-                operator: FormulaComparisonOperator::NotEqual,
-                pattern: pattern.to_string(),
-            };
-        }
-        if let Some(pattern) = literal.strip_prefix('=') {
-            if pattern.is_empty() {
-                return Self::Blank;
-            }
-            return Self::Text {
-                operator: FormulaComparisonOperator::Equal,
-                pattern: pattern.to_string(),
-            };
-        }
-        Self::Text {
-            operator: FormulaComparisonOperator::Equal,
-            pattern: literal,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-struct FormulaCriteriaRange {
-    sheet_id: SheetId,
-    rect: Rect,
-    criteria: FormulaCriteria,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1964,9 +1872,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if name.eq_ignore_ascii_case("COLUMNS") || name.eq_ignore_ascii_case("COLS") {
             return self.parse_columns_function();
         }
-        if name.eq_ignore_ascii_case("COUNTIF") {
-            return self.parse_countif_function();
-        }
         if name.eq_ignore_ascii_case("IFERROR") {
             return self.parse_iferror_function();
         }
@@ -3150,26 +3055,11 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         {
             return formula_number_from_value_probe(self.parse_database_value_function(name)?);
         }
-        if name.eq_ignore_ascii_case("SUMIF") {
-            return self.parse_sumif_function();
-        }
-        if name.eq_ignore_ascii_case("AVERAGEIF") {
-            return self.parse_averageif_function();
-        }
-        if name.eq_ignore_ascii_case("COUNTIFS") {
-            return self.parse_countifs_function();
-        }
-        if name.eq_ignore_ascii_case("SUMIFS") {
-            return self.parse_sumifs_function();
-        }
-        if name.eq_ignore_ascii_case("AVERAGEIFS") {
-            return self.parse_averageifs_function();
-        }
-        if name.eq_ignore_ascii_case("MINIFS") {
-            return self.parse_minifs_function();
-        }
-        if name.eq_ignore_ascii_case("MAXIFS") {
-            return self.parse_maxifs_function();
+        if CRITERIA_FUNCTION_NAMES
+            .iter()
+            .any(|function| name.eq_ignore_ascii_case(function))
+        {
+            return formula_number_from_value_probe(self.parse_criteria_function(name)?);
         }
         if name.eq_ignore_ascii_case("AVERAGEA")
             || name.eq_ignore_ascii_case("MINA")
