@@ -5484,7 +5484,8 @@ fn collect_worksheet_support_parts(
             format!("worksheet part is missing: {worksheet_part_uri}"),
         )
     })?;
-    let mut worksheet_reader = Reader::from_reader(Cursor::new(worksheet_part.bytes.as_slice()));
+    let worksheet_xml = &worksheet::outside_sheet_data(&worksheet_part.bytes)[..];
+    let mut worksheet_reader = Reader::from_reader(Cursor::new(worksheet_xml));
     worksheet_reader.config_mut().trim_text(true);
     let mut worksheet_buffer = Vec::new();
     let mut hyperlink_relationship_ids = Vec::new();
@@ -5527,15 +5528,15 @@ fn collect_worksheet_support_parts(
         }
         worksheet_buffer.clear();
     }
-    let hyperlink_summaries = parse_worksheet_hyperlink_summaries(worksheet_part.bytes.as_slice())?;
+    let hyperlink_summaries = parse_worksheet_hyperlink_summaries(worksheet_xml)?;
     let hyperlinks_part_summary =
-        parse_worksheet_hyperlinks_part_summary(worksheet_part.bytes.as_slice())?;
+        parse_worksheet_hyperlinks_part_summary(worksheet_xml)?;
     let hyperlink_refs = hyperlink_summaries
         .iter()
         .map(|summary| summary.reference.clone())
         .collect::<Vec<_>>();
     let legacy_drawing_summaries =
-        parse_worksheet_legacy_drawing_summaries(worksheet_part.bytes.as_slice())?;
+        parse_worksheet_legacy_drawing_summaries(worksheet_xml)?;
     let hyperlink_ref_relationship_ids = hyperlink_summaries
         .iter()
         .filter_map(|summary| {
@@ -21824,6 +21825,7 @@ fn ensure_single_worksheet_support_parts_present_with_options(
 fn parse_worksheet_hyperlinks_part_summary(
     worksheet_xml: &[u8],
 ) -> OmResult<Option<WorksheetHyperlinksPartSummary>> {
+    let worksheet_xml = &worksheet::outside_sheet_data(worksheet_xml)[..];
     let mut reader = Reader::from_reader(Cursor::new(worksheet_xml));
     reader.config_mut().trim_text(false);
     let mut buffer = Vec::new();
@@ -22176,6 +22178,7 @@ fn parse_worksheet_hyperlink_refs(worksheet_xml: &[u8]) -> OmResult<Vec<String>>
 fn parse_worksheet_hyperlink_summaries(
     worksheet_xml: &[u8],
 ) -> OmResult<Vec<WorksheetHyperlinkSummary>> {
+    let worksheet_xml = &worksheet::outside_sheet_data(worksheet_xml)[..];
     let mut reader = Reader::from_reader(Cursor::new(worksheet_xml));
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
@@ -22233,6 +22236,7 @@ fn parse_worksheet_hyperlink_summaries(
 fn parse_worksheet_hyperlink_reference_relationship_ids(
     worksheet_xml: &[u8],
 ) -> OmResult<Vec<(String, String)>> {
+    let worksheet_xml = &worksheet::outside_sheet_data(worksheet_xml)[..];
     let mut reader = Reader::from_reader(Cursor::new(worksheet_xml));
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
@@ -22280,6 +22284,7 @@ fn parse_worksheet_hyperlink_reference_relationship_ids(
 fn parse_worksheet_legacy_drawing_summaries(
     worksheet_xml: &[u8],
 ) -> OmResult<Vec<WorksheetLegacyDrawingSummary>> {
+    let worksheet_xml = &worksheet::outside_sheet_data(worksheet_xml)[..];
     let mut reader = Reader::from_reader(Cursor::new(worksheet_xml));
     reader.config_mut().trim_text(false);
     let mut buffer = Vec::new();
@@ -22429,6 +22434,7 @@ fn parse_worksheet_relationship_ids(
     worksheet_xml: &[u8],
     element_name: &[u8],
 ) -> OmResult<Vec<String>> {
+    let worksheet_xml = &worksheet::outside_sheet_data(worksheet_xml)[..];
     let mut reader = Reader::from_reader(Cursor::new(worksheet_xml));
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
