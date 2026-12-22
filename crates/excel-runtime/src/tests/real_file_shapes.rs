@@ -395,3 +395,31 @@ fn names_may_use_any_letters_and_hold_escaped_text() {
         ],
     );
 }
+
+/// A saved workbook holds what its cube, linked data type, or pivot table last answered. Without
+/// the provider that stays, and dependents read it.
+#[test]
+fn provider_functions_keep_the_values_the_file_was_saved_with() {
+    let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
+    edit(&mut package, "xl/worksheets/sheet1.xml", |_| {
+        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="str"><f>CUBEMEMBER("Sales","[Region].[North]")</f><v>North</v></c><c r="B1"><f>CUBEVALUE("Sales",A1)</f><v>12.5</v></c><c r="C1"><f>B1*2</f><v>0</v></c><c r="D1"><f>GETPIVOTDATA("Sum",$H$3)</f><v>7</v></c><c r="E1"><f>CUBEVALUE("Sales",A1)</f></c></row></sheetData></worksheet>"#.to_string()
+    });
+    let (mut runtime, workbook, sheet) = open(package.to_bytes().expect("bytes"));
+    let report = runtime
+        .calculate_workbook_with_report(workbook)
+        .expect("calculate");
+    assert_eq!(report.external.len(), 3, "{report:?}");
+    assert!(report.unsupported.is_empty(), "{report:?}");
+    assert_values(
+        &mut runtime,
+        sheet,
+        &[
+            ("A1", OmValue::Text("North".to_string())),
+            ("B1", OmValue::Number(12.5)),
+            ("C1", OmValue::Number(25.0)),
+            ("D1", OmValue::Number(7.0)),
+            // Without a saved value there is nothing to keep.
+            ("E1", OmValue::from(CellValue::Error(CellError::NA))),
+        ],
+    );
+}

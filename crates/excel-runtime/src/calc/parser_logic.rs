@@ -18,31 +18,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         Ok(None)
     }
 
-    pub(super) fn parse_lambda_argument(&mut self) -> Result<FormulaValueProbe, FormulaEvalError> {
-        match self.parse_value_probe_argument()? {
-            lambda @ FormulaValueProbe::Lambda { .. } => Ok(lambda),
-            FormulaValueProbe::Error(error) => Err(error),
-            _ => Err(FormulaEvalError::Value),
-        }
-    }
-
-    pub(super) fn try_parse_lambda_argument(
-        &mut self,
-    ) -> Result<Option<FormulaValueProbe>, FormulaEvalError> {
-        let checkpoint = self.index;
-        match self.parse_lambda_argument() {
-            Ok(lambda) => Ok(Some(lambda)),
-            Err(FormulaEvalError::Unsupported) | Err(FormulaEvalError::Value) => {
-                self.index = checkpoint;
-                Ok(None)
-            }
-            Err(error) => {
-                self.index = checkpoint;
-                Err(error)
-            }
-        }
-    }
-
     pub(super) fn parse_lambda_value_function(
         &mut self,
     ) -> Result<FormulaValueProbe, FormulaEvalError> {
@@ -183,65 +158,100 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         parser.parse_value_probe_formula()
     }
 
-    pub(super) fn parse_if_function(&mut self) -> Result<f64, FormulaEvalError> {
-        formula_number_from_value_probe(self.parse_if_value_function()?)
-    }
-
+    /// `IF`: only the branch the condition selects is evaluated, unless the condition is an array.
     pub(super) fn parse_if_value_function(
         &mut self,
     ) -> Result<FormulaValueProbe, FormulaEvalError> {
         let condition = self.parse_value_probe_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
+        // An array condition selects element by element, from ranges as arrays.
+        if matches!(condition, FormulaValueProbe::Array(_)) {
+            let mut branches = self.parse_array_branches()?.into_iter();
+            let when_true = branches.next().ok_or(FormulaEvalError::Unsupported)?;
+            let when_false = branches.next().unwrap_or(FormulaValueProbe::Bool(false));
+            return Ok(formula_select(condition, when_true, when_false));
         }
-        let true_value = self.parse_value_probe_argument()?;
-        self.skip_whitespace();
-        let false_value = if self.consume_char(')') {
-            FormulaValueProbe::Bool(false)
-        } else {
+        let selected = self
+            .typed_number(condition)
+            .map(|condition| usize::from(condition == 0.0));
+        let arguments = self.parse_selected_branch(selected.unwrap_or(usize::MAX))?;
+        selected?;
+        Ok(arguments.unwrap_or(FormulaValueProbe::Bool(false)))
+    }
+
+    /// The remaining arguments of `IF` or `CHOOSE`, with ranges as arrays.
+    fn parse_array_branches(&mut self) -> Result<Vec<FormulaValueProbe>, FormulaEvalError> {
+        let arrays = std::mem::replace(&mut self.evaluator.range_operands_are_arrays, true);
+        let mut branches = Vec::new();
+        let result = loop {
+            self.skip_whitespace();
+            if self.consume_char(')') {
+                break Ok(());
+            }
+            if !self.consume_char(',') {
+                break Err(FormulaEvalError::Unsupported);
+            }
+            self.skip_whitespace();
+            if matches!(self.peek_char(), Some(',' | ')')) {
+                branches.push(FormulaValueProbe::Number(0.0));
+                continue;
+            }
+            match self.parse_value_probe_argument() {
+                Ok(value) => branches.push(value),
+                Err(error) => break Err(error),
+            }
+        };
+        self.evaluator.range_operands_are_arrays = arrays;
+        result.map(|()| branches)
+    }
+
+    /// Evaluates the remaining argument at `selected` and passes over the others. `None` means
+    /// there is no such argument; an empty one is 0.
+    fn parse_selected_branch(
+        &mut self,
+        selected: usize,
+    ) -> Result<Option<FormulaValueProbe>, FormulaEvalError> {
+        let mut value = None;
+        for index in 0.. {
+            self.skip_whitespace();
+            if self.consume_char(')') {
+                break;
+            }
             if !self.consume_char(',') {
                 return Err(FormulaEvalError::Unsupported);
             }
-            let false_value = self.parse_value_probe_argument()?;
             self.skip_whitespace();
-            if !self.consume_char(')') {
-                return Err(FormulaEvalError::Unsupported);
+            let empty = matches!(self.peek_char(), Some(',' | ')'));
+            if index != selected {
+                self.skip_argument()?;
+            } else if empty {
+                value = Some(FormulaValueProbe::Number(0.0));
+            } else {
+                value = Some(self.parse_value_probe_argument()?);
             }
-            false_value
-        };
-        // An array condition selects element by element.
-        if matches!(condition, FormulaValueProbe::Array(_)) {
-            return Ok(formula_select(condition, true_value, false_value));
         }
-        Ok(if self.typed_number(condition)? != 0.0 {
-            true_value
-        } else {
-            false_value
-        })
+        Ok(value)
     }
 
+    /// `IFS`: the value after the first condition that holds. Later conditions are not evaluated.
     pub(super) fn parse_ifs_value_function(
         &mut self,
     ) -> Result<FormulaValueProbe, FormulaEvalError> {
-        let mut selected_value = None;
+        let end = self.call_end(self.index)?;
         loop {
-            let condition = match self.parse_catchable_argument()? {
-                Ok(condition) => condition,
-                Err(error) if selected_value.is_none() => return Err(error),
-                Err(_) => 0.0,
-            };
+            let condition = self.parse_value_probe_argument()?;
+            let holds = self.typed_number(condition)? != 0.0;
             self.skip_whitespace();
             if !self.consume_char(',') {
                 return Err(FormulaEvalError::Unsupported);
             }
-            let value = self.parse_value_probe_argument()?;
-            if selected_value.is_none() && condition != 0.0 {
-                selected_value = Some(value);
+            if holds {
+                let value = self.parse_value_probe_argument()?;
+                self.index = end;
+                return Ok(value);
             }
-            self.skip_whitespace();
+            self.skip_argument()?;
             if self.consume_char(')') {
-                return selected_value.ok_or(FormulaEvalError::NA);
+                return Err(FormulaEvalError::NA);
             }
             if !self.consume_char(',') {
                 return Err(FormulaEvalError::Unsupported);
@@ -249,76 +259,81 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
     }
 
+    /// `SWITCH`: the result after the first value equal to the expression, or the default.
     pub(super) fn parse_switch_value_function(
         &mut self,
     ) -> Result<FormulaValueProbe, FormulaEvalError> {
+        let end = self.call_end(self.index)?;
         let expression = self.parse_value_probe_argument()?;
+        if let FormulaValueProbe::Error(error) = expression {
+            return Err(error);
+        }
         self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let mut selected_value = None;
         let mut saw_pair = false;
-        loop {
-            let candidate_or_default = self.parse_value_probe_argument()?;
+        while self.consume_char(',') {
+            let value = self.parse_value_probe_argument()?;
             self.skip_whitespace();
             if self.consume_char(')') {
-                if !saw_pair {
-                    return Err(FormulaEvalError::Value);
-                }
-                return Ok(selected_value.unwrap_or(candidate_or_default));
+                return if saw_pair {
+                    Ok(value)
+                } else {
+                    Err(FormulaEvalError::Value)
+                };
             }
             if !self.consume_char(',') {
                 return Err(FormulaEvalError::Unsupported);
             }
-            let result = self.parse_value_probe_argument()?;
-            if selected_value.is_none()
-                && formula_value_probe_exact_match(&expression, &candidate_or_default)?
-            {
-                selected_value = Some(result);
+            if formula_compare_values(&expression, &value)?.is_eq() {
+                let result = self.parse_value_probe_argument()?;
+                self.index = end;
+                return Ok(result);
             }
+            self.skip_argument()?;
             saw_pair = true;
-            self.skip_whitespace();
-            if self.consume_char(')') {
-                return selected_value.ok_or(FormulaEvalError::NA);
-            }
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
+        }
+        if self.consume_char(')') && saw_pair {
+            Err(FormulaEvalError::NA)
+        } else {
+            Err(FormulaEvalError::Unsupported)
         }
     }
 
-    pub(super) fn parse_choose_function(&mut self) -> Result<f64, FormulaEvalError> {
-        formula_number_from_value_probe(self.parse_choose_value_function()?)
-    }
-
+    /// `CHOOSE`: only the chosen argument is evaluated, unless the index is an array.
     pub(super) fn parse_choose_value_function(
         &mut self,
     ) -> Result<FormulaValueProbe, FormulaEvalError> {
-        let selected_index = formula_integer_argument(self.parse_comparison()?)?;
-        if selected_index < 1 {
-            return Err(FormulaEvalError::Value);
-        }
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let mut argument_index = 1_i64;
-        let mut selected_value = None;
-        loop {
-            let value = self.parse_value_probe_argument()?;
-            if argument_index == selected_index {
-                selected_value = Some(value);
+        let index = self.parse_value_probe_argument()?;
+        let position = |index: f64| (index >= 1.0).then(|| index as usize - 1);
+        if let FormulaValueProbe::Array(indexes) = index {
+            let choices = self.parse_array_branches()?;
+            let indexes = FormulaValueProbe::Array(indexes);
+            let (rows, cols) = std::iter::once(&indexes)
+                .chain(&choices)
+                .map(formula_value_shape)
+                .fold((1, 1), |(rows, cols), shape| {
+                    (rows.max(shape.0), cols.max(shape.1))
+                });
+            let mut values = Vec::with_capacity(rows * cols);
+            for row in 0..rows {
+                for col in 0..cols {
+                    values.push(
+                        match self.typed_number(formula_value_element(&indexes, row, col)) {
+                            Ok(index) => {
+                                position(index).and_then(|index| choices.get(index)).map_or(
+                                    FormulaValueProbe::Error(FormulaEvalError::Value),
+                                    |choice| formula_value_element(choice, row, col),
+                                )
+                            }
+                            Err(error) => FormulaValueProbe::Error(error),
+                        },
+                    );
+                }
             }
-            self.skip_whitespace();
-            if self.consume_char(')') {
-                return selected_value.ok_or(FormulaEvalError::Value);
-            }
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            argument_index += 1;
+            return Ok(formula_array_from_probes(rows, cols, values));
         }
+        let index = self.typed_number(index)?;
+        self.parse_selected_branch(position(index).ok_or(FormulaEvalError::Value)?)?
+            .ok_or(FormulaEvalError::Value)
     }
 
     pub(super) fn parse_let_value_function(
@@ -390,73 +405,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         )
     }
 
-    pub(super) fn parse_makearray_value_function(
-        &mut self,
-    ) -> Result<FormulaValueProbe, FormulaEvalError> {
-        let rows = formula_integer_argument(self.parse_comparison()?)?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let columns = formula_integer_argument(self.parse_comparison()?)?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let lambda = self.parse_lambda_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        if rows < 1 || columns < 1 {
-            return Err(FormulaEvalError::Value);
-        }
-        self.evaluate_lambda_value(
-            lambda,
-            vec![
-                FormulaValueProbe::Number(1.0),
-                FormulaValueProbe::Number(1.0),
-            ],
-        )
-    }
-
-    pub(super) fn parse_reduce_scan_value_function(
-        &mut self,
-        name: &str,
-    ) -> Result<FormulaValueProbe, FormulaEvalError> {
-        let mut accumulator = self.parse_value_probe_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let (array_sheet_id, array_rect) = self.parse_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let lambda = self.parse_lambda_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-
-        for row in array_rect.row_first..=array_rect.row_last {
-            for col in array_rect.col_first..=array_rect.col_last {
-                let value = self
-                    .evaluator
-                    .cell_value_or_blank(array_sheet_id, row, col)?;
-                accumulator = self.evaluate_lambda_value(
-                    lambda.clone(),
-                    vec![accumulator, formula_value_probe_from_cell_value(value)],
-                )?;
-                if name.eq_ignore_ascii_case("SCAN") {
-                    return Ok(accumulator);
-                }
-            }
-        }
-        Ok(accumulator)
-    }
-
     pub(super) fn parse_external_data_unavailable_function(
         &mut self,
     ) -> Result<f64, FormulaEvalError> {
@@ -485,21 +433,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         Err(FormulaEvalError::Blocked)
     }
 
-    pub(super) fn parse_iferror_function(&mut self) -> Result<f64, FormulaEvalError> {
-        self.parse_error_fallback_function(false)
-    }
-
-    pub(super) fn parse_ifna_function(&mut self) -> Result<f64, FormulaEvalError> {
-        self.parse_error_fallback_function(true)
-    }
-
-    pub(super) fn parse_error_fallback_function(
-        &mut self,
-        catch_only_na: bool,
-    ) -> Result<f64, FormulaEvalError> {
-        formula_number_from_value_probe(self.parse_error_fallback_value_function(catch_only_na)?)
-    }
-
     /// `IFERROR` and `IFNA`: the first argument, or the second when the first is an error they
     /// catch. Either may be any type.
     pub(super) fn parse_error_fallback_value_function(
@@ -511,18 +444,30 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if !self.consume_char(',') {
             return Err(FormulaEvalError::Unsupported);
         }
-        let fallback = self.parse_value_probe_argument()?;
+        self.skip_whitespace();
+        let caught = match primary {
+            FormulaValueProbe::Error(FormulaEvalError::NA) => true,
+            FormulaValueProbe::Error(_) => !catch_only_na,
+            _ => false,
+        };
+        // The fallback is evaluated only when it is needed.
+        let value = if !caught {
+            self.skip_argument()?;
+            match primary {
+                // A blank result reads as 0, as it does in a cell.
+                FormulaValueProbe::Blank => FormulaValueProbe::Number(0.0),
+                primary => primary,
+            }
+        } else if self.peek_char() == Some(')') {
+            FormulaValueProbe::Text(String::new())
+        } else {
+            self.parse_value_probe_argument()?
+        };
         self.skip_whitespace();
         if !self.consume_char(')') {
             return Err(FormulaEvalError::Unsupported);
         }
-        Ok(match primary {
-            FormulaValueProbe::Error(FormulaEvalError::NA) => fallback,
-            FormulaValueProbe::Error(_) if !catch_only_na => fallback,
-            // A blank result reads as 0, as it does in a cell.
-            FormulaValueProbe::Blank => FormulaValueProbe::Number(0.0),
-            primary => primary,
-        })
+        Ok(value)
     }
 
     pub(super) fn parse_error_test_function(

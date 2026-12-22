@@ -87,7 +87,7 @@ fn formula_error_value(
 const MAX_TYPED_ARRAY_CELLS: usize = 1 << 22;
 
 /// The rows and columns of a value: an array's shape, or one cell for a scalar.
-fn formula_value_shape(value: &FormulaValueProbe) -> (usize, usize) {
+pub(super) fn formula_value_shape(value: &FormulaValueProbe) -> (usize, usize) {
     match value {
         FormulaValueProbe::Array(array) => (array.rows, array.cols),
         _ => (1, 1),
@@ -96,7 +96,11 @@ fn formula_value_shape(value: &FormulaValueProbe) -> (usize, usize) {
 
 /// The element of a value at `row`, `col` of a broadcast result. A scalar, a single row, or a
 /// single column repeats to fill the result; a position past a larger array's edge is `#N/A`.
-fn formula_value_element(value: &FormulaValueProbe, row: usize, col: usize) -> FormulaValueProbe {
+pub(super) fn formula_value_element(
+    value: &FormulaValueProbe,
+    row: usize,
+    col: usize,
+) -> FormulaValueProbe {
     let FormulaValueProbe::Array(array) = value else {
         return value.clone();
     };
@@ -109,7 +113,7 @@ fn formula_value_element(value: &FormulaValueProbe, row: usize, col: usize) -> F
 }
 
 /// An array of typed values in row order.
-fn formula_array_from_probes(
+pub(super) fn formula_array_from_probes(
     rows: usize,
     cols: usize,
     values: impl IntoIterator<Item = FormulaValueProbe>,
@@ -403,6 +407,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             }
             return Ok(value);
         }
+        if let Some(element) = self.consume_element_mark() {
+            return Ok(element);
+        }
         if let Some(text) = self.parse_string_literal()? {
             return Ok(FormulaValueProbe::Text(text));
         }
@@ -430,19 +437,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             self.skip_whitespace();
             if self.consume_char('(') {
                 let arguments_start = self.index;
-                if DYNAMIC_ARRAY_FUNCTION_NAMES
-                    .iter()
-                    .any(|name| identifier.eq_ignore_ascii_case(name))
-                {
-                    return self.parse_typed_array_function(checkpoint, arguments_start);
-                }
-                let arrays = self.evaluator.range_operands_are_arrays;
-                self.evaluator.range_operands_are_arrays |= ARRAY_ARGUMENT_FUNCTION_NAMES
-                    .iter()
-                    .any(|name| identifier.eq_ignore_ascii_case(name));
-                let value = self.parse_typed_function(identifier.as_str());
-                self.evaluator.range_operands_are_arrays = arrays;
-                return match value {
+                return match self.parse_typed_call(&identifier, checkpoint) {
                     Err(FormulaEvalError::Unsupported) => Err(FormulaEvalError::Unsupported),
                     // A function that fails is its error, wherever in its arguments it stopped.
                     Err(error) => {
@@ -454,28 +449,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             }
         }
         self.index = checkpoint;
-        if let Some((reference, next_index)) = self.try_parse_reference_set()? {
-            self.index = next_index;
-            if reference.areas().len() != 1 {
-                return Ok(FormulaValueProbe::Error(FormulaEvalError::Value));
-            }
-            let (sheet_id, rect) = reference.single_area()?;
-            let mut cell = (rect.row_first, rect.col_first);
-            if rect.row_first != rect.row_last || rect.col_first != rect.col_last {
-                if self.evaluator.range_operands_are_arrays {
-                    return self.typed_range_array(sheet_id, rect);
-                }
-                let Some(intersection) = implicit_intersection_cell(rect, self.current_position)
-                else {
-                    return Ok(FormulaValueProbe::Error(FormulaEvalError::Value));
-                };
-                cell = intersection;
-            }
-            return formula_error_value(
-                self.evaluator
-                    .cell_value_or_blank(sheet_id, cell.0, cell.1)
-                    .map(formula_value_probe_from_cell_value),
-            );
+        if let Some(reference) = self.try_parse_reference_operand(false)? {
+            return formula_error_value(self.reference_value(&reference));
         }
         if let Some(identifier) = self.parse_identifier() {
             if identifier.eq_ignore_ascii_case("TRUE") {
@@ -490,34 +465,53 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             if let Some(value) = self.defined_name_value_probe(identifier.as_str())? {
                 return Ok(value);
             }
+            if let Some(lambda) = self.lambda_function_name(&identifier) {
+                return Ok(lambda);
+            }
             return Ok(FormulaValueProbe::Error(FormulaEvalError::Name));
         }
         Err(FormulaEvalError::Unsupported)
     }
 
-    /// An array-returning function call such as `SEQUENCE(3)`, which starts at `start` and whose
-    /// arguments start at `arguments_start`, evaluated as an array operand.
-    fn parse_typed_array_function(
+    /// A call whose name, which starts at `start`, and `(` are consumed.
+    fn parse_typed_call(
         &mut self,
+        name: &str,
         start: usize,
-        arguments_start: usize,
     ) -> Result<FormulaValueProbe, FormulaEvalError> {
-        let end = self.call_end(arguments_start)?;
-        let input = self.input;
-        let mut parser = FormulaParser::new(
-            &input[start..end],
-            &mut *self.evaluator,
-            self.sheet_id,
-            self.current_position,
-        );
-        parser.bindings = self.bindings.clone();
-        let result = parser.parse_dynamic_array_formula();
-        self.index = end;
-        formula_error_value(result.map(FormulaValueProbe::Array))
+        let arguments_start = self.index;
+        // The reference a function returns can continue in a range: `INDEX(…):INDEX(…)`.
+        if is_reference_function_name(name) {
+            let end = self.call_end(arguments_start)?;
+            let rest = &self.input[end..];
+            if rest.trim_start().starts_with(':')
+                || (rest.starts_with(char::is_whitespace)
+                    && rest.trim_start().starts_with(is_formula_name_start))
+            {
+                self.index = start;
+                if let Some(reference) = self.try_parse_reference_operand(false)? {
+                    return self.reference_value(&reference);
+                }
+                self.index = arguments_start;
+            }
+        }
+        let upper = name.to_ascii_uppercase();
+        if let Some(elements) = ElementArguments::of(&upper) {
+            if let Some(value) = self.parse_element_call(&upper, elements, arguments_start)? {
+                return Ok(value);
+            }
+            self.index = arguments_start;
+        }
+        let arrays = self.evaluator.range_operands_are_arrays;
+        self.evaluator.range_operands_are_arrays |=
+            ARRAY_ARGUMENT_FUNCTION_NAMES.contains(&upper.as_str());
+        let value = self.parse_typed_function(name);
+        self.evaluator.range_operands_are_arrays = arrays;
+        value
     }
 
     /// A multi-cell range as an array of its cells' values, row by row.
-    fn typed_range_array(
+    pub(super) fn typed_range_array(
         &mut self,
         sheet_id: SheetId,
         rect: Rect,
@@ -526,7 +520,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             .checked_cell_count_usize()
             .map_err(|_| FormulaEvalError::Num)?;
         if count > MAX_TYPED_ARRAY_CELLS {
-            return Ok(FormulaValueProbe::Error(FormulaEvalError::Num));
+            return Err(FormulaEvalError::Unsupported);
         }
         let Some(worksheet) = self.evaluator.state.formula_sheet_data(sheet_id) else {
             return Ok(FormulaValueProbe::Error(FormulaEvalError::Ref));
@@ -557,7 +551,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
 
     /// The index just past the `)` that closes a call whose arguments start at `start`, skipping
     /// string literals, quoted sheet names, and nested parentheses and brackets.
-    fn call_end(&self, start: usize) -> Result<usize, FormulaEvalError> {
+    pub(super) fn call_end(&self, start: usize) -> Result<usize, FormulaEvalError> {
         let bytes = self.input.as_bytes();
         let mut depth = 1usize;
         let mut index = start;
@@ -610,7 +604,10 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     /// A function call whose name and `(` are consumed, as a typed value: functions with typed
     /// implementations return their values, text functions return text, logical functions return
     /// TRUE or FALSE, and every other function returns its number.
-    fn parse_typed_function(&mut self, name: &str) -> Result<FormulaValueProbe, FormulaEvalError> {
+    pub(super) fn parse_typed_function(
+        &mut self,
+        name: &str,
+    ) -> Result<FormulaValueProbe, FormulaEvalError> {
         let arguments_start = self.index;
         if let Some(value) = self.parse_bound_lambda_call_value(name)? {
             return Ok(value);
@@ -631,19 +628,25 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             "IFS" => Some(self.parse_ifs_value_function()),
             "SWITCH" => Some(self.parse_switch_value_function()),
             "CHOOSE" => Some(self.parse_choose_value_function()),
-            "INDEX" => Some(self.parse_index_value_function()),
-            "LOOKUP" => Some(self.parse_lookup_value_function()),
-            "VLOOKUP" => Some(self.parse_table_lookup_value_function(false)),
-            "HLOOKUP" => Some(self.parse_table_lookup_value_function(true)),
-            "XLOOKUP" => Some(self.parse_xlookup_value_function()),
+            "MATCH" => Some(self.parse_match_function()),
+            "XMATCH" => Some(self.parse_xmatch_function()),
+            "LOOKUP" => Some(self.parse_lookup_function()),
+            "VLOOKUP" => Some(self.parse_table_lookup_function(false)),
+            "HLOOKUP" => Some(self.parse_table_lookup_function(true)),
+            "XLOOKUP" => Some(self.parse_xlookup_function()),
+            "ROW" | "COLUMN" => Some(self.parse_position_function(upper == "COLUMN")),
+            "ROWS" => Some(self.parse_size_function(false)),
+            "COLUMNS" | "COLS" => Some(self.parse_size_function(true)),
             "CELL" => Some(self.parse_cell_value_function()),
             "INFO" => Some(self.parse_info_value_function()),
             "LET" => Some(self.parse_let_value_function()),
-            "MAKEARRAY" => Some(self.parse_makearray_value_function()),
-            "REDUCE" | "SCAN" => Some(self.parse_reduce_scan_value_function(name)),
             "GETPIVOTDATA" => Some(self.parse_getpivotdata_value_function()),
-            "INDIRECT" | "OFFSET" | "TRIMRANGE" => {
-                Some(self.parse_reference_projection_value_function(name))
+            "GROUPBY" | "PIVOTBY" => Some(self.parse_grouping_function(upper == "PIVOTBY")),
+            _ if ARRAY_FUNCTION_NAMES.contains(&upper.as_str()) => {
+                Some(self.parse_array_function(&upper))
+            }
+            _ if is_reference_function_name(&upper) => {
+                Some(self.parse_reference_function_value(&upper))
             }
             "DAVERAGE" | "DCOUNT" | "DCOUNTA" | "DGET" | "DMAX" | "DMIN" | "DPRODUCT"
             | "DSTDEV" | "DSTDEVP" | "DSUM" | "DVAR" | "DVARP" => {
@@ -682,6 +685,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 text.as_str(),
             )
             .map_err(|_| FormulaEvalError::Value),
+            FormulaValueProbe::Array(array) if array.values.len() == 1 => {
+                self.typed_number(formula_first_element(FormulaValueProbe::Array(array)))
+            }
             value => formula_number_from_value_probe(value),
         }
     }
@@ -690,6 +696,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     pub(super) fn typed_text(&self, value: FormulaValueProbe) -> Result<String, FormulaEvalError> {
         match value {
             FormulaValueProbe::Error(error) => Err(error),
+            FormulaValueProbe::Array(array) if array.values.len() == 1 => {
+                self.typed_text(formula_first_element(FormulaValueProbe::Array(array)))
+            }
             value => formula_value_to_text(value, false),
         }
     }

@@ -19,34 +19,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if name.eq_ignore_ascii_case("CONCAT") || name.eq_ignore_ascii_case("CONCATENATE") {
             return self.parse_concat_text_function(name.eq_ignore_ascii_case("CONCAT"));
         }
-        if name.eq_ignore_ascii_case("DGET") {
-            return formula_selected_text_from_value_probe(
-                self.parse_database_value_function(name)?,
-            );
-        }
-        if name.eq_ignore_ascii_case("LAMBDA") {
-            let lambda = self.parse_lambda_value_function()?;
-            self.skip_whitespace();
-            if !self.consume_char('(') {
-                return Err(FormulaEvalError::Calc);
-            }
-            return formula_selected_text_from_value_probe(
-                self.parse_lambda_call_arguments(lambda)?,
-            );
-        }
-        if name.eq_ignore_ascii_case("MAKEARRAY") {
-            return formula_selected_text_from_value_probe(self.parse_makearray_value_function()?);
-        }
-        if name.eq_ignore_ascii_case("REDUCE") || name.eq_ignore_ascii_case("SCAN") {
-            return formula_selected_text_from_value_probe(
-                self.parse_reduce_scan_value_function(name)?,
-            );
-        }
-        if name.eq_ignore_ascii_case("GETPIVOTDATA") {
-            return formula_selected_text_from_value_probe(
-                self.parse_getpivotdata_value_function()?,
-            );
-        }
         if name.eq_ignore_ascii_case("CUBEKPIMEMBER")
             || name.eq_ignore_ascii_case("CUBEMEMBER")
             || name.eq_ignore_ascii_case("CUBERANKEDMEMBER")
@@ -56,11 +28,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
         if name.eq_ignore_ascii_case("CUBEMEMBERPROPERTY") {
             return self.parse_cubememberproperty_text_function();
-        }
-        if formula_array_projection_function_name(name) {
-            return formula_selected_text_from_value_probe(
-                self.parse_array_projection_value_function(name)?,
-            );
         }
         if name.eq_ignore_ascii_case("REGEXEXTRACT") {
             return self.parse_regex_extract_function();
@@ -109,20 +76,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
         if name.eq_ignore_ascii_case("BAHTTEXT") {
             return self.parse_bahttext_function();
-        }
-        if name.eq_ignore_ascii_case("CELL") {
-            return formula_selected_text_from_value_probe(self.parse_cell_value_function()?);
-        }
-        if name.eq_ignore_ascii_case("INFO") {
-            return formula_selected_text_from_value_probe(self.parse_info_value_function()?);
-        }
-        if name.eq_ignore_ascii_case("INDIRECT")
-            || name.eq_ignore_ascii_case("OFFSET")
-            || name.eq_ignore_ascii_case("TRIMRANGE")
-        {
-            return formula_selected_text_from_value_probe(
-                self.parse_reference_projection_value_function(name)?,
-            );
         }
         if name.eq_ignore_ascii_case("DEC2BIN") {
             return self.parse_decimal_engineering_text_function(2, 10, 10);
@@ -466,9 +419,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if name.eq_ignore_ascii_case("TEXTJOIN") {
             return self.parse_textjoin_function();
         }
-        if name.eq_ignore_ascii_case("TEXTSPLIT") {
-            return self.parse_textsplit_function();
-        }
         if name.eq_ignore_ascii_case("TEXTBEFORE") {
             return self.parse_text_boundary_function(false);
         }
@@ -492,40 +442,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
         if name.eq_ignore_ascii_case("FORMULATEXT") {
             return self.parse_formulatext_function();
-        }
-        if name.eq_ignore_ascii_case("IF") {
-            return formula_selected_text_from_value_probe(self.parse_if_value_function()?);
-        }
-        if name.eq_ignore_ascii_case("IFS") {
-            return formula_selected_text_from_value_probe(self.parse_ifs_value_function()?);
-        }
-        if name.eq_ignore_ascii_case("SWITCH") {
-            return formula_selected_text_from_value_probe(self.parse_switch_value_function()?);
-        }
-        if name.eq_ignore_ascii_case("CHOOSE") {
-            return formula_selected_text_from_value_probe(self.parse_choose_value_function()?);
-        }
-        if name.eq_ignore_ascii_case("INDEX") {
-            return formula_selected_text_from_value_probe(self.parse_index_value_function()?);
-        }
-        if name.eq_ignore_ascii_case("LOOKUP") {
-            return formula_selected_text_from_value_probe(self.parse_lookup_value_function()?);
-        }
-        if name.eq_ignore_ascii_case("VLOOKUP") {
-            return formula_selected_text_from_value_probe(
-                self.parse_table_lookup_value_function(false)?,
-            );
-        }
-        if name.eq_ignore_ascii_case("HLOOKUP") {
-            return formula_selected_text_from_value_probe(
-                self.parse_table_lookup_value_function(true)?,
-            );
-        }
-        if name.eq_ignore_ascii_case("XLOOKUP") {
-            return formula_selected_text_from_value_probe(self.parse_xlookup_value_function()?);
-        }
-        if name.eq_ignore_ascii_case("LET") {
-            return formula_selected_text_from_value_probe(self.parse_let_value_function()?);
         }
         Err(FormulaEvalError::Unsupported)
     }
@@ -1082,108 +998,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 return Err(FormulaEvalError::Unsupported);
             }
         }
-    }
-
-    pub(super) fn parse_textsplit_function(&mut self) -> Result<String, FormulaEvalError> {
-        let text = self.parse_text_value_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        self.skip_whitespace();
-        let col_delimiter = if self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-            None
-        } else {
-            Some(self.parse_text_value_argument()?)
-        };
-        let mut row_delimiter = None;
-        let mut ignore_empty = false;
-        let mut match_mode = 0_i64;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            self.skip_whitespace();
-            if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                row_delimiter = Some(self.parse_text_value_argument()?);
-            }
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                self.skip_whitespace();
-                if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                    ignore_empty = self.parse_comparison()? != 0.0;
-                }
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    if !self.consume_char(',') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    self.skip_whitespace();
-                    if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                        match_mode = formula_integer_argument(self.parse_comparison()?)?;
-                        if !matches!(match_mode, 0 | 1) {
-                            return Err(FormulaEvalError::Value);
-                        }
-                    }
-                    self.skip_whitespace();
-                    if !self.consume_char(')') {
-                        if !self.consume_char(',') {
-                            return Err(FormulaEvalError::Unsupported);
-                        }
-                        self.skip_whitespace();
-                        if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                            self.parse_value_probe_argument()?;
-                        }
-                        self.skip_whitespace();
-                        if !self.consume_char(')') {
-                            return Err(FormulaEvalError::Unsupported);
-                        }
-                    }
-                }
-            }
-        }
-        let mut delimiters = Vec::new();
-        if let Some(delimiter) = row_delimiter {
-            delimiters.push(delimiter);
-        }
-        if let Some(delimiter) = col_delimiter {
-            delimiters.push(delimiter);
-        }
-        if delimiters.is_empty() || delimiters.iter().any(|delimiter| delimiter.is_empty()) {
-            return Err(FormulaEvalError::Value);
-        }
-
-        let case_insensitive = match_mode == 1;
-        let mut parts = vec![text];
-        for delimiter in delimiters {
-            let mut next_parts = Vec::new();
-            for part in parts {
-                let matches = formula_text_delimiter_matches(
-                    part.as_str(),
-                    delimiter.as_str(),
-                    case_insensitive,
-                );
-                if matches.is_empty() {
-                    next_parts.push(part);
-                    continue;
-                }
-                let mut start = 0_usize;
-                for (match_start, match_end) in matches {
-                    next_parts.push(part[start..match_start].to_string());
-                    start = match_end;
-                }
-                next_parts.push(part[start..].to_string());
-            }
-            parts = next_parts;
-        }
-        parts
-            .into_iter()
-            .find(|part| !ignore_empty || !part.is_empty())
-            .ok_or(FormulaEvalError::Calc)
     }
 
     pub(super) fn parse_detectlanguage_function(&mut self) -> Result<String, FormulaEvalError> {

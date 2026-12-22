@@ -531,7 +531,11 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 if !self.consume_char(',') {
                     return Err(FormulaEvalError::Unsupported);
                 }
-                triangulation_precision = Some(formula_integer_argument(self.parse_comparison()?)?);
+                let precision = self.parse_comparison()?;
+                if precision.fract() != 0.0 {
+                    return Err(FormulaEvalError::Value);
+                }
+                triangulation_precision = Some(formula_integer_argument(precision)?);
                 self.skip_whitespace();
                 if !self.consume_char(')') {
                     return Err(FormulaEvalError::Unsupported);

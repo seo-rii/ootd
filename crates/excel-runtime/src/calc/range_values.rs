@@ -53,7 +53,7 @@ impl ValueKey {
     }
 
     /// The key of a cell value, or `None` for a blank.
-    fn of(value: &CellValue, context: &CalcContext) -> Option<Self> {
+    pub(super) fn of(value: &CellValue, context: &CalcContext) -> Option<Self> {
         Some(match value {
             CellValue::Blank => return None,
             CellValue::Number(number) => Self::number(*number),
@@ -65,6 +65,19 @@ impl ValueKey {
                     Some(number) => Self::number(number),
                     None => Self::Text(text.to_lowercase()),
                 }
+            }
+        })
+    }
+
+    /// The key of a cell value whose text stays text, or `None` for a blank.
+    pub(super) fn exact(value: &CellValue) -> Option<Self> {
+        Some(match value {
+            CellValue::Blank => return None,
+            CellValue::Number(number) => Self::number(*number),
+            CellValue::Bool(value) => Self::Bool(*value),
+            CellValue::Error(error) => Self::Error(error.as_lexical_str().to_string()),
+            CellValue::Text(_) | CellValue::IsoDateTime(_) | CellValue::RichText(_) => {
+                Self::Text(value.as_text().unwrap_or_default().to_lowercase())
             }
         })
     }
@@ -87,6 +100,30 @@ pub(super) struct RangeValues {
 }
 
 impl RangeValues {
+    /// The values of a computed array.
+    pub(super) fn from_values(values: impl IntoIterator<Item = CellValue>) -> Self {
+        let (offsets, values) = values
+            .into_iter()
+            .enumerate()
+            .filter(|(_, value)| !matches!(value, CellValue::Blank))
+            .map(|(offset, value)| (offset as u64, value))
+            .unzip();
+        Self {
+            offsets,
+            values,
+            index: OnceCell::new(),
+        }
+    }
+
+    /// The offsets and values from an offset on, in row order.
+    pub(super) fn iter_from(&self, offset: u64) -> impl Iterator<Item = (u64, &CellValue)> {
+        let start = self.offsets.partition_point(|stored| *stored < offset);
+        self.offsets[start..]
+            .iter()
+            .copied()
+            .zip(self.values[start..].iter())
+    }
+
     pub(super) fn len(&self) -> usize {
         self.offsets.len()
     }

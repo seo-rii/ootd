@@ -298,43 +298,23 @@ impl<'a> FormulaEvaluator<'a> {
         let formula_text =
             self.resolve_implicit_intersections(sheet_id, &formula_text, Some((row, col)));
         let arrays = std::mem::replace(&mut self.range_operands_are_arrays, true);
-        let result = {
-            let mut parser = FormulaParser::new(&formula_text, self, sheet_id, Some((row, col)));
-            parser.parse_dynamic_array_formula()
-        };
-        // An expression the array grammar does not model, such as `A1:A3*2`, spills the array
-        // the typed grammar computes.
-        let result = match result {
-            Err(FormulaEvalError::Unsupported) => {
-                let typed = FormulaParser::new(&formula_text, self, sheet_id, Some((row, col)))
-                    .parse_typed_formula();
-                match typed {
-                    Ok(FormulaValueProbe::Array(array)) => Ok(array),
-                    _ => Err(FormulaEvalError::Unsupported),
-                }
-            }
-            result => result,
-        };
-        let result = match result {
-            Ok(result) => Ok(result),
-            Err(FormulaEvalError::Unsupported) => {
-                match self.evaluate_formula_text(sheet_id, &formula_text, Some((row, col))) {
-                    Ok(value) => Ok(FormulaArrayResult::single(value)),
-                    Err(FormulaEvalError::Unsupported) => {
-                        let mut parser =
-                            FormulaParser::new(&formula_text, self, sheet_id, Some((row, col)));
-                        parser
-                            .parse_value_probe_formula()
-                            .and_then(|probe| {
-                                formula_cell_value_from_probe(probe)
-                                    .ok_or(FormulaEvalError::Unsupported)
-                            })
-                            .map(FormulaArrayResult::single)
+        let typed = FormulaParser::new(&formula_text, self, sheet_id, Some((row, col)))
+            .parse_typed_formula();
+        let result = match typed {
+            Ok(FormulaValueProbe::Array(mut array)) => {
+                // A formula that reads a blank cell shows 0.
+                for value in &mut array.values {
+                    if matches!(value, CellValue::Blank) {
+                        *value = CellValue::Number(0.0);
                     }
-                    Err(error) => Err(error),
                 }
+                Ok(array)
             }
-            Err(error) => Err(error),
+            Ok(FormulaValueProbe::Error(error)) => Err(error),
+            Err(error) if error != FormulaEvalError::Unsupported => Err(error),
+            _ => self
+                .evaluate_formula_text(sheet_id, &formula_text, Some((row, col)))
+                .map(FormulaArrayResult::single),
         };
         self.range_operands_are_arrays = arrays;
         self.visiting.remove(&(sheet_id, row, col));
@@ -370,6 +350,13 @@ impl<'a> FormulaEvaluator<'a> {
         let Some(formula) = cell.formula.as_ref() else {
             return Ok(cell.value.clone());
         };
+        // The value a cube, a feed, or a pivot table returned stays until its provider answers
+        // again. Only a formula that has no value yet is given a fallback.
+        if !matches!(cell.value, CellValue::Blank)
+            && formula_calls_any(&formula.text, &PROVIDER_FUNCTION_NAMES)
+        {
+            return Err(FormulaEvalError::Unsupported);
+        }
         // Each formula cell is evaluated once per calculation cycle, so every dependent observes
         // the same result (including volatile draws) and shared precedents are not re-evaluated.
         if let Some(result) = self.context.cell_result((sheet_id, row, col)) {
@@ -497,15 +484,6 @@ impl<'a> FormulaEvaluator<'a> {
         let resolved =
             self.resolve_implicit_intersections(sheet_id, &formula_text, current_position);
         let formula_text = resolved.as_str();
-        let text_result = {
-            let mut parser = FormulaParser::new(formula_text, self, sheet_id, current_position);
-            parser.parse_text_formula()
-        };
-        match text_result {
-            Ok(text) => return Ok(CellValue::Text(text)),
-            Err(FormulaEvalError::Unsupported) => {}
-            Err(error) => return Err(error),
-        }
         // The typed grammar models Excel's operators over typed values; what it does not model
         // falls through to the numeric and value-probe grammars below.
         let typed_result = FormulaParser::new(formula_text, self, sheet_id, current_position)
@@ -836,33 +814,6 @@ impl<'a> FormulaEvaluator<'a> {
                 .unwrap_or(CellValue::Blank)),
             Err(error) => Err(error),
         }
-    }
-
-    pub(super) fn lookup_values_in_rect(
-        &mut self,
-        sheet_id: SheetId,
-        rect: Rect,
-        orientation: FormulaLookupOrientation,
-    ) -> Result<Vec<FormulaValueProbe>, FormulaEvalError> {
-        if self.state.formula_sheet_data(sheet_id).is_none() {
-            return Err(FormulaEvalError::Ref);
-        }
-        let mut values = Vec::new();
-        match orientation {
-            FormulaLookupOrientation::FirstColumn => {
-                for row in rect.row_first..=rect.row_last {
-                    let value = self.cell_value_or_blank(sheet_id, row, rect.col_first)?;
-                    values.push(formula_value_probe_from_cell_value(value));
-                }
-            }
-            FormulaLookupOrientation::FirstRow => {
-                for col in rect.col_first..=rect.col_last {
-                    let value = self.cell_value_or_blank(sheet_id, rect.row_first, col)?;
-                    values.push(formula_value_probe_from_cell_value(value));
-                }
-            }
-        }
-        Ok(values)
     }
 
     pub(super) fn lookup_result_at(

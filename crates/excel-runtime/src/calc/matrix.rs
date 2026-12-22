@@ -46,9 +46,34 @@ pub(super) fn formula_matrix_determinant(
     formula_checked_numeric_result(determinant)
 }
 
-pub(super) fn formula_matrix_inverse_top_left(
+/// The product of two matrices.
+pub(super) fn formula_matrix_product(
+    left: &[Vec<f64>],
+    right: &[Vec<f64>],
+) -> Result<Vec<Vec<f64>>, FormulaEvalError> {
+    let cols = right.first().map_or(0, Vec::len);
+    if cols == 0 || left.iter().any(|row| row.len() != right.len()) {
+        return Err(FormulaEvalError::Value);
+    }
+    left.iter()
+        .map(|row| {
+            (0..cols)
+                .map(|col| {
+                    formula_checked_numeric_result(
+                        row.iter()
+                            .zip(right)
+                            .map(|(value, right)| value * right[col])
+                            .sum(),
+                    )
+                })
+                .collect()
+        })
+        .collect()
+}
+
+pub(super) fn formula_matrix_inverse(
     mut matrix: Vec<Vec<f64>>,
-) -> Result<f64, FormulaEvalError> {
+) -> Result<Vec<Vec<f64>>, FormulaEvalError> {
     let size = matrix.len();
     if size == 0 || matrix.iter().any(|row| row.len() != size) {
         return Err(FormulaEvalError::Value);
@@ -94,7 +119,10 @@ pub(super) fn formula_matrix_inverse_top_left(
             }
         }
     }
-    formula_checked_numeric_result(inverse[0][0])
+    if inverse.iter().flatten().any(|value| !value.is_finite()) {
+        return Err(FormulaEvalError::Num);
+    }
+    Ok(inverse)
 }
 
 pub(super) fn formula_regression_default_x(count: usize) -> Vec<f64> {

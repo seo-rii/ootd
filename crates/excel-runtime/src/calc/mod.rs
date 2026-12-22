@@ -21,16 +21,21 @@ mod date_time;
 mod engineering;
 mod evaluator;
 mod financial;
+mod formula_scan;
 mod lookup;
 mod matrix;
 mod number_format;
 mod numeric;
+mod parser_array;
 mod parser_date_time;
+mod parser_elements;
 mod parser_financial;
 mod parser_logic;
 mod parser_lookup;
 mod parser_math;
+mod parser_reference;
 mod parser_statistics;
+mod parser_table_lookup;
 mod parser_text;
 mod parser_value;
 mod range_values;
@@ -50,10 +55,15 @@ use date_time::*;
 pub(super) use engineering::*;
 pub(super) use evaluator::*;
 use financial::*;
+pub(crate) use formula_scan::*;
 use lookup::*;
 use matrix::*;
 use number_format::*;
 use numeric::*;
+use parser_array::*;
+use parser_elements::*;
+use parser_reference::*;
+use parser_table_lookup::*;
 use parser_value::*;
 pub(super) use reference_text::*;
 use scalar_functions::*;
@@ -407,8 +417,9 @@ fn formula_text_from_value_probe(value: FormulaValueProbe) -> Result<String, For
     }
 }
 
+/// An argument that takes whole numbers, which drops the fraction of any other number.
 fn formula_integer_argument(value: f64) -> Result<i64, FormulaEvalError> {
-    if !value.is_finite() || value.fract() != 0.0 {
+    if !value.is_finite() {
         return Err(FormulaEvalError::Value);
     }
     if value < i64::MIN as f64 || value > i64::MAX as f64 {
@@ -486,27 +497,6 @@ fn div_floor(value: i64, divisor: i64) -> i64 {
     }
 }
 
-/// Functions whose results are arrays, evaluated by `parse_dynamic_array_formula`.
-const DYNAMIC_ARRAY_FUNCTION_NAMES: [&str; 17] = [
-    "FILTER",
-    "SORT",
-    "SORTBY",
-    "UNIQUE",
-    "TAKE",
-    "DROP",
-    "CHOOSECOLS",
-    "CHOOSEROWS",
-    "TRANSPOSE",
-    "SEQUENCE",
-    "EXPAND",
-    "HSTACK",
-    "VSTACK",
-    "TOCOL",
-    "TOROW",
-    "WRAPROWS",
-    "WRAPCOLS",
-];
-
 /// Functions whose arguments take arrays in every formula, so `SUMPRODUCT(A1:A3*B1:B3)` multiplies
 /// the ranges without `Ctrl+Shift+Enter`.
 const ARRAY_ARGUMENT_FUNCTION_NAMES: &[&str] = &[
@@ -520,16 +510,12 @@ const ARRAY_ARGUMENT_FUNCTION_NAMES: &[&str] = &[
     "F.TEST",
     "FORECAST",
     "FORECAST.LINEAR",
-    "FREQUENCY",
     "FTEST",
     "GROWTH",
     "INTERCEPT",
     "LINEST",
     "LOGEST",
-    "LOOKUP",
     "MDETERM",
-    "MINVERSE",
-    "MMULT",
     "MODE",
     "MODE.MULT",
     "MODE.SNGL",
@@ -545,8 +531,6 @@ const ARRAY_ARGUMENT_FUNCTION_NAMES: &[&str] = &[
     "T.TEST",
     "TREND",
     "TTEST",
-    "XLOOKUP",
-    "XMATCH",
 ];
 
 struct FormulaParser<'a, 'b, 'state> {
@@ -556,6 +540,8 @@ struct FormulaParser<'a, 'b, 'state> {
     sheet_id: SheetId,
     current_position: Option<(u32, u32)>,
     bindings: Vec<(String, FormulaValueProbe)>,
+    /// The evaluated arguments that element marks in the input stand for.
+    elements: Vec<FormulaValueProbe>,
 }
 
 impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
@@ -572,905 +558,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             sheet_id,
             current_position,
             bindings: Vec::new(),
+            elements: Vec::new(),
         }
-    }
-
-    fn parse_dynamic_array_formula(&mut self) -> Result<FormulaArrayResult, FormulaEvalError> {
-        self.skip_whitespace();
-        let Some(identifier) = self.parse_identifier() else {
-            return Err(FormulaEvalError::Unsupported);
-        };
-        if !DYNAMIC_ARRAY_FUNCTION_NAMES
-            .iter()
-            .any(|name| identifier.eq_ignore_ascii_case(name))
-        {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        self.skip_whitespace();
-        if !self.consume_char('(') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-
-        if identifier.eq_ignore_ascii_case("SEQUENCE") {
-            let rows = formula_integer_argument(self.parse_comparison()?)?;
-            if rows < 1 {
-                return Err(FormulaEvalError::Value);
-            }
-            let mut cols = 1_i64;
-            let mut start = 1.0_f64;
-            let mut step = 1.0_f64;
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                self.skip_whitespace();
-                if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                    cols = formula_integer_argument(self.parse_comparison()?)?;
-                    if cols < 1 {
-                        return Err(FormulaEvalError::Value);
-                    }
-                }
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    if !self.consume_char(',') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    self.skip_whitespace();
-                    if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                        start = self.parse_comparison()?;
-                    }
-                    self.skip_whitespace();
-                    if !self.consume_char(')') {
-                        if !self.consume_char(',') {
-                            return Err(FormulaEvalError::Unsupported);
-                        }
-                        step = self.parse_comparison()?;
-                        self.skip_whitespace();
-                        if !self.consume_char(')') {
-                            return Err(FormulaEvalError::Unsupported);
-                        }
-                    }
-                }
-            }
-            self.skip_whitespace();
-            if self.index != self.input.len() || !start.is_finite() || !step.is_finite() {
-                return Err(FormulaEvalError::Value);
-            }
-            let rows = usize::try_from(rows).map_err(|_| FormulaEvalError::Value)?;
-            let cols = usize::try_from(cols).map_err(|_| FormulaEvalError::Value)?;
-            let len = rows.checked_mul(cols).ok_or(FormulaEvalError::Num)?;
-            let values = (0..len)
-                .map(|index| {
-                    formula_checked_numeric_result(start + step * index as f64)
-                        .map(CellValue::Number)
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            return Ok(FormulaArrayResult { rows, cols, values });
-        }
-
-        let (source_sheet_id, source_rect) = self.parse_reference_argument()?;
-        let source_rows = source_rect.height() as usize;
-        let source_cols = source_rect.width() as usize;
-        let mut source_values = Vec::with_capacity(
-            source_rect
-                .checked_cell_count_usize()
-                .map_err(|_| FormulaEvalError::Num)?,
-        );
-        for row in source_rect.row_first..=source_rect.row_last {
-            for col in source_rect.col_first..=source_rect.col_last {
-                source_values.push(self.evaluator.cell_value_or_blank(
-                    source_sheet_id,
-                    row,
-                    col,
-                )?);
-            }
-        }
-
-        if identifier.eq_ignore_ascii_case("FILTER") {
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let (include_sheet_id, include_rect) = self.parse_reference_argument()?;
-            self.skip_whitespace();
-            let if_empty = if self.consume_char(')') {
-                None
-            } else {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                let value = self.parse_value_probe_argument()?;
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                Some(value)
-            };
-            self.skip_whitespace();
-            if self.index != self.input.len() {
-                return Err(FormulaEvalError::Unsupported);
-            }
-
-            let include_value = |value: CellValue| -> Result<bool, FormulaEvalError> {
-                match value {
-                    CellValue::Blank => Ok(false),
-                    CellValue::Bool(value) => Ok(value),
-                    CellValue::Number(value) => Ok(value != 0.0),
-                    CellValue::Text(_) | CellValue::IsoDateTime(_) | CellValue::RichText(_) => {
-                        Err(FormulaEvalError::Value)
-                    }
-                    CellValue::Error(error) => Err(formula_eval_error_from_cell_error(error)),
-                }
-            };
-            let mut values = Vec::new();
-            let (rows, cols) = if include_rect.height() == source_rect.height()
-                && include_rect.width() == 1
-            {
-                let mut selected_rows = 0_usize;
-                for row_offset in 0..source_rect.height() {
-                    let include = self.evaluator.cell_value_or_blank(
-                        include_sheet_id,
-                        include_rect.row_first + row_offset,
-                        include_rect.col_first,
-                    )?;
-                    if include_value(include)? {
-                        selected_rows += 1;
-                        let source_start = row_offset as usize * source_cols;
-                        values.extend_from_slice(
-                            &source_values[source_start..source_start + source_cols],
-                        );
-                    }
-                }
-                (selected_rows, source_cols)
-            } else if include_rect.width() == source_rect.width() && include_rect.height() == 1 {
-                let selected_columns = (0..source_rect.width())
-                    .map(|col_offset| {
-                        self.evaluator
-                            .cell_value_or_blank(
-                                include_sheet_id,
-                                include_rect.row_first,
-                                include_rect.col_first + col_offset,
-                            )
-                            .and_then(&include_value)
-                            .map(|include| (col_offset as usize, include))
-                    })
-                    .collect::<Result<Vec<_>, _>>()?
-                    .into_iter()
-                    .filter_map(|(col_offset, include)| include.then_some(col_offset))
-                    .collect::<Vec<_>>();
-                for row_offset in 0..source_rows {
-                    for &col_offset in &selected_columns {
-                        values.push(source_values[row_offset * source_cols + col_offset].clone());
-                    }
-                }
-                (source_rows, selected_columns.len())
-            } else {
-                return Err(FormulaEvalError::Value);
-            };
-
-            if rows == 0 || cols == 0 {
-                return if_empty
-                    .and_then(formula_cell_value_from_probe)
-                    .map(FormulaArrayResult::single)
-                    .ok_or(FormulaEvalError::Calc);
-            }
-            return Ok(FormulaArrayResult { rows, cols, values });
-        }
-
-        if identifier.eq_ignore_ascii_case("EXPAND") {
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let rows = formula_integer_argument(self.parse_comparison()?)?;
-            if rows < source_rows as i64 {
-                return Err(FormulaEvalError::Value);
-            }
-            let mut cols = source_cols as i64;
-            let mut pad = CellValue::Error(CellError::NA);
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                self.skip_whitespace();
-                if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                    cols = formula_integer_argument(self.parse_comparison()?)?;
-                }
-                if cols < source_cols as i64 {
-                    return Err(FormulaEvalError::Value);
-                }
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    if !self.consume_char(',') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    pad = formula_cell_value_from_probe(self.parse_value_probe_argument()?)
-                        .ok_or(FormulaEvalError::Value)?;
-                    self.skip_whitespace();
-                    if !self.consume_char(')') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                }
-            }
-            self.skip_whitespace();
-            if self.index != self.input.len() || rows < 1 || cols < 1 {
-                return Err(FormulaEvalError::Value);
-            }
-            let rows = usize::try_from(rows).map_err(|_| FormulaEvalError::Value)?;
-            let cols = usize::try_from(cols).map_err(|_| FormulaEvalError::Value)?;
-            let mut values = vec![pad; rows.checked_mul(cols).ok_or(FormulaEvalError::Num)?];
-            for row in 0..source_rows {
-                for col in 0..source_cols {
-                    values[row * cols + col] = source_values[row * source_cols + col].clone();
-                }
-            }
-            return Ok(FormulaArrayResult { rows, cols, values });
-        }
-
-        if identifier.eq_ignore_ascii_case("HSTACK") || identifier.eq_ignore_ascii_case("VSTACK") {
-            let mut matrices = vec![(source_rows, source_cols, source_values)];
-            loop {
-                self.skip_whitespace();
-                if self.consume_char(')') {
-                    break;
-                }
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                let (sheet_id, rect) = self.parse_reference_argument()?;
-                let rows = rect.height() as usize;
-                let cols = rect.width() as usize;
-                let mut values = Vec::with_capacity(
-                    rect.checked_cell_count_usize()
-                        .map_err(|_| FormulaEvalError::Num)?,
-                );
-                for row in rect.row_first..=rect.row_last {
-                    for col in rect.col_first..=rect.col_last {
-                        values.push(self.evaluator.cell_value_or_blank(sheet_id, row, col)?);
-                    }
-                }
-                matrices.push((rows, cols, values));
-            }
-            self.skip_whitespace();
-            if self.index != self.input.len() {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            if identifier.eq_ignore_ascii_case("HSTACK") {
-                let rows = matrices
-                    .iter()
-                    .map(|(rows, _, _)| *rows)
-                    .max()
-                    .ok_or(FormulaEvalError::Calc)?;
-                let cols = matrices.iter().try_fold(0_usize, |total, (_, cols, _)| {
-                    total.checked_add(*cols).ok_or(FormulaEvalError::Num)
-                })?;
-                let mut values = vec![
-                    CellValue::Error(CellError::NA);
-                    rows.checked_mul(cols).ok_or(FormulaEvalError::Num)?
-                ];
-                let mut col_start = 0_usize;
-                for (matrix_rows, matrix_cols, matrix_values) in matrices {
-                    for row in 0..matrix_rows {
-                        for col in 0..matrix_cols {
-                            values[row * cols + col_start + col] =
-                                matrix_values[row * matrix_cols + col].clone();
-                        }
-                    }
-                    col_start += matrix_cols;
-                }
-                return Ok(FormulaArrayResult { rows, cols, values });
-            }
-            let rows = matrices.iter().try_fold(0_usize, |total, (rows, _, _)| {
-                total.checked_add(*rows).ok_or(FormulaEvalError::Num)
-            })?;
-            let cols = matrices
-                .iter()
-                .map(|(_, cols, _)| *cols)
-                .max()
-                .ok_or(FormulaEvalError::Calc)?;
-            let mut values = vec![
-                CellValue::Error(CellError::NA);
-                rows.checked_mul(cols).ok_or(FormulaEvalError::Num)?
-            ];
-            let mut row_start = 0_usize;
-            for (matrix_rows, matrix_cols, matrix_values) in matrices {
-                for row in 0..matrix_rows {
-                    for col in 0..matrix_cols {
-                        values[(row_start + row) * cols + col] =
-                            matrix_values[row * matrix_cols + col].clone();
-                    }
-                }
-                row_start += matrix_rows;
-            }
-            return Ok(FormulaArrayResult { rows, cols, values });
-        }
-
-        if identifier.eq_ignore_ascii_case("TOCOL") || identifier.eq_ignore_ascii_case("TOROW") {
-            let mut ignore = 0_i64;
-            let mut scan_by_column = false;
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                self.skip_whitespace();
-                if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                    ignore = formula_integer_argument(self.parse_comparison()?)?;
-                }
-                if !(0..=3).contains(&ignore) {
-                    return Err(FormulaEvalError::Value);
-                }
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    if !self.consume_char(',') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    scan_by_column = self.parse_comparison()? != 0.0;
-                    self.skip_whitespace();
-                    if !self.consume_char(')') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                }
-            }
-            self.skip_whitespace();
-            if self.index != self.input.len() {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let include_value = |value: &CellValue| {
-                let ignore_blank = matches!(ignore, 1 | 3);
-                let ignore_error = matches!(ignore, 2 | 3);
-                !(ignore_blank && matches!(value, CellValue::Blank))
-                    && !(ignore_error && matches!(value, CellValue::Error(_)))
-            };
-            let mut values = Vec::with_capacity(source_values.len());
-            if scan_by_column {
-                for col in 0..source_cols {
-                    for row in 0..source_rows {
-                        let value = &source_values[row * source_cols + col];
-                        if include_value(value) {
-                            values.push(value.clone());
-                        }
-                    }
-                }
-            } else {
-                values.extend(source_values.into_iter().filter(include_value));
-            }
-            if values.is_empty() {
-                return Err(FormulaEvalError::Calc);
-            }
-            let (rows, cols) = if identifier.eq_ignore_ascii_case("TOCOL") {
-                (values.len(), 1)
-            } else {
-                (1, values.len())
-            };
-            return Ok(FormulaArrayResult { rows, cols, values });
-        }
-
-        if identifier.eq_ignore_ascii_case("WRAPROWS")
-            || identifier.eq_ignore_ascii_case("WRAPCOLS")
-        {
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let wrap_count = formula_integer_argument(self.parse_comparison()?)?;
-            if wrap_count < 1 {
-                return Err(FormulaEvalError::Value);
-            }
-            let mut pad = CellValue::Error(CellError::NA);
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                pad = formula_cell_value_from_probe(self.parse_value_probe_argument()?)
-                    .ok_or(FormulaEvalError::Value)?;
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-            }
-            self.skip_whitespace();
-            if self.index != self.input.len() {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let wrap_count = usize::try_from(wrap_count).map_err(|_| FormulaEvalError::Value)?;
-            let chunk_count = source_values.len().div_ceil(wrap_count);
-            let (rows, cols) = if identifier.eq_ignore_ascii_case("WRAPROWS") {
-                (chunk_count, wrap_count)
-            } else {
-                (wrap_count, chunk_count)
-            };
-            let mut values = vec![pad; rows.checked_mul(cols).ok_or(FormulaEvalError::Num)?];
-            if identifier.eq_ignore_ascii_case("WRAPROWS") {
-                values[..source_values.len()].clone_from_slice(&source_values);
-            } else {
-                for (index, value) in source_values.into_iter().enumerate() {
-                    let row = index % wrap_count;
-                    let col = index / wrap_count;
-                    values[row * cols + col] = value;
-                }
-            }
-            return Ok(FormulaArrayResult { rows, cols, values });
-        }
-
-        if identifier.eq_ignore_ascii_case("SORT") || identifier.eq_ignore_ascii_case("SORTBY") {
-            let compare_values =
-                |left: &CellValue, right: &CellValue| -> Result<Ordering, FormulaEvalError> {
-                    let left = formula_value_probe_from_cell_value(left.clone());
-                    let right = formula_value_probe_from_cell_value(right.clone());
-                    if let FormulaValueProbe::Error(error) = left {
-                        return Err(error);
-                    }
-                    if let FormulaValueProbe::Error(error) = right {
-                        return Err(error);
-                    }
-                    if let Some(ordering) = formula_value_probe_ordering(&left, &right)? {
-                        return Ok(ordering);
-                    }
-                    let rank = |value: &FormulaValueProbe| match value {
-                        FormulaValueProbe::Blank => 0,
-                        FormulaValueProbe::Number(_) => 1,
-                        FormulaValueProbe::Text(_) => 2,
-                        FormulaValueProbe::Bool(_) => 3,
-                        FormulaValueProbe::Error(_) => 4,
-                        FormulaValueProbe::Omitted
-                        | FormulaValueProbe::Lambda { .. }
-                        | FormulaValueProbe::Array(_) => 5,
-                    };
-                    Ok(rank(&left).cmp(&rank(&right)))
-                };
-            let mut key_sets = Vec::<(Vec<CellValue>, bool)>::new();
-            let by_column;
-            if identifier.eq_ignore_ascii_case("SORT") {
-                let mut sort_index = 1_i64;
-                let mut sort_order = 1_i64;
-                let mut sort_by_column = false;
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    if !self.consume_char(',') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    self.skip_whitespace();
-                    if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                        sort_index = formula_integer_argument(self.parse_comparison()?)?;
-                    }
-                    self.skip_whitespace();
-                    if !self.consume_char(')') {
-                        if !self.consume_char(',') {
-                            return Err(FormulaEvalError::Unsupported);
-                        }
-                        self.skip_whitespace();
-                        if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                            sort_order = formula_integer_argument(self.parse_comparison()?)?;
-                        }
-                        self.skip_whitespace();
-                        if !self.consume_char(')') {
-                            if !self.consume_char(',') {
-                                return Err(FormulaEvalError::Unsupported);
-                            }
-                            self.skip_whitespace();
-                            if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                                sort_by_column = self.parse_comparison()? != 0.0;
-                            }
-                            self.skip_whitespace();
-                            if !self.consume_char(')') {
-                                return Err(FormulaEvalError::Unsupported);
-                            }
-                        }
-                    }
-                }
-                if sort_index < 1 || !matches!(sort_order, -1 | 1) {
-                    return Err(FormulaEvalError::Value);
-                }
-                by_column = sort_by_column;
-                let sort_index =
-                    usize::try_from(sort_index - 1).map_err(|_| FormulaEvalError::Value)?;
-                let keys = if by_column {
-                    if sort_index >= source_rows {
-                        return Err(FormulaEvalError::Value);
-                    }
-                    (0..source_cols)
-                        .map(|col| source_values[sort_index * source_cols + col].clone())
-                        .collect()
-                } else {
-                    if sort_index >= source_cols {
-                        return Err(FormulaEvalError::Value);
-                    }
-                    (0..source_rows)
-                        .map(|row| source_values[row * source_cols + sort_index].clone())
-                        .collect()
-                };
-                key_sets.push((keys, sort_order == -1));
-            } else {
-                self.skip_whitespace();
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                let mut orientation = None;
-                loop {
-                    let (key_sheet_id, key_rect) = self.parse_reference_argument()?;
-                    let current_by_column = if key_rect.height() as usize == source_rows
-                        && key_rect.width() == 1
-                    {
-                        false
-                    } else if key_rect.width() as usize == source_cols && key_rect.height() == 1 {
-                        true
-                    } else {
-                        return Err(FormulaEvalError::Value);
-                    };
-                    if orientation.is_some_and(|value| value != current_by_column) {
-                        return Err(FormulaEvalError::Value);
-                    }
-                    orientation = Some(current_by_column);
-                    let keys = if current_by_column {
-                        (key_rect.col_first..=key_rect.col_last)
-                            .map(|col| {
-                                self.evaluator.cell_value_or_blank(
-                                    key_sheet_id,
-                                    key_rect.row_first,
-                                    col,
-                                )
-                            })
-                            .collect::<Result<Vec<_>, _>>()?
-                    } else {
-                        (key_rect.row_first..=key_rect.row_last)
-                            .map(|row| {
-                                self.evaluator.cell_value_or_blank(
-                                    key_sheet_id,
-                                    row,
-                                    key_rect.col_first,
-                                )
-                            })
-                            .collect::<Result<Vec<_>, _>>()?
-                    };
-                    self.skip_whitespace();
-                    let sort_order = if self.consume_char(')') {
-                        key_sets.push((keys, false));
-                        break;
-                    } else {
-                        if !self.consume_char(',') {
-                            return Err(FormulaEvalError::Unsupported);
-                        }
-                        self.skip_whitespace();
-                        if self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                            1
-                        } else {
-                            formula_integer_argument(self.parse_comparison()?)?
-                        }
-                    };
-                    if !matches!(sort_order, -1 | 1) {
-                        return Err(FormulaEvalError::Value);
-                    }
-                    key_sets.push((keys, sort_order == -1));
-                    self.skip_whitespace();
-                    if self.consume_char(')') {
-                        break;
-                    }
-                    if !self.consume_char(',') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    self.skip_whitespace();
-                }
-                by_column = orientation.unwrap_or(false);
-            }
-            self.skip_whitespace();
-            if self.index != self.input.len() {
-                return Err(FormulaEvalError::Unsupported);
-            }
-
-            let mut indexes = if by_column {
-                (0..source_cols).collect::<Vec<_>>()
-            } else {
-                (0..source_rows).collect::<Vec<_>>()
-            };
-            for index in 1..indexes.len() {
-                let current = indexes[index];
-                let mut position = index;
-                while position > 0 {
-                    let previous = indexes[position - 1];
-                    let mut ordering = Ordering::Equal;
-                    for (keys, descending) in &key_sets {
-                        ordering = compare_values(&keys[previous], &keys[current])?;
-                        if *descending {
-                            ordering = ordering.reverse();
-                        }
-                        if ordering != Ordering::Equal {
-                            break;
-                        }
-                    }
-                    if ordering != Ordering::Greater {
-                        break;
-                    }
-                    indexes[position] = previous;
-                    position -= 1;
-                }
-                indexes[position] = current;
-            }
-            let mut values = Vec::with_capacity(source_values.len());
-            if by_column {
-                for row in 0..source_rows {
-                    for &col in &indexes {
-                        values.push(source_values[row * source_cols + col].clone());
-                    }
-                }
-            } else {
-                for &row in &indexes {
-                    values.extend_from_slice(
-                        &source_values[row * source_cols..(row + 1) * source_cols],
-                    );
-                }
-            }
-            return Ok(FormulaArrayResult {
-                rows: source_rows,
-                cols: source_cols,
-                values,
-            });
-        }
-
-        if identifier.eq_ignore_ascii_case("UNIQUE") {
-            let mut by_column = false;
-            let mut exactly_once = false;
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                self.skip_whitespace();
-                if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                    by_column = self.parse_comparison()? != 0.0;
-                }
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    if !self.consume_char(',') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    self.skip_whitespace();
-                    if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                        exactly_once = self.parse_comparison()? != 0.0;
-                    }
-                    self.skip_whitespace();
-                    if !self.consume_char(')') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                }
-            }
-            self.skip_whitespace();
-            if self.index != self.input.len() {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let record_count = if by_column { source_cols } else { source_rows };
-            let record_len = if by_column { source_rows } else { source_cols };
-            let records_equal = |left: usize, right: usize| -> Result<bool, FormulaEvalError> {
-                for offset in 0..record_len {
-                    let left_value = if by_column {
-                        &source_values[offset * source_cols + left]
-                    } else {
-                        &source_values[left * source_cols + offset]
-                    };
-                    let right_value = if by_column {
-                        &source_values[offset * source_cols + right]
-                    } else {
-                        &source_values[right * source_cols + offset]
-                    };
-                    if !formula_value_probe_exact_match(
-                        &formula_value_probe_from_cell_value(left_value.clone()),
-                        &formula_value_probe_from_cell_value(right_value.clone()),
-                    )? {
-                        return Ok(false);
-                    }
-                }
-                Ok(true)
-            };
-            let mut selected = Vec::new();
-            for candidate in 0..record_count {
-                let mut prior_match = false;
-                let mut count = 0_usize;
-                for other in 0..record_count {
-                    if records_equal(candidate, other)? {
-                        count += 1;
-                        if other < candidate {
-                            prior_match = true;
-                        }
-                    }
-                }
-                if (exactly_once && count == 1) || (!exactly_once && !prior_match) {
-                    selected.push(candidate);
-                }
-            }
-            if selected.is_empty() {
-                return Err(FormulaEvalError::Calc);
-            }
-            let mut values = Vec::with_capacity(
-                selected
-                    .len()
-                    .checked_mul(record_len)
-                    .ok_or(FormulaEvalError::Num)?,
-            );
-            if by_column {
-                for row in 0..source_rows {
-                    for &col in &selected {
-                        values.push(source_values[row * source_cols + col].clone());
-                    }
-                }
-                return Ok(FormulaArrayResult {
-                    rows: source_rows,
-                    cols: selected.len(),
-                    values,
-                });
-            }
-            for &row in &selected {
-                values
-                    .extend_from_slice(&source_values[row * source_cols..(row + 1) * source_cols]);
-            }
-            return Ok(FormulaArrayResult {
-                rows: selected.len(),
-                cols: source_cols,
-                values,
-            });
-        }
-
-        if identifier.eq_ignore_ascii_case("TAKE") || identifier.eq_ignore_ascii_case("DROP") {
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let row_count = formula_integer_argument(self.parse_comparison()?)?;
-            let mut col_count = if identifier.eq_ignore_ascii_case("TAKE") {
-                source_cols as i64
-            } else {
-                0
-            };
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                col_count = formula_integer_argument(self.parse_comparison()?)?;
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-            }
-            self.skip_whitespace();
-            if self.index != self.input.len() {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let (row_start, rows, col_start, cols) = if identifier.eq_ignore_ascii_case("TAKE") {
-                if row_count == 0
-                    || row_count.unsigned_abs() > source_rows as u64
-                    || col_count == 0
-                    || col_count.unsigned_abs() > source_cols as u64
-                {
-                    return Err(FormulaEvalError::Calc);
-                }
-                let rows = row_count.unsigned_abs() as usize;
-                let cols = col_count.unsigned_abs() as usize;
-                (
-                    if row_count < 0 { source_rows - rows } else { 0 },
-                    rows,
-                    if col_count < 0 { source_cols - cols } else { 0 },
-                    cols,
-                )
-            } else {
-                if row_count.unsigned_abs() >= source_rows as u64
-                    || col_count.unsigned_abs() >= source_cols as u64
-                {
-                    return Err(FormulaEvalError::Calc);
-                }
-                let dropped_rows = row_count.unsigned_abs() as usize;
-                let dropped_cols = col_count.unsigned_abs() as usize;
-                (
-                    if row_count > 0 { dropped_rows } else { 0 },
-                    source_rows - dropped_rows,
-                    if col_count > 0 { dropped_cols } else { 0 },
-                    source_cols - dropped_cols,
-                )
-            };
-            let mut values =
-                Vec::with_capacity(rows.checked_mul(cols).ok_or(FormulaEvalError::Num)?);
-            for row in row_start..row_start + rows {
-                values.extend_from_slice(
-                    &source_values
-                        [row * source_cols + col_start..row * source_cols + col_start + cols],
-                );
-            }
-            return Ok(FormulaArrayResult { rows, cols, values });
-        }
-
-        if identifier.eq_ignore_ascii_case("CHOOSECOLS")
-            || identifier.eq_ignore_ascii_case("CHOOSEROWS")
-        {
-            let selecting_columns = identifier.eq_ignore_ascii_case("CHOOSECOLS");
-            let size = if selecting_columns {
-                source_cols
-            } else {
-                source_rows
-            };
-            let mut selected = Vec::new();
-            loop {
-                self.skip_whitespace();
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                let index = formula_integer_argument(self.parse_comparison()?)?;
-                if index == 0 || index.unsigned_abs() > size as u64 {
-                    return Err(FormulaEvalError::Value);
-                }
-                selected.push(if index > 0 {
-                    usize::try_from(index - 1).map_err(|_| FormulaEvalError::Value)?
-                } else {
-                    size - index.unsigned_abs() as usize
-                });
-                self.skip_whitespace();
-                if self.consume_char(')') {
-                    break;
-                }
-            }
-            self.skip_whitespace();
-            if self.index != self.input.len() {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let mut values = Vec::new();
-            if selecting_columns {
-                values.reserve(
-                    source_rows
-                        .checked_mul(selected.len())
-                        .ok_or(FormulaEvalError::Num)?,
-                );
-                for row in 0..source_rows {
-                    for &col in &selected {
-                        values.push(source_values[row * source_cols + col].clone());
-                    }
-                }
-                return Ok(FormulaArrayResult {
-                    rows: source_rows,
-                    cols: selected.len(),
-                    values,
-                });
-            }
-            values.reserve(
-                selected
-                    .len()
-                    .checked_mul(source_cols)
-                    .ok_or(FormulaEvalError::Num)?,
-            );
-            for &row in &selected {
-                values
-                    .extend_from_slice(&source_values[row * source_cols..(row + 1) * source_cols]);
-            }
-            return Ok(FormulaArrayResult {
-                rows: selected.len(),
-                cols: source_cols,
-                values,
-            });
-        }
-
-        if identifier.eq_ignore_ascii_case("TRANSPOSE") {
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            self.skip_whitespace();
-            if self.index != self.input.len() {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let mut values = Vec::with_capacity(source_values.len());
-            for col in 0..source_cols {
-                for row in 0..source_rows {
-                    values.push(source_values[row * source_cols + col].clone());
-                }
-            }
-            return Ok(FormulaArrayResult {
-                rows: source_cols,
-                cols: source_rows,
-                values,
-            });
-        }
-
-        Err(FormulaEvalError::Unsupported)
     }
 
     fn binding_value(&self, name: &str) -> Option<FormulaValueProbe> {
@@ -1479,51 +568,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             .rev()
             .find(|(binding_name, _)| binding_name.eq_ignore_ascii_case(name))
             .map(|(_, value)| value.clone())
-    }
-
-    fn parse_text_formula(&mut self) -> Result<String, FormulaEvalError> {
-        self.skip_whitespace();
-        if let Some(text) = self.parse_string_literal()? {
-            self.skip_whitespace();
-            return if self.index == self.input.len() {
-                Ok(text)
-            } else {
-                Err(FormulaEvalError::Unsupported)
-            };
-        }
-        let Some(identifier) = self.parse_identifier() else {
-            return Err(FormulaEvalError::Unsupported);
-        };
-        if !formula_text_function_name(identifier.as_str()) {
-            self.skip_whitespace();
-            if !self.consume_char('(') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let Some(value) = self.parse_bound_lambda_call_value(identifier.as_str())? else {
-                return Err(FormulaEvalError::Unsupported);
-            };
-            self.skip_whitespace();
-            return if self.index == self.input.len() {
-                match value {
-                    FormulaValueProbe::Text(text) => Ok(text),
-                    FormulaValueProbe::Error(error) => Err(error),
-                    _ => Err(FormulaEvalError::Unsupported),
-                }
-            } else {
-                Err(FormulaEvalError::Unsupported)
-            };
-        }
-        self.skip_whitespace();
-        if !self.consume_char('(') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let value = self.parse_text_function(identifier.as_str())?;
-        self.skip_whitespace();
-        if self.index == self.input.len() {
-            Ok(value)
-        } else {
-            Err(FormulaEvalError::Unsupported)
-        }
     }
 
     fn parse_formula(&mut self) -> Result<f64, FormulaEvalError> {
@@ -1801,15 +845,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             };
             Ok((rank * factor).trunc() / factor)
         };
-        if name.eq_ignore_ascii_case("IF") {
-            return self.parse_if_function();
-        }
-        if name.eq_ignore_ascii_case("IFS") {
-            return formula_number_from_value_probe(self.parse_ifs_value_function()?);
-        }
-        if name.eq_ignore_ascii_case("SWITCH") {
-            return formula_number_from_value_probe(self.parse_switch_value_function()?);
-        }
         if name.eq_ignore_ascii_case("AND") {
             return self.parse_logical_function(FormulaLogicalFunction::And);
         }
@@ -1862,21 +897,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
         if name.eq_ignore_ascii_case("COUNTBLANK") {
             return self.parse_countblank_function();
-        }
-        if name.eq_ignore_ascii_case("CHOOSE") {
-            return self.parse_choose_function();
-        }
-        if name.eq_ignore_ascii_case("COLUMN") {
-            return self.parse_column_function();
-        }
-        if name.eq_ignore_ascii_case("COLUMNS") || name.eq_ignore_ascii_case("COLS") {
-            return self.parse_columns_function();
-        }
-        if name.eq_ignore_ascii_case("IFERROR") {
-            return self.parse_iferror_function();
-        }
-        if name.eq_ignore_ascii_case("IFNA") {
-            return self.parse_ifna_function();
         }
         if name.eq_ignore_ascii_case("ISERROR") {
             return self.parse_error_test_function(true, false);
@@ -2913,18 +1933,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if name.eq_ignore_ascii_case("NA") {
             return self.parse_na_function();
         }
-        if name.eq_ignore_ascii_case("CELL") {
-            return formula_number_from_value_probe(self.parse_cell_value_function()?);
-        }
-        if name.eq_ignore_ascii_case("INFO") {
-            return formula_number_from_value_probe(self.parse_info_value_function()?);
-        }
-        if name.eq_ignore_ascii_case("ROW") {
-            return self.parse_row_function();
-        }
-        if name.eq_ignore_ascii_case("ROWS") {
-            return self.parse_rows_function();
-        }
         if name.eq_ignore_ascii_case("AREAS") {
             return self.parse_areas_function();
         }
@@ -2934,49 +1942,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if name.eq_ignore_ascii_case("SHEETS") {
             return self.parse_sheets_function();
         }
-        if name.eq_ignore_ascii_case("INDEX") {
-            return self.parse_index_function();
-        }
-        if name.eq_ignore_ascii_case("MATCH") {
-            return self.parse_match_function();
-        }
-        if name.eq_ignore_ascii_case("XMATCH") {
-            return self.parse_xmatch_function();
-        }
-        if name.eq_ignore_ascii_case("LOOKUP") {
-            return self.parse_lookup_function();
-        }
-        if name.eq_ignore_ascii_case("VLOOKUP") {
-            return self.parse_vlookup_function();
-        }
-        if name.eq_ignore_ascii_case("HLOOKUP") {
-            return self.parse_hlookup_function();
-        }
-        if name.eq_ignore_ascii_case("XLOOKUP") {
-            return formula_number_from_value_probe(self.parse_xlookup_value_function()?);
-        }
-        if name.eq_ignore_ascii_case("LET") {
-            return formula_number_from_value_probe(self.parse_let_value_function()?);
-        }
-        if name.eq_ignore_ascii_case("LAMBDA") {
-            let lambda = self.parse_lambda_value_function()?;
-            self.skip_whitespace();
-            if !self.consume_char('(') {
-                return Err(FormulaEvalError::Calc);
-            }
-            return formula_number_from_value_probe(self.parse_lambda_call_arguments(lambda)?);
-        }
         if name.eq_ignore_ascii_case("ISOMITTED") {
             return self.parse_isomitted_function();
-        }
-        if name.eq_ignore_ascii_case("MAKEARRAY") {
-            return formula_number_from_value_probe(self.parse_makearray_value_function()?);
-        }
-        if name.eq_ignore_ascii_case("REDUCE") || name.eq_ignore_ascii_case("SCAN") {
-            return formula_number_from_value_probe(self.parse_reduce_scan_value_function(name)?);
-        }
-        if name.eq_ignore_ascii_case("GETPIVOTDATA") {
-            return formula_number_from_value_probe(self.parse_getpivotdata_value_function()?);
         }
         if name.eq_ignore_ascii_case("CUBESETCOUNT") {
             return self.parse_cubesetcount_function();
@@ -2997,37 +1964,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if name.eq_ignore_ascii_case("CALL") || name.eq_ignore_ascii_case("REGISTER.ID") {
             return self.parse_external_platform_unavailable_function();
         }
-        if name.eq_ignore_ascii_case("INDIRECT")
-            || name.eq_ignore_ascii_case("OFFSET")
-            || name.eq_ignore_ascii_case("TRIMRANGE")
-        {
-            return formula_number_from_value_probe(
-                self.parse_reference_projection_value_function(name)?,
-            );
-        }
-        if formula_array_projection_function_name(name) {
-            return formula_number_from_value_probe(
-                self.parse_array_projection_value_function(name)?,
-            );
-        }
-        if name.eq_ignore_ascii_case("FREQUENCY") {
-            return self.parse_frequency_function();
-        }
-        if name.eq_ignore_ascii_case("MMULT") {
-            return self.parse_mmult_function();
-        }
-        if name.eq_ignore_ascii_case("MINVERSE") {
-            return self.parse_minverse_function();
-        }
-        if name.eq_ignore_ascii_case("MUNIT") {
-            return self.parse_munit_function();
-        }
-        if name.eq_ignore_ascii_case("SEQUENCE") {
-            return self.parse_sequence_function();
-        }
-        if name.eq_ignore_ascii_case("RANDARRAY") {
-            return self.parse_randarray_function();
-        }
         if name.eq_ignore_ascii_case("CHISQ.TEST") || name.eq_ignore_ascii_case("CHITEST") {
             return self.parse_chisq_test_function();
         }
@@ -3039,27 +1975,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
         if name.eq_ignore_ascii_case("Z.TEST") || name.eq_ignore_ascii_case("ZTEST") {
             return self.parse_z_test_function();
-        }
-        if name.eq_ignore_ascii_case("DAVERAGE")
-            || name.eq_ignore_ascii_case("DCOUNT")
-            || name.eq_ignore_ascii_case("DCOUNTA")
-            || name.eq_ignore_ascii_case("DGET")
-            || name.eq_ignore_ascii_case("DMAX")
-            || name.eq_ignore_ascii_case("DMIN")
-            || name.eq_ignore_ascii_case("DPRODUCT")
-            || name.eq_ignore_ascii_case("DSTDEV")
-            || name.eq_ignore_ascii_case("DSTDEVP")
-            || name.eq_ignore_ascii_case("DSUM")
-            || name.eq_ignore_ascii_case("DVAR")
-            || name.eq_ignore_ascii_case("DVARP")
-        {
-            return formula_number_from_value_probe(self.parse_database_value_function(name)?);
-        }
-        if CRITERIA_FUNCTION_NAMES
-            .iter()
-            .any(|function| name.eq_ignore_ascii_case(function))
-        {
-            return formula_number_from_value_probe(self.parse_criteria_function(name)?);
         }
         if name.eq_ignore_ascii_case("AVERAGEA")
             || name.eq_ignore_ascii_case("MINA")
@@ -3872,6 +2787,15 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if !saw_digit {
             self.index = start;
             return Ok(None);
+        }
+        // An exponent, as in `9.99E+307`.
+        let exponent = &self.input[self.index..];
+        if let Some(rest) = exponent.strip_prefix(['E', 'e']) {
+            let digits = rest.strip_prefix(['+', '-']).unwrap_or(rest);
+            let count = digits.bytes().take_while(u8::is_ascii_digit).count();
+            if count > 0 {
+                self.index += exponent.len() - digits.len() + count;
+            }
         }
         let number = self.input[start..self.index]
             .parse::<f64>()

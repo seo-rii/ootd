@@ -1,4 +1,7 @@
-use super::calc::{CalcContext, FormulaEvalError};
+use super::calc::{
+    CalcContext, FormulaEvalError, PROVIDER_FUNCTION_NAMES, VOLATILE_FUNCTION_NAMES,
+    formula_calls_any,
+};
 use super::{
     EXCEL_MAX_COLUMN_INDEX, EXCEL_MAX_ROW_INDEX, ExcelRuntime, FormulaArrayResult,
     FormulaEvaluator, RuntimeCalculationSnapshot, WorkbookCalculationState,
@@ -445,63 +448,6 @@ impl ExcelRuntime {
             }
             false
         };
-        let formula_is_volatile = |formula: &str| {
-            let bytes = formula.as_bytes();
-            let mut index = 0usize;
-            let mut in_string = false;
-            while index < bytes.len() {
-                if bytes[index] == b'"' {
-                    if in_string && bytes.get(index + 1) == Some(&b'"') {
-                        index += 2;
-                        continue;
-                    }
-                    in_string = !in_string;
-                    index += 1;
-                    continue;
-                }
-                if in_string {
-                    index += 1;
-                    continue;
-                }
-                if !bytes[index].is_ascii_alphabetic() && bytes[index] != b'_' {
-                    index += 1;
-                    continue;
-                }
-                let start = index;
-                index += 1;
-                while index < bytes.len()
-                    && (bytes[index].is_ascii_alphanumeric() || matches!(bytes[index], b'_' | b'.'))
-                {
-                    index += 1;
-                }
-                let mut next = index;
-                while bytes.get(next).is_some_and(u8::is_ascii_whitespace) {
-                    next += 1;
-                }
-                if bytes.get(next) != Some(&b'(') {
-                    continue;
-                }
-                let function_name = formula[start..index].rsplit('.').next().unwrap_or_default();
-                if [
-                    "CELL",
-                    "INDIRECT",
-                    "INFO",
-                    "NOW",
-                    "OFFSET",
-                    "RAND",
-                    "RANDARRAY",
-                    "RANDBETWEEN",
-                    "TODAY",
-                ]
-                .iter()
-                .any(|candidate| function_name.eq_ignore_ascii_case(candidate))
-                {
-                    return true;
-                }
-            }
-            false
-        };
-
         let mut report = CalculationReport::default();
         let mut formula_cache_changed = false;
         let mut dynamic_updates = Vec::<((u32, u32), FormulaArrayResult)>::new();
@@ -514,12 +460,15 @@ impl ExcelRuntime {
                 row,
                 column: col,
             };
-            if formula_is_volatile(&formula) {
+            if formula_calls_any(&formula, &VOLATILE_FUNCTION_NAMES) {
                 report.volatile.push(calculation_cell);
             }
-            // External references read the link caches; a formula they leave unresolved keeps
-            // its cached value and is reported as external rather than unsupported.
-            if formula_has_external_workbook_reference(&formula) {
+            // External references read the link caches. A formula they leave unresolved, and one
+            // that calls a provider such as a cube, keeps its cached value and is reported as
+            // external rather than unsupported.
+            if formula_has_external_workbook_reference(&formula)
+                || formula_calls_any(&formula, &PROVIDER_FUNCTION_NAMES)
+            {
                 external_cells.insert((row, col));
             }
             if let Some(range) = legacy_array_range {

@@ -91,56 +91,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
     }
 
-    pub(super) fn parse_column_function(&mut self) -> Result<f64, FormulaEvalError> {
-        self.skip_whitespace();
-        if self.consume_char(')') {
-            let Some((_, col)) = self.current_position else {
-                return Err(FormulaEvalError::Value);
-            };
-            return Ok(col as f64);
-        }
-        let (_, rect) = self.parse_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        Ok(rect.col_first as f64)
-    }
-
-    pub(super) fn parse_columns_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let (_, rect) = self.parse_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        Ok(rect.width() as f64)
-    }
-
-    pub(super) fn parse_row_function(&mut self) -> Result<f64, FormulaEvalError> {
-        self.skip_whitespace();
-        if self.consume_char(')') {
-            let Some((row, _)) = self.current_position else {
-                return Err(FormulaEvalError::Value);
-            };
-            return Ok(row as f64);
-        }
-        let (_, rect) = self.parse_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        Ok(rect.row_first as f64)
-    }
-
-    pub(super) fn parse_rows_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let (_, rect) = self.parse_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        Ok(rect.height() as f64)
-    }
-
     pub(super) fn parse_areas_function(&mut self) -> Result<f64, FormulaEvalError> {
         let reference = self.parse_reference_set_argument()?;
         self.skip_whitespace();
@@ -191,379 +141,12 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             .ok_or(FormulaEvalError::Ref)
     }
 
-    pub(super) fn parse_index_function(&mut self) -> Result<f64, FormulaEvalError> {
-        formula_number_from_value_probe(self.parse_index_value_function()?)
-    }
-
-    pub(super) fn parse_index_value_function(
-        &mut self,
-    ) -> Result<FormulaValueProbe, FormulaEvalError> {
-        let reference = self.parse_index_reference_function()?;
-        let (sheet_id, rect) = reference.single_area()?;
-        self.evaluator
-            .lookup_result_at(sheet_id, rect.row_first, rect.col_first)
-    }
-
-    pub(super) fn parse_index_reference_function(
-        &mut self,
-    ) -> Result<FormulaReference, FormulaEvalError> {
-        let reference = self.parse_reference_set_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let row_index = formula_integer_argument(self.parse_comparison()?)?;
-        if row_index < 0 {
-            return Err(FormulaEvalError::Value);
-        }
-        let mut col_index = 1_i64;
-        self.skip_whitespace();
-        if self.consume_char(',') {
-            col_index = formula_integer_argument(self.parse_comparison()?)?;
-            if col_index < 0 {
-                return Err(FormulaEvalError::Value);
-            }
-            self.skip_whitespace();
-        }
-        let mut area_index = 1_i64;
-        if self.consume_char(',') {
-            area_index = formula_integer_argument(self.parse_comparison()?)?;
-            if area_index < 1 {
-                return Err(FormulaEvalError::Value);
-            }
-            self.skip_whitespace();
-        }
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let area_offset = usize::try_from(area_index - 1).map_err(|_| FormulaEvalError::Ref)?;
-        let (sheet_id, rect) = reference
-            .areas()
-            .get(area_offset)
-            .copied()
-            .ok_or(FormulaEvalError::Ref)?;
-        if row_index > i64::from(rect.height()) || col_index > i64::from(rect.width()) {
-            return Err(FormulaEvalError::Ref);
-        }
-        let (row_first, row_last) = if row_index == 0 {
-            (rect.row_first, rect.row_last)
-        } else {
-            let row = rect.row_first + row_index as u32 - 1;
-            (row, row)
-        };
-        let (col_first, col_last) = if col_index == 0 {
-            (rect.col_first, rect.col_last)
-        } else {
-            let col = rect.col_first + col_index as u32 - 1;
-            (col, col)
-        };
-        Ok(FormulaReference::single(
-            sheet_id,
-            Rect {
-                row_first,
-                row_last,
-                col_first,
-                col_last,
-            },
-        ))
-    }
-
-    pub(super) fn parse_match_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let lookup_value = self.parse_lookup_value_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let (sheet_id, rect) = self.parse_reference_argument()?;
-        let mode = self
-            .parse_optional_lookup_mode_argument(true)?
-            .unwrap_or(FormulaLookupMode::ApproxAscending);
-        if rect.width() > 1 && rect.height() > 1 {
-            return Err(FormulaEvalError::Value);
-        }
-        let orientation = if rect.height() == 1 {
-            FormulaLookupOrientation::FirstRow
-        } else {
-            FormulaLookupOrientation::FirstColumn
-        };
-        let values = self
-            .evaluator
-            .lookup_values_in_rect(sheet_id, rect, orientation)?;
-        let index = lookup_match_index_in_values(&lookup_value, values.as_slice(), mode)?;
-        Ok(index as f64 + 1.0)
-    }
-
-    pub(super) fn parse_xmatch_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let lookup_value = self.parse_lookup_value_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let (sheet_id, rect, orientation) = self.parse_lookup_vector_reference_argument()?;
-        let mut mode = FormulaXLookupMatchMode::Exact;
-        let mut search_mode = FormulaXLookupSearchMode::Forward;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            mode = formula_xlookup_match_mode_argument(self.parse_comparison()?)?;
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                search_mode = formula_xlookup_search_mode_argument(self.parse_comparison()?)?;
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-            }
-        }
-        let values = self
-            .evaluator
-            .lookup_values_in_rect(sheet_id, rect, orientation)?;
-        let index =
-            xlookup_match_index_in_values(&lookup_value, values.as_slice(), mode, search_mode)?;
-        Ok(index as f64 + 1.0)
-    }
-
-    pub(super) fn parse_vlookup_function(&mut self) -> Result<f64, FormulaEvalError> {
-        self.parse_table_lookup_function(false)
-    }
-
-    pub(super) fn parse_hlookup_function(&mut self) -> Result<f64, FormulaEvalError> {
-        self.parse_table_lookup_function(true)
-    }
-
-    pub(super) fn parse_lookup_function(&mut self) -> Result<f64, FormulaEvalError> {
-        formula_number_from_value_probe(self.parse_lookup_value_function()?)
-    }
-
-    pub(super) fn parse_lookup_value_function(
-        &mut self,
-    ) -> Result<FormulaValueProbe, FormulaEvalError> {
-        let lookup_value = self.parse_lookup_value_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let (lookup_sheet_id, lookup_rect, lookup_orientation) =
-            self.parse_lookup_vector_reference_argument()?;
-        let lookup_len = match lookup_orientation {
-            FormulaLookupOrientation::FirstColumn => lookup_rect.height(),
-            FormulaLookupOrientation::FirstRow => lookup_rect.width(),
-        };
-
-        self.skip_whitespace();
-        let (return_sheet_id, return_rect, return_orientation) = if self.consume_char(')') {
-            (lookup_sheet_id, lookup_rect, lookup_orientation)
-        } else {
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let (return_sheet_id, return_rect, return_orientation) =
-                self.parse_lookup_vector_reference_argument()?;
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            (return_sheet_id, return_rect, return_orientation)
-        };
-        let return_len = match return_orientation {
-            FormulaLookupOrientation::FirstColumn => return_rect.height(),
-            FormulaLookupOrientation::FirstRow => return_rect.width(),
-        };
-        if lookup_len != return_len {
-            return Err(FormulaEvalError::Value);
-        }
-
-        let lookup_values = self.evaluator.lookup_values_in_rect(
-            lookup_sheet_id,
-            lookup_rect,
-            lookup_orientation,
-        )?;
-        let match_index = lookup_match_index_in_values(
-            &lookup_value,
-            lookup_values.as_slice(),
-            FormulaLookupMode::ApproxAscending,
-        )?;
-        let (row, col) = match return_orientation {
-            FormulaLookupOrientation::FirstColumn => (
-                return_rect.row_first + match_index as u32,
-                return_rect.col_first,
-            ),
-            FormulaLookupOrientation::FirstRow => (
-                return_rect.row_first,
-                return_rect.col_first + match_index as u32,
-            ),
-        };
-        self.evaluator.lookup_result_at(return_sheet_id, row, col)
-    }
-
-    pub(super) fn parse_table_lookup_function(
-        &mut self,
-        horizontal: bool,
-    ) -> Result<f64, FormulaEvalError> {
-        formula_number_from_value_probe(self.parse_table_lookup_value_function(horizontal)?)
-    }
-
-    pub(super) fn parse_table_lookup_value_function(
-        &mut self,
-        horizontal: bool,
-    ) -> Result<FormulaValueProbe, FormulaEvalError> {
-        let lookup_value = self.parse_lookup_value_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let (sheet_id, rect) = self.parse_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let result_index = formula_integer_argument(self.parse_comparison()?)?;
-        if result_index < 1 {
-            return Err(FormulaEvalError::Value);
-        }
-        let max_result_index = if horizontal {
-            rect.height()
-        } else {
-            rect.width()
-        };
-        if result_index > i64::from(max_result_index) {
-            return Err(FormulaEvalError::Ref);
-        }
-        let mode = self
-            .parse_optional_lookup_mode_argument(false)?
-            .unwrap_or(FormulaLookupMode::ApproxAscending);
-        let orientation = if horizontal {
-            FormulaLookupOrientation::FirstRow
-        } else {
-            FormulaLookupOrientation::FirstColumn
-        };
-        let values = self
-            .evaluator
-            .lookup_values_in_rect(sheet_id, rect, orientation)?;
-        let match_index = lookup_match_index_in_values(&lookup_value, values.as_slice(), mode)?;
-        let row = if horizontal {
-            rect.row_first + result_index as u32 - 1
-        } else {
-            rect.row_first + match_index as u32
-        };
-        let col = if horizontal {
-            rect.col_first + match_index as u32
-        } else {
-            rect.col_first + result_index as u32 - 1
-        };
-        self.evaluator.lookup_result_at(sheet_id, row, col)
-    }
-
-    pub(super) fn parse_xlookup_value_function(
-        &mut self,
-    ) -> Result<FormulaValueProbe, FormulaEvalError> {
-        let lookup_value = self.parse_lookup_value_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let (lookup_sheet_id, lookup_rect, lookup_orientation) =
-            self.parse_lookup_vector_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let (return_sheet_id, return_rect, return_orientation) =
-            self.parse_lookup_vector_reference_argument()?;
-        let lookup_len = match lookup_orientation {
-            FormulaLookupOrientation::FirstColumn => lookup_rect.height(),
-            FormulaLookupOrientation::FirstRow => lookup_rect.width(),
-        };
-        let return_len = match return_orientation {
-            FormulaLookupOrientation::FirstColumn => return_rect.height(),
-            FormulaLookupOrientation::FirstRow => return_rect.width(),
-        };
-        if lookup_len != return_len {
-            return Err(FormulaEvalError::Value);
-        }
-
-        let mut if_not_found = None;
-        let mut mode = FormulaXLookupMatchMode::Exact;
-        let mut search_mode = FormulaXLookupSearchMode::Forward;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            if_not_found = Some(self.parse_value_probe_argument()?);
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                mode = formula_xlookup_match_mode_argument(self.parse_comparison()?)?;
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    if !self.consume_char(',') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    search_mode = formula_xlookup_search_mode_argument(self.parse_comparison()?)?;
-                    self.skip_whitespace();
-                    if !self.consume_char(')') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                }
-            }
-        }
-
-        let lookup_values = self.evaluator.lookup_values_in_rect(
-            lookup_sheet_id,
-            lookup_rect,
-            lookup_orientation,
-        )?;
-        let match_index = match xlookup_match_index_in_values(
-            &lookup_value,
-            lookup_values.as_slice(),
-            mode,
-            search_mode,
-        ) {
-            Ok(index) => index,
-            Err(FormulaEvalError::NA) => {
-                return if_not_found.ok_or(FormulaEvalError::NA);
-            }
-            Err(error) => return Err(error),
-        };
-        let (row, col) = match return_orientation {
-            FormulaLookupOrientation::FirstColumn => (
-                return_rect.row_first + match_index as u32,
-                return_rect.col_first,
-            ),
-            FormulaLookupOrientation::FirstRow => (
-                return_rect.row_first,
-                return_rect.col_first + match_index as u32,
-            ),
-        };
-        self.evaluator.lookup_result_at(return_sheet_id, row, col)
-    }
-
-    pub(super) fn parse_reference_projection_value_function(
+    /// A function that returns a reference, whose `(` is consumed, or `None` for an `INDEX` whose
+    /// first argument is an array.
+    pub(super) fn parse_reference_function(
         &mut self,
         name: &str,
-    ) -> Result<FormulaValueProbe, FormulaEvalError> {
-        let reference = self.parse_reference_projection_reference_function(name)?;
-        let Some((sheet_id, rect)) = reference.areas().first().copied() else {
-            return Err(FormulaEvalError::Ref);
-        };
-        let value = self
-            .evaluator
-            .cell_value_or_blank(sheet_id, rect.row_first, rect.col_first)?;
-        Ok(formula_value_probe_from_cell_value(value))
-    }
-
-    pub(super) fn parse_reference_projection_reference_function(
-        &mut self,
-        name: &str,
-    ) -> Result<FormulaReference, FormulaEvalError> {
+    ) -> Result<Option<FormulaReference>, FormulaEvalError> {
         if name.eq_ignore_ascii_case("INDEX") {
             return self.parse_index_reference_function();
         }
@@ -596,178 +179,46 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 &reference_text,
                 self.sheet_id,
                 self.evaluator.state,
-            );
+            )
+            .map(Some);
         }
 
         if name.eq_ignore_ascii_case("OFFSET") {
             let (sheet_id, rect) = self.parse_reference_argument()?;
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let row_offset = formula_integer_argument(self.parse_comparison()?)?;
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let col_offset = formula_integer_argument(self.parse_comparison()?)?;
-            let mut height = i64::from(rect.height());
-            let mut width = i64::from(rect.width());
-            self.skip_whitespace();
-            if !self.consume_char(')') {
+            let mut arguments = [0, 0, i64::from(rect.height()), i64::from(rect.width())];
+            for argument in &mut arguments {
+                self.skip_whitespace();
+                if self.peek_char() == Some(')') {
+                    break;
+                }
                 if !self.consume_char(',') {
                     return Err(FormulaEvalError::Unsupported);
                 }
-                height = formula_integer_argument(self.parse_comparison()?)?;
                 self.skip_whitespace();
-                if !self.consume_char(')') {
-                    if !self.consume_char(',') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    width = formula_integer_argument(self.parse_comparison()?)?;
-                    self.skip_whitespace();
-                    if !self.consume_char(')') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
+                if !matches!(self.peek_char(), Some(',' | ')')) {
+                    *argument = formula_integer_argument(self.parse_comparison()?)?;
                 }
             }
-            if height < 1 || width < 1 {
-                return Err(FormulaEvalError::Ref);
-            }
-            let row = i64::from(rect.row_first) + row_offset;
-            let col = i64::from(rect.col_first) + col_offset;
-            if row < 1
-                || col < 1
-                || row + height - 1 > i64::from(EXCEL_MAX_ROW_INDEX)
-                || col + width - 1 > i64::from(EXCEL_MAX_COLUMN_INDEX)
-            {
-                return Err(FormulaEvalError::Ref);
-            }
-            return Ok(FormulaReference::single(
-                sheet_id,
-                Rect {
-                    row_first: row as u32,
-                    row_last: (row + height - 1) as u32,
-                    col_first: col as u32,
-                    col_last: (col + width - 1) as u32,
-                },
-            ));
-        }
-
-        if name.eq_ignore_ascii_case("TRIMRANGE") {
-            let (sheet_id, rect) = self.parse_reference_argument()?;
-            let mut trim_rows = 3_i64;
-            let mut trim_cols = 3_i64;
             self.skip_whitespace();
             if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                trim_rows = formula_integer_argument(self.parse_comparison()?)?;
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    if !self.consume_char(',') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    trim_cols = formula_integer_argument(self.parse_comparison()?)?;
-                    self.skip_whitespace();
-                    if !self.consume_char(')') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                }
+                return Err(FormulaEvalError::Unsupported);
             }
-            if !(0..=3).contains(&trim_rows) || !(0..=3).contains(&trim_cols) {
-                return Err(FormulaEvalError::Value);
-            }
-
-            let mut row_first = rect.row_first;
-            let mut row_last = rect.row_last;
-            if matches!(trim_rows, 1 | 3) {
-                while row_first <= row_last {
-                    let mut has_value = false;
-                    for col in rect.col_first..=rect.col_last {
-                        if !matches!(
-                            self.evaluator
-                                .cell_value_or_blank(sheet_id, row_first, col)?,
-                            CellValue::Blank
-                        ) {
-                            has_value = true;
-                            break;
-                        }
-                    }
-                    if has_value {
-                        break;
-                    }
-                    row_first += 1;
-                }
-            }
-            if matches!(trim_rows, 2 | 3) {
-                while row_first <= row_last {
-                    let mut has_value = false;
-                    for col in rect.col_first..=rect.col_last {
-                        if !matches!(
-                            self.evaluator
-                                .cell_value_or_blank(sheet_id, row_last, col)?,
-                            CellValue::Blank
-                        ) {
-                            has_value = true;
-                            break;
-                        }
-                    }
-                    if has_value {
-                        break;
-                    }
-                    row_last = row_last.saturating_sub(1);
-                }
-            }
-            if row_first > row_last {
-                return Err(FormulaEvalError::Calc);
-            }
-
-            let mut col_first = rect.col_first;
-            let mut col_last = rect.col_last;
-            if matches!(trim_cols, 1 | 3) {
-                while col_first <= col_last {
-                    let mut has_value = false;
-                    for row in row_first..=row_last {
-                        if !matches!(
-                            self.evaluator
-                                .cell_value_or_blank(sheet_id, row, col_first)?,
-                            CellValue::Blank
-                        ) {
-                            has_value = true;
-                            break;
-                        }
-                    }
-                    if has_value {
-                        break;
-                    }
-                    col_first += 1;
-                }
-            }
-            if matches!(trim_cols, 2 | 3) {
-                while col_first <= col_last {
-                    let mut has_value = false;
-                    for row in row_first..=row_last {
-                        if !matches!(
-                            self.evaluator
-                                .cell_value_or_blank(sheet_id, row, col_last)?,
-                            CellValue::Blank
-                        ) {
-                            has_value = true;
-                            break;
-                        }
-                    }
-                    if has_value {
-                        break;
-                    }
-                    col_last = col_last.saturating_sub(1);
-                }
-            }
-            if col_first > col_last {
-                return Err(FormulaEvalError::Calc);
-            }
-            return Ok(FormulaReference::single(
+            let [row_offset, col_offset, height, width] = arguments;
+            // A negative size extends up or to the left.
+            let span = |first: u32, offset: i64, size: i64, limit: u32| {
+                let start = i64::from(first).checked_add(offset)?;
+                let end = start.checked_add(size - size.signum())?;
+                let (first, last) = (start.min(end), start.max(end));
+                (size != 0 && first >= 1 && last <= i64::from(limit))
+                    .then_some((first as u32, last as u32))
+            };
+            let (row_first, row_last) =
+                span(rect.row_first, row_offset, height, EXCEL_MAX_ROW_INDEX)
+                    .ok_or(FormulaEvalError::Ref)?;
+            let (col_first, col_last) =
+                span(rect.col_first, col_offset, width, EXCEL_MAX_COLUMN_INDEX)
+                    .ok_or(FormulaEvalError::Ref)?;
+            return Ok(Some(FormulaReference::single(
                 sheet_id,
                 Rect {
                     row_first,
@@ -775,817 +226,74 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                     col_first,
                     col_last,
                 },
-            ));
+            )));
         }
 
-        Err(FormulaEvalError::Unsupported)
-    }
-
-    pub(super) fn parse_array_projection_value_function(
-        &mut self,
-        name: &str,
-    ) -> Result<FormulaValueProbe, FormulaEvalError> {
+        // `TRIMRANGE(range, rows, columns)` and the forms `A1.:.B9`, `A1.:B9`, and `A1:.B9` are
+        // saved as: which edges lose their blank rows and columns.
         let (sheet_id, rect) = self.parse_reference_argument()?;
-        let mut row = rect.row_first;
-        let mut col = rect.col_first;
-
-        macro_rules! finish_with_cell {
-            () => {{
-                let value = self.evaluator.cell_value_or_blank(sheet_id, row, col)?;
-                return Ok(formula_value_probe_from_cell_value(value));
-            }};
-        }
-        macro_rules! parse_dimension_count {
-            () => {{
-                let value = formula_integer_argument(self.parse_comparison()?)?;
-                if value < 1 {
-                    return Err(FormulaEvalError::Value);
-                }
-                value
-            }};
-        }
-        macro_rules! parse_selected_offset {
-            ($index:expr, $size:expr) => {{
-                let index = $index;
-                let size = i64::from($size);
-                if index == 0 || index.abs() > size {
-                    return Err(FormulaEvalError::Value);
-                }
-                if index > 0 {
-                    u32::try_from(index - 1).map_err(|_| FormulaEvalError::Value)?
-                } else {
-                    u32::try_from(size + index).map_err(|_| FormulaEvalError::Value)?
-                }
-            }};
-        }
-        let consume_remaining_arguments = |parser: &mut Self| -> Result<(), FormulaEvalError> {
-            loop {
-                parser.skip_whitespace();
-                if parser.consume_char(')') {
-                    return Ok(());
-                }
-                if !parser.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                parser.skip_whitespace();
-                let checkpoint = parser.index;
-                if let Some((_, _, next_index)) = parser.try_parse_reference()? {
-                    parser.index = next_index;
-                } else {
-                    parser.index = checkpoint;
-                    parser.parse_value_probe_argument()?;
-                }
-            }
+        let mut edges = match name.to_ascii_uppercase().trim_start_matches("_XLFN.") {
+            "_TRO_LEADING" => [1, 1],
+            "_TRO_TRAILING" => [2, 2],
+            "TRIMRANGE" | "_TRO_ALL" => [3, 3],
+            _ => return Err(FormulaEvalError::Unsupported),
         };
-
-        if name.eq_ignore_ascii_case("GROUPBY") {
-            return self.parse_groupby_value_function(sheet_id, rect);
-        }
-
-        if name.eq_ignore_ascii_case("PIVOTBY") {
-            return self.parse_pivotby_value_function(sheet_id, rect);
-        }
-
-        if name.eq_ignore_ascii_case("BYROW") || name.eq_ignore_ascii_case("BYCOL") {
+        for edge in &mut edges {
             self.skip_whitespace();
+            if self.peek_char() == Some(')') {
+                break;
+            }
             if !self.consume_char(',') {
                 return Err(FormulaEvalError::Unsupported);
             }
-            let lambda = self.parse_lambda_argument()?;
             self.skip_whitespace();
-            if !self.consume_char(')') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let value = self.evaluator.cell_value_or_blank(sheet_id, row, col)?;
-            return self
-                .evaluate_lambda_value(lambda, vec![formula_value_probe_from_cell_value(value)]);
-        }
-
-        if name.eq_ignore_ascii_case("MAP") {
-            let mut references = vec![(sheet_id, rect)];
-            loop {
-                self.skip_whitespace();
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                self.skip_whitespace();
-                if let Some(lambda) = self.try_parse_lambda_argument()? {
-                    self.skip_whitespace();
-                    if !self.consume_char(')') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    let mut arguments = Vec::with_capacity(references.len());
-                    for (target_sheet_id, target_rect) in references {
-                        if target_rect.width() != rect.width()
-                            || target_rect.height() != rect.height()
-                        {
-                            return Err(FormulaEvalError::Value);
-                        }
-                        let value = self.evaluator.cell_value_or_blank(
-                            target_sheet_id,
-                            target_rect.row_first,
-                            target_rect.col_first,
-                        )?;
-                        arguments.push(formula_value_probe_from_cell_value(value));
-                    }
-                    return self.evaluate_lambda_value(lambda, arguments);
-                }
-                references.push(self.parse_reference_argument()?);
+            if !matches!(self.peek_char(), Some(',' | ')')) {
+                *edge = formula_integer_argument(self.parse_comparison()?)?;
             }
         }
-
-        if name.eq_ignore_ascii_case("FILTER") {
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let (include_sheet_id, include_rect) = self.parse_reference_argument()?;
-            let mut if_empty = None;
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                if_empty = Some(self.parse_value_probe_argument()?);
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-            }
-            let include_value = |value: CellValue| -> Result<bool, FormulaEvalError> {
-                match value {
-                    CellValue::Blank => Ok(false),
-                    CellValue::Bool(value) => Ok(value),
-                    CellValue::Number(value) => Ok(value != 0.0),
-                    CellValue::Text(_) | CellValue::IsoDateTime(_) | CellValue::RichText(_) => {
-                        Err(FormulaEvalError::Value)
-                    }
-                    CellValue::Error(error) => Err(formula_eval_error_from_cell_error(error)),
-                }
-            };
-
-            if include_rect.height() == rect.height() && include_rect.width() == 1 {
-                for row_offset in 0..rect.height() {
-                    let include = self.evaluator.cell_value_or_blank(
-                        include_sheet_id,
-                        include_rect.row_first + row_offset,
-                        include_rect.col_first,
-                    )?;
-                    if include_value(include)? {
-                        row = rect.row_first + row_offset;
-                        finish_with_cell!();
-                    }
-                }
-            } else if include_rect.width() == rect.width() && include_rect.height() == 1 {
-                for col_offset in 0..rect.width() {
-                    let include = self.evaluator.cell_value_or_blank(
-                        include_sheet_id,
-                        include_rect.row_first,
-                        include_rect.col_first + col_offset,
-                    )?;
-                    if include_value(include)? {
-                        col = rect.col_first + col_offset;
-                        finish_with_cell!();
-                    }
-                }
-            } else if include_rect.height() == rect.height() && include_rect.width() == rect.width()
-            {
-                for row_offset in 0..rect.height() {
-                    for col_offset in 0..rect.width() {
-                        let include = self.evaluator.cell_value_or_blank(
-                            include_sheet_id,
-                            include_rect.row_first + row_offset,
-                            include_rect.col_first + col_offset,
-                        )?;
-                        if include_value(include)? {
-                            row = rect.row_first + row_offset;
-                            col = rect.col_first + col_offset;
-                            finish_with_cell!();
-                        }
-                    }
-                }
-            } else {
-                return Err(FormulaEvalError::Value);
-            }
-            return if_empty.ok_or(FormulaEvalError::Calc);
-        }
-
-        if name.eq_ignore_ascii_case("SORT") || name.eq_ignore_ascii_case("SORTBY") {
-            let mut sort_index = 1_i64;
-            let mut sort_order = 1_i64;
-            let mut by_col = false;
-            let mut by_sheet_id = sheet_id;
-            let mut by_rect = rect;
-
-            if name.eq_ignore_ascii_case("SORT") {
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    if !self.consume_char(',') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    self.skip_whitespace();
-                    if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                        sort_index = formula_integer_argument(self.parse_comparison()?)?;
-                    }
-                    self.skip_whitespace();
-                    if !self.consume_char(')') {
-                        if !self.consume_char(',') {
-                            return Err(FormulaEvalError::Unsupported);
-                        }
-                        self.skip_whitespace();
-                        if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                            sort_order = formula_integer_argument(self.parse_comparison()?)?;
-                        }
-                        self.skip_whitespace();
-                        if !self.consume_char(')') {
-                            if !self.consume_char(',') {
-                                return Err(FormulaEvalError::Unsupported);
-                            }
-                            self.skip_whitespace();
-                            if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                                by_col = self.parse_comparison()? != 0.0;
-                            }
-                            self.skip_whitespace();
-                            if !self.consume_char(')') {
-                                return Err(FormulaEvalError::Unsupported);
-                            }
-                        }
-                    }
-                }
-            } else {
-                self.skip_whitespace();
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                let by_reference = self.parse_reference_argument()?;
-                by_sheet_id = by_reference.0;
-                by_rect = by_reference.1;
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    if !self.consume_char(',') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    self.skip_whitespace();
-                    if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                        sort_order = formula_integer_argument(self.parse_comparison()?)?;
-                    }
-                    loop {
-                        self.skip_whitespace();
-                        if self.consume_char(')') {
-                            break;
-                        }
-                        if !self.consume_char(',') {
-                            return Err(FormulaEvalError::Unsupported);
-                        }
-                        self.skip_whitespace();
-                        let checkpoint = self.index;
-                        if let Some((_, _, next_index)) = self.try_parse_reference()? {
-                            self.index = next_index;
-                        } else {
-                            self.index = checkpoint;
-                            self.parse_value_probe_argument()?;
-                        }
-                    }
-                }
-            }
-
-            if sort_index < 1 || !matches!(sort_order, -1 | 1) {
-                return Err(FormulaEvalError::Value);
-            }
-            let descending = sort_order == -1;
-            let compare_values = |left: &FormulaValueProbe,
-                                  right: &FormulaValueProbe|
-             -> Result<Ordering, FormulaEvalError> {
-                if let FormulaValueProbe::Error(error) = left {
-                    return Err(*error);
-                }
-                if let FormulaValueProbe::Error(error) = right {
-                    return Err(*error);
-                }
-                if let Some(ordering) = formula_value_probe_ordering(left, right)? {
-                    return Ok(ordering);
-                }
-                let rank = |value: &FormulaValueProbe| match value {
-                    FormulaValueProbe::Blank => 0,
-                    FormulaValueProbe::Number(_) => 1,
-                    FormulaValueProbe::Text(_) => 2,
-                    FormulaValueProbe::Bool(_) => 3,
-                    FormulaValueProbe::Error(_) => 4,
-                    FormulaValueProbe::Omitted
-                    | FormulaValueProbe::Lambda { .. }
-                    | FormulaValueProbe::Array(_) => 5,
-                };
-                Ok(rank(left).cmp(&rank(right)))
-            };
-            let sort_indexes = |indexes: &mut Vec<usize>,
-                                keys: &[FormulaValueProbe]|
-             -> Result<(), FormulaEvalError> {
-                for index in 1..indexes.len() {
-                    let current = indexes[index];
-                    let mut position = index;
-                    while position > 0 {
-                        let ordering =
-                            compare_values(&keys[indexes[position - 1]], &keys[current])?;
-                        let should_shift = if descending {
-                            ordering == Ordering::Less
-                        } else {
-                            ordering == Ordering::Greater
-                        };
-                        if !should_shift {
-                            break;
-                        }
-                        indexes[position] = indexes[position - 1];
-                        position -= 1;
-                    }
-                    indexes[position] = current;
-                }
-                Ok(())
-            };
-
-            if name.eq_ignore_ascii_case("SORT") {
-                if by_col {
-                    if sort_index > i64::from(rect.height()) {
-                        return Err(FormulaEvalError::Value);
-                    }
-                    let key_row = rect.row_first + sort_index as u32 - 1;
-                    let mut keys = Vec::new();
-                    for candidate_col in rect.col_first..=rect.col_last {
-                        let value =
-                            self.evaluator
-                                .cell_value_or_blank(sheet_id, key_row, candidate_col)?;
-                        keys.push(formula_value_probe_from_cell_value(value));
-                    }
-                    let mut indexes = (0..keys.len()).collect::<Vec<_>>();
-                    sort_indexes(&mut indexes, keys.as_slice())?;
-                    col = rect.col_first
-                        + u32::try_from(indexes[0]).map_err(|_| FormulaEvalError::Value)?;
-                } else {
-                    if sort_index > i64::from(rect.width()) {
-                        return Err(FormulaEvalError::Value);
-                    }
-                    let key_col = rect.col_first + sort_index as u32 - 1;
-                    let mut keys = Vec::new();
-                    for candidate_row in rect.row_first..=rect.row_last {
-                        let value =
-                            self.evaluator
-                                .cell_value_or_blank(sheet_id, candidate_row, key_col)?;
-                        keys.push(formula_value_probe_from_cell_value(value));
-                    }
-                    let mut indexes = (0..keys.len()).collect::<Vec<_>>();
-                    sort_indexes(&mut indexes, keys.as_slice())?;
-                    row = rect.row_first
-                        + u32::try_from(indexes[0]).map_err(|_| FormulaEvalError::Value)?;
-                }
-            } else if by_rect.height() == rect.height() && by_rect.width() == 1 {
-                let mut keys = Vec::new();
-                for candidate_row in by_rect.row_first..=by_rect.row_last {
-                    let value = self.evaluator.cell_value_or_blank(
-                        by_sheet_id,
-                        candidate_row,
-                        by_rect.col_first,
-                    )?;
-                    keys.push(formula_value_probe_from_cell_value(value));
-                }
-                let mut indexes = (0..keys.len()).collect::<Vec<_>>();
-                sort_indexes(&mut indexes, keys.as_slice())?;
-                row = rect.row_first
-                    + u32::try_from(indexes[0]).map_err(|_| FormulaEvalError::Value)?;
-            } else if by_rect.width() == rect.width() && by_rect.height() == 1 {
-                let mut keys = Vec::new();
-                for candidate_col in by_rect.col_first..=by_rect.col_last {
-                    let value = self.evaluator.cell_value_or_blank(
-                        by_sheet_id,
-                        by_rect.row_first,
-                        candidate_col,
-                    )?;
-                    keys.push(formula_value_probe_from_cell_value(value));
-                }
-                let mut indexes = (0..keys.len()).collect::<Vec<_>>();
-                sort_indexes(&mut indexes, keys.as_slice())?;
-                col = rect.col_first
-                    + u32::try_from(indexes[0]).map_err(|_| FormulaEvalError::Value)?;
-            } else {
-                return Err(FormulaEvalError::Value);
-            }
-            finish_with_cell!();
-        }
-
-        if name.eq_ignore_ascii_case("UNIQUE") {
-            let mut by_col = false;
-            let mut exactly_once = false;
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                self.skip_whitespace();
-                if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                    by_col = self.parse_comparison()? != 0.0;
-                }
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    if !self.consume_char(',') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    self.skip_whitespace();
-                    if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                        exactly_once = self.parse_comparison()? != 0.0;
-                    }
-                    self.skip_whitespace();
-                    if !self.consume_char(')') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                }
-            }
-            if !exactly_once {
-                finish_with_cell!();
-            }
-
-            if by_col {
-                for candidate_col in rect.col_first..=rect.col_last {
-                    let mut count = 0_u32;
-                    for compare_col in rect.col_first..=rect.col_last {
-                        let mut same = true;
-                        for candidate_row in rect.row_first..=rect.row_last {
-                            let left = self.evaluator.cell_value_or_blank(
-                                sheet_id,
-                                candidate_row,
-                                candidate_col,
-                            )?;
-                            let right = self.evaluator.cell_value_or_blank(
-                                sheet_id,
-                                candidate_row,
-                                compare_col,
-                            )?;
-                            if !formula_value_probe_exact_match(
-                                &formula_value_probe_from_cell_value(left),
-                                &formula_value_probe_from_cell_value(right),
-                            )? {
-                                same = false;
-                                break;
-                            }
-                        }
-                        if same {
-                            count += 1;
-                        }
-                    }
-                    if count == 1 {
-                        col = candidate_col;
-                        finish_with_cell!();
-                    }
-                }
-            } else {
-                for candidate_row in rect.row_first..=rect.row_last {
-                    let mut count = 0_u32;
-                    for compare_row in rect.row_first..=rect.row_last {
-                        let mut same = true;
-                        for candidate_col in rect.col_first..=rect.col_last {
-                            let left = self.evaluator.cell_value_or_blank(
-                                sheet_id,
-                                candidate_row,
-                                candidate_col,
-                            )?;
-                            let right = self.evaluator.cell_value_or_blank(
-                                sheet_id,
-                                compare_row,
-                                candidate_col,
-                            )?;
-                            if !formula_value_probe_exact_match(
-                                &formula_value_probe_from_cell_value(left),
-                                &formula_value_probe_from_cell_value(right),
-                            )? {
-                                same = false;
-                                break;
-                            }
-                        }
-                        if same {
-                            count += 1;
-                        }
-                    }
-                    if count == 1 {
-                        row = candidate_row;
-                        finish_with_cell!();
-                    }
-                }
-            }
-            return Err(FormulaEvalError::Calc);
-        }
-
-        if name.eq_ignore_ascii_case("TAKE") {
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let rows = formula_integer_argument(self.parse_comparison()?)?;
-            if rows == 0 || rows.unsigned_abs() > u64::from(rect.height()) {
-                return Err(FormulaEvalError::Calc);
-            }
-            if rows < 0 {
-                row = rect.row_last
-                    - u32::try_from(rows.unsigned_abs()).map_err(|_| FormulaEvalError::Calc)?
-                    + 1;
-            }
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                let columns = formula_integer_argument(self.parse_comparison()?)?;
-                if columns == 0 || columns.unsigned_abs() > u64::from(rect.width()) {
-                    return Err(FormulaEvalError::Calc);
-                }
-                if columns < 0 {
-                    col = rect.col_last
-                        - u32::try_from(columns.unsigned_abs())
-                            .map_err(|_| FormulaEvalError::Calc)?
-                        + 1;
-                }
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-            }
-            finish_with_cell!();
-        }
-
-        if name.eq_ignore_ascii_case("DROP") {
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let rows = formula_integer_argument(self.parse_comparison()?)?;
-            if rows.unsigned_abs() >= u64::from(rect.height()) {
-                return Err(FormulaEvalError::Calc);
-            }
-            if rows > 0 {
-                row = rect.row_first + u32::try_from(rows).map_err(|_| FormulaEvalError::Calc)?;
-            }
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                let columns = formula_integer_argument(self.parse_comparison()?)?;
-                if columns.unsigned_abs() >= u64::from(rect.width()) {
-                    return Err(FormulaEvalError::Calc);
-                }
-                if columns > 0 {
-                    col = rect.col_first
-                        + u32::try_from(columns).map_err(|_| FormulaEvalError::Calc)?;
-                }
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-            }
-            finish_with_cell!();
-        }
-
-        if name.eq_ignore_ascii_case("CHOOSECOLS") || name.eq_ignore_ascii_case("CHOOSEROWS") {
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let selected = formula_integer_argument(self.parse_comparison()?)?;
-            if name.eq_ignore_ascii_case("CHOOSECOLS") {
-                col = rect.col_first + parse_selected_offset!(selected, rect.width());
-            } else {
-                row = rect.row_first + parse_selected_offset!(selected, rect.height());
-            }
-            consume_remaining_arguments(self)?;
-            finish_with_cell!();
-        }
-
-        if name.eq_ignore_ascii_case("EXPAND") {
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let rows = parse_dimension_count!();
-            if rows < i64::from(rect.height()) {
-                return Err(FormulaEvalError::Value);
-            }
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                self.skip_whitespace();
-                if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                    let columns = parse_dimension_count!();
-                    if columns < i64::from(rect.width()) {
-                        return Err(FormulaEvalError::Value);
-                    }
-                }
-                consume_remaining_arguments(self)?;
-            }
-            finish_with_cell!();
-        }
-
-        if name.eq_ignore_ascii_case("HSTACK") || name.eq_ignore_ascii_case("VSTACK") {
-            consume_remaining_arguments(self)?;
-            finish_with_cell!();
-        }
-
-        if name.eq_ignore_ascii_case("TRANSPOSE") {
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            finish_with_cell!();
-        }
-
-        if name.eq_ignore_ascii_case("WRAPCOLS") || name.eq_ignore_ascii_case("WRAPROWS") {
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            parse_dimension_count!();
-            consume_remaining_arguments(self)?;
-            finish_with_cell!();
-        }
-
-        if name.eq_ignore_ascii_case("TOCOL") || name.eq_ignore_ascii_case("TOROW") {
-            let mut ignore = 0_i64;
-            let mut scan_by_column = false;
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                self.skip_whitespace();
-                if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                    ignore = formula_integer_argument(self.parse_comparison()?)?;
-                    if !(0..=3).contains(&ignore) {
-                        return Err(FormulaEvalError::Value);
-                    }
-                }
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    if !self.consume_char(',') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    scan_by_column = self.parse_comparison()? != 0.0;
-                    self.skip_whitespace();
-                    if !self.consume_char(')') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                }
-            }
-            let include_value = |value: &CellValue| -> bool {
-                let ignore_blank = matches!(ignore, 1 | 3);
-                let ignore_error = matches!(ignore, 2 | 3);
-                !(ignore_blank && matches!(value, CellValue::Blank))
-                    && !(ignore_error && matches!(value, CellValue::Error(_)))
-            };
-            if scan_by_column {
-                for candidate_col in rect.col_first..=rect.col_last {
-                    for candidate_row in rect.row_first..=rect.row_last {
-                        let value = self.evaluator.cell_value_or_blank(
-                            sheet_id,
-                            candidate_row,
-                            candidate_col,
-                        )?;
-                        if include_value(&value) {
-                            return Ok(formula_value_probe_from_cell_value(value));
-                        }
-                    }
-                }
-            } else {
-                for candidate_row in rect.row_first..=rect.row_last {
-                    for candidate_col in rect.col_first..=rect.col_last {
-                        let value = self.evaluator.cell_value_or_blank(
-                            sheet_id,
-                            candidate_row,
-                            candidate_col,
-                        )?;
-                        if include_value(&value) {
-                            return Ok(formula_value_probe_from_cell_value(value));
-                        }
-                    }
-                }
-            }
-            return Err(FormulaEvalError::Calc);
-        }
-
-        Err(FormulaEvalError::Unsupported)
-    }
-
-    pub(super) fn parse_sequence_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let rows = formula_integer_argument(self.parse_comparison()?)?;
-        if rows < 1 {
-            return Err(FormulaEvalError::Value);
-        }
-        let mut columns = 1_i64;
-        let mut start = 1.0_f64;
-        let mut step = 1.0_f64;
         self.skip_whitespace();
         if !self.consume_char(')') {
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            self.skip_whitespace();
-            if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                columns = formula_integer_argument(self.parse_comparison()?)?;
-                if columns < 1 {
-                    return Err(FormulaEvalError::Value);
-                }
-            }
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                self.skip_whitespace();
-                if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                    start = self.parse_comparison()?;
-                }
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    if !self.consume_char(',') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    step = self.parse_comparison()?;
-                    self.skip_whitespace();
-                    if !self.consume_char(')') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                }
-            }
+            return Err(FormulaEvalError::Unsupported);
         }
-        if !start.is_finite() || !step.is_finite() {
+        if edges.iter().any(|edge| !(0..=3).contains(edge)) {
             return Err(FormulaEvalError::Value);
         }
-        let _ = columns;
-        Ok(start)
-    }
-
-    pub(super) fn parse_randarray_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let mut rows = 1_i64;
-        let mut columns = 1_i64;
-        let mut min = 0.0_f64;
-        let mut max = 1.0_f64;
-        let mut whole_number = false;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            rows = formula_integer_argument(self.parse_comparison()?)?;
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                if !self.consume_char(',') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-                self.skip_whitespace();
-                if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                    columns = formula_integer_argument(self.parse_comparison()?)?;
-                }
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    if !self.consume_char(',') {
-                        return Err(FormulaEvalError::Unsupported);
-                    }
-                    self.skip_whitespace();
-                    if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                        min = self.parse_comparison()?;
-                    }
-                    self.skip_whitespace();
-                    if !self.consume_char(')') {
-                        if !self.consume_char(',') {
-                            return Err(FormulaEvalError::Unsupported);
-                        }
-                        self.skip_whitespace();
-                        if !self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                            max = self.parse_comparison()?;
-                        }
-                        self.skip_whitespace();
-                        if !self.consume_char(')') {
-                            if !self.consume_char(',') {
-                                return Err(FormulaEvalError::Unsupported);
-                            }
-                            whole_number = self.parse_comparison()? != 0.0;
-                            self.skip_whitespace();
-                            if !self.consume_char(')') {
-                                return Err(FormulaEvalError::Unsupported);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if rows < 1 || columns < 1 {
-            return Err(FormulaEvalError::Value);
-        }
-        if !min.is_finite() || !max.is_finite() {
-            return Err(FormulaEvalError::Value);
-        }
-        if min > max {
-            return Err(FormulaEvalError::Value);
-        }
-        let context = self.evaluator.context;
-        if whole_number {
-            context.rand_between(min, max)
-        } else {
-            formula_checked_numeric_result(min + (max - min) * context.rand())
-        }
+        let values = self.evaluator.range_values(sheet_id, rect)?;
+        let width = u64::from(rect.width());
+        let filled = values
+            .iter()
+            .map(|(offset, _)| ((offset / width) as u32, (offset % width) as u32))
+            .map(|(row, col)| (rect.row_first + row, rect.col_first + col))
+            .fold(None::<Rect>, |filled, (row, col)| {
+                Some(filled.map_or(
+                    Rect {
+                        row_first: row,
+                        row_last: row,
+                        col_first: col,
+                        col_last: col,
+                    },
+                    |filled| Rect {
+                        row_first: filled.row_first.min(row),
+                        row_last: filled.row_last.max(row),
+                        col_first: filled.col_first.min(col),
+                        col_last: filled.col_last.max(col),
+                    },
+                ))
+            })
+            .ok_or(FormulaEvalError::Ref)?;
+        let [rows, cols] = edges;
+        let trimmed = |edge: i64, bit: i64, filled: u32, whole: u32| {
+            if edge & bit != 0 { filled } else { whole }
+        };
+        Ok(Some(FormulaReference::single(
+            sheet_id,
+            Rect {
+                row_first: trimmed(rows, 1, filled.row_first, rect.row_first),
+                row_last: trimmed(rows, 2, filled.row_last, rect.row_last),
+                col_first: trimmed(cols, 1, filled.col_first, rect.col_first),
+                col_last: trimmed(cols, 2, filled.col_last, rect.col_last),
+            },
+        )))
     }
 
     pub(super) fn parse_reference_argument(&mut self) -> Result<(SheetId, Rect), FormulaEvalError> {
@@ -1621,74 +329,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     pub(super) fn parse_reference_set_argument(
         &mut self,
     ) -> Result<FormulaReference, FormulaEvalError> {
-        self.skip_whitespace();
-        let checkpoint = self.index;
-        if let Some(identifier) = self.parse_identifier() {
-            self.skip_whitespace();
-            if self.consume_char('(')
-                && (identifier.eq_ignore_ascii_case("INDIRECT")
-                    || identifier.eq_ignore_ascii_case("INDEX")
-                    || identifier.eq_ignore_ascii_case("OFFSET")
-                    || identifier.eq_ignore_ascii_case("TRIMRANGE"))
-            {
-                return self.parse_reference_projection_reference_function(identifier.as_str());
-            }
-        }
-        self.index = checkpoint;
-        let Some((reference, next_index)) = self.try_parse_reference_set()? else {
-            return Err(FormulaEvalError::Value);
-        };
-        self.index = next_index;
-        Ok(reference)
-    }
-
-    pub(super) fn parse_lookup_vector_reference_argument(
-        &mut self,
-    ) -> Result<(SheetId, Rect, FormulaLookupOrientation), FormulaEvalError> {
-        let (sheet_id, rect) = self.parse_reference_argument()?;
-        let orientation = if rect.width() == 1 {
-            FormulaLookupOrientation::FirstColumn
-        } else if rect.height() == 1 {
-            FormulaLookupOrientation::FirstRow
-        } else {
-            return Err(FormulaEvalError::Value);
-        };
-        Ok((sheet_id, rect, orientation))
-    }
-
-    pub(super) fn parse_lookup_value_argument(
-        &mut self,
-    ) -> Result<FormulaValueProbe, FormulaEvalError> {
-        let value = self.parse_value_probe_argument()?;
-        if let FormulaValueProbe::Error(error) = value {
-            return Err(error);
-        }
-        Ok(value)
-    }
-
-    pub(super) fn parse_optional_lookup_mode_argument(
-        &mut self,
-        allow_descending: bool,
-    ) -> Result<Option<FormulaLookupMode>, FormulaEvalError> {
-        self.skip_whitespace();
-        if self.consume_char(')') {
-            return Ok(None);
-        }
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let mode_value = formula_integer_argument(self.parse_comparison()?)?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        Ok(Some(if mode_value == 0 {
-            FormulaLookupMode::Exact
-        } else if allow_descending && mode_value < 0 {
-            FormulaLookupMode::ApproxDescending
-        } else {
-            FormulaLookupMode::ApproxAscending
-        }))
+        self.try_parse_reference_operand(true)?
+            .ok_or(FormulaEvalError::Value)
     }
 
     pub(super) fn try_parse_reference_set(
@@ -1744,7 +386,12 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
         let token = &self.input[start..cursor];
         let Some(mut rect) = parse_rect_a1(token).ok() else {
-            return Ok(None);
+            // `C1:INDEX(…)` and `Sheet1!A1:Sheet1!B2`: the first cell, before a range operator
+            // whose other side is not a plain cell.
+            return Ok(token.split_once(':').and_then(|(first, _)| {
+                let rect = parse_rect_a1(first).ok()?;
+                Some((sheet_id, rect, start + first.len()))
+            }));
         };
         if has_spill_operator {
             if rect.row_first != rect.row_last || rect.col_first != rect.col_last {

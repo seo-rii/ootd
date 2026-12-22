@@ -483,23 +483,24 @@ Aggregate notes:
 
 Lookup notes:
 
-- `MATCH` supports exact match, ascending approximate match, and descending approximate match over one-dimensional ranges.
-- `LOOKUP` supports the vector form with ascending approximate match, using the lookup vector as the result vector when the third argument is omitted.
+- Lookups search ranges and computed arrays through one index of the searched values (`calc/lookup.rs`), so a column of lookups over a long range reads it once. Text matches without case; an exact `MATCH`, `VLOOKUP`, or `HLOOKUP` of text reads `*`, `?`, and `~`; numbers, text, and logicals never equal each other; a blank lookup value is 0; and approximate matches use Excel's binary search, which passes over blanks and values of another type.
+- `MATCH` supports exact, ascending approximate, and descending approximate match over one row or column; a wider range is `#N/A`.
+- `LOOKUP` supports the vector form and the array form, which searches the first row or column (the longer side) and returns from the last.
 - `XMATCH` supports exact match, wildcard match, exact-or-next-smaller, exact-or-next-larger, forward or reverse linear search, and ascending or descending binary search over one-dimensional ranges.
 - `VLOOKUP` and `HLOOKUP` support exact and ascending approximate table lookup.
 - `XLOOKUP` supports scalar one-dimensional lookup and return arrays, `if_not_found`, exact match, wildcard match, exact-or-next-smaller, exact-or-next-larger, forward or reverse linear search, and ascending or descending binary search.
-- `INDEX` supports area selection and row or column `0` reference projection in supported scalar and reference-consuming contexts; scalar cells resolve the returned reference to its upper-left value.
+- `INDEX`, `OFFSET`, `INDIRECT`, and `TRIMRANGE` return references: they can be an operand of `:` and of a space (intersection), and functions that take ranges take them. `INDEX` selects areas of a union, takes a row or column of 0 or left empty as all of them, counts the columns of a single row with one index, drops the fraction of an index, and takes computed arrays. `IF` and `CHOOSE` return the reference they select. A union where one value is wanted is `#VALUE!`, and an empty intersection is `#NULL!`.
 - `GETPIVOTDATA` parses field/item pairs and returns the scalar value at the pivot-table anchor reference when no pivot cache metadata is available.
-- `INDIRECT`, `OFFSET`, and `TRIMRANGE` resolve references to the scalar upper-left value of the resulting range. `INDIRECT` supports A1 text and focused R1C1 text conversion; `TRIMRANGE` supports leading/trailing row and column trim modes.
+- `INDIRECT` supports A1 text and focused R1C1 text conversion. `TRIMRANGE` supports leading/trailing row and column trim modes, and so do the saved forms of `A1.:.B9`, `A1.:B9`, and `A1:.B9`.
 - `ROW()` and `COLUMN()` without arguments resolve against the formula cell position during recalculation.
 - `Formula2` and `Formula2Local` materialize two-dimensional spill ranges for `FILTER`, `SORT`, `SORTBY`, `UNIQUE`, `TAKE`, `DROP`, `CHOOSECOLS`, `CHOOSEROWS`, `TRANSPOSE`, `SEQUENCE`, `EXPAND`, `HSTACK`, `VSTACK`, `TOCOL`, `TOROW`, `WRAPROWS`, and `WRAPCOLS`. This includes row/column filtering, row- or column-oriented sorting, multiple `SORTBY` keys, row/column uniqueness, signed selection counts, ordered repeated row/column indexes, mixed-type source values, explicit/default padding, and row- or column-major flattening.
 - Spill recalculation replaces the previous extent, clears cells no longer in the result, and returns `#SPILL!` without overwriting an occupied destination cell. `Formula` retains the existing scalar compatibility behavior for these functions.
-- Other dynamic array projection helpers, including `BYCOL`, `BYROW`, `GROUPBY`, `MAKEARRAY`, `MAP`, `PIVOTBY`, `REDUCE`, and `SCAN`, still return the first projected or scalar accumulator value.
+- `BYROW`, `BYCOL`, `MAP`, `SCAN`, `REDUCE`, `MAKEARRAY`, `FREQUENCY`, `MMULT`, `MINVERSE`, `MUNIT`, and `TEXTSPLIT` return whole arrays too, and all of these functions take ranges and computed arrays alike. A lambda argument can be a function name (`=BYROW(A1:B3,SUM)`). `GROUPBY`, `PIVOTBY`, `LINEST`, `LOGEST`, `TREND`, `GROWTH`, and `MODE.MULT` still return only their first value.
 - `GROUPBY` and `PIVOTBY` support first-group scalar aggregation over workbook ranges for `SUM`, `AVERAGE`, `COUNT`, `COUNTA`, `MAX`, `MIN`, and `PRODUCT`.
 - `AREAS` returns the explicit area count for supported reference sets; `ADDRESS` supports A1/R1C1 text output with absolute/relative flags and optional sheet text.
 - `CELL` supports focused metadata types such as `address`, `row`, `col`, `contents`, `type`, `format`, `filename`, `width`, `prefix`, `color`, `parentheses`, and `protect` for the upper-left cell of a reference.
 - `SHEET()` returns the current worksheet's 1-based workbook position; `SHEETS()` returns the workbook worksheet count and counts unique sheets in supported direct, 3D, named, and projected reference arguments.
-- Lookup comparisons support numbers, booleans, and case-insensitive text.
+- `IF`, `IFS`, `SWITCH`, `CHOOSE`, `IFERROR`, and `IFNA` evaluate only the arguments they return, unless the condition or index is an array.
 - `INDEX`, `LOOKUP`, `VLOOKUP`, `HLOOKUP`, and `XLOOKUP` return scalar text results as `CellValue::Text`; numeric results still flow through the numeric evaluator.
 - `CHOOSE` can return scalar text when the selected argument is text.
 
@@ -714,6 +715,7 @@ Web notes:
 
 External data notes:
 
+- A formula that calls one of these functions keeps the value its file was saved with, because only the provider can compute it, and the calculation report lists the cell as external. The results below are for formulas without a saved value.
 - Cube member and set helpers preserve scalar captions or expressions locally so dependent formulas can continue to parse without a cube server.
 - Cube value/property lookups, RTD, stock history, and Copilot return deterministic `#N/A` when no external provider is configured.
 - `FIELDVALUE` parses linked data type field lookups and returns deterministic `#FIELD!` until a linked data provider is available.
@@ -742,9 +744,11 @@ External data notes:
   `OR`/`XOR` read its logicals and numbers, and `CONCAT`/`TEXTJOIN` join its elements, so
   `=SUMPRODUCT((A1:A3>1)*B1:B3)` and `=SUM(IF(A1:A3>1,B1:B3))` work. A dynamic-array formula
   spills the array its expression computes (`=A1:A3*2`); where one value is wanted, a computed
-  array shows its top-left element. Scalar functions are not yet lifted over array arguments
-  (`=SUM(LEN(A1:A3))`), and functions such as `INDEX`, `ROWS`, and `MMULT` do not yet take
-  computed arrays.
+  array shows its top-left element.
+- Functions that take single values repeat over array arguments, element by element
+  (`calc/parser_elements.rs`): `=SUM(LEN(A1:A3))`, `=SUMPRODUCT(1/COUNTIF(A1:A5,A1:A5))`, and
+  `=MATCH({"a","b"},A1:A5,0)`. `ElementArguments` lists which arguments of a function are single
+  values. An array larger than 4,194,304 cells is reported as unsupported.
 - `Range.Formula` and formulas loaded without array metadata use **implicit intersection**: where one
   value is wanted, a multi-cell range is the cell in the formula's own row or column, and
   `#VALUE!` when there is none (`=A1:A3*2` in `C2` reads `A2`). `Range.Formula2`, dynamic-array
@@ -761,9 +765,10 @@ External data notes:
   elapsed time, literals, and text sections. It works on the 15 significant digits Excel shows.
   Locale-specific format codes are read as their invariant meaning.
 - The evaluator is otherwise numeric-first. It includes focused scalar text and date/time text-parse subsets, but broader string semantics, locale-sensitive date/time parsing, and richer coercion rules are not implemented.
-- Dynamic array support currently covers in-memory `Formula2`/`Formula2Local` spill materialization for the projection functions listed above, spill replacement, and obstruction errors. XLSX dynamic-array metadata round-trip, spill-reference operators, remaining array-producing and higher-order functions, and broader `Formula2` parity remain incomplete.
+- Dynamic array support currently covers in-memory `Formula2`/`Formula2Local` spill materialization for the projection functions listed above, spill replacement, and obstruction errors. XLSX dynamic-array metadata round-trip, the functions that still return only their first value, and broader `Formula2` parity remain incomplete.
 - Lookup/reference support now includes workbook and worksheet scoped names, explicit multi-area references for supported functions, and 3D reference expansion for aggregate-style formulas. External workbook references (`[1]Sheet1!A1`) read the cached values in the workbook's `externalLink` parts without opening the linked file. It is still a focused subset and does not model broader lookup/reference families yet.
 - Runtime Range object support preserves explicit multi-area order for address, areas, count, scalar assignment, calculation, find/replace, clear, fill, offset/resize, first-area row/column projections, same-sheet `Range.Select`/`Application.Goto`/`Application.Selection`, and focused chart source binding. Active-cell fallbacks and cross-sheet selection fallbacks still use first-area boundaries; `Worksheet.Range` endpoint arguments, `Range.Sort` keys, `Worksheet.Paste` destinations, and `Range.Copy`/`Range.Cut` with `Destination` require single-area ranges, copied/cut cell paste materialization requires an explicit single-area destination when the current selection is multi-area, and `Range.PasteSpecial` requires a single-area clipboard source, while clipboard payloads retain `RangeSet` metadata for chart source binding.
+- Numbers read exponents (`9.99E+307`). An argument that takes whole numbers drops the fraction of any other number.
 - Unsupported formulas should fail predictably, but the runtime does not yet aim for 1:1 compatibility with Excel's full calculation engine.
 
 ## Test Strategy

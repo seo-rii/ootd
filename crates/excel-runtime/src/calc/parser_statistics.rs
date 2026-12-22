@@ -823,7 +823,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             return Ok(false);
         }
         for (left, right) in candidate.iter().zip(target.iter()) {
-            if !formula_value_probe_exact_match(left, right)? {
+            if formula_compare_values(left, right)?.is_ne() {
                 return Ok(false);
             }
         }
@@ -2098,15 +2098,20 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             }
             return Ok(values);
         }
-        let value = self.parse_value_probe_argument()?;
-        match value {
-            FormulaValueProbe::Blank | FormulaValueProbe::Text(_) => Ok(vec![0.0]),
-            FormulaValueProbe::Bool(value) => Ok(vec![if value { 1.0 } else { 0.0 }]),
-            FormulaValueProbe::Number(value) => Ok(vec![value]),
-            FormulaValueProbe::Error(error) => Err(error),
-            FormulaValueProbe::Omitted
-            | FormulaValueProbe::Lambda { .. }
-            | FormulaValueProbe::Array(_) => Err(FormulaEvalError::Value),
+        match self.parse_value_probe_argument()? {
+            FormulaValueProbe::Array(array) => array
+                .values
+                .into_iter()
+                .filter_map(|value| match value {
+                    CellValue::Blank => None,
+                    CellValue::Bool(value) => Some(Ok(f64::from(u8::from(value)))),
+                    CellValue::Number(value) => Some(Ok(value)),
+                    CellValue::Error(error) => Some(Err(formula_eval_error_from_cell_error(error))),
+                    _ => Some(Ok(0.0)),
+                })
+                .collect(),
+            // Text passed straight to the function must read as a number.
+            value => Ok(vec![self.typed_number(value)?]),
         }
     }
 
@@ -2114,32 +2119,22 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if let Some(reference) = self.parse_reference_set_before_boundary(&[',', ')'])? {
             return self.evaluator.counta_values_in_reference(&reference);
         }
-        self.parse_comparison()?;
-        Ok(1)
+        // Any value counts, an error included.
+        Ok(match self.parse_value_probe_argument()? {
+            FormulaValueProbe::Array(array) => array
+                .values
+                .iter()
+                .filter(|value| !matches!(value, CellValue::Blank))
+                .count() as u64,
+            _ => 1,
+        })
     }
 
     pub(super) fn parse_countblank_argument(&mut self) -> Result<u64, FormulaEvalError> {
         if let Some(reference) = self.parse_reference_set_before_boundary(&[',', ')'])? {
             return self.evaluator.countblank_values_in_reference(&reference);
         }
-        self.parse_comparison()?;
+        self.parse_value_probe_argument()?;
         Ok(0)
-    }
-
-    pub(super) fn parse_frequency_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let data = self.parse_aggregate_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let bins = self.parse_aggregate_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let Some(first_bin) = bins.first() else {
-            return Ok(data.len() as f64);
-        };
-        Ok(data.iter().filter(|value| **value <= *first_bin).count() as f64)
     }
 }

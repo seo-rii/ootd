@@ -659,6 +659,8 @@ const FORMULA_IMPLEMENTATION_SOURCE: &str = concat!(
     include_str!("calc/mod.rs"),
     include_str!("calc/parser_text.rs"),
     include_str!("calc/parser_lookup.rs"),
+    include_str!("calc/parser_value.rs"),
+    include_str!("calc/parser_array.rs"),
     include_str!("calc/parser_statistics.rs"),
     include_str!("calc/parser_logic.rs"),
     include_str!("calc/parser_financial.rs"),

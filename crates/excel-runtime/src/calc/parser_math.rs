@@ -248,66 +248,11 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         formula_matrix_determinant(matrix)
     }
 
-    pub(super) fn parse_minverse_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let matrix = self.parse_numeric_matrix_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        formula_matrix_inverse_top_left(matrix)
-    }
-
-    pub(super) fn parse_mmult_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let left = self.parse_numeric_matrix_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let right = self.parse_numeric_matrix_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let left_width = left.first().map(|row| row.len()).unwrap_or(0);
-        if left_width == 0
-            || right.is_empty()
-            || right.iter().any(|row| row.is_empty())
-            || left_width != right.len()
-        {
-            return Err(FormulaEvalError::Value);
-        }
-        let mut total = 0.0_f64;
-        for index in 0..left_width {
-            total += left[0][index] * right[index][0];
-        }
-        formula_checked_numeric_result(total)
-    }
-
-    pub(super) fn parse_munit_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let dimension = formula_integer_argument(self.parse_comparison()?)?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        if dimension < 1 {
-            return Err(FormulaEvalError::Value);
-        }
-        Ok(1.0)
-    }
-
     pub(super) fn parse_numeric_matrix_reference_argument(
         &mut self,
     ) -> Result<Vec<Vec<f64>>, FormulaEvalError> {
-        let (sheet_id, rect) = self.parse_reference_argument()?;
-        let mut matrix = Vec::with_capacity(rect.height() as usize);
-        for row in rect.row_first..=rect.row_last {
-            let mut values = Vec::with_capacity(rect.width() as usize);
-            for col in rect.col_first..=rect.col_last {
-                values.push(self.evaluator.numeric_cell_value(sheet_id, row, col)?);
-            }
-            matrix.push(values);
-        }
-        Ok(matrix)
+        let value = self.parse_value_probe_argument()?;
+        formula_array_operand(value)?.matrix()
     }
 
     pub(super) fn parse_convert_unit_argument(&mut self) -> Result<String, FormulaEvalError> {

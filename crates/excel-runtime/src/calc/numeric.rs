@@ -27,9 +27,10 @@ pub(super) fn round_toward_zero(value: f64) -> f64 {
 }
 
 pub(super) fn formula_round_factor(digits: f64) -> Result<f64, FormulaEvalError> {
-    if !digits.is_finite() || digits.fract() != 0.0 {
+    if !digits.is_finite() {
         return Err(FormulaEvalError::Value);
     }
+    let digits = digits.trunc();
     if digits < i32::MIN as f64 || digits > i32::MAX as f64 {
         return Err(FormulaEvalError::Num);
     }

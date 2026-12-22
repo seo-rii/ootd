@@ -166,54 +166,13 @@ pub(super) fn formula_regex_from_pattern(
         .map_err(|_| FormulaEvalError::Value)
 }
 
-pub(super) fn formula_selected_text_from_value_probe(
-    value: FormulaValueProbe,
-) -> Result<String, FormulaEvalError> {
-    match value {
-        FormulaValueProbe::Text(value) => Ok(value),
-        FormulaValueProbe::Error(error) => Err(error),
-        FormulaValueProbe::Blank
-        | FormulaValueProbe::Bool(_)
-        | FormulaValueProbe::Number(_)
-        | FormulaValueProbe::Omitted
-        | FormulaValueProbe::Lambda { .. }
-        | FormulaValueProbe::Array(_) => Err(FormulaEvalError::Unsupported),
-    }
-}
-
-pub(super) fn formula_array_projection_function_name(name: &str) -> bool {
-    name.eq_ignore_ascii_case("BYCOL")
-        || name.eq_ignore_ascii_case("BYROW")
-        || name.eq_ignore_ascii_case("CHOOSECOLS")
-        || name.eq_ignore_ascii_case("CHOOSEROWS")
-        || name.eq_ignore_ascii_case("DROP")
-        || name.eq_ignore_ascii_case("EXPAND")
-        || name.eq_ignore_ascii_case("FILTER")
-        || name.eq_ignore_ascii_case("GROUPBY")
-        || name.eq_ignore_ascii_case("HSTACK")
-        || name.eq_ignore_ascii_case("MAP")
-        || name.eq_ignore_ascii_case("PIVOTBY")
-        || name.eq_ignore_ascii_case("SORT")
-        || name.eq_ignore_ascii_case("SORTBY")
-        || name.eq_ignore_ascii_case("TAKE")
-        || name.eq_ignore_ascii_case("TOCOL")
-        || name.eq_ignore_ascii_case("TOROW")
-        || name.eq_ignore_ascii_case("TRANSPOSE")
-        || name.eq_ignore_ascii_case("UNIQUE")
-        || name.eq_ignore_ascii_case("VSTACK")
-        || name.eq_ignore_ascii_case("WRAPCOLS")
-        || name.eq_ignore_ascii_case("WRAPROWS")
-}
-
 pub(super) fn formula_text_function_name(name: &str) -> bool {
-    formula_array_projection_function_name(name)
-        || name.eq_ignore_ascii_case("ADDRESS")
+    name.eq_ignore_ascii_case("ADDRESS")
         || name.eq_ignore_ascii_case("ARRAYTOTEXT")
         || name.eq_ignore_ascii_case("ASC")
         || name.eq_ignore_ascii_case("BAHTTEXT")
         || name.eq_ignore_ascii_case("CONCAT")
         || name.eq_ignore_ascii_case("CONCATENATE")
-        || name.eq_ignore_ascii_case("DGET")
         || name.eq_ignore_ascii_case("DBCS")
         || name.eq_ignore_ascii_case("ENCODEURL")
         || name.eq_ignore_ascii_case("LEFT")
@@ -225,7 +184,6 @@ pub(super) fn formula_text_function_name(name: &str) -> bool {
         || name.eq_ignore_ascii_case("BASE")
         || name.eq_ignore_ascii_case("BIN2HEX")
         || name.eq_ignore_ascii_case("BIN2OCT")
-        || name.eq_ignore_ascii_case("CELL")
         || name.eq_ignore_ascii_case("CHAR")
         || name.eq_ignore_ascii_case("CLEAN")
         || name.eq_ignore_ascii_case("COMPLEX")
@@ -241,7 +199,6 @@ pub(super) fn formula_text_function_name(name: &str) -> bool {
         || name.eq_ignore_ascii_case("DETECTLANGUAGE")
         || name.eq_ignore_ascii_case("FIXED")
         || name.eq_ignore_ascii_case("FILTERXML")
-        || name.eq_ignore_ascii_case("GETPIVOTDATA")
         || name.eq_ignore_ascii_case("HYPERLINK")
         || name.eq_ignore_ascii_case("HEX2BIN")
         || name.eq_ignore_ascii_case("HEX2OCT")
@@ -254,12 +211,7 @@ pub(super) fn formula_text_function_name(name: &str) -> bool {
         || name.eq_ignore_ascii_case("IMCSCH")
         || name.eq_ignore_ascii_case("IMDIV")
         || name.eq_ignore_ascii_case("IMEXP")
-        || name.eq_ignore_ascii_case("INFO")
-        || name.eq_ignore_ascii_case("INDIRECT")
         || name.eq_ignore_ascii_case("IMLN")
-        || name.eq_ignore_ascii_case("LAMBDA")
-        || name.eq_ignore_ascii_case("LET")
-        || name.eq_ignore_ascii_case("MAKEARRAY")
         || name.eq_ignore_ascii_case("IMLOG10")
         || name.eq_ignore_ascii_case("IMLOG2")
         || name.eq_ignore_ascii_case("IMPOWER")
@@ -275,14 +227,10 @@ pub(super) fn formula_text_function_name(name: &str) -> bool {
         || name.eq_ignore_ascii_case("JIS")
         || name.eq_ignore_ascii_case("OCT2BIN")
         || name.eq_ignore_ascii_case("OCT2HEX")
-        || name.eq_ignore_ascii_case("OFFSET")
         || name.eq_ignore_ascii_case("PHONETIC")
-        || name.eq_ignore_ascii_case("REDUCE")
         || name.eq_ignore_ascii_case("ROMAN")
-        || name.eq_ignore_ascii_case("SCAN")
         || name.eq_ignore_ascii_case("T")
         || name.eq_ignore_ascii_case("TEXT")
-        || name.eq_ignore_ascii_case("TEXTSPLIT")
         || name.eq_ignore_ascii_case("UNICHAR")
         || name.eq_ignore_ascii_case("UPPER")
         || name.eq_ignore_ascii_case("LOWER")
@@ -293,7 +241,6 @@ pub(super) fn formula_text_function_name(name: &str) -> bool {
         || name.eq_ignore_ascii_case("TEXTJOIN")
         || name.eq_ignore_ascii_case("TEXTBEFORE")
         || name.eq_ignore_ascii_case("TEXTAFTER")
-        || name.eq_ignore_ascii_case("TRIMRANGE")
         || name.eq_ignore_ascii_case("TRANSLATE")
         || name.eq_ignore_ascii_case("REPT")
         || name.eq_ignore_ascii_case("REPLACE")
@@ -301,16 +248,7 @@ pub(super) fn formula_text_function_name(name: &str) -> bool {
         || name.eq_ignore_ascii_case("SUBSTITUTE")
         || name.eq_ignore_ascii_case("VALUETOTEXT")
         || name.eq_ignore_ascii_case("FORMULATEXT")
-        || name.eq_ignore_ascii_case("IF")
-        || name.eq_ignore_ascii_case("IFS")
-        || name.eq_ignore_ascii_case("SWITCH")
-        || name.eq_ignore_ascii_case("CHOOSE")
-        || name.eq_ignore_ascii_case("INDEX")
-        || name.eq_ignore_ascii_case("LOOKUP")
-        || name.eq_ignore_ascii_case("VLOOKUP")
-        || name.eq_ignore_ascii_case("HLOOKUP")
         || name.eq_ignore_ascii_case("WEBSERVICE")
-        || name.eq_ignore_ascii_case("XLOOKUP")
 }
 
 pub(super) fn formula_text_from_number(value: f64) -> Result<String, FormulaEvalError> {

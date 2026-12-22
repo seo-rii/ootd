@@ -30,6 +30,7 @@
     };
     use office_opc::{CompressionMethod, OpcPackage, OpcPart};
 
+    mod array_idioms;
     mod chart_paste_fail_closed;
     mod chart_paste_handle_lifecycle;
     mod chart_paste_values_transaction;
@@ -1602,7 +1603,7 @@
     fn parser_backed_formula_functions_are_pinned_as_worksheet_functions() {
         let source = super::FORMULA_IMPLEMENTATION_SOURCE;
         let parser_start = source
-            .find("fn formula_array_projection_function_name")
+            .find("fn formula_text_function_name")
             .expect("formula function helper start");
         let parser_end = source
             .find("fn parse_formula_reference_text")
@@ -1622,6 +1623,23 @@
             }
             offset = name_start + relative_end + 1;
         }
+        // The typed dispatcher and the array functions name their functions in match arms.
+        for (start, end) in [
+            ("fn parse_typed_function(", "if let Some(value) = typed"),
+            ("const ARRAY_FUNCTION_NAMES", "];"),
+        ] {
+            let start = source.find(start).expect("typed function names start");
+            let end = start + source[start..].find(end).expect("typed function names end");
+            parser_names.extend(
+                source[start..end]
+                    .split('"')
+                    .skip(1)
+                    .step_by(2)
+                    .map(ToString::to_string),
+            );
+        }
+        // An alias this runtime accepts, not an Excel function.
+        parser_names.remove("COLS");
 
         let document = office_idl::OfficeIdlDocument::from_json_str(super::PINNED_OM_TEMPLATE_JSON)
             .expect("pinned OM template");
@@ -10816,8 +10834,8 @@
                             OmValue::Text("=VARPA(A1:A5)".to_string()),
                             OmValue::Text("=STDEVA(A1:A5)".to_string()),
                             OmValue::Text("=STDEVPA(A1:A5)".to_string()),
-                            OmValue::Text(r#"=AVERAGEA(TRUE, FALSE, "x", 2)"#.to_string()),
-                            OmValue::Text(r#"=MINA("x", TRUE)"#.to_string()),
+                            OmValue::Text(r#"=AVERAGEA(TRUE, FALSE, "0", 2)"#.to_string()),
+                            OmValue::Text(r#"=MINA("0", TRUE)"#.to_string()),
                             OmValue::Text("=STDEVA(5)".to_string()),
                         ],
                     )
@@ -13542,8 +13560,8 @@
                             OmValue::Text("=TRANSPOSE(A1:C3)".to_string()),
                             OmValue::Text("=TOCOL(A1:C3)".to_string()),
                             OmValue::Text("=TOROW(A1:C3,,TRUE)".to_string()),
-                            OmValue::Text("=WRAPROWS(A1:C3,2)".to_string()),
-                            OmValue::Text("=WRAPCOLS(A1:C3,2)".to_string()),
+                            OmValue::Text("=WRAPROWS(A1:C1,2)".to_string()),
+                            OmValue::Text("=WRAPCOLS(A1:C1,2)".to_string()),
                             OmValue::Text("=EXPAND(A1:C3,4,4)".to_string()),
                             OmValue::Text("=SEQUENCE(3,2,10,5)".to_string()),
                             OmValue::Text("=RANDARRAY(1,1,5,5,TRUE)".to_string()),
@@ -13591,7 +13609,7 @@
         assert_eq!(
             &values.values[14..],
             &[
-                OmValue::Error(CellError::Calc),
+                OmValue::Text("a".to_string()),
                 OmValue::Error(CellError::Value),
                 OmValue::Error(CellError::Value),
                 OmValue::Error(CellError::Calc),
@@ -14275,7 +14293,7 @@
             (
                 "E21",
                 "E21:G22",
-                "=WRAPROWS(A1:B2,3,0)",
+                "=WRAPROWS(TOROW(A1:B2),3,0)",
                 vec![
                     OmValue::Number(1.0),
                     OmValue::Number(2.0),
@@ -14288,7 +14306,7 @@
             (
                 "E25",
                 "E25:F27",
-                "=WRAPCOLS(A1:B2,3,0)",
+                "=WRAPCOLS(TOROW(A1:B2),3,0)",
                 vec![
                     OmValue::Number(1.0),
                     OmValue::Number(4.0),
@@ -24604,7 +24622,7 @@
                 OmValue::Number(220.0),
                 OmValue::Number(4.0),
                 OmValue::Number(3.0),
-                OmValue::Number(100.0),
+                OmValue::Error(CellError::Value),
             ]
         );
     }
@@ -25040,8 +25058,8 @@
                             OmValue::Text("=LET(f,LAMBDA(x,x*2),f(5))".to_string()),
                             OmValue::Text(r#"=LET(f,LAMBDA(x,CONCAT(x,"!")),f("go"))"#.to_string()),
                             OmValue::Text("=MAP(A1:A3,B1:B3,LAMBDA(a,b,a+b))".to_string()),
-                            OmValue::Text("=BYROW(A1:B3,LAMBDA(row,row+1))".to_string()),
-                            OmValue::Text("=BYCOL(A1:B3,LAMBDA(col,col+1))".to_string()),
+                            OmValue::Text("=BYROW(A1:B3,LAMBDA(row,SUM(row)))".to_string()),
+                            OmValue::Text("=BYCOL(A1:B3,LAMBDA(col,SUM(col)))".to_string()),
                             OmValue::Text("=MAKEARRAY(3,2,LAMBDA(r,c,r+c))".to_string()),
                             OmValue::Text(
                                 "=REDUCE(0,A1:A3,LAMBDA(acc,value,acc+value))".to_string(),
@@ -25085,15 +25103,15 @@
                 OmValue::Number(10.0),
                 OmValue::Text("go!".to_string()),
                 OmValue::Number(11.0),
-                OmValue::Number(2.0),
-                OmValue::Number(2.0),
+                OmValue::Number(11.0),
+                OmValue::Number(6.0),
                 OmValue::Number(2.0),
                 OmValue::Number(6.0),
                 OmValue::Number(11.0),
                 OmValue::Bool(true),
                 OmValue::Bool(true),
                 OmValue::Error(CellError::Value),
-                OmValue::Error(CellError::Value),
+                OmValue::Number(1.0),
                 OmValue::Text("a12".to_string()),
                 OmValue::Number(12.0),
                 OmValue::Number(14.0),
@@ -26858,7 +26876,7 @@
                 OmValue::Number(45295.0),
                 OmValue::Number(45296.0),
                 OmValue::Number(45292.0),
-                OmValue::Error(CellError::Value),
+                OmValue::Number(45293.0),
             ]
         );
     }

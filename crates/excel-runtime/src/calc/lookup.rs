@@ -1,269 +1,264 @@
 //! Exact, approximate, wildcard, and binary lookup matching.
 
+use super::range_values::{RangeValues, ValueKey};
 use super::*;
+use std::rc::Rc;
 
-pub(super) fn lookup_match_index_in_values(
-    lookup_value: &FormulaValueProbe,
-    values: &[FormulaValueProbe],
-    mode: FormulaLookupMode,
-) -> Result<usize, FormulaEvalError> {
-    if let FormulaValueProbe::Error(error) = lookup_value {
-        return Err(*error);
-    }
-    if matches!(mode, FormulaLookupMode::Exact) {
-        for (index, candidate) in values.iter().enumerate() {
-            if formula_value_probe_exact_match(lookup_value, candidate)? {
-                return Ok(index);
-            }
-        }
-        return Err(FormulaEvalError::NA);
+/// The values a lookup searches: one row or column of a range or array.
+#[derive(Debug, Clone)]
+pub(super) struct LookupVector {
+    len: usize,
+    values: Rc<RangeValues>,
+}
+
+impl LookupVector {
+    pub(super) fn new(len: usize, values: Rc<RangeValues>) -> Self {
+        Self { len, values }
     }
 
-    let mut best = None;
-    for (index, candidate) in values.iter().enumerate() {
-        let ordering = formula_value_probe_ordering(candidate, lookup_value)?;
-        let Some(ordering) = ordering else {
-            continue;
+    /// The position of a value `MATCH`, `VLOOKUP`, `HLOOKUP`, or `LOOKUP` looks for.
+    pub(super) fn position(
+        &self,
+        lookup_value: &FormulaValueProbe,
+        mode: FormulaLookupMode,
+        context: &CalcContext,
+    ) -> Result<usize, FormulaEvalError> {
+        // A blank lookup value is 0.
+        let lookup_value = &match lookup_value {
+            FormulaValueProbe::Blank => FormulaValueProbe::Number(0.0),
+            value => searchable(value)?.clone(),
         };
         match mode {
-            FormulaLookupMode::ApproxAscending if ordering != Ordering::Greater => {
-                best = Some(index);
-            }
-            FormulaLookupMode::ApproxDescending if ordering != Ordering::Less => {
-                best = Some(index);
-            }
-            FormulaLookupMode::Exact
-            | FormulaLookupMode::ApproxAscending
-            | FormulaLookupMode::ApproxDescending => {}
-        }
-    }
-    best.ok_or(FormulaEvalError::NA)
-}
-
-pub(super) fn xlookup_match_index_in_values(
-    lookup_value: &FormulaValueProbe,
-    values: &[FormulaValueProbe],
-    mode: FormulaXLookupMatchMode,
-    search_mode: FormulaXLookupSearchMode,
-) -> Result<usize, FormulaEvalError> {
-    if let FormulaValueProbe::Error(error) = lookup_value {
-        return Err(*error);
-    }
-    match search_mode {
-        FormulaXLookupSearchMode::Forward => {
-            xlookup_linear_match_index_in_values(lookup_value, values, mode, false)
-        }
-        FormulaXLookupSearchMode::Reverse => {
-            xlookup_linear_match_index_in_values(lookup_value, values, mode, true)
-        }
-        FormulaXLookupSearchMode::BinaryAscending => {
-            xlookup_binary_match_index_in_values(lookup_value, values, mode, true)
-        }
-        FormulaXLookupSearchMode::BinaryDescending => {
-            xlookup_binary_match_index_in_values(lookup_value, values, mode, false)
-        }
-    }
-}
-
-pub(super) fn xlookup_linear_match_index_in_values(
-    lookup_value: &FormulaValueProbe,
-    values: &[FormulaValueProbe],
-    mode: FormulaXLookupMatchMode,
-    reverse_search: bool,
-) -> Result<usize, FormulaEvalError> {
-    let indexes = if reverse_search {
-        (0..values.len()).rev().collect::<Vec<_>>()
-    } else {
-        (0..values.len()).collect::<Vec<_>>()
-    };
-    for index in indexes.iter().copied() {
-        if match mode {
-            FormulaXLookupMatchMode::Wildcard => {
-                formula_value_probe_wildcard_match(lookup_value, &values[index])?
-            }
-            FormulaXLookupMatchMode::Exact
-            | FormulaXLookupMatchMode::ExactOrNextSmaller
-            | FormulaXLookupMatchMode::ExactOrNextLarger => {
-                formula_value_probe_exact_match(lookup_value, &values[index])?
-            }
-        } {
-            return Ok(index);
-        }
-    }
-    if matches!(
-        mode,
-        FormulaXLookupMatchMode::Exact | FormulaXLookupMatchMode::Wildcard
-    ) {
-        return Err(FormulaEvalError::NA);
-    }
-
-    let mut best = None::<(usize, FormulaValueProbe)>;
-    for index in indexes {
-        let candidate = &values[index];
-        let Some(ordering) = formula_value_probe_ordering(candidate, lookup_value)? else {
-            continue;
-        };
-        let is_viable = match mode {
-            FormulaXLookupMatchMode::Exact => false,
-            FormulaXLookupMatchMode::ExactOrNextSmaller => ordering == Ordering::Less,
-            FormulaXLookupMatchMode::ExactOrNextLarger => ordering == Ordering::Greater,
-            FormulaXLookupMatchMode::Wildcard => false,
-        };
-        if !is_viable {
-            continue;
-        }
-        let replace = match &best {
-            None => true,
-            Some((_, current)) => match formula_value_probe_ordering(candidate, current)? {
-                Some(candidate_to_current) => match mode {
-                    FormulaXLookupMatchMode::Exact => false,
-                    FormulaXLookupMatchMode::ExactOrNextSmaller => {
-                        candidate_to_current == Ordering::Greater
-                    }
-                    FormulaXLookupMatchMode::ExactOrNextLarger => {
-                        candidate_to_current == Ordering::Less
-                    }
-                    FormulaXLookupMatchMode::Wildcard => false,
-                },
-                None => false,
+            FormulaLookupMode::Exact => match lookup_value {
+                FormulaValueProbe::Text(pattern) if pattern.contains(['*', '?', '~']) => {
+                    self.wildcard_position(pattern, false)
+                }
+                value => self.equal_position(value, false, context),
             },
-        };
-        if replace {
-            best = Some((index, candidate.clone()));
+            FormulaLookupMode::ApproxAscending => self.last_not_above(lookup_value),
+            FormulaLookupMode::ApproxDescending => self
+                .ordered(lookup_value)
+                .take_while(|(_, ordering)| ordering.is_ge())
+                .last()
+                .map(|(position, _)| position),
         }
-    }
-    best.map(|(index, _)| index).ok_or(FormulaEvalError::NA)
-}
-
-pub(super) fn xlookup_binary_match_index_in_values(
-    lookup_value: &FormulaValueProbe,
-    values: &[FormulaValueProbe],
-    mode: FormulaXLookupMatchMode,
-    ascending: bool,
-) -> Result<usize, FormulaEvalError> {
-    if matches!(mode, FormulaXLookupMatchMode::Wildcard) {
-        return Err(FormulaEvalError::Value);
-    }
-
-    let mut comparable = Vec::with_capacity(values.len());
-    for (index, candidate) in values.iter().enumerate() {
-        if formula_value_probe_ordering(candidate, lookup_value)?.is_some() {
-            comparable.push((index, candidate));
-        }
-    }
-    if comparable.is_empty() {
-        return Err(FormulaEvalError::NA);
-    }
-
-    let mut low = 0_usize;
-    let mut high = comparable.len();
-    while low < high {
-        let mid = low + (high - low) / 2;
-        let ordering = formula_value_probe_ordering(comparable[mid].1, lookup_value)?
-            .ok_or(FormulaEvalError::NA)?;
-        let before_lookup = if ascending {
-            ordering == Ordering::Less
-        } else {
-            ordering == Ordering::Greater
-        };
-        if before_lookup {
-            low = mid + 1;
-        } else {
-            high = mid;
-        }
-    }
-
-    if let Some((index, candidate)) = comparable.get(low)
-        && formula_value_probe_exact_match(lookup_value, candidate)?
-    {
-        return Ok(*index);
-    }
-
-    let candidate = match mode {
-        FormulaXLookupMatchMode::Exact => None,
-        FormulaXLookupMatchMode::ExactOrNextSmaller if ascending => {
-            low.checked_sub(1).and_then(|index| comparable.get(index))
-        }
-        FormulaXLookupMatchMode::ExactOrNextSmaller => comparable.get(low),
-        FormulaXLookupMatchMode::ExactOrNextLarger if ascending => comparable.get(low),
-        FormulaXLookupMatchMode::ExactOrNextLarger => {
-            low.checked_sub(1).and_then(|index| comparable.get(index))
-        }
-        FormulaXLookupMatchMode::Wildcard => None,
-    };
-    candidate
-        .map(|(index, _)| *index)
         .ok_or(FormulaEvalError::NA)
-}
+    }
 
-pub(super) fn formula_value_probe_exact_match(
-    lookup_value: &FormulaValueProbe,
-    candidate: &FormulaValueProbe,
-) -> Result<bool, FormulaEvalError> {
-    if let FormulaValueProbe::Error(error) = lookup_value {
-        return Err(*error);
-    }
-    if let FormulaValueProbe::Error(error) = candidate {
-        return Err(*error);
-    }
-    Ok(match (lookup_value, candidate) {
-        (FormulaValueProbe::Blank, FormulaValueProbe::Blank) => true,
-        (FormulaValueProbe::Bool(left), FormulaValueProbe::Bool(right)) => left == right,
-        (FormulaValueProbe::Number(left), FormulaValueProbe::Number(right)) => left == right,
-        (FormulaValueProbe::Text(left), FormulaValueProbe::Text(right)) => {
-            left.eq_ignore_ascii_case(right)
+    /// The position of a value `XLOOKUP` or `XMATCH` looks for.
+    pub(super) fn extended_position(
+        &self,
+        lookup_value: &FormulaValueProbe,
+        mode: FormulaXLookupMatchMode,
+        search_mode: FormulaXLookupSearchMode,
+        context: &CalcContext,
+    ) -> Result<usize, FormulaEvalError> {
+        let lookup_value = searchable(lookup_value)?;
+        let reverse = match search_mode {
+            FormulaXLookupSearchMode::Forward => false,
+            FormulaXLookupSearchMode::Reverse => true,
+            FormulaXLookupSearchMode::BinaryAscending => {
+                return self.binary_position(lookup_value, mode, true);
+            }
+            FormulaXLookupSearchMode::BinaryDescending => {
+                return self.binary_position(lookup_value, mode, false);
+            }
+        };
+        if let (FormulaXLookupMatchMode::Wildcard, FormulaValueProbe::Text(pattern)) =
+            (mode, lookup_value)
+        {
+            return self
+                .wildcard_position(pattern, reverse)
+                .ok_or(FormulaEvalError::NA);
         }
-        _ => false,
-    })
-}
-
-pub(super) fn formula_value_probe_wildcard_match(
-    lookup_value: &FormulaValueProbe,
-    candidate: &FormulaValueProbe,
-) -> Result<bool, FormulaEvalError> {
-    if let FormulaValueProbe::Error(error) = lookup_value {
-        return Err(*error);
-    }
-    if let FormulaValueProbe::Error(error) = candidate {
-        return Err(*error);
-    }
-    Ok(match (lookup_value, candidate) {
-        (FormulaValueProbe::Text(pattern), FormulaValueProbe::Text(value)) => {
-            formula_wildcard_matches(pattern, value, true)
+        if let Some(position) = self.equal_position(lookup_value, reverse, context) {
+            return Ok(position);
         }
-        _ => false,
-    })
+        let wanted = match mode {
+            FormulaXLookupMatchMode::ExactOrNextSmaller => Ordering::Less,
+            FormulaXLookupMatchMode::ExactOrNextLarger => Ordering::Greater,
+            FormulaXLookupMatchMode::Exact | FormulaXLookupMatchMode::Wildcard => {
+                return Err(FormulaEvalError::NA);
+            }
+        };
+        let mut best = None::<(usize, FormulaValueProbe)>;
+        for (offset, value) in self.values.iter() {
+            let value = formula_value_probe_from_cell_value(value.clone());
+            if formula_value_probe_ordering(&value, lookup_value) != Some(wanted) {
+                continue;
+            }
+            let nearer = best.as_ref().is_none_or(|(_, best)| {
+                match formula_value_probe_ordering(&value, best) {
+                    Some(Ordering::Equal) => reverse,
+                    Some(ordering) => ordering == wanted.reverse(),
+                    None => false,
+                }
+            });
+            if nearer {
+                best = Some((offset as usize, value));
+            }
+        }
+        best.map(|(position, _)| position)
+            .ok_or(FormulaEvalError::NA)
+    }
+
+    /// The first or last value equal to the lookup value. A blank finds a blank cell.
+    fn equal_position(
+        &self,
+        lookup_value: &FormulaValueProbe,
+        last: bool,
+        context: &CalcContext,
+    ) -> Option<usize> {
+        if matches!(lookup_value, FormulaValueProbe::Blank) {
+            let is_blank = |position: &usize| self.values.get(*position as u64).is_none();
+            return if last {
+                (0..self.len).rev().find(is_blank)
+            } else {
+                (0..self.len).find(is_blank)
+            };
+        }
+        let key = ValueKey::of(
+            &formula_cell_value_from_probe(lookup_value.clone())?,
+            context,
+        )?;
+        // Text that reads as a number shares that number's key but does not equal it.
+        let mut equal = self
+            .values
+            .equal_to(&key, context)
+            .iter()
+            .map(|position| self.values.entry(*position))
+            .filter(|(_, value)| {
+                formula_value_probe_ordering(
+                    &formula_value_probe_from_cell_value((*value).clone()),
+                    lookup_value,
+                ) == Some(Ordering::Equal)
+            })
+            .map(|(offset, _)| offset as usize);
+        if last { equal.last() } else { equal.next() }
+    }
+
+    fn wildcard_position(&self, pattern: &str, last: bool) -> Option<usize> {
+        let tokens = formula_wildcard_tokens(pattern, true);
+        let mut matches = self
+            .values
+            .iter()
+            .filter(|(_, value)| {
+                value.as_text().is_some_and(|text| {
+                    formula_wildcard_tokens_match(
+                        &tokens,
+                        &formula_wildcard_chars(text, true),
+                        false,
+                    )
+                })
+            })
+            .map(|(offset, _)| offset as usize);
+        if last { matches.last() } else { matches.next() }
+    }
+
+    /// The positions of values of the lookup value's type, with their order against it.
+    fn ordered<'v>(
+        &'v self,
+        lookup_value: &'v FormulaValueProbe,
+    ) -> impl Iterator<Item = (usize, Ordering)> + 'v {
+        self.values.iter().filter_map(|(offset, value)| {
+            let value = formula_value_probe_from_cell_value(value.clone());
+            formula_value_probe_ordering(&value, lookup_value)
+                .map(|ordering| (offset as usize, ordering))
+        })
+    }
+
+    /// The last value not above the lookup value by the binary search Excel makes, which reads
+    /// past blanks, errors, and values of other types.
+    fn last_not_above(&self, lookup_value: &FormulaValueProbe) -> Option<usize> {
+        let mut low = 0;
+        let mut high = self.len;
+        let mut best = None;
+        while low < high {
+            let middle = low + (high - 1 - low) / 2;
+            let found = self
+                .values
+                .iter_from(middle as u64)
+                .take_while(|(offset, _)| (*offset as usize) < high)
+                .find_map(|(offset, value)| {
+                    let value = formula_value_probe_from_cell_value(value.clone());
+                    formula_value_probe_ordering(&value, lookup_value)
+                        .map(|ordering| (offset as usize, ordering))
+                });
+            match found {
+                Some((position, ordering)) if ordering.is_le() => {
+                    best = Some(position);
+                    low = position + 1;
+                }
+                _ => high = middle,
+            }
+        }
+        best
+    }
+
+    /// The position a binary `XLOOKUP` search finds in values sorted in the given direction.
+    fn binary_position(
+        &self,
+        lookup_value: &FormulaValueProbe,
+        mode: FormulaXLookupMatchMode,
+        ascending: bool,
+    ) -> Result<usize, FormulaEvalError> {
+        if matches!(mode, FormulaXLookupMatchMode::Wildcard) {
+            return Err(FormulaEvalError::Value);
+        }
+        let comparable = self.ordered(lookup_value).collect::<Vec<_>>();
+        let before = if ascending {
+            Ordering::Less
+        } else {
+            Ordering::Greater
+        };
+        let position = comparable.partition_point(|(_, ordering)| *ordering == before);
+        let at = comparable.get(position).copied();
+        if let Some((offset, Ordering::Equal)) = at {
+            return Ok(offset);
+        }
+        let previous = position
+            .checked_sub(1)
+            .and_then(|position| comparable.get(position))
+            .copied();
+        match (mode, ascending) {
+            (FormulaXLookupMatchMode::ExactOrNextSmaller, true)
+            | (FormulaXLookupMatchMode::ExactOrNextLarger, false) => previous,
+            (FormulaXLookupMatchMode::ExactOrNextSmaller, false)
+            | (FormulaXLookupMatchMode::ExactOrNextLarger, true) => at,
+            _ => None,
+        }
+        .map(|(offset, _)| offset)
+        .ok_or(FormulaEvalError::NA)
+    }
 }
 
+/// A lookup value that can equal a cell: an error is the result of the lookup.
+fn searchable(value: &FormulaValueProbe) -> Result<&FormulaValueProbe, FormulaEvalError> {
+    match value {
+        FormulaValueProbe::Error(error) => Err(*error),
+        FormulaValueProbe::Array(_) => Err(FormulaEvalError::Unsupported),
+        FormulaValueProbe::Lambda { .. } => Err(FormulaEvalError::Value),
+        FormulaValueProbe::Omitted => Ok(&FormulaValueProbe::Blank),
+        value => Ok(value),
+    }
+}
+
+/// The order of two values of one type, or `None` for values of different types, blanks, and
+/// errors, which lookups pass over.
 pub(super) fn formula_value_probe_ordering(
     left: &FormulaValueProbe,
     right: &FormulaValueProbe,
-) -> Result<Option<Ordering>, FormulaEvalError> {
-    if let FormulaValueProbe::Error(error) = left {
-        return Err(*error);
-    }
-    if let FormulaValueProbe::Error(error) = right {
-        return Err(*error);
-    }
-    Ok(match (left, right) {
+) -> Option<Ordering> {
+    match (left, right) {
         (FormulaValueProbe::Bool(left), FormulaValueProbe::Bool(right)) => Some(left.cmp(right)),
         (FormulaValueProbe::Number(left), FormulaValueProbe::Number(right)) => {
-            if !left.is_finite() || !right.is_finite() {
-                return Err(FormulaEvalError::Value);
-            }
             left.partial_cmp(right)
         }
         (FormulaValueProbe::Text(left), FormulaValueProbe::Text(right)) => {
-            Some(left.to_ascii_lowercase().cmp(&right.to_ascii_lowercase()))
+            Some(left.to_lowercase().cmp(&right.to_lowercase()))
         }
         _ => None,
-    })
-}
-
-pub(super) fn formula_wildcard_matches(pattern: &str, value: &str, case_insensitive: bool) -> bool {
-    let tokens = formula_wildcard_tokens(pattern, case_insensitive);
-    let chars = formula_wildcard_chars(value, case_insensitive);
-    formula_wildcard_tokens_match(tokens.as_slice(), chars.as_slice(), false)
+    }
 }
 
 pub(super) fn formula_wildcard_find(
