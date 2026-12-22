@@ -55,6 +55,22 @@ targets are validated separately before this typed graph boundary; that contract
 closure remain the final OPC gates. Active-content Strip runs only after the preserved graph has
 passed this preflight; the stripped package then passes the existing post-cleanup OPC gates.
 
+## What A Rewritten Chart Part Keeps
+
+Saving a changed chart property patches the source part (`chart_encoder.rs`, `chart_source.rs`):
+
+- **Titles.** A `title` element always gives the model a title. Its text is that of its runs, or
+  the cached text of the cell it is linked to, and is empty for an automatic title. A chart or axis
+  title whose text did not change is written back byte for byte. New text for a title without runs
+  replaces only its `tx`. Removing the chart title also writes `autoTitleDeleted`, without which
+  Excel shows the name of a single series in its place.
+- **Element order.** The children of every chart element that the patch leaves out of order are
+  put in the sequence of `dml-chart.xsd`, which Excel requires. An element with a child that the
+  schema does not name is left as it is.
+
+A row or column edit does not go through this patch: it changes only the references in the part
+([Structural Retargeting](defined_name_evaluation.md#structural-retargeting)).
+
 ## Deliberate Follow-up Boundaries
 
 This contract does not require a `sheet_drawing_support_parts` entry for every typed graph. Newly

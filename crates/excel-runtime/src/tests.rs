@@ -32,6 +32,7 @@
 
     mod array_idioms;
     mod everyday_formulas;
+    mod chart_fidelity;
     mod structural_edits;
     mod chart_paste_fail_closed;
     mod chart_paste_handle_lifecycle;
@@ -79414,7 +79415,7 @@
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains(
-            r#"<c:dLbl><c:idx val="1"/><c:showLegendKey val="0"/><c:showSerName val="0"/><c:showCatName val="0"/><c:showVal val="0"/><c:showPercent val="0"/><c:showBubbleSize val="1"/></c:dLbl>"#
+            r#"<c:dLbl><c:idx val="1"/><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="1"/></c:dLbl>"#
         ));
 
         let mut reopened_runtime = ExcelRuntime::new();

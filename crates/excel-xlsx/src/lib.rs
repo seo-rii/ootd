@@ -38,6 +38,7 @@ use quick_xml::{NsReader, Reader, Writer};
 
 mod active_content;
 mod chart_encoder;
+mod chart_source;
 mod chart_graph;
 mod dialect;
 mod digital_signature;
@@ -24865,6 +24866,13 @@ fn parse_chart_part_summary(chart_xml: &[u8]) -> OmResult<ChartPartSummary> {
                 } else if formula_depth > 0 {
                     formula_depth += 1;
                 }
+                if local_name == b"title" {
+                    match active_axis_index {
+                        Some(axis_index) => &mut axes[axis_index].title_text,
+                        None => &mut title_text,
+                    }
+                    .get_or_insert_with(String::new);
+                }
                 if local_name == b"t" && element_path.iter().any(|name| name == "dispUnitsLbl") {
                     if let Some(axis_index) = active_axis_index {
                         axes[axis_index]
@@ -24872,7 +24880,9 @@ fn parse_chart_part_summary(chart_xml: &[u8]) -> OmResult<ChartPartSummary> {
                             .get_or_insert_with(String::new);
                         display_unit_label_text_depth = 1;
                     }
-                } else if local_name == b"t" && element_path.iter().any(|name| name == "title") {
+                } else if matches!(local_name, b"t" | b"v")
+                    && element_path.iter().any(|name| name == "title")
+                {
                     if let Some(axis_index) = active_axis_index {
                         axes[axis_index].title_text.get_or_insert_with(String::new);
                         axis_title_text_depth = 1;
@@ -24909,6 +24919,13 @@ fn parse_chart_part_summary(chart_xml: &[u8]) -> OmResult<ChartPartSummary> {
                     }
                     active_chart_group_series_start = Some(series.len());
                     active_chart_group_axis_ids.clear();
+                }
+                if local_name == b"title" {
+                    match active_axis_index {
+                        Some(axis_index) => &mut axes[axis_index].title_text,
+                        None => &mut title_text,
+                    }
+                    .get_or_insert_with(String::new);
                 }
                 if local_name == b"extLst" {
                     has_extension_list = true;
@@ -26217,14 +26234,6 @@ fn parse_chart_part_summary(chart_xml: &[u8]) -> OmResult<ChartPartSummary> {
                     {
                         if let Some(axis_index) = active_axis_index
                             && axes[axis_index]
-                                .title_text
-                                .as_ref()
-                                .is_some_and(|text| text.is_empty())
-                        {
-                            axes[axis_index].title_text = None;
-                        }
-                        if let Some(axis_index) = active_axis_index
-                            && axes[axis_index]
                                 .display_unit_label_text
                                 .as_ref()
                                 .is_some_and(|text| text.is_empty())
@@ -26364,7 +26373,7 @@ fn parse_chart_part_summary(chart_xml: &[u8]) -> OmResult<ChartPartSummary> {
         radar_style,
         of_pie_type,
         surface_wireframe,
-        title_text: title_text.filter(|text| !text.is_empty()),
+        title_text,
         has_legend,
         legend_position,
         legend_include_in_layout,

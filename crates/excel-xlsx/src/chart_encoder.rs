@@ -1,3 +1,4 @@
+use super::chart_source::{SourceTitles, in_schema_order};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Write};
 
@@ -21,7 +22,19 @@ use quick_xml::{NsReader, Reader, Writer};
 const CHART_XML_NAMESPACE: &[u8] = b"http://schemas.openxmlformats.org/drawingml/2006/chart";
 
 /// Encodes a chart model by patching loaded XML when possible and serializing a new part otherwise.
+///
+/// Titles whose text did not change keep their source, and elements the encoder adds go where the
+/// schema has them.
 pub fn encode_chart_model_xml(source_xml: Option<&[u8]>, chart: &ChartModel) -> OmResult<Vec<u8>> {
+    let Some(source_xml) = source_xml else {
+        return in_schema_order(encode_chart_model_content(None, chart)?);
+    };
+    let (detached_xml, titles) = SourceTitles::detach(source_xml, chart)?;
+    let encoded_xml = encode_chart_model_content(Some(&detached_xml), chart)?;
+    in_schema_order(titles.attach(encoded_xml, chart)?)
+}
+
+fn encode_chart_model_content(source_xml: Option<&[u8]>, chart: &ChartModel) -> OmResult<Vec<u8>> {
     let candidate_xml = if let Some(source_xml) = source_xml {
         match patch_loaded_chart_model_xml(source_xml, chart)? {
             Some(candidate_xml) => candidate_xml,
