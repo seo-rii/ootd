@@ -42,6 +42,7 @@
     mod range_fill_spill;
     mod range_paste_special_transaction;
     mod range_structural_shift_transaction;
+    mod real_file_shapes;
     mod runtime_environment;
     mod shared_formula_calculation;
     mod typed_operators;

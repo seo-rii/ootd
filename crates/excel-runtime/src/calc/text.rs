@@ -317,13 +317,7 @@ pub(super) fn formula_text_from_number(value: f64) -> Result<String, FormulaEval
     if !value.is_finite() {
         return Err(FormulaEvalError::Value);
     }
-    if value == 0.0 {
-        return Ok("0".to_string());
-    }
-    if value.fract() == 0.0 && value >= i64::MIN as f64 && value <= i64::MAX as f64 {
-        return Ok((value as i64).to_string());
-    }
-    Ok(value.to_string())
+    Ok(general_number_text(value))
 }
 
 pub(super) fn formula_numbervalue(

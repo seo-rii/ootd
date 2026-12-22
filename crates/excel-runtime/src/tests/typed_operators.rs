@@ -194,13 +194,11 @@ fn operators_apply_element_by_element_to_arrays() {
             "=SUM(P1:P3*{1;2})",
             OmValue::from(CellValue::Error(CellError::NA)),
         ),
-        // Where one value is wanted, a computed array shows its top-left element.
-        ("=SUM(P1:P3)*{2,3}", number(12.0)),
     ];
     for (index, (formula, _)) in cases.iter().enumerate() {
         let cell = range(&mut runtime, &format!("R{}", index + 1));
         runtime
-            .dispatch_set(cell, "Formula", OmValue::Text(formula.to_string()), &[])
+            .dispatch_set(cell, "Formula2", OmValue::Text(formula.to_string()), &[])
             .unwrap_or_else(|error| panic!("set {formula}: {error:?}"));
     }
     // A dynamic-array formula spills the array an expression computes.
@@ -230,6 +228,80 @@ fn operators_apply_element_by_element_to_arrays() {
         if actual != OmValue::Number(expected) {
             failures.push(format!(
                 "spill {address}: expected {expected}, got {actual:?}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// `Range.Formula` enters an ordinary formula: outside the arguments that take arrays, a range
+/// stands for its one cell in the formula's own row or column.
+#[test]
+fn ordinary_formulas_intersect_range_operands() {
+    let mut runtime = ExcelRuntime::new();
+    let workbook = runtime
+        .open_workbook(OpenWorkbookSpec {
+            bytes: synthetic_workbook_bytes(),
+            format_hint: Some(FileFormat::Xlsx),
+            profile: ExcelProfile::Excel365,
+            read_only: false,
+        })
+        .expect("open workbook");
+    let sheet = expect_object_handle(
+        runtime
+            .dispatch_get(runtime.root_application(), "ActiveSheet", &[])
+            .expect("ActiveSheet"),
+    );
+    let range = |runtime: &mut ExcelRuntime, address: &str| {
+        expect_object_handle(
+            runtime
+                .dispatch_invoke(sheet, "Range", &[OmValue::Text(address.to_string())])
+                .unwrap_or_else(|error| panic!("Range({address}): {error:?}")),
+        )
+    };
+    for (address, value) in [
+        ("P1", 1.0),
+        ("P2", 2.0),
+        ("P3", 3.0),
+        ("Q1", 10.0),
+        ("Q2", 20.0),
+    ] {
+        let cell = range(&mut runtime, address);
+        runtime
+            .dispatch_set(cell, "Value2", OmValue::Number(value), &[])
+            .expect("seed value");
+    }
+    let value_error = OmValue::from(CellValue::Error(CellError::Value));
+    let cases = [
+        ("R2", "=P1:P3", OmValue::Number(2.0)),
+        ("S2", "=P1:P3*2", OmValue::Number(4.0)),
+        ("T2", "=SUM(P1:P3*2)", OmValue::Number(4.0)),
+        ("R9", "=P1:P3*2", value_error.clone()),
+        ("P9", "=P1:Q1+1", OmValue::Number(2.0)),
+        ("R10", "=P1:Q2+1", value_error),
+        // Ranges passed whole stay whole, as do the arrays of functions that take them.
+        ("R11", "=SUM(P1:P3)", OmValue::Number(6.0)),
+        ("R12", "=SUMPRODUCT(P1:P2*Q1:Q2)", OmValue::Number(50.0)),
+        ("R13", "=SUM({1,2}*2)", OmValue::Number(6.0)),
+        // A computed array shows its top-left element.
+        ("R14", "=SUM(P1:P3)*{2,3}", OmValue::Number(12.0)),
+    ];
+    for (address, formula, _) in &cases {
+        let cell = range(&mut runtime, address);
+        runtime
+            .dispatch_set(cell, "Formula", OmValue::Text(formula.to_string()), &[])
+            .unwrap_or_else(|error| panic!("set {formula}: {error:?}"));
+    }
+    runtime
+        .calculate_workbook_with_report(workbook)
+        .expect("calculate");
+    let mut failures = Vec::new();
+    for (address, formula, expected) in cases {
+        let cell = range(&mut runtime, address);
+        let actual = runtime.dispatch_get(cell, "Value2", &[]).expect("value");
+        if actual != expected {
+            failures.push(format!(
+                "{address} {formula}: expected {expected:?}, got {actual:?}"
             ));
         }
     }

@@ -5,7 +5,7 @@ use super::{
 use excel_model::{CellData, FormulaGroupKind, WorkbookState};
 use office_common::{
     CellError, CellValue, DefinedNameId, FormulaSource, NameScope, OmError, OmErrorCode, OmResult,
-    OmValue, Rect, SheetId,
+    OmValue, Rect, SheetId, is_formula_name_char, is_formula_name_start,
 };
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -22,6 +22,7 @@ mod evaluator;
 mod financial;
 mod lookup;
 mod matrix;
+mod number_format;
 mod numeric;
 mod parser_date_time;
 mod parser_financial;
@@ -33,6 +34,7 @@ mod parser_text;
 mod parser_value;
 mod reference_text;
 mod scalar_functions;
+mod structured;
 mod text;
 
 use aggregate_functions::*;
@@ -47,10 +49,12 @@ pub(super) use evaluator::*;
 use financial::*;
 use lookup::*;
 use matrix::*;
+use number_format::*;
 use numeric::*;
 use parser_value::*;
 pub(super) use reference_text::*;
 use scalar_functions::*;
+use structured::*;
 pub(super) use text::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -472,9 +476,11 @@ fn formula_number_from_value_probe(value: FormulaValueProbe) -> Result<f64, Form
         FormulaValueProbe::Number(value) => Ok(value),
         FormulaValueProbe::Text(_) => Err(FormulaEvalError::Value),
         FormulaValueProbe::Error(error) => Err(error),
-        FormulaValueProbe::Omitted
-        | FormulaValueProbe::Lambda { .. }
-        | FormulaValueProbe::Array(_) => Err(FormulaEvalError::Value),
+        FormulaValueProbe::Omitted | FormulaValueProbe::Lambda { .. } => {
+            Err(FormulaEvalError::Value)
+        }
+        // A function that does not apply itself to each element leaves the cached value alone.
+        FormulaValueProbe::Array(_) => Err(FormulaEvalError::Unsupported),
     }
 }
 
@@ -485,9 +491,11 @@ fn formula_text_from_value_probe(value: FormulaValueProbe) -> Result<String, For
         FormulaValueProbe::Number(value) => formula_text_from_number(value),
         FormulaValueProbe::Text(value) => Ok(value),
         FormulaValueProbe::Error(error) => Err(error),
-        FormulaValueProbe::Omitted
-        | FormulaValueProbe::Lambda { .. }
-        | FormulaValueProbe::Array(_) => Err(FormulaEvalError::Value),
+        FormulaValueProbe::Omitted | FormulaValueProbe::Lambda { .. } => {
+            Err(FormulaEvalError::Value)
+        }
+        // A function that does not apply itself to each element leaves the cached value alone.
+        FormulaValueProbe::Array(_) => Err(FormulaEvalError::Unsupported),
     }
 }
 
@@ -589,6 +597,48 @@ const DYNAMIC_ARRAY_FUNCTION_NAMES: [&str; 17] = [
     "TOROW",
     "WRAPROWS",
     "WRAPCOLS",
+];
+
+/// Functions whose arguments take arrays in every formula, so `SUMPRODUCT(A1:A3*B1:B3)` multiplies
+/// the ranges without `Ctrl+Shift+Enter`.
+const ARRAY_ARGUMENT_FUNCTION_NAMES: &[&str] = &[
+    "AGGREGATE",
+    "CHISQ.TEST",
+    "CHITEST",
+    "CORREL",
+    "COVAR",
+    "COVARIANCE.P",
+    "COVARIANCE.S",
+    "F.TEST",
+    "FORECAST",
+    "FORECAST.LINEAR",
+    "FREQUENCY",
+    "FTEST",
+    "GROWTH",
+    "INTERCEPT",
+    "LINEST",
+    "LOGEST",
+    "LOOKUP",
+    "MDETERM",
+    "MINVERSE",
+    "MMULT",
+    "MODE",
+    "MODE.MULT",
+    "MODE.SNGL",
+    "PEARSON",
+    "PROB",
+    "RSQ",
+    "SLOPE",
+    "STEYX",
+    "SUMPRODUCT",
+    "SUMX2MY2",
+    "SUMX2PY2",
+    "SUMXMY2",
+    "T.TEST",
+    "TREND",
+    "TTEST",
+    "XLOOKUP",
+    "XMATCH",
 ];
 
 struct FormulaParser<'a, 'b, 'state> {
@@ -1728,7 +1778,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             }
             end
         } else {
-            rest.find(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '.')))
+            rest.find(|ch: char| !is_formula_name_char(ch))
                 .filter(|&end| end > 0)
         };
         if let Some(end) = qualifier_end
@@ -3962,10 +4012,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     fn parse_identifier(&mut self) -> Option<String> {
         let start = self.index;
         while let Some(ch) = self.peek_char() {
-            if ch.is_ascii_alphabetic()
-                || ch == '_'
+            if is_formula_name_start(ch)
                 || ch == '.'
-                || (self.index > start && ch.is_ascii_digit())
+                || (self.index > start && is_formula_name_char(ch))
             {
                 self.index += ch.len_utf8();
             } else {
@@ -3978,10 +4027,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     fn parse_identifier_at(&self, start: usize) -> Option<(String, usize)> {
         let mut cursor = start;
         while let Some(ch) = self.input[cursor..].chars().next() {
-            if ch.is_ascii_alphabetic()
-                || ch == '_'
+            if is_formula_name_start(ch)
                 || ch == '.'
-                || (cursor > start && ch.is_ascii_digit())
+                || (cursor > start && is_formula_name_char(ch))
             {
                 cursor += ch.len_utf8();
             } else {

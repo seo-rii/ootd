@@ -47,7 +47,10 @@ fn formula_is_bare_reference(
 }
 
 /// The single cell an implicit intersection selects from `rect` at `position`.
-fn implicit_intersection_cell(rect: Rect, position: Option<(u32, u32)>) -> Option<(u32, u32)> {
+pub(super) fn implicit_intersection_cell(
+    rect: Rect,
+    position: Option<(u32, u32)>,
+) -> Option<(u32, u32)> {
     if rect.row_first == rect.row_last && rect.col_first == rect.col_last {
         return Some((rect.row_first, rect.col_first));
     }
@@ -66,6 +69,9 @@ pub(crate) struct FormulaEvaluator<'a> {
     pub(super) context: &'a CalcContext,
     pub(super) visiting: BTreeSet<(SheetId, u32, u32)>,
     pub(super) resolving_names: BTreeSet<DefinedNameId>,
+    /// Whether a range operand is an array of its cells. An ordinary formula instead reads the one
+    /// cell of the range in its own row or column, except in arguments that take arrays.
+    pub(super) range_operands_are_arrays: bool,
 }
 
 impl<'a> FormulaEvaluator<'a> {
@@ -75,6 +81,7 @@ impl<'a> FormulaEvaluator<'a> {
             context,
             visiting: BTreeSet::new(),
             resolving_names: BTreeSet::new(),
+            range_operands_are_arrays: true,
         }
     }
 
@@ -118,11 +125,30 @@ impl<'a> FormulaEvaluator<'a> {
             .get(&(row, col))?
             .formula
             .as_ref()?;
-        Some(if formula.is_r1c1 {
-            convert_formula_r1c1_to_a1(&formula.text, row, col)
-        } else {
-            formula.text.clone()
-        })
+        Some(self.formula_a1_text(formula, key))
+    }
+
+    /// A formula's text with R1C1 and structured references written as A1 references.
+    fn formula_a1_text(&self, formula: &FormulaSource, key: (SheetId, u32, u32)) -> String {
+        let (sheet_id, row, col) = key;
+        if formula.is_r1c1 {
+            let text = convert_formula_r1c1_to_a1(&formula.text, row, col);
+            return self
+                .with_a1_table_references(&text, sheet_id, Some((row, col)))
+                .into_owned();
+        }
+        self.with_a1_table_references(&formula.text, sheet_id, Some((row, col)))
+            .into_owned()
+    }
+
+    /// Text with its structured references written as A1 references.
+    pub(super) fn with_a1_table_references<'t>(
+        &self,
+        text: &'t str,
+        sheet_id: SheetId,
+        position: Option<(u32, u32)>,
+    ) -> std::borrow::Cow<'t, str> {
+        resolve_structured_references(text, self.context.tables(self.state), sheet_id, position)
     }
 
     /// Formula cells a formula references lexically, through A1, 3D, and defined-name references.
@@ -268,13 +294,10 @@ impl<'a> FormulaEvaluator<'a> {
         if !self.visiting.insert((sheet_id, row, col)) {
             return Err(FormulaEvalError::Circular);
         }
-        let formula_text = if formula.is_r1c1 {
-            convert_formula_r1c1_to_a1(&formula.text, row, col)
-        } else {
-            formula.text.clone()
-        };
+        let formula_text = self.formula_a1_text(formula, (sheet_id, row, col));
         let formula_text =
             self.resolve_implicit_intersections(sheet_id, &formula_text, Some((row, col)));
+        let arrays = std::mem::replace(&mut self.range_operands_are_arrays, true);
         let result = {
             let mut parser = FormulaParser::new(&formula_text, self, sheet_id, Some((row, col)));
             parser.parse_dynamic_array_formula()
@@ -313,8 +336,22 @@ impl<'a> FormulaEvaluator<'a> {
             }
             Err(error) => Err(error),
         };
+        self.range_operands_are_arrays = arrays;
         self.visiting.remove(&(sheet_id, row, col));
         result
+    }
+
+    /// Whether a cell anchors a dynamic array formula or a `Ctrl+Shift+Enter` array formula.
+    fn is_array_formula_cell(&self, key: (SheetId, u32, u32)) -> bool {
+        self.state
+            .formula_sheet_data(key.0)
+            .is_some_and(|worksheet| {
+                worksheet.dynamic_array_formulas.contains(&(key.1, key.2))
+                    || worksheet
+                        .formula_groups
+                        .get(&(key.1, key.2))
+                        .is_some_and(|group| group.kind == FormulaGroupKind::LegacyArray)
+            })
     }
 
     pub(super) fn evaluate_cell(
@@ -344,12 +381,11 @@ impl<'a> FormulaEvaluator<'a> {
             }
             return Err(FormulaEvalError::Circular);
         }
-        let formula_text = if formula.is_r1c1 {
-            convert_formula_r1c1_to_a1(&formula.text, row, col)
-        } else {
-            formula.text.clone()
-        };
+        let formula_text = self.formula_a1_text(formula, (sheet_id, row, col));
+        let ordinary = !self.is_array_formula_cell((sheet_id, row, col));
+        let arrays = std::mem::replace(&mut self.range_operands_are_arrays, !ordinary);
         let result = self.evaluate_formula_text(sheet_id, &formula_text, Some((row, col)));
+        self.range_operands_are_arrays = arrays;
         self.visiting.remove(&(sheet_id, row, col));
         self.context
             .remember_cell_result((sheet_id, row, col), &result);
@@ -457,8 +493,9 @@ impl<'a> FormulaEvaluator<'a> {
         formula_text: &str,
         current_position: Option<(u32, u32)>,
     ) -> Result<CellValue, FormulaEvalError> {
+        let formula_text = self.with_a1_table_references(formula_text, sheet_id, current_position);
         let resolved =
-            self.resolve_implicit_intersections(sheet_id, formula_text, current_position);
+            self.resolve_implicit_intersections(sheet_id, &formula_text, current_position);
         let formula_text = resolved.as_str();
         let text_result = {
             let mut parser = FormulaParser::new(formula_text, self, sheet_id, current_position);
@@ -529,8 +566,15 @@ impl<'a> FormulaEvaluator<'a> {
         formula_text: &str,
         current_position: Option<(u32, u32)>,
     ) -> Result<FormulaValueProbe, FormulaEvalError> {
-        FormulaParser::new(formula_text, self, sheet_id, current_position)
-            .parse_value_probe_formula()
+        match FormulaParser::new(formula_text, self, sheet_id, current_position)
+            .parse_typed_formula()
+        {
+            Err(FormulaEvalError::Unsupported) => {
+                FormulaParser::new(formula_text, self, sheet_id, current_position)
+                    .parse_value_probe_formula()
+            }
+            result => result,
+        }
     }
 
     pub(super) fn numeric_cell_value(

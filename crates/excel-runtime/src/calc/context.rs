@@ -22,6 +22,7 @@ pub(crate) struct CalcContext {
     cell_results: std::cell::RefCell<CalcCellResults>,
     iterative: bool,
     locale: RuntimeLocale,
+    tables: std::cell::OnceCell<TableIndex>,
 }
 
 pub(super) type CalcCellResults = std::collections::BTreeMap<(SheetId, u32, u32), CalcCellResult>;
@@ -43,6 +44,7 @@ impl CalcContext {
             cell_results: std::cell::RefCell::new(CalcCellResults::new()),
             iterative: false,
             locale: environment.locale,
+            tables: std::cell::OnceCell::new(),
         }
     }
 
@@ -85,6 +87,11 @@ impl CalcContext {
 
     pub(super) fn forget_cell_result(&self, key: (SheetId, u32, u32)) {
         self.cell_results.borrow_mut().remove(&key);
+    }
+
+    /// The workbook's tables, which one calculation cycle does not change.
+    pub(super) fn tables(&self, state: &WorkbookState) -> &TableIndex {
+        self.tables.get_or_init(|| TableIndex::new(state))
     }
 
     pub(super) fn date_system(&self) -> DateSystem {

@@ -409,7 +409,13 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 {
                     return self.parse_typed_array_function(checkpoint, arguments_start);
                 }
-                return match self.parse_typed_function(identifier.as_str()) {
+                let arrays = self.evaluator.range_operands_are_arrays;
+                self.evaluator.range_operands_are_arrays |= ARRAY_ARGUMENT_FUNCTION_NAMES
+                    .iter()
+                    .any(|name| identifier.eq_ignore_ascii_case(name));
+                let value = self.parse_typed_function(identifier.as_str());
+                self.evaluator.range_operands_are_arrays = arrays;
+                return match value {
                     Err(FormulaEvalError::Unsupported) => Err(FormulaEvalError::Unsupported),
                     // A function that fails is its error, wherever in its arguments it stopped.
                     Err(error) => {
@@ -427,12 +433,20 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 return Ok(FormulaValueProbe::Error(FormulaEvalError::Value));
             }
             let (sheet_id, rect) = reference.single_area()?;
+            let mut cell = (rect.row_first, rect.col_first);
             if rect.row_first != rect.row_last || rect.col_first != rect.col_last {
-                return self.typed_range_array(sheet_id, rect);
+                if self.evaluator.range_operands_are_arrays {
+                    return self.typed_range_array(sheet_id, rect);
+                }
+                let Some(intersection) = implicit_intersection_cell(rect, self.current_position)
+                else {
+                    return Ok(FormulaValueProbe::Error(FormulaEvalError::Value));
+                };
+                cell = intersection;
             }
             return formula_error_value(
                 self.evaluator
-                    .cell_value_or_blank(sheet_id, rect.row_first, rect.col_first)
+                    .cell_value_or_blank(sheet_id, cell.0, cell.1)
                     .map(formula_value_probe_from_cell_value),
             );
         }

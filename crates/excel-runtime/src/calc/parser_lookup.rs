@@ -587,8 +587,13 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 reference_text =
                     convert_formula_r1c1_to_a1(reference_text.as_str(), base_row, base_col);
             }
-            return parse_formula_reference_text(
+            let reference_text = self.evaluator.with_a1_table_references(
                 reference_text.as_str(),
+                self.sheet_id,
+                self.current_position,
+            );
+            return parse_formula_reference_text(
+                &reference_text,
                 self.sheet_id,
                 self.evaluator.state,
             );
@@ -1733,7 +1738,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         let next_is_boundary = self.input[next_index..]
             .chars()
             .next()
-            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.');
+            .is_none_or(|ch| !is_formula_name_char(ch));
         if !next_is_boundary {
             return Ok(None);
         }
@@ -1784,7 +1789,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         let next_is_boundary = self.input[cursor..]
             .chars()
             .next()
-            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.');
+            .is_none_or(|ch| !is_formula_name_char(ch));
         if !next_is_boundary {
             return Ok(None);
         }
@@ -1858,7 +1863,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                     .ok_or(FormulaEvalError::Ref)?;
                 return Ok(Some((start_sheet_id, end_sheet_id, cursor + 1)));
             }
-            if ch.is_ascii_alphanumeric() || ch == '_' || ch == '.' || ch == ':' {
+            if is_formula_name_char(ch) || ch == ':' {
                 cursor += ch.len_utf8();
             } else {
                 break;
@@ -1885,7 +1890,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         let next_is_boundary = self.input[cursor..]
             .chars()
             .next()
-            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.');
+            .is_none_or(|ch| !is_formula_name_char(ch));
         if !next_is_boundary {
             return Ok(None);
         }
@@ -1904,7 +1909,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         let next_is_boundary = self.input[cursor..]
             .chars()
             .next()
-            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.');
+            .is_none_or(|ch| !is_formula_name_char(ch));
         if !next_is_boundary {
             return Ok(None);
         }
@@ -1957,7 +1962,11 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     /// wrap around the grid. Without a calling cell (`Application.Evaluate`) A1 is the caller.
     pub(super) fn name_formula_at_caller(&self, refers_to: &str) -> String {
         let (row, col) = self.current_position.unwrap_or((1, 1));
-        shift_formula_a1_references_wrapping(refers_to, i64::from(row) - 1, i64::from(col) - 1)
+        let shifted =
+            shift_formula_a1_references_wrapping(refers_to, i64::from(row) - 1, i64::from(col) - 1);
+        self.evaluator
+            .with_a1_table_references(&shifted, self.sheet_id, self.current_position)
+            .into_owned()
     }
 
     pub(super) fn defined_name_value_probe(
@@ -1984,6 +1993,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if !self.evaluator.resolving_names.insert(name_id) {
             return Err(FormulaEvalError::Calc);
         }
+        // A name's formula calculates as an array formula.
+        let arrays = std::mem::replace(&mut self.evaluator.range_operands_are_arrays, true);
         let refers_to_text = if is_r1c1 {
             refers_to_text
         } else {
@@ -2024,6 +2035,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             )?;
             Ok(value)
         })();
+        self.evaluator.range_operands_are_arrays = arrays;
         self.evaluator.resolving_names.remove(&name_id);
         result.map(Some)
     }
@@ -2071,7 +2083,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 return Ok((sheet_id, cursor + 1));
             }
             // `[1]Sheet1!A1` names a sheet of the first external workbook.
-            if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '[' | ']') {
+            if is_formula_name_char(ch) || matches!(ch, '[' | ']') {
                 cursor += ch.len_utf8();
             } else {
                 break;

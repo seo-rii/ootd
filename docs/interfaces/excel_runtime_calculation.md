@@ -739,6 +739,21 @@ External data notes:
   array shows its top-left element. Scalar functions are not yet lifted over array arguments
   (`=SUM(LEN(A1:A3))`), and functions such as `INDEX`, `ROWS`, and `MMULT` do not yet take
   computed arrays.
+- `Range.Formula` and formulas loaded without array metadata use **implicit intersection**: where one
+  value is wanted, a multi-cell range is the cell in the formula's own row or column, and
+  `#VALUE!` when there is none (`=A1:A3*2` in `C2` reads `A2`). `Range.Formula2`, dynamic-array
+  formulas, and legacy array formulas calculate with whole arrays, and so do defined names and the
+  arguments of functions that always take arrays, such as `SUMPRODUCT`, `MMULT`, and `LOOKUP`.
+- **Structured references** (`Items[Total]`, `Items[[#This Row],[Count]]`, `Items[@Count]`,
+  `Items[[#Headers],[A]:[B]]`) are resolved through the workbook's table parts into ordinary
+  references before a formula is parsed (`calc/structured.rs`). An unknown table is `#NAME?` and an
+  unknown column is `#REF!`.
+- Defined names, table names, and unquoted sheet names take letters of every script, and compare
+  without case (`is_formula_name_char` in `office-common`).
+- `TEXT` renders through a number format engine (`calc/number_format.rs`): sections, conditions,
+  digit placeholders, grouping and scaling, fractions, scientific notation, date and time codes,
+  elapsed time, literals, and text sections. It works on the 15 significant digits Excel shows.
+  Locale-specific format codes are read as their invariant meaning.
 - The evaluator is otherwise numeric-first. It includes focused scalar text and date/time text-parse subsets, but broader string semantics, locale-sensitive date/time parsing, and richer coercion rules are not implemented.
 - Dynamic array support currently covers in-memory `Formula2`/`Formula2Local` spill materialization for the projection functions listed above, spill replacement, and obstruction errors. XLSX dynamic-array metadata round-trip, spill-reference operators, remaining array-producing and higher-order functions, and broader `Formula2` parity remain incomplete.
 - Lookup/reference support now includes workbook and worksheet scoped names, explicit multi-area references for supported functions, and 3D reference expansion for aggregate-style formulas. External workbook references (`[1]Sheet1!A1`) read the cached values in the workbook's `externalLink` parts without opening the linked file. It is still a focused subset and does not model broader lookup/reference families yet.

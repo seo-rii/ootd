@@ -636,7 +636,7 @@ fn shift_formula_a1_references_with(
         let previous_is_boundary = formula[..index]
             .chars()
             .next_back()
-            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.');
+            .is_none_or(|ch| !is_formula_name_char(ch));
         if previous_is_boundary {
             if let Some((reference, next_index)) =
                 shift_formula_a1_axis_reference_with(formula, index, row_delta, col_delta, wrap)
@@ -677,9 +677,8 @@ fn shift_formula_a1_references_with(
                 }
                 if digits_start < cursor {
                     let next_char = formula[cursor..].chars().next();
-                    let next_is_boundary = next_char.is_none_or(|ch| {
-                        !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.' && ch != '('
-                    });
+                    let next_is_boundary =
+                        next_char.is_none_or(|ch| !is_formula_name_char(ch) && ch != '(');
                     if next_is_boundary {
                         let mut col = 0u32;
                         for byte in &bytes[letters_start..letters_end] {
@@ -794,7 +793,7 @@ fn shift_formula_a1_axis_reference_with(
         formula[cursor..]
             .chars()
             .next()
-            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.' && ch != '(')
+            .is_none_or(|ch| !is_formula_name_char(ch) && ch != '(')
     };
 
     if let Some((first_col, first_absolute, colon_index)) = parse_column_endpoint(start)
