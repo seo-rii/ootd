@@ -496,6 +496,11 @@ Active order:
    holds (sparklines, page breaks, protected ranges, form controls, linked shapes, pivot cache
    sources) move in their own parts, and pivot tables move whole or refuse. The
    contract is `docs/interfaces/defined_name_evaluation.md`.
+72. **Active local:** real files. The corpus sweep (`excel-oracle corpus-sweep`) measures how many
+   third-party workbooks open, save, edit, and recalculate, and phase 1 of the
+   [real-world compatibility plan](docs/real_world_compatibility_plan.md) fixed what it found
+   (2026-12). Phase 2, changing cell formats, is next: it lifts the preserve-only boundary of
+   styles with typed style allocation, and most of the later object model rests on it.
 
 Every numbered work unit starts with a failing regression and lands as its own reviewable commit.
 The complete `OOTD-001`~`OOTD-086` ordering, regression inventory, and compatibility completion

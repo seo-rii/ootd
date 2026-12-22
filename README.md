@@ -27,16 +27,20 @@ Implemented so far:
 - `excel-runtime` formula evaluation for arithmetic, comparisons, logical/control helpers, aggregate/statistical helpers, criteria aggregates, lookup/reference and reference metadata helpers, date/time serial, week, and text-parse helpers, error/info helpers, focused text helpers, and `Application`/`Worksheet.Evaluate`,
 - `excel-runtime` Formula2 two-dimensional spill support for the current dynamic-array function slice,
 - chart and drawing mutation with lossless-first relationship graph preservation,
+- inserting and deleting rows, columns, and cells with everything that refers to them,
+- `corpus-sweep` in `excel-oracle`, which opens, saves, edits, and recalculates a directory of real workbooks and counts what fails,
 - `office-capture` support for Windows capture bundle planning and materialization.
 
 Not implemented yet:
 
 - a complete Excel object model facade,
-- full Excel calculation parity beyond the current formula subset,
-- a behavioral runner that executes the same cases in desktop Excel and OOTD,
-- a fully pinned real-world Windows capture bundle checked into the repository,
-- bounded loading for untrusted XLSX/OPC input,
+- changing formats (number formats, fonts, fills, borders, row heights, column widths, merges),
+- tables, filters, validation, comments, and page setup as objects; they are preserved and move with
+  edits, but have no typed API,
 - typed PivotTable, pivot cache, refresh, and PivotChart integration,
+- `.xlsb` and `.xls` files, and decryption of protected workbooks,
+- full Excel calculation parity, and results observed in desktop Excel: the behavioral runner exists,
+  but no real Excel run or Windows capture bundle is pinned yet,
 - broader Office applications beyond the current Excel-first slice.
 
 ## Workspace Layout
@@ -86,6 +90,7 @@ cargo test --workspace --locked --quiet
 - [Documentation index](docs/README.md)
 - [Current compatibility status](STATUS.md)
 - [Active roadmap](ROADMAP.md)
+- [Real-world compatibility plan](docs/real_world_compatibility_plan.md)
 - [Historical Phase 1 plan](PLAN.md)
 - [Excel runtime calculation surface](docs/interfaces/excel_runtime_calculation.md)
 - [Spec roots](docs/spec_roots.md)

@@ -41,6 +41,18 @@ A mismatch is evidence, not proof. Some producers store placeholder zeros, some 
 without being recalculated, and stored values can come from an older Excel or from another program.
 The details record names the producing application for that reason.
 
+## Checking The Saved Files
+
+The sweep opens its own output, which cannot show that another program can. With `--output-dir`,
+also:
+
+- validate every changed part against the ECMA-376 transitional schemas, and report only errors
+  that the source part does not have;
+- open source and saved file with another reader (openpyxl, LibreOffice) and compare the cells.
+  A file that this reader could not open before proves nothing. Values that the reader recalculates
+  or that depend on the clock differ without a defect;
+- for `Range.Text`, compare with a reader that exports cells as shown.
+
 ## Corpus Rules
 
 - Corpus files are untrusted third-party data. Keep them outside the repository, and never commit

@@ -10,6 +10,7 @@ Some detailed implementation notes currently remain in Korean because they were 
 - [Repository overview](../README.md)
 - [Current compatibility status](../STATUS.md)
 - [Active roadmap](../ROADMAP.md)
+- [Real-world compatibility plan](real_world_compatibility_plan.md): how far OOTD is from handling most Excel files, and what to build next.
 - [Historical implementation plan](../PLAN.md)
 - [Contributing guide](../CONTRIBUTING.md)
 
@@ -20,6 +21,7 @@ Some detailed implementation notes currently remain in Korean because they were 
 - [Workbook.SaveAs capability contract](interfaces/workbook_save_as.md): supported defaults and fail-closed optional arguments.
 - [Workbooks.Open capability contract](interfaces/workbooks_open.md): read-only behavior, offline link policy, and fail-closed optional arguments.
 - [XLSX codec option contract](interfaces/xlsx_codec_options.md): supported profile/preservation modes and fail-closed alternatives.
+- [Cell text and number formats](interfaces/cell_text.md): what `Range.Text` and `NumberFormat` return, and the formats rows and columns give new cells.
 - [Worksheet cell value channel policy](interfaces/worksheet_cell_values.md): blank versus missing cells, typed value lexicals, entity resolution, and formula-cache presence.
 - [Source tolerance and source defects](interfaces/source_tolerance.md): spellings and inconsistencies of real files that load without repair, and what a save may keep.
 - [Unsupported execution method contract](interfaces/unsupported_execution_methods.md): refresh, spelling, fixed-format export, and print methods without configured backends.

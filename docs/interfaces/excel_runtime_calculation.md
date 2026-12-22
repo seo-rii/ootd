@@ -347,6 +347,7 @@ Financial notes:
 Logical notes:
 
 - `AND`, `OR`, and `XOR` support scalar arguments and rectangular range arguments.
+- A condition reads the text `TRUE` and `FALSE` in any case as the logicals, whether it is written in the formula or comes from a cell; any other text, numeric text included, is `#VALUE!`.
 - Text and blank cells inside logical range arguments are ignored; a logical range with no numeric or boolean values returns `#VALUE!`.
 - `IF`, `IFS`, `LAMBDA`, `LET`, and `SWITCH` can return scalar text when the selected branch, binding, call, or result is text. `LET` supports scalar local name bindings for the final calculation expression.
 - `LAMBDA` supports scalar parameter binding, nested calls, omitted trailing arguments, `ISOMITTED` checks, and named LAMBDA calls stored through workbook or worksheet defined names.
@@ -418,6 +419,7 @@ Logical notes:
 Aggregate notes:
 
 - `SUMPRODUCT` supports scalar and rectangular range arguments with matching shapes; non-numeric range entries are treated as zero and error cells are propagated.
+- Functions of paired values (`CORREL`, `PEARSON`, `COVAR`, `SLOPE`, `INTERCEPT`, `RSQ`, `FORECAST`, `SUMXMY2`, `PROB`, and `T.TEST` of type 1) pair by position: a position where either side is not a number drops out on both sides. Ranges of different sizes are `#N/A`.
 - `COUNT` counts the numbers of ranges and arrays and the arguments that read as numbers; errors do not stop it. `COUNTA` counts errors too.
 - `SUBTOTAL` supports function numbers `1` through `11`, which leave out the rows an active filter hides, and `101` through `111`, which leave out every hidden row. A filter is active when an `autoFilter` of the worksheet or of a table has a `filterColumn`. Both skip cells that hold a `SUBTOTAL` or `AGGREGATE` formula.
 - `AGGREGATE` supports function numbers `1` through `19` and options `0` through `7` for nested subtotals, hidden rows, and errors. Functions `14` through `19` take arrays: `AGGREGATE(15,6,ROW(A1:A9)/(A1:A9="x"),1)`.
@@ -486,7 +488,7 @@ Aggregate notes:
 
 Lookup notes:
 
-- Lookups search ranges and computed arrays through one index of the searched values (`calc/lookup.rs`), so a column of lookups over a long range reads it once. Text matches without case; an exact `MATCH`, `VLOOKUP`, or `HLOOKUP` of text reads `*`, `?`, and `~`; numbers, text, and logicals never equal each other; a blank lookup value is 0; and approximate matches use Excel's binary search, which passes over blanks and values of another type.
+- Lookups search ranges and computed arrays through one index of the searched values (`calc/lookup.rs`), so a column of lookups over a long range reads it once. Text matches without case; an exact `MATCH`, `VLOOKUP`, or `HLOOKUP` of text reads `*`, `?`, and `~`; numbers, text, and logicals never equal each other; a blank lookup value is 0; and approximate matches use Excel's binary search, which passes over blanks and values of another type and stops at the last of equal values.
 - `MATCH` supports exact, ascending approximate, and descending approximate match over one row or column; a wider range is `#N/A`.
 - `LOOKUP` supports the vector form and the array form, which searches the first row or column (the longer side) and returns from the last.
 - `XMATCH` supports exact match, wildcard match, exact-or-next-smaller, exact-or-next-larger, forward or reverse linear search, and ascending or descending binary search over one-dimensional ranges.

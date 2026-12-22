@@ -1,0 +1,176 @@
+# Real-World Compatibility Plan
+
+This document answers two questions: how far OOTD is from handling most Excel files stably, and what
+to build next, in which order. The numbers come from the
+[real file corpus sweep](test-protocols/real_file_corpus_sweep.md); boundaries of single features
+stay in the contracts under `interfaces/`.
+
+## What "Handling Most Files" Means
+
+| Level | A program using OOTD can | State |
+|---|---|---|
+| 1. Keep | open a workbook, change cells, and save it without losing or damaging anything | reached for `.xlsx`/`.xlsm` |
+| 2. Calculate | recalculate it and get the values Excel stored | reached for the functions in use |
+| 3. Restructure | insert and delete rows, columns, and cells, with everything that refers to them | mostly reached |
+| 4. Format | read and change how cells look: number formats, fonts, fills, borders, sizes, merges | reading number formats only |
+| 5. Work with content | use tables, filters, validation, comments, and page setup as objects | preserved, no typed API |
+| 6. Every Excel file | `.xlsb`, `.xls`, encrypted, and signed workbooks | not started |
+
+Levels 1 to 3 are about files; levels 4 and 5 are about programs that automate Excel.
+
+## Measured State
+
+Sweep of 2,130 `.xlsx`, `.xlsm`, `.xltx`, and `.xltm` files on 2026-12-22, before phase 1 and after
+it, over the same files:
+
+| | Before | After |
+|---|---|---|
+| Files | 2,130 | 2,130 |
+| Open | 1,828 (85.8%) | 2,085 (97.9%) |
+| Save unchanged, of those that open | 1,808 | 2,083 |
+| Write cells, save, reopen | 1,796 | 2,082 |
+| Recalculate | 1,806 | 2,082 |
+| Insert a row | 1,635 | 2,012 |
+| Delete a column | 1,184 | 1,951 |
+| Formulas whose result differs from the stored value | 9,106 | 74 |
+| Formulas not calculated (unsupported) | 1,358 | 130 |
+| **Pass every stage with every formula right** | **1,098 (51.5%)** | **1,908 (89.6%)** |
+
+Another 64 files stop only where Excel refuses the edit too, such as cutting a pivot table or part
+of an array, which makes 1,972 (92.6%). Of 97,762 formulas, 71,892 match; 22,275 depend on the
+clock or on random numbers, 3,279 read other workbooks, and 111 have no stored value.
+
+Without XlsxWriter's 1,033 small generated files, 1,097 files remain. Of those, 1,052 (95.9%) open,
+up from 797 (72.7%), and 892 (81.3%) pass everything, up from 515 (46.9%).
+
+The median file opens in 10 ms and 99% open within 131 ms, with light optimization. One file, with
+an 18 MB worksheet, needs more than the 20 seconds that this run gave each file; it passes alone.
+
+### How To Read This
+
+- The corpus is the test files of seven spreadsheet libraries (calamine, ClosedXML, EPPlus, Open XML
+  SDK, pandas, Apache POI, XlsxWriter). They are edge cases, old bug reports, and fuzzer output, and
+  half of them are small files written by XlsxWriter. Ordinary business files should do better, but
+  that is an expectation and not a measurement.
+- Two thirds of the formulas are in files that name Excel as the program that saved them. The rest do
+  not say, or come from other programs, whose stored values can differ from Excel's.
+- No result has been checked in desktop Excel. The saved files were checked against the ECMA-376
+  schemas and opened with openpyxl and LibreOffice instead.
+
+### Saved Files In Other Readers
+
+- **Schemas.** 10,207 saved files have no kind of schema error that their source lacks, except
+  `xml:space="preserve"` on text, which Excel writes too.
+- **openpyxl** reads 2,060 of the sources, and every file saved from them except one that ran out of
+  time. Cells and formulas are the same apart from recalculated values.
+- **LibreOffice** read 976 of a sample of 1,000 sources, and every file saved from them. The text of
+  956 of 961 workbooks is the same after a save without edits; the other 5 hold random numbers or
+  the time.
+- **Shown text.** `Range.Text` agrees with LibreOffice for 66,522 of 69,945 formatted cells; the rest
+  is explained in [Cell text](interfaces/cell_text.md).
+
+## What Still Fails
+
+**Files that do not open (45).** About 30 are damaged on purpose: broken ZIP archives, broken XML, and
+entity bombs. Six are encrypted. The others are single cases, such as a relationship without an ID
+or a sheet name longer than 31 characters.
+
+**Edits refused where Excel would edit** (28 files for the inserted row, 82 for the deleted column):
+
+| Insert | Delete | Reason |
+|---|---|---|
+| – | 39 | the deleted column holds the first cell of a merged range that keeps other cells |
+| 14 | 14 | drawings in Strict workbooks, which are not decoded |
+| – | 14 | table columns that formulas name, and table headers |
+| 8 | 8 | 3D, relative, or unqualified references in formulas, names, and validation |
+| 6 | 7 | spilled arrays, threaded comments, comments without shapes, unresolved chart sources, signatures |
+
+These fail before anything changes, so no file is damaged.
+
+**Formulas.** Most of the 74 differences are stale or placeholder values in the files. The known real
+ones are `MODE` with text arguments, `TRIMRANGE` of an array constant, and the last digits of
+`CHISQ` functions.
+
+**Two signed workbooks** open but cannot be saved, because saving would break the signature.
+
+**What the sweep cannot show** is the object model: a program can set values and formulas, edit the
+structure, and work with charts and names, but it cannot set a number format, a font, a fill, a
+border, a row height, or a column width, and it cannot merge cells. For automation this is a larger
+gap than any row above.
+
+## Plan
+
+Size is relative: S is one work unit, M a few, L a subsystem, XL several subsystems.
+
+### Phase 1 — Files survive (done, 2026-12)
+
+Open, save, edit, and recalculate what real producers write; retarget everything that names cells;
+calculate with arrays, structured references, criteria, and number formats as Excel does; keep a
+sweep that measures it.
+
+### Phase 2 — Format cells (next)
+
+The largest gap for automation, and the base for most of phase 3.
+
+| Work | Size | Done when |
+|---|---|---|
+| Typed style allocation: find or append a `cellXfs` entry, font, fill, border, and number format; keep unknown attributes and extensions | L | a cell's format changes, and every other cell keeps its style |
+| Setters: `NumberFormat`, `Font`, `Interior`, `Borders`, alignment, `WrapText`, `Locked` for cells, rows, and columns | M | a sweep stage formats a range, and other readers show it |
+| `RowHeight`, `ColumnWidth`, `Hidden`, `MergeCells`, `Merge`, `UnMerge` | M | sizes and merges survive save and later structural edits |
+| Inserted rows and columns take the format of the row above or the column to the left | S | as in Excel's `Insert` without `CopyOrigin` |
+| `PasteSpecial` and `Copy` between workbooks carry formats | M | styles are remapped into the other stylesheet |
+
+### Phase 3 — Work with content
+
+| Work | Size |
+|---|---|
+| `ListObjects`: read, add, resize, and append rows; calculated columns and totals | L |
+| `AutoFilter` and `Sort` that hide and order rows | M |
+| `Validation`, `FormatConditions` | M |
+| `Comments`, `Hyperlinks` | M |
+| `PageSetup`, `FreezePanes`, print areas | S |
+| Renaming a sheet updates every reference that only the package holds | S |
+
+### Phase 4 — The other files
+
+| Work | Size | Files it opens |
+|---|---|---|
+| Agile and standard decryption with a password, read first | M | protected business files |
+| `.xlsb` reading into the same model | L | 71 files next to the corpus |
+| `.xls` (BIFF8) reading | XL | archives before 2007 |
+| Explicit signature removal, so that a signed workbook can be saved | S | 2 files in the corpus |
+
+### Phase 5 — Pivot tables
+
+Typed read of pivot tables and caches, refresh from a worksheet source, then `PivotTables` and
+PivotCharts. XL. Until then pivots are preserved, and Excel refreshes them on open when asked to.
+
+### Phase 6 — Size and speed
+
+A workbook with an 18 MB worksheet opens in about 1.6 seconds in a release build; opening, editing
+a cell, saving, and opening the result again takes about 7. Next are a
+memory budget per cell, a persistent dependency index so that one edit does not visit the whole
+workbook, and streaming worksheet output. M to L, when a real workload needs it.
+
+### Alongside every phase — evidence
+
+- **Excel itself.** The runner for desktop Excel exists and needs a Windows machine with Excel.
+  Until then, results are compared with stored values and other readers. Highest value first: do
+  saved files open without repair, and what does Excel leave when the first cell of a merge is
+  deleted.
+- **Business files.** Run the sweep over a private set of ordinary workbooks and keep only the
+  counts and synthetic reproductions. This tells whether the order above is right.
+- **Regression.** Run the sweep before a release and compare with the last run: no file may become
+  worse without a reason.
+
+### Long tail, by files affected
+
+Deleting the first cell of a merge, Strict drawings, deleting table columns that formulas name,
+3D and relative-name references in structural edits, threaded comments, the array statistics
+(`LINEST`, `TREND`, `GROWTH`, `LOGEST`) and `GROUPBY`/`PIVOTBY`, and localized number formats.
+
+## Decision Rules
+
+- Level 1 comes first: a change that risks losing file content is refused, not approximated.
+- An item moves up when a real file or program needs it, not because the API list has it.
+- A refusal that Excel makes too is not a gap.
