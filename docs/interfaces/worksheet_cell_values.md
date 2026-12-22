@@ -49,14 +49,16 @@ resolved text, so `=A1&"x"` survives load, dirty save, and reopen.
 
 ## Fail-Closed Cases
 
+The canonical form decides these cases. `source_tolerance.md` lists the spellings that are rewritten
+into it first: an empty `v`, whitespace around a typed value, `TRUE`/`FALSE`, an `inlineStr` cell
+with a `v`, and a time without a date.
+
 Every failure returns `OmErrorCode::Parse` with the worksheet part URI and the cell address:
 
 - an unknown `t` lexical in either element form;
 - more than one `v` element in one cell;
-- a `v` element inside an `inlineStr` cell;
-- an empty `v` for `b`, `d`, `e`, `n`, or `s`;
-- a boolean lexical other than the four accepted forms, including `TRUE`;
-- a numeric lexical outside the finite `xsd:double` grammar (`1,5`, ` 1`, `0x10`) or a
+- a boolean lexical other than the four accepted forms and their upper-case spellings;
+- a numeric lexical outside the finite `xsd:double` grammar (`1,5`, `0x10`) or a
   non-finite one (`INF`, `NaN`);
 - a non-decimal or out-of-range shared string index;
 - an invalid ISO date lexical;
@@ -83,6 +85,6 @@ and checks:
   typed-value identity, not byte identity. Untouched cells keep their bytes.
 - Shared, legacy array, and data-table formula groups (`f@t`, `si`, `ref`) are specified by
   `docs/interfaces/worksheet_formula_groups.md`.
-- Desktop Excel evidence remains required before any row above is Oracle-verified. Excel's own
-  tolerance of `true`/`false` and of empty `v` lexicals is unobserved, so those rows are
-  synthetic policy decisions.
+- Desktop Excel evidence remains required before any row above is Oracle-verified. Files in the
+  swept corpora carry `TRUE`/`FALSE` and empty `v` elements, which `source_tolerance.md` accepts,
+  but how Excel itself reads each of them is still unobserved.

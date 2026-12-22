@@ -126,7 +126,18 @@ pub(super) fn relationship_part_owner(part_uri: &str) -> OmResult<Option<Relatio
     }))
 }
 
+/// Whether an internal target names a place in the workbook, such as `#Sheet2!A1`, rather than a
+/// part. Some producers write internal hyperlinks this way.
+pub(super) fn relationship_target_is_location(target: &str) -> bool {
+    target.starts_with('#')
+}
+
+/// Resolves an internal target against its owner's folder. A location target is returned as
+/// written.
 pub(super) fn normalize_relationship_target(value: &str, base_segments: &[&str]) -> Option<String> {
+    if relationship_target_is_location(value) {
+        return Some(value.to_string());
+    }
     if value.is_empty()
         || value
             .chars()
@@ -182,6 +193,9 @@ pub(super) fn normalize_relationship_target(value: &str, base_segments: &[&str])
         let decoded_segment = String::from_utf8(decoded_segment).ok()?;
         match decoded_segment.as_str() {
             "." => {}
+            // A step above the package root stays at the root, as for any URI reference. Only the
+            // package's own relationships do this in practice.
+            ".." if segments.is_empty() && base_segments.is_empty() && !absolute => {}
             ".." => {
                 segments.pop()?;
             }
@@ -381,7 +395,31 @@ pub(super) fn parse_relationship_entries_with_options(
     Ok(relationships)
 }
 
+/// Remembers the dangling internal relationships a package was loaded with. Excel itself writes
+/// some, such as a theme image relationship that targets `NULL`.
+pub(super) fn record_source_dangling_relationships(package: &mut OpcPackage) {
+    for (key, _) in dangling_relationships(package).unwrap_or_default() {
+        package.record_source_defect(key);
+    }
+}
+
 pub(super) fn ensure_package_relationship_closure(package: &OpcPackage) -> OmResult<()> {
+    for (key, message) in dangling_relationships(package)? {
+        if !package.has_source_defect(&key) {
+            return Err(OmError::invalid_state(message));
+        }
+    }
+    Ok(())
+}
+
+/// Every internal relationship without a target part, as a defect key and a message.
+fn dangling_relationships(package: &OpcPackage) -> OmResult<Vec<(String, String)>> {
+    let part_identities = package
+        .parts()
+        .iter()
+        .filter_map(|part| OpcPackage::canonical_part_identity(&part.name).ok())
+        .collect::<BTreeSet<_>>();
+    let mut dangling = Vec::new();
     for relationship_part in package.parts() {
         let Some(owner) = relationship_part_owner(&relationship_part.name)? else {
             if content_type_is_package_relationships(relationship_part.content_type.as_deref()) {
@@ -427,15 +465,27 @@ pub(super) fn ensure_package_relationship_closure(package: &OpcPackage) -> OmRes
             {
                 continue;
             }
-            if !package.contains(&entry.target) {
-                return Err(OmError::invalid_state(format!(
+            if relationship_target_is_location(&entry.target)
+                || OpcPackage::canonical_part_identity(&entry.target)
+                    .is_ok_and(|identity| part_identities.contains(&identity))
+            {
+                continue;
+            }
+            dangling.push((
+                format!(
+                    "dangling-relationship:{}:{}:{}",
+                    relationship_part.name.to_ascii_lowercase(),
+                    entry.id,
+                    entry.target
+                ),
+                format!(
                     "package relationship {} in {} targets missing internal part {}",
                     entry.id, relationship_part.name, entry.target
-                )));
-            }
+                ),
+            ));
         }
     }
-    Ok(())
+    Ok(dangling)
 }
 
 pub(super) fn worksheet_relationships_part_uri(worksheet_part_uri: &str) -> Option<String> {
@@ -464,4 +514,19 @@ pub(super) fn relationship_base_segments_for_part(part_uri: &str) -> Vec<&str> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Replaces a relationships part, unless the new bytes only spell the same relationships another way.
+pub(super) fn replace_relationships_part(
+    package: &mut OpcPackage,
+    relationships_part_uri: &str,
+    bytes: Vec<u8>,
+) -> OmResult<()> {
+    if let Some(part) = package.part(relationships_part_uri)
+        && parse_relationship_entries_with_options(&part.bytes, &[], true)?
+            == parse_relationship_entries_with_options(&bytes, &[], true)?
+    {
+        return Ok(());
+    }
+    package.replace_part_bytes(relationships_part_uri, bytes)
 }

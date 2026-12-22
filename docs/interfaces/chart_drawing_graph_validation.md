@@ -22,8 +22,9 @@ The preflight requires all of the following:
 - every drawing and chart map key equals the model object's ID;
 - each drawing, chart, and chart frame belongs to the current workbook;
 - every drawing host sheet exists, and every chart frame's host matches its drawing host;
-- chart-frame IDs are unique, drawing-local non-visual IDs are unambiguous, and each frame refers
-  to an existing chart;
+- chart-frame IDs are unique, drawing-local non-visual IDs are unambiguous except for the repeats
+  the source drawing already had (`source_tolerance.md`), and each frame refers to an existing
+  chart;
 - every typed chart has at least one drawing host;
 - chart-sheet bindings refer to their chart sheet, drawing, and primary chart consistently; and
 - state-only and materialized package bindings are complete rather than partially populated.

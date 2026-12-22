@@ -1,0 +1,52 @@
+# Real File Corpus Sweep
+
+The behavioral Oracle (`behavioral_excel_oracle.md`) proves exact results for a few pinned cases.
+The sweep answers another question: what share of the workbooks people actually have can OOTD open,
+save, edit, and recalculate? It needs no desktop Excel, because a workbook already stores the value
+Excel last calculated next to each formula.
+
+```bash
+cargo run --release -p excel-oracle -- corpus-sweep --root PATH --details details.jsonl > summary.json
+```
+
+`--root` names a workbook or a directory and can be repeated. `--output-dir` keeps the saved
+workbooks so that another reader can open them. Every file is probed in its own process with a time
+limit (`--timeout-seconds`, 60 by default), so a crash or a hang is one record and not the end of
+the run.
+
+## Stages
+
+| Stage | What it proves |
+|---|---|
+| `open` | the package and every modeled part load |
+| `saveUnchanged` | saving without edits keeps every part, and the result opens with the same cells |
+| `editCells` | a number, a text, and a formula written to the first worksheet survive a save and reopen, and no other cell or unrelated part changes |
+| `calculate` | a full recalculation finishes; its results are counted separately |
+| `insertRow`, `deleteColumn` | a structural edit is applied and saved, or refused before it changes anything |
+
+A stage is `passed`, `refused` (a deliberate `Unsupported` boundary), `failed`, `crashed`, or
+`timedOut`. The later stages run only for files that open.
+
+## Formula Results
+
+Every formula with a stored value is compared after recalculation: numbers to about 15 significant
+digits, everything else exactly. The categories are:
+
+- `matched` and `mismatched`;
+- `unsupported` and `external`: the runtime kept the stored value and reported the formula;
+- `unstable`: the result depends on the clock or on random numbers;
+- `uncached` and `circular`.
+
+A mismatch is evidence, not proof. Some producers store placeholder zeros, some files were edited
+without being recalculated, and stored values can come from an older Excel or from another program.
+The details record names the producing application for that reason.
+
+## Corpus Rules
+
+- Corpus files are untrusted third-party data. Keep them outside the repository, and never commit
+  them or content copied from them. A regression test rebuilds the shape synthetically.
+- Report the corpus together with its numbers. Test suites of other spreadsheet libraries are
+  mostly edge cases, malformed files, and fuzzer output, so their pass rate is lower than that of
+  ordinary business files.
+- Compare runs over the same files with the same time limit.
+- The sweep never replaces an Excel Oracle observation. It selects what to work on.

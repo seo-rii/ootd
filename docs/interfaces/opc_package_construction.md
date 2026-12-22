@@ -17,7 +17,9 @@ is returned.
   storing the normalized package-relative name.
 
 `OpcPackage::from_bytes` applies the same constructor after ZIP/XML loading and maps an in-memory
-identity failure to `Parse`. `add_part` and `to_bytes` use the same canonical-identity validator;
+identity failure to `Parse`. It reads `\` in a ZIP entry name as `/`, holds XML parts without their
+UTF-8 byte order mark until serialization writes it back, and keeps malformed custom XML, VML, and
+document-property parts opaque (`source_tolerance.md`). `add_part` and `to_bytes` use the same canonical-identity validator;
 serialization therefore remains defensive against any internally corrupted package state.
 
 ## Deterministic ZIP Metadata

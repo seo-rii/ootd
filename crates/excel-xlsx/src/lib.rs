@@ -24,7 +24,7 @@ pub use office_common::{
 };
 use office_common::{
     AbsoluteAnchor, CellError, CellMarker, CellValue, ChartId, ChartObjectId, DefinedName,
-    DefinedNameId, DrawingAnchor, DrawingId, DrawingObjectId, Emu, ExcelLimits, ExcelProfile,
+    DefinedNameId, DrawingAnchor, DrawingId, DrawingObjectId, Emu, ExcelProfile,
     FileFormat, FormulaSource, LoadOptions, NameScope, NameValidationMode, ObjectPlacement, OmArray,
     OmError, OmErrorCode, OmResult, OmValue, OpaquePart, PointEmu, ReferenceTarget, SaveOptions,
     SheetId, SheetKind, SheetVisibility, SizeEmu, TwoCellAnchor, WorkbookId, WorkbookModel,
@@ -47,6 +47,7 @@ mod external_link_cache;
 mod pivot;
 mod relationships;
 mod shared_strings;
+mod state_validation;
 mod structural_shift;
 mod support_snapshot;
 mod worksheet;
@@ -67,15 +68,21 @@ use digital_signature::collect_digital_signature_inventory;
 use relationships::{
     RelationshipEntry, ensure_package_relationship_closure, normalize_relationship_target,
     parse_relationship_entries, parse_relationship_entries_for_part,
-    parse_relationship_entries_with_options, relationship_base_segments_for_part,
-    relationships_part_uri_for_part, worksheet_relationships_part_uri,
+    parse_relationship_entries_with_options, record_source_dangling_relationships,
+    relationship_base_segments_for_part, relationships_part_uri_for_part,
+    replace_relationships_part, worksheet_relationships_part_uri,
 };
 #[cfg(test)]
 use relationships::parse_workbook_relationship_entries;
 use shared_strings::parse_shared_strings;
+use state_validation::{
+    ensure_workbook_grid_coordinates_are_valid, ensure_workbook_style_ids_are_valid,
+    record_source_defects,
+};
 pub use worksheet::WorkbookCellMetadata;
 use worksheet::{
     SHEET_METADATA_CONTENT_TYPE, cell_reference, collect_support_part_dimension_coords,
+    normalize_worksheet_cell_records,
     dynamic_array_cell_metadata_xml, file_formula_to_model, format_cell_error,
     model_formula_to_file, parse_dynamic_array_cell_metadata,
     parse_bounded_a1_rect, parse_worksheet_cells_with_cell_metadata,
@@ -85,8 +92,7 @@ use worksheet::{
 #[cfg(test)]
 use worksheet::{parse_worksheet_cells, rewrite_worksheet_xml};
 use xml::{
-    expanded_name_is, namespaced_attribute_is, qualified_name_like, resolved_element_is,
-    unqualified_attribute_is,
+    expanded_name_is, namespaced_attribute_is, qualified_name_like, reference_as_text, resolved_element_is, resolved_reference_as_text, root_element_prefix, text_content, unqualified_attribute_is,
 };
 
 #[cfg(test)]
@@ -110,6 +116,8 @@ const CALC_CHAIN_RELATIONSHIP_TYPE: &str =
     dialect::TRANSITIONAL_CALC_CHAIN_RELATIONSHIP_TYPE;
 const MACROSHEET_RELATIONSHIP_TYPE: &str =
     "http://schemas.microsoft.com/office/2006/relationships/xlMacrosheet";
+const INTL_MACROSHEET_RELATIONSHIP_TYPE: &str =
+    "http://schemas.microsoft.com/office/2006/relationships/xlIntlMacrosheet";
 const CHART_RELATIONSHIP_TYPE: &str =
     dialect::TRANSITIONAL_CHART_RELATIONSHIP_TYPE;
 const CHART_STYLE_RELATIONSHIP_TYPE: &str =
@@ -452,6 +460,8 @@ pub struct WorkbookSupportRelationship {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StylesheetSummary {
+    /// Dangling references, wrong counts, duplicate names, and empty number formats, as messages.
+    pub inconsistencies: Vec<String>,
     pub root_attr_map: BTreeMap<String, String>,
     pub root_text: Option<String>,
     pub root_child_names: Vec<String>,
@@ -1629,13 +1639,14 @@ impl XlsxCodec {
                 "encrypted OOXML compound-file containers are not supported",
             ));
         }
-        let package = OpcPackage::from_bytes(input)?;
+        let mut package = OpcPackage::from_bytes(input)?;
         if !package.contains("[Content_Types].xml") {
             return Err(OmError::new(
                 OmErrorCode::Unsupported,
                 "input is not an OOXML workbook package",
             ));
         }
+        record_source_dangling_relationships(&mut package);
         let main_document = discover_workbook_main_document(&package)?;
         let active_content_inventory = collect_active_content_inventory(&package)?;
         let digital_signature_inventory = collect_digital_signature_inventory(&package)?;
@@ -1760,13 +1771,32 @@ impl XlsxCodec {
                         main_document.dialect.spreadsheetml_namespace(),
                         part_uri,
                     )?;
-                    let mut parsed_cells = parse_worksheet_cells_with_cell_metadata(
-                        sheet_part.bytes.as_slice(),
-                        &shared_strings,
-                        main_document.dialect.spreadsheetml_namespace(),
-                        part_uri,
-                        &cell_metadata.dynamic_array_indices,
-                    )?;
+                    let spreadsheet_namespace = main_document.dialect.spreadsheetml_namespace();
+                    let parse_cells = |source_xml: &[u8]| {
+                        parse_worksheet_cells_with_cell_metadata(
+                            source_xml,
+                            &shared_strings,
+                            spreadsheet_namespace,
+                            part_uri,
+                            &cell_metadata.dynamic_array_indices,
+                        )
+                    };
+                    // The package part keeps its source spelling. Only the copy that edits are
+                    // written into takes the canonical one.
+                    let (mut parsed_cells, source_xml) = match parse_cells(&sheet_part.bytes) {
+                        Ok(parsed_cells) => (parsed_cells, sheet_part.bytes.clone()),
+                        Err(error) => match normalize_worksheet_cell_records(
+                            &sheet_part.bytes,
+                            spreadsheet_namespace,
+                        )? {
+                            Some(source_xml) => (parse_cells(&source_xml)?, source_xml),
+                            None => return Err(error),
+                        },
+                    };
+                    parsed_cells.structural_owners.undecoded_drawings =
+                        main_document.dialect == OoxmlDialect::Strict
+                            && !parse_worksheet_relationship_ids(&sheet_part.bytes, b"drawing")?
+                                .is_empty();
                     resolve_table_structural_owners(
                         &mut parsed_cells.structural_owners,
                         part_uri,
@@ -1778,7 +1808,7 @@ impl XlsxCodec {
                         WorksheetData {
                             structural_shifts: Default::default(),
                             cells: parsed_cells.cells,
-                            source_xml: sheet_part.bytes.clone(),
+                            source_xml,
                             dirty: false,
                             dirty_cells: Default::default(),
                             dynamic_array_formulas: parsed_cells.dynamic_array_formulas,
@@ -1853,7 +1883,7 @@ impl XlsxCodec {
             &package,
         );
         ensure_workbook_grid_coordinates_are_valid(&state)?;
-        ensure_workbook_style_ids_are_valid(&state, &support_parts)?;
+        record_source_defects(&mut package, &state, &support_parts);
 
         let loaded = LoadedXlsxWorkbook {
             state,
@@ -1920,7 +1950,8 @@ impl XlsxCodec {
             }),
             ActiveContentPolicy::Strip => {
                 let preserved_bytes = self.save_preserving_active_content(workbook, options)?;
-                let package = OpcPackage::from_bytes(&preserved_bytes)?;
+                let mut package = OpcPackage::from_bytes(&preserved_bytes)?;
+                package.inherit_source_defects(&workbook.package);
                 let main_document = discover_workbook_main_document(&package)?;
                 let (package, mut audit) =
                     strip_active_content_from_package(package, &main_document.part_uri)?;
@@ -1962,7 +1993,11 @@ impl XlsxCodec {
             &workbook.support_parts.pivot_inventory,
         )?;
         ensure_workbook_grid_coordinates_are_valid(&workbook.state)?;
-        ensure_workbook_style_ids_are_valid(&workbook.state, &workbook.support_parts)?;
+        ensure_workbook_style_ids_are_valid(
+            &workbook.package,
+            &workbook.state,
+            &workbook.support_parts,
+        )?;
         let has_state_only_chart_graphs = chart_graph::has_state_only_chart_graphs(workbook);
         if workbook.support_parts.ooxml_dialect == OoxmlDialect::Strict
             && (has_state_only_chart_graphs
@@ -2644,7 +2679,7 @@ impl XlsxCodec {
                         write_defined_names(
                             &mut writer,
                             &workbook.state.defined_names,
-                            workbook.state.worksheets(),
+                            &saved_workbook.sheet_positions,
                             workbook_element_name.as_deref().ok_or_else(|| {
                                 OmError::invalid_state("workbook root QName was not captured")
                             })?,
@@ -2659,7 +2694,7 @@ impl XlsxCodec {
                         write_defined_names(
                             &mut writer,
                             &workbook.state.defined_names,
-                            workbook.state.worksheets(),
+                            &saved_workbook.sheet_positions,
                             element.name().as_ref(),
                         )?;
                         wrote_defined_names = true;
@@ -2786,7 +2821,8 @@ impl XlsxCodec {
             else {
                 continue;
             };
-            package.replace_part_bytes(
+            replace_relationships_part(
+                &mut package,
                 relationships_part_uri,
                 rewrite_tracked_hyperlink_relationship_targets(
                     rels_xml.as_slice(),
@@ -2808,7 +2844,8 @@ impl XlsxCodec {
             else {
                 continue;
             };
-            package.replace_part_bytes(
+            replace_relationships_part(
+                &mut package,
                 relationships_part_uri,
                 rewrite_tracked_comment_relationships(
                     rels_xml.as_slice(),
@@ -2840,7 +2877,8 @@ impl XlsxCodec {
             else {
                 continue;
             };
-            package.replace_part_bytes(
+            replace_relationships_part(
+                &mut package,
                 relationships_part_uri,
                 rewrite_tracked_worksheet_relationships(
                     rels_xml.as_slice(),
@@ -3518,7 +3556,7 @@ impl XlsxCodec {
             let mut active_marker_field = None::<ActiveMarkerField>;
 
             loop {
-                match reader.read_event_into(&mut buffer) {
+                match reader.read_event_into(&mut buffer).map(reference_as_text) {
                     Ok(Event::Start(element)) => {
                         if replaced_chart_object_subtree_depth > 0 {
                             replaced_chart_object_subtree_depth += 1;
@@ -4005,6 +4043,9 @@ struct ParsedWorkbook {
     has_calc_pr: bool,
     calculation_properties: WorkbookCalculationProperties,
     worksheets: Vec<WorksheetModel>,
+    /// Every `sheet` record in order, which is what `localSheetId` counts. A record without a part
+    /// has no worksheet.
+    sheet_positions: Vec<Option<SheetId>>,
     defined_names: DefinedNameTable,
 }
 
@@ -4070,6 +4111,7 @@ fn parse_workbook_with_mode(
     let mut force_full_calculation = None;
     let mut iteration = WorkbookIteration::default();
     let mut worksheets = Vec::new();
+    let mut sheet_positions = Vec::new();
     let mut worksheet_ids = BTreeSet::new();
     let mut worksheet_names = BTreeSet::new();
     let mut worksheet_relationship_ids = BTreeSet::new();
@@ -4077,7 +4119,7 @@ fn parse_workbook_with_mode(
     let mut current_defined_name = None::<ParsedDefinedNameRecord>;
 
     loop {
-        match reader.read_resolved_event_into(&mut buffer) {
+        match reader.read_resolved_event_into(&mut buffer).map(resolved_reference_as_text) {
             Ok((namespace, Event::Start(element)))
                 if resolved_element_is(
                     &namespace,
@@ -4102,7 +4144,7 @@ fn parse_workbook_with_mode(
                 if let Some(record) = &mut current_defined_name {
                     record
                         .text
-                        .push_str(&text.xml_content().map_err(xml_error)?);
+                        .push_str(&text_content(&text)?);
                 }
             }
             Ok((_, Event::CData(text))) if current_defined_name.is_some() => {
@@ -4276,10 +4318,11 @@ fn parse_workbook_with_mode(
                 let relationship_id = relationship_id.ok_or_else(|| {
                     OmError::parse("workbook sheet is missing required relationship id attribute")
                 })?;
+                // Excel writes an empty id for a module sheet kept from an Excel 95 workbook, whose
+                // content is in the VBA project. The record stays in the part and has no model.
                 if relationship_id.is_empty() {
-                    return Err(OmError::parse(
-                        "workbook sheet relationship id cannot be empty",
-                    ));
+                    sheet_positions.push(None);
+                    continue;
                 }
                 let relationship = relationships.get(&relationship_id).ok_or_else(|| {
                     OmError::parse(format!(
@@ -4304,6 +4347,7 @@ fn parse_workbook_with_mode(
                     )));
                 }
                 let kind = workbook_sheet_kind(&relationship.relationship_type, dialect)?;
+                sheet_positions.push(Some(SheetId(sheet_id)));
                 worksheets.push(WorksheetModel {
                     id: SheetId(sheet_id),
                     workbook_id: WorkbookId(0),
@@ -4330,15 +4374,20 @@ fn parse_workbook_with_mode(
         let scope = match record.local_sheet_id {
             None => NameScope::Workbook,
             Some(local_sheet_id) => {
-                let worksheet = worksheets.get(local_sheet_id as usize).ok_or_else(|| {
+                let position = sheet_positions.get(local_sheet_id as usize).ok_or_else(|| {
                     OmError::parse(format!(
                         "defined name {} localSheetId {} is outside the workbook collection of {} worksheets",
                         record.display_name,
                         local_sheet_id,
-                        worksheets.len()
+                        sheet_positions.len()
                     ))
                 })?;
-                NameScope::Worksheet(worksheet.id)
+                NameScope::Worksheet(position.ok_or_else(|| {
+                    OmError::unsupported(format!(
+                        "defined name {} is local to a sheet without a part",
+                        record.display_name
+                    ))
+                })?)
             }
         };
         let mut defined_name = DefinedName::new(
@@ -4404,6 +4453,7 @@ fn parse_workbook_with_mode(
             iteration_dirty: false,
         },
         worksheets,
+        sheet_positions,
         defined_names,
     })
 }
@@ -4430,7 +4480,10 @@ fn workbook_sheet_kind(
         OoxmlRelationshipKind::DialogSheet,
     ) {
         Ok(SheetKind::DialogSheet)
-    } else if relationship_type_value == MACROSHEET_RELATIONSHIP_TYPE {
+    } else if matches!(
+        relationship_type_value,
+        MACROSHEET_RELATIONSHIP_TYPE | INTL_MACROSHEET_RELATIONSHIP_TYPE
+    ) {
         Ok(SheetKind::MacroSheet)
     } else {
         Err(OmError::parse(format!(
@@ -4607,7 +4660,7 @@ fn parse_worksheet_relationships_part_summary(
     };
 
     loop {
-        match reader.read_event_into(&mut buffer) {
+        match reader.read_event_into(&mut buffer).map(reference_as_text) {
             Ok(Event::Start(element)) => {
                 let qualified_name = String::from_utf8_lossy(element.name().as_ref()).into_owned();
                 let local_name = qualified_name
@@ -4942,7 +4995,7 @@ fn parse_content_types_part_summary(content_types_xml: &[u8]) -> OmResult<Conten
     };
 
     loop {
-        match reader.read_event_into(&mut buffer) {
+        match reader.read_event_into(&mut buffer).map(reference_as_text) {
             Ok(Event::Start(element)) => {
                 let qualified_name = String::from_utf8_lossy(element.name().as_ref()).into_owned();
                 let local_name = qualified_name
@@ -5690,11 +5743,12 @@ fn collect_worksheet_support_parts(
                 format!("explicit worksheet VML drawing part is missing: {vml_part_uri}"),
             )
         })?;
-        vml_drawing_part_source_bytes.insert(vml_part_uri.clone(), vml_part.bytes.clone());
-        vml_drawing_summaries.insert(
-            vml_part_uri.clone(),
-            parse_vml_drawing_part_summary(vml_part.bytes.as_slice())?,
-        );
+        // VML may hold HTML markup that is not XML. Without its source bytes, structural edits,
+        // which would have to move its anchors, are refused.
+        if let Ok(summary) = parse_vml_drawing_part_summary(vml_part.bytes.as_slice()) {
+            vml_drawing_part_source_bytes.insert(vml_part_uri.clone(), vml_part.bytes.clone());
+            vml_drawing_summaries.insert(vml_part_uri.clone(), summary);
+        }
     }
     let support_parts = WorksheetSupportParts {
         worksheet_part_uri: Some(worksheet_part_uri.to_string()),
@@ -5743,10 +5797,14 @@ fn collect_sheet_drawing_support_parts(
     })?;
     let drawing_relationship_ids =
         parse_worksheet_relationship_ids(sheet_part.bytes.as_slice(), b"drawing")?;
+    // A Strict drawing graph is not decoded. Its parts are kept as they are, and the worksheet is
+    // marked so that structural edits, which would have to move its anchors, are refused.
     if dialect == OoxmlDialect::Strict && !drawing_relationship_ids.is_empty() {
-        return Err(OmError::unsupported(
-            "Strict OOXML drawing graph decoding is not implemented",
-        ));
+        return Ok(SheetDrawingSupportParts {
+            sheet_part_uri: Some(sheet_part_uri.to_string()),
+            sheet_part_source_bytes: Some(sheet_part.bytes.clone()),
+            ..SheetDrawingSupportParts::default()
+        });
     }
     let Some(relationships_part_uri) = worksheet_relationships_part_uri(sheet_part_uri) else {
         if drawing_relationship_ids.is_empty() {
@@ -7237,6 +7295,15 @@ fn ensure_support_parts_present_with_options(
         }
         let actual_summary = parse_stylesheet_summary(actual_part.bytes.as_slice())
         .map_err(|error| OmError::new(error.code, format!("{styles_part}: {}", error.message)))?;
+        if let Some(inconsistency) = actual_summary
+            .inconsistencies
+            .iter()
+            .find(|inconsistency| !expected_summary.inconsistencies.contains(inconsistency))
+        {
+            return Err(OmError::invalid_state(format!(
+                "{styles_part}: {inconsistency}"
+            )));
+        }
         if &actual_summary != expected_summary {
             return Err(OmError::new(
                 OmErrorCode::InvalidState,
@@ -7362,89 +7429,12 @@ fn ensure_support_parts_present_with_options(
     Ok(())
 }
 
-fn ensure_workbook_style_ids_are_valid(
-    state: &WorkbookState,
-    support_parts: &WorkbookSupportParts,
-) -> OmResult<()> {
-    let Some(styles_summary) = &support_parts.styles_summary else {
-        return Ok(());
-    };
-
-    for worksheet in state.worksheets() {
-        let Some(worksheet_data) = state.worksheet_data().get(&worksheet.id) else {
-            continue;
-        };
-        for (&(row, col), cell) in &worksheet_data.cells {
-            let Some(style_id) = cell.style_id else {
-                continue;
-            };
-            if style_id.0 as usize >= styles_summary.cell_xfs.len() {
-                let worksheet_context = worksheet.part_uri.as_deref().map_or_else(
-                    || worksheet.name.clone(),
-                    |part_uri| format!("{} ({part_uri})", worksheet.name),
-                );
-                return Err(OmError::new(
-                    OmErrorCode::InvalidState,
-                    format!(
-                        "worksheet {} cell {} has style id {} outside styles.xml cellXfs range {}",
-                        worksheet_context,
-                        cell_reference(row, col),
-                        style_id.0,
-                        styles_summary.cell_xfs.len()
-                    ),
-                ));
-            }
-        }
-    }
-
-    Ok(())
-}
-
-fn ensure_workbook_grid_coordinates_are_valid(state: &WorkbookState) -> OmResult<()> {
-    for (&sheet_id, worksheet) in state.worksheet_data() {
-        let validate_coordinate = |kind: &str, (row, col): (u32, u32)| {
-            ExcelLimits::validate_cell(row, col).map_err(|error| {
-                OmError::new(
-                    OmErrorCode::InvalidState,
-                    format!(
-                        "worksheet {} {kind} coordinate R{row}C{col} is invalid: {}",
-                        sheet_id.0, error.message
-                    ),
-                )
-            })
-        };
-
-        for &coordinate in worksheet.cells.keys() {
-            validate_coordinate("cell", coordinate)?;
-        }
-        for &coordinate in &worksheet.dirty_cells {
-            validate_coordinate("dirty cell", coordinate)?;
-        }
-        for &coordinate in &worksheet.dynamic_array_formulas {
-            validate_coordinate("dynamic-array anchor", coordinate)?;
-        }
-        for (&anchor, &spill_range) in &worksheet.spill_ranges {
-            validate_coordinate("spill anchor", anchor)?;
-            ExcelLimits::validate_rect(spill_range).map_err(|error| {
-                OmError::new(
-                    OmErrorCode::InvalidState,
-                    format!(
-                        "worksheet {} spill range at R{}C{} is invalid: {}",
-                        sheet_id.0, anchor.0, anchor.1, error.message
-                    ),
-                )
-            })?;
-        }
-        for (&child, &anchor) in &worksheet.spill_owners {
-            validate_coordinate("spill child", child)?;
-            validate_coordinate("spill owner", anchor)?;
-        }
-    }
-
-    Ok(())
-}
 
 fn parse_stylesheet_summary(styles_xml: &[u8]) -> OmResult<StylesheetSummary> {
+    let main_prefix = root_element_prefix(styles_xml);
+    let main_name = |name: &[u8]| -> Vec<u8> {
+        name.strip_prefix(main_prefix.as_slice()).unwrap_or(name).to_vec()
+    };
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum StylesheetSection {
         NumFmts,
@@ -7490,6 +7480,7 @@ fn parse_stylesheet_summary(styles_xml: &[u8]) -> OmResult<StylesheetSummary> {
     let mut colors_great_great_grandchild_attr_maps =
         Vec::<Vec<Vec<Vec<Vec<BTreeMap<String, String>>>>>>::new();
     let mut colors_great_great_grandchild_texts = Vec::<Vec<Vec<Vec<Vec<Option<String>>>>>>::new();
+    let mut inconsistencies = Vec::<String>::new();
     let mut num_fmts_declared_count = None::<usize>;
     let mut fonts_declared_count = None::<usize>;
     let mut fills_declared_count = None::<usize>;
@@ -7842,15 +7833,6 @@ fn parse_stylesheet_summary(styles_xml: &[u8]) -> OmResult<StylesheetSummary> {
                 ),
             )
         })?;
-        if format_code.is_empty() {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                format!(
-                    "styles.xml <numFmt> {} formatCode must not be empty",
-                    num_fmt_id
-                ),
-            ));
-        }
         Ok((num_fmt_id, format_code, attr_map))
     };
     let append_summary_text = |slot: &mut Option<String>, content: &str| {
@@ -7865,7 +7847,7 @@ fn parse_stylesheet_summary(styles_xml: &[u8]) -> OmResult<StylesheetSummary> {
     };
 
     loop {
-        match reader.read_event_into(&mut buffer) {
+        match reader.read_event_into(&mut buffer).map(reference_as_text) {
             Ok(Event::Start(element)) => {
                 if !saw_root {
                     let qualified_name =
@@ -8137,7 +8119,7 @@ fn parse_stylesheet_summary(styles_xml: &[u8]) -> OmResult<StylesheetSummary> {
                         })?
                         .push(None);
                 }
-                match element.name().as_ref() {
+                match main_name(element.name().as_ref()).as_slice() {
                     b"numFmts" => {
                         num_fmts_container_count += 1;
                         if num_fmts_container_count > 1 {
@@ -9878,7 +9860,13 @@ fn parse_stylesheet_summary(styles_xml: &[u8]) -> OmResult<StylesheetSummary> {
                     }
                     _ if current_section == Some(StylesheetSection::Dxfs) && section_depth == 2 => {
                         if local_name == "numFmt" {
-                            let _ = parse_num_fmt(&element, reader.decoder())?;
+                            let (num_fmt_id, format_code, _) =
+                                parse_num_fmt(&element, reader.decoder())?;
+                            if format_code.is_empty() {
+                                inconsistencies.push(format!(
+                                    "styles.xml <numFmt> {num_fmt_id} formatCode must not be empty"
+                                ));
+                            }
                         }
                         let current_dxf = dxfs.last_mut().ok_or_else(|| {
                             OmError::new(
@@ -10422,7 +10410,7 @@ fn parse_stylesheet_summary(styles_xml: &[u8]) -> OmResult<StylesheetSummary> {
                         })?
                         .push(None);
                 }
-                match element.name().as_ref() {
+                match main_name(element.name().as_ref()).as_slice() {
                     b"numFmts" => {
                         num_fmts_container_count += 1;
                         if num_fmts_container_count > 1 {
@@ -12172,7 +12160,13 @@ fn parse_stylesheet_summary(styles_xml: &[u8]) -> OmResult<StylesheetSummary> {
                             .unwrap_or_default()
                             .to_string();
                         if child_name == "numFmt" {
-                            let _ = parse_num_fmt(&element, reader.decoder())?;
+                            let (num_fmt_id, format_code, _) =
+                                parse_num_fmt(&element, reader.decoder())?;
+                            if format_code.is_empty() {
+                                inconsistencies.push(format!(
+                                    "styles.xml <numFmt> {num_fmt_id} formatCode must not be empty"
+                                ));
+                            }
                         }
                         let current_dxf = dxfs.last_mut().ok_or_else(|| {
                             OmError::new(
@@ -12433,7 +12427,7 @@ fn parse_stylesheet_summary(styles_xml: &[u8]) -> OmResult<StylesheetSummary> {
                 }
             }
             Ok(Event::Text(text)) => {
-                let content = text.xml_content().map_err(xml_error)?;
+                let content = text_content(&text)?;
                 if element_stack.len() == 2
                     && element_stack.first().map(String::as_str) == Some("styleSheet")
                 {
@@ -13754,7 +13748,7 @@ fn parse_stylesheet_summary(styles_xml: &[u8]) -> OmResult<StylesheetSummary> {
                     .to_string();
                 if let Some(section) = current_section {
                     let closing_container = matches!(
-                        (section, element.name().as_ref()),
+                        (section, main_name(element.name().as_ref()).as_slice()),
                         (StylesheetSection::NumFmts, b"numFmts")
                             | (StylesheetSection::Fonts, b"fonts")
                             | (StylesheetSection::Fills, b"fills")
@@ -13792,243 +13786,188 @@ fn parse_stylesheet_summary(styles_xml: &[u8]) -> OmResult<StylesheetSummary> {
         buffer.clear();
     }
 
+    // Spreadsheet applications open stylesheets with these inconsistencies, so they are reported
+    // instead of refused. A save compares the whole summary and so cannot add one.
+    for num_fmt_id in custom_num_fmts
+        .iter()
+        .filter_map(|(id, format_code)| format_code.is_empty().then_some(id))
+    {
+        inconsistencies.push(format!(
+            "styles.xml <numFmt> {num_fmt_id} formatCode must not be empty"
+        ));
+    }
     if let Some(expected_num_fmts_count) = num_fmts_declared_count
         && expected_num_fmts_count != num_fmt_entries_count
     {
-        return Err(OmError::new(
-            OmErrorCode::InvalidState,
-            format!(
+        inconsistencies.push(format!(
                 "styles.xml numFmts count {} does not match actual {}",
                 expected_num_fmts_count, num_fmt_entries_count
-            ),
-        ));
+            ));
     }
     if let Some(expected_fonts_count) = fonts_declared_count
         && expected_fonts_count != fonts_count
     {
-        return Err(OmError::new(
-            OmErrorCode::InvalidState,
-            format!(
+        inconsistencies.push(format!(
                 "styles.xml fonts count {} does not match actual {}",
                 expected_fonts_count, fonts_count
-            ),
-        ));
+            ));
     }
     if let Some(expected_fills_count) = fills_declared_count
         && expected_fills_count != fills_count
     {
-        return Err(OmError::new(
-            OmErrorCode::InvalidState,
-            format!(
+        inconsistencies.push(format!(
                 "styles.xml fills count {} does not match actual {}",
                 expected_fills_count, fills_count
-            ),
-        ));
+            ));
     }
     if let Some(expected_borders_count) = borders_declared_count
         && expected_borders_count != borders_count
     {
-        return Err(OmError::new(
-            OmErrorCode::InvalidState,
-            format!(
+        inconsistencies.push(format!(
                 "styles.xml borders count {} does not match actual {}",
                 expected_borders_count, borders_count
-            ),
-        ));
+            ));
     }
     if let Some(expected_dxfs_count) = dxfs_declared_count
         && expected_dxfs_count != dxf_entries_count
     {
-        return Err(OmError::new(
-            OmErrorCode::InvalidState,
-            format!(
+        inconsistencies.push(format!(
                 "styles.xml dxfs count {} does not match actual {}",
                 expected_dxfs_count, dxf_entries_count
-            ),
-        ));
+            ));
     }
     if let Some(expected_cell_style_xfs_count) = cell_style_xfs_declared_count
         && expected_cell_style_xfs_count != cell_style_xfs.len()
     {
-        return Err(OmError::new(
-            OmErrorCode::InvalidState,
-            format!(
+        inconsistencies.push(format!(
                 "styles.xml cellStyleXfs count {} does not match actual {}",
                 expected_cell_style_xfs_count,
                 cell_style_xfs.len()
-            ),
-        ));
+            ));
     }
     if let Some(expected_cell_styles_count) = cell_styles_declared_count
         && expected_cell_styles_count != cell_styles.len()
     {
-        return Err(OmError::new(
-            OmErrorCode::InvalidState,
-            format!(
+        inconsistencies.push(format!(
                 "styles.xml cellStyles count {} does not match actual {}",
                 expected_cell_styles_count,
                 cell_styles.len()
-            ),
-        ));
+            ));
     }
     if let Some(expected_table_styles_count) = table_styles_declared_count
         && expected_table_styles_count != table_style_entries_count
     {
-        return Err(OmError::new(
-            OmErrorCode::InvalidState,
-            format!(
+        inconsistencies.push(format!(
                 "styles.xml tableStyles count {} does not match actual {}",
                 expected_table_styles_count, table_style_entries_count
-            ),
-        ));
+            ));
     }
     if let Some(expected_cell_xfs_count) = cell_xfs_declared_count
         && expected_cell_xfs_count != cell_xfs.len()
     {
-        return Err(OmError::new(
-            OmErrorCode::InvalidState,
-            format!(
+        inconsistencies.push(format!(
                 "styles.xml cellXfs count {} does not match actual {}",
                 expected_cell_xfs_count,
                 cell_xfs.len()
-            ),
-        ));
+            ));
     }
     for (cell_style_xf_index, xf) in cell_style_xfs.iter().enumerate() {
         if xf.num_fmt_id >= 164 && !custom_num_fmts.contains_key(&xf.num_fmt_id) {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                format!(
+            inconsistencies.push(format!(
                     "styles.xml cellStyleXf {} references custom numFmtId {} without a numFmts entry",
                     cell_style_xf_index, xf.num_fmt_id
-                ),
-            ));
+                ));
         }
         if xf.font_id >= fonts_count {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                format!(
+            inconsistencies.push(format!(
                     "styles.xml cellStyleXf {} references fontId {} outside fonts range {}",
                     cell_style_xf_index, xf.font_id, fonts_count
-                ),
-            ));
+                ));
         }
         if xf.fill_id >= fills_count {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                format!(
+            inconsistencies.push(format!(
                     "styles.xml cellStyleXf {} references fillId {} outside fills range {}",
                     cell_style_xf_index, xf.fill_id, fills_count
-                ),
-            ));
+                ));
         }
         if xf.border_id >= borders_count {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                format!(
+            inconsistencies.push(format!(
                     "styles.xml cellStyleXf {} references borderId {} outside borders range {}",
                     cell_style_xf_index, xf.border_id, borders_count
-                ),
-            ));
+                ));
         }
     }
     for (style_index, xf) in cell_xfs.iter().enumerate() {
         if xf.num_fmt_id >= 164 && !custom_num_fmts.contains_key(&xf.num_fmt_id) {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                format!(
+            inconsistencies.push(format!(
                     "styles.xml cellXf {} references custom numFmtId {} without a numFmts entry",
                     style_index, xf.num_fmt_id
-                ),
-            ));
+                ));
         }
         if xf.font_id >= fonts_count {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                format!(
+            inconsistencies.push(format!(
                     "styles.xml cellXf {} references fontId {} outside fonts range {}",
                     style_index, xf.font_id, fonts_count
-                ),
-            ));
+                ));
         }
         if xf.fill_id >= fills_count {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                format!(
+            inconsistencies.push(format!(
                     "styles.xml cellXf {} references fillId {} outside fills range {}",
                     style_index, xf.fill_id, fills_count
-                ),
-            ));
+                ));
         }
         if xf.border_id >= borders_count {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                format!(
+            inconsistencies.push(format!(
                     "styles.xml cellXf {} references borderId {} outside borders range {}",
                     style_index, xf.border_id, borders_count
-                ),
-            ));
+                ));
         }
         if let Some(xf_id) = xf.xf_id
             && xf_id >= cell_style_xfs.len()
         {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                format!(
+            inconsistencies.push(format!(
                     "styles.xml cellXf {} references xfId {} outside cellStyleXfs range {}",
                     style_index,
                     xf_id,
                     cell_style_xfs.len()
-                ),
-            ));
+                ));
         }
     }
     let mut cell_style_names = BTreeSet::new();
     let mut cell_style_builtin_ids = BTreeSet::new();
     for (cell_style_index, cell_style) in cell_styles.iter().enumerate() {
         if !cell_style_names.insert(cell_style.name.clone()) {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                format!(
+            inconsistencies.push(format!(
                     "styles.xml must not contain duplicate cellStyle name {:?}",
                     cell_style.name
-                ),
-            ));
+                ));
         }
         if cell_style.custom_builtin && cell_style.builtin_id.is_none() {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                format!(
+            inconsistencies.push(format!(
                     "styles.xml cellStyle {} sets customBuiltin without builtinId",
                     cell_style_index
-                ),
-            ));
+                ));
         }
         if let Some(builtin_id) = cell_style.builtin_id
             && !cell_style_builtin_ids.insert(builtin_id)
         {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                format!(
+            inconsistencies.push(format!(
                     "styles.xml must not contain duplicate cellStyle builtinId {}",
                     builtin_id
-                ),
-            ));
+                ));
         }
         if cell_style.xf_id >= cell_style_xfs.len() {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                format!(
+            inconsistencies.push(format!(
                     "styles.xml cellStyle {} references xfId {} outside cellStyleXfs range {}",
                     cell_style_index,
                     cell_style.xf_id,
                     cell_style_xfs.len()
-                ),
-            ));
+                ));
         }
     }
 
     Ok(StylesheetSummary {
+        inconsistencies,
         root_attr_map,
         root_text,
         root_child_names,
@@ -14427,7 +14366,7 @@ fn parse_theme_part_summary(theme_xml: &[u8]) -> OmResult<ThemePartSummary> {
     };
 
     loop {
-        match reader.read_event_into(&mut buffer) {
+        match reader.read_event_into(&mut buffer).map(reference_as_text) {
             Ok(Event::Start(element)) => {
                 let qualified_name = String::from_utf8_lossy(element.name().as_ref()).into_owned();
                 let local_name = qualified_name
@@ -19605,7 +19544,7 @@ fn parse_theme_part_summary(theme_xml: &[u8]) -> OmResult<ThemePartSummary> {
                 }
             }
             Ok(Event::Text(text)) => {
-                let content = text.xml_content().map_err(xml_error)?;
+                let content = text_content(&text)?;
                 if element_stack.len() == 2
                     && element_stack.first().map(String::as_str) == Some("theme")
                 {
@@ -21937,7 +21876,7 @@ fn parse_worksheet_hyperlinks_part_summary(
         };
 
     loop {
-        match reader.read_event_into(&mut buffer) {
+        match reader.read_event_into(&mut buffer).map(reference_as_text) {
             Ok(Event::Start(element)) => {
                 let qualified_name = String::from_utf8_lossy(element.name().as_ref()).into_owned();
                 let local_name = qualified_name
@@ -22386,7 +22325,7 @@ fn parse_worksheet_legacy_drawing_summaries(
         };
 
     loop {
-        match reader.read_event_into(&mut buffer) {
+        match reader.read_event_into(&mut buffer).map(reference_as_text) {
             Ok(Event::Start(element)) if element.name().as_ref() == b"legacyDrawing" => {
                 current_attr_map = Some(parse_attrs(&element, reader.decoder())?);
                 current_writer = Some(Writer::new(Cursor::new(Vec::new())));
@@ -22936,7 +22875,7 @@ fn parse_drawing_part_summary(
                             let mut capture_buffer = Vec::new();
                             let mut depth = 1usize;
                             loop {
-                                match reader.read_event_into(&mut capture_buffer) {
+                                match reader.read_event_into(&mut capture_buffer).map(reference_as_text) {
                                     Ok(Event::Start(element)) => {
                                         depth += 1;
                                         writer
@@ -23331,7 +23270,7 @@ fn parse_drawing_part_summary(
                 if let (Some(marker), Some(field), Some(anchor)) =
                     (active_marker, active_marker_field, active_anchor.as_mut())
                 {
-                    let value = text.xml_content().map_err(xml_error)?;
+                    let value = text_content(&text)?;
                     let parsed = value.trim().parse::<i64>().map_err(|error| {
                         OmError::new(
                             OmErrorCode::Parse,
@@ -26539,7 +26478,7 @@ fn parse_comment_part_summary(comments_xml: &[u8]) -> OmResult<CommentPartSummar
         };
 
     loop {
-        match reader.read_event_into(&mut buffer) {
+        match reader.read_event_into(&mut buffer).map(reference_as_text) {
             Ok(Event::Start(element)) => {
                 let qualified_name = String::from_utf8_lossy(element.name().as_ref()).into_owned();
                 let local_name = qualified_name
@@ -26919,7 +26858,7 @@ fn parse_comment_part_summary(comments_xml: &[u8]) -> OmResult<CommentPartSummar
                     continue;
                 }
 
-                let content = text.xml_content().map_err(xml_error)?;
+                let content = text_content(&text)?;
                 if let Some(author) = current_author.as_mut() {
                     author.push_str(&content);
                 } else if comment_text_depth > 0
@@ -27039,7 +26978,7 @@ fn parse_vml_drawing_part_summary(vml_xml: &[u8]) -> OmResult<VmlDrawingPartSumm
     let mut element_depth = 0usize;
 
     loop {
-        match reader.read_event_into(&mut buffer) {
+        match reader.read_event_into(&mut buffer).map(reference_as_text) {
             Ok(Event::Start(element)) => {
                 let qualified_name = String::from_utf8_lossy(element.name().as_ref()).into_owned();
                 if element_depth == 0 {
@@ -27791,7 +27730,7 @@ fn should_strip_calc_chain_relationship_for_part(
 fn write_defined_names<W: Write>(
     writer: &mut Writer<W>,
     defined_names: &DefinedNameTable,
-    worksheets: &[WorksheetModel],
+    sheet_positions: &[Option<SheetId>],
     workbook_element_name: &[u8],
 ) -> OmResult<()> {
     if defined_names.is_empty() {
@@ -27808,9 +27747,9 @@ fn write_defined_names<W: Write>(
         element.push_attribute(("name", defined_name.display_name.as_str()));
         let local_sheet_id = match defined_name.scope {
             NameScope::Workbook => None,
-            NameScope::Worksheet(sheet_id) => worksheets
+            NameScope::Worksheet(sheet_id) => sheet_positions
                 .iter()
-                .position(|worksheet| worksheet.id == sheet_id)
+                .position(|position| *position == Some(sheet_id))
                 .map(|index| index.to_string()),
         };
         if let Some(local_sheet_id) = local_sheet_id.as_deref() {

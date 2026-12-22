@@ -13,7 +13,11 @@ to provide:
 - a decimal `sheetId` in the inclusive range `1..=4294967295`;
 - an `id` attribute in the loaded dialect's Office Document relationships namespace;
 - a matching internal workbook relationship whose type is worksheet, chart sheet, dialog sheet,
-  or the supported macro-sheet relationship type.
+  or a supported macro-sheet relationship type, including the international one.
+
+The one exception is an `id` that is present but empty, which Excel writes for a module sheet kept
+from an Excel 95 workbook. That record stays in the part, counts for `localSheetId`, and has no
+sheet in the model; a defined name that is local to it is `Unsupported`.
 
 Within one workbook, sheet IDs, ASCII-case-insensitive sheet names, and relationship IDs must each
 be unique. The relationship target becomes the sheet part URI only after these checks succeed.

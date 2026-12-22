@@ -21,11 +21,13 @@ Some detailed implementation notes currently remain in Korean because they were 
 - [Workbooks.Open capability contract](interfaces/workbooks_open.md): read-only behavior, offline link policy, and fail-closed optional arguments.
 - [XLSX codec option contract](interfaces/xlsx_codec_options.md): supported profile/preservation modes and fail-closed alternatives.
 - [Worksheet cell value channel policy](interfaces/worksheet_cell_values.md): blank versus missing cells, typed value lexicals, entity resolution, and formula-cache presence.
+- [Source tolerance and source defects](interfaces/source_tolerance.md): spellings and inconsistencies of real files that load without repair, and what a save may keep.
 - [Unsupported execution method contract](interfaces/unsupported_execution_methods.md): refresh, spelling, fixed-format export, and print methods without configured backends.
 - [Encrypted OOXML capability contract](interfaces/encrypted_ooxml.md): bounded CFB detection, dedicated open error, and remaining encryption scope.
 - [OPC digital signature policy](interfaces/digital_signatures.md): artifact inventory and fail-closed package rewrite behavior.
 - [Active-content inventory and save policy](interfaces/active_content.md): VBA/XLM/ActiveX/OLE/custom UI markers, lossless preservation, and fail-closed macro conversion.
 - [Behavioral Excel Oracle protocol](test-protocols/behavioral_excel_oracle.md): typed cases, run manifests, desktop Excel execution, and differential gates.
+- [Real file corpus sweep](test-protocols/real_file_corpus_sweep.md): how many real workbooks open, save, edit, and recalculate, and how to read the numbers.
 
 ## Spec Intake And Contracts
 

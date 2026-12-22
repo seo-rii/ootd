@@ -198,7 +198,8 @@ const RELATIONSHIP_TYPES: &[(OoxmlRelationshipKind, &str, Option<&str>)] = &[
     (
         OoxmlRelationshipKind::VmlDrawing,
         TRANSITIONAL_VML_DRAWING_RELATIONSHIP_TYPE,
-        None,
+        // VML has no Strict form, and Excel writes the Transitional type in Strict workbooks.
+        Some(TRANSITIONAL_VML_DRAWING_RELATIONSHIP_TYPE),
     ),
     (
         OoxmlRelationshipKind::Table,
@@ -257,6 +258,7 @@ pub(crate) fn validate_known_relationship_dialect<'a>(
     for relationship_type in relationship_types {
         if let Some((actual_dialect, kind)) = classify_relationship_type(relationship_type)
             && actual_dialect != dialect
+            && !relationship_type_is(dialect, relationship_type, kind)
         {
             return Err(OmError::parse(format!(
                 "{context} contains a {actual_dialect:?} {kind:?} relationship in a {dialect:?} workbook: {relationship_type}"

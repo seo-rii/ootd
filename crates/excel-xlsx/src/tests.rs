@@ -40,6 +40,7 @@
     mod dynamic_array_metadata;
     mod formula_grammar;
     mod formula_groups;
+    mod source_spellings;
 
     mod encrypted_ooxml_fixture {
         include!(concat!(
@@ -1147,22 +1148,20 @@
     #[test]
     fn save_rejects_dangling_internal_relationship_in_percent_aliased_rels_part() {
         let codec = XlsxCodec;
-        let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
-        package
+        let mut loaded = codec
+            .load(&synthetic_workbook_bytes(), CommonLoadOptions::default())
+            .expect("load workbook");
+        loaded
+            .package
             .add_part(OpcPart {
                 name: "customXml/%5Frels/item1.xml.%72els".to_string(),
-                content_type: None,
+                content_type: Some(
+                    "application/vnd.openxmlformats-package.relationships+xml".to_string(),
+                ),
                 compression: CompressionMethod::Stored,
                 bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdAliased" Type="urn:ootd:opaque" Target="item2.xml"/></Relationships>"#.to_vec(),
             })
             .expect("add percent-aliased relationships part");
-        let loaded = codec
-            .load(
-                &package.to_bytes().expect("aliased package bytes"),
-                CommonLoadOptions::default(),
-            )
-            .expect("load percent-aliased relationship package");
-
         let error = codec
             .save(&loaded, CommonSaveOptions::default())
             .expect_err("canonical relationship-part aliases must not bypass closure");
@@ -3288,8 +3287,6 @@
     #[test]
     fn invalid_table_part_structural_owner_metadata_fails_closed() {
         for table_parts in [
-            r#"<tableParts/>"#,
-            r#"<tableParts></tableParts>"#,
             r#"<tableParts><tablePart/></tableParts>"#,
             r#"<tableParts><tablePart r:id=""/></tableParts>"#,
             r#"<tableParts><tablePart f:id="rIdForeign"/></tableParts>"#,
@@ -4724,7 +4721,7 @@
             (
                 "empty relationship id",
                 r#"<sheet name="Sheet1" sheetId="1" r:id=""/>"#,
-                "relationship id cannot be empty",
+                "does not contain any sheets",
             ),
             (
                 "unknown relationship id",
@@ -25751,8 +25748,19 @@
         assert!(error.message.contains("duplicate <dxfs>"));
     }
 
+    /// Every stylesheet inconsistency the loaded workbook reports, one per line.
+    fn stylesheet_inconsistencies(loaded: &crate::LoadedXlsxWorkbook) -> String {
+        loaded
+            .support_parts
+            .styles_summary
+            .as_ref()
+            .expect("styles summary")
+            .inconsistencies
+            .join("\n")
+    }
+
     #[test]
-    fn load_rejects_stylesheet_without_fonts_container() {
+    fn load_reports_stylesheet_without_fonts_container() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -25772,22 +25780,20 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when fonts container is missing");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
+            .expect("load should succeed when fonts container is missing");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
         assert!(
-            error
-                .message
-                .contains("cellStyleXf 0 references fontId 0 outside fonts range 0")
+            inconsistencies.contains("cellStyleXf 0 references fontId 0 outside fonts range 0")
         );
     }
 
     #[test]
-    fn load_rejects_stylesheet_without_fills_container() {
+    fn load_reports_stylesheet_without_fills_container() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -25807,22 +25813,20 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when fills container is missing");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
+            .expect("load should succeed when fills container is missing");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
         assert!(
-            error
-                .message
-                .contains("cellStyleXf 0 references fillId 0 outside fills range 0")
+            inconsistencies.contains("cellStyleXf 0 references fillId 0 outside fills range 0")
         );
     }
 
     #[test]
-    fn load_rejects_stylesheet_without_borders_container() {
+    fn load_reports_stylesheet_without_borders_container() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -25839,22 +25843,20 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when borders container is missing");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
+            .expect("load should succeed when borders container is missing");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
         assert!(
-            error
-                .message
-                .contains("cellStyleXf 0 references borderId 0 outside borders range 0")
+            inconsistencies.contains("cellStyleXf 0 references borderId 0 outside borders range 0")
         );
     }
 
     #[test]
-    fn load_rejects_stylesheet_without_cell_style_xfs_container() {
+    fn load_reports_stylesheet_without_cell_style_xfs_container() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -25874,22 +25876,20 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when cellStyleXfs container is missing");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
+            .expect("load should succeed when cellStyleXfs container is missing");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
         assert!(
-            error
-                .message
-                .contains("cellXf 0 references xfId 0 outside cellStyleXfs range 0")
+            inconsistencies.contains("cellXf 0 references xfId 0 outside cellStyleXfs range 0")
         );
     }
 
     #[test]
-    fn load_rejects_stylesheet_without_cell_xfs_container() {
+    fn load_reports_stylesheet_without_cell_xfs_container() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -25909,16 +25909,33 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when cellXfs container is missing");
+            .expect("load should succeed when cellXfs container is missing");
+        codec
+            .save(&loaded, CommonSaveOptions::default())
+            .expect("the dangling cell styles of the source may stay");
+
+        let mut restyled = loaded.clone();
+        let sheet_id = restyled.state.worksheets()[0].id;
+        restyled
+            .state
+            .worksheet_data_for_sheet_mut(sheet_id)
+            .expect("worksheet data")
+            .cells
+            .values_mut()
+            .next()
+            .expect("cell")
+            .style_id = Some(StyleId(99));
+        let error = codec
+            .save(&restyled, CommonSaveOptions::default())
+            .expect_err("a dangling cell style must not be added");
         assert_eq!(error.code, OmErrorCode::InvalidState);
         assert!(error.message.contains("xl/worksheets/sheet1.xml"));
-        assert!(error.message.contains("cell A1"));
-        assert!(error.message.contains("outside styles.xml cellXfs range 0"));
+        assert!(error.message.contains("style id 99 outside styles.xml cellXfs range 0"));
     }
 
     #[test]
@@ -26223,7 +26240,7 @@
     }
 
     #[test]
-    fn load_rejects_stylesheet_with_mismatched_num_fmts_count() {
+    fn load_reports_stylesheet_with_mismatched_num_fmts_count() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_custom_num_fmt_bytes())
             .expect("base workbook package");
@@ -26240,19 +26257,19 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when styles numFmts count mismatches actual entries");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("numFmts count 2"));
-        assert!(error.message.contains("actual 1"));
+            .expect("load should succeed when styles numFmts count mismatches actual entries");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("numFmts count 2"));
+        assert!(inconsistencies.contains("actual 1"));
     }
 
     #[test]
-    fn load_rejects_stylesheet_with_mismatched_fonts_count() {
+    fn load_reports_stylesheet_with_mismatched_fonts_count() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26269,19 +26286,19 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when styles fonts count mismatches actual entries");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("fonts count 2"));
-        assert!(error.message.contains("actual 1"));
+            .expect("load should succeed when styles fonts count mismatches actual entries");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("fonts count 2"));
+        assert!(inconsistencies.contains("actual 1"));
     }
 
     #[test]
-    fn load_rejects_stylesheet_with_mismatched_fills_count() {
+    fn load_reports_stylesheet_with_mismatched_fills_count() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26298,19 +26315,19 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when styles fills count mismatches actual entries");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("fills count 3"));
-        assert!(error.message.contains("actual 2"));
+            .expect("load should succeed when styles fills count mismatches actual entries");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("fills count 3"));
+        assert!(inconsistencies.contains("actual 2"));
     }
 
     #[test]
-    fn load_rejects_stylesheet_with_mismatched_borders_count() {
+    fn load_reports_stylesheet_with_mismatched_borders_count() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26327,19 +26344,19 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when styles borders count mismatches actual entries");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("borders count 2"));
-        assert!(error.message.contains("actual 1"));
+            .expect("load should succeed when styles borders count mismatches actual entries");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("borders count 2"));
+        assert!(inconsistencies.contains("actual 1"));
     }
 
     #[test]
-    fn load_rejects_stylesheet_with_mismatched_cell_style_xfs_count() {
+    fn load_reports_stylesheet_with_mismatched_cell_style_xfs_count() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26356,21 +26373,21 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err(
-                "load should fail when styles cellStyleXfs count mismatches actual entries",
+            .expect(
+                "load should succeed when styles cellStyleXfs count mismatches actual entries",
             );
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("cellStyleXfs count 2"));
-        assert!(error.message.contains("actual 1"));
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("cellStyleXfs count 2"));
+        assert!(inconsistencies.contains("actual 1"));
     }
 
     #[test]
-    fn load_rejects_stylesheet_with_mismatched_cell_styles_count() {
+    fn load_reports_stylesheet_with_mismatched_cell_styles_count() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26387,19 +26404,19 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when styles cellStyles count mismatches actual entries");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("cellStyles count 2"));
-        assert!(error.message.contains("actual 1"));
+            .expect("load should succeed when styles cellStyles count mismatches actual entries");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("cellStyles count 2"));
+        assert!(inconsistencies.contains("actual 1"));
     }
 
     #[test]
-    fn load_rejects_stylesheet_with_mismatched_table_styles_count() {
+    fn load_reports_stylesheet_with_mismatched_table_styles_count() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26416,19 +26433,19 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when tableStyles count mismatches actual entries");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("tableStyles count 1"));
-        assert!(error.message.contains("actual 0"));
+            .expect("load should succeed when tableStyles count mismatches actual entries");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("tableStyles count 1"));
+        assert!(inconsistencies.contains("actual 0"));
     }
 
     #[test]
-    fn load_rejects_stylesheet_with_mismatched_cell_xfs_count() {
+    fn load_reports_stylesheet_with_mismatched_cell_xfs_count() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26445,19 +26462,19 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when styles cellXfs count mismatches actual entries");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("cellXfs count 5"));
-        assert!(error.message.contains("actual 4"));
+            .expect("load should succeed when styles cellXfs count mismatches actual entries");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("cellXfs count 5"));
+        assert!(inconsistencies.contains("actual 4"));
     }
 
     #[test]
-    fn load_rejects_stylesheet_with_mismatched_dxfs_count() {
+    fn load_reports_stylesheet_with_mismatched_dxfs_count() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_dxf_num_fmt_bytes())
             .expect("base workbook package");
@@ -26474,19 +26491,19 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when styles dxfs count mismatches actual entries");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("dxfs count 2"));
-        assert!(error.message.contains("actual 1"));
+            .expect("load should succeed when styles dxfs count mismatches actual entries");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("dxfs count 2"));
+        assert!(inconsistencies.contains("actual 1"));
     }
 
     #[test]
-    fn load_rejects_cell_style_xf_with_undefined_custom_num_fmt_id() {
+    fn load_reports_cell_style_xf_with_undefined_custom_num_fmt_id() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26506,20 +26523,20 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when cellStyleXf references undefined custom numFmtId");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("cellStyleXf 0"));
-        assert!(error.message.contains("custom numFmtId 200"));
-        assert!(error.message.contains("without a numFmts entry"));
+            .expect("load should succeed when cellStyleXf references undefined custom numFmtId");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("cellStyleXf 0"));
+        assert!(inconsistencies.contains("custom numFmtId 200"));
+        assert!(inconsistencies.contains("without a numFmts entry"));
     }
 
     #[test]
-    fn load_rejects_cell_style_xf_with_out_of_range_fill_id() {
+    fn load_reports_cell_style_xf_with_out_of_range_fill_id() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26539,20 +26556,20 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when cellStyleXf references fillId outside range");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("cellStyleXf 0"));
-        assert!(error.message.contains("fillId 5"));
-        assert!(error.message.contains("fills range 2"));
+            .expect("load should succeed when cellStyleXf references fillId outside range");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("cellStyleXf 0"));
+        assert!(inconsistencies.contains("fillId 5"));
+        assert!(inconsistencies.contains("fills range 2"));
     }
 
     #[test]
-    fn load_rejects_cell_style_xf_with_out_of_range_font_id() {
+    fn load_reports_cell_style_xf_with_out_of_range_font_id() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26572,20 +26589,20 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when cellStyleXf references fontId outside range");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("cellStyleXf 0"));
-        assert!(error.message.contains("fontId 4"));
-        assert!(error.message.contains("fonts range 1"));
+            .expect("load should succeed when cellStyleXf references fontId outside range");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("cellStyleXf 0"));
+        assert!(inconsistencies.contains("fontId 4"));
+        assert!(inconsistencies.contains("fonts range 1"));
     }
 
     #[test]
-    fn load_rejects_cell_style_xf_with_out_of_range_border_id() {
+    fn load_reports_cell_style_xf_with_out_of_range_border_id() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26605,20 +26622,20 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when cellStyleXf references borderId outside range");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("cellStyleXf 0"));
-        assert!(error.message.contains("borderId 6"));
-        assert!(error.message.contains("borders range 1"));
+            .expect("load should succeed when cellStyleXf references borderId outside range");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("cellStyleXf 0"));
+        assert!(inconsistencies.contains("borderId 6"));
+        assert!(inconsistencies.contains("borders range 1"));
     }
 
     #[test]
-    fn load_rejects_cell_xf_with_undefined_custom_num_fmt_id() {
+    fn load_reports_cell_xf_with_undefined_custom_num_fmt_id() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26638,20 +26655,20 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when cellXf references undefined custom numFmtId");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("cellXf 1"));
-        assert!(error.message.contains("custom numFmtId 200"));
-        assert!(error.message.contains("without a numFmts entry"));
+            .expect("load should succeed when cellXf references undefined custom numFmtId");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("cellXf 1"));
+        assert!(inconsistencies.contains("custom numFmtId 200"));
+        assert!(inconsistencies.contains("without a numFmts entry"));
     }
 
     #[test]
-    fn load_rejects_cell_xf_with_out_of_range_font_id() {
+    fn load_reports_cell_xf_with_out_of_range_font_id() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26671,20 +26688,20 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when cellXf references fontId outside range");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("cellXf 1"));
-        assert!(error.message.contains("fontId 3"));
-        assert!(error.message.contains("fonts range 1"));
+            .expect("load should succeed when cellXf references fontId outside range");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("cellXf 1"));
+        assert!(inconsistencies.contains("fontId 3"));
+        assert!(inconsistencies.contains("fonts range 1"));
     }
 
     #[test]
-    fn load_rejects_cell_xf_with_out_of_range_fill_id() {
+    fn load_reports_cell_xf_with_out_of_range_fill_id() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26701,19 +26718,19 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when cellXf references fillId outside range");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("fillId 9"));
-        assert!(error.message.contains("fills range 2"));
+            .expect("load should succeed when cellXf references fillId outside range");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("fillId 9"));
+        assert!(inconsistencies.contains("fills range 2"));
     }
 
     #[test]
-    fn load_rejects_cell_xf_with_out_of_range_border_id() {
+    fn load_reports_cell_xf_with_out_of_range_border_id() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26733,20 +26750,20 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when cellXf references borderId outside range");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("cellXf 1"));
-        assert!(error.message.contains("borderId 7"));
-        assert!(error.message.contains("borders range 1"));
+            .expect("load should succeed when cellXf references borderId outside range");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("cellXf 1"));
+        assert!(inconsistencies.contains("borderId 7"));
+        assert!(inconsistencies.contains("borders range 1"));
     }
 
     #[test]
-    fn load_rejects_cell_xf_with_out_of_range_xf_id() {
+    fn load_reports_cell_xf_with_out_of_range_xf_id() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26766,16 +26783,16 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when cellXf references xfId outside range");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("cellXf 0"));
-        assert!(error.message.contains("xfId 1"));
-        assert!(error.message.contains("cellStyleXfs range 1"));
+            .expect("load should succeed when cellXf references xfId outside range");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("cellXf 0"));
+        assert!(inconsistencies.contains("xfId 1"));
+        assert!(inconsistencies.contains("cellStyleXfs range 1"));
     }
 
     #[test]
@@ -26851,7 +26868,7 @@
     }
 
     #[test]
-    fn load_rejects_duplicate_cell_style_name() {
+    fn load_reports_duplicate_cell_style_name() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -26871,15 +26888,15 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when cellStyle names are duplicated");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("duplicate cellStyle name"));
-        assert!(error.message.contains("Normal"));
+            .expect("load should succeed when cellStyle names are duplicated");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("duplicate cellStyle name"));
+        assert!(inconsistencies.contains("Normal"));
     }
 
     #[test]
@@ -26988,7 +27005,7 @@
     }
 
     #[test]
-    fn load_rejects_duplicate_cell_style_builtin_id() {
+    fn load_reports_duplicate_cell_style_builtin_id() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -27008,18 +27025,18 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when cellStyle builtinId values are duplicated");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("duplicate cellStyle builtinId 0"));
+            .expect("load should succeed when cellStyle builtinId values are duplicated");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("duplicate cellStyle builtinId 0"));
     }
 
     #[test]
-    fn load_rejects_custom_builtin_cell_style_without_builtin_id() {
+    fn load_reports_custom_builtin_cell_style_without_builtin_id() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -27039,16 +27056,16 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when customBuiltin is set without builtinId");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("cellStyle 0"));
-        assert!(error.message.contains("customBuiltin"));
-        assert!(error.message.contains("builtinId"));
+            .expect("load should succeed when customBuiltin is set without builtinId");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("cellStyle 0"));
+        assert!(inconsistencies.contains("customBuiltin"));
+        assert!(inconsistencies.contains("builtinId"));
     }
 
     #[test]
@@ -27231,7 +27248,7 @@
     }
 
     #[test]
-    fn load_rejects_cell_style_with_out_of_range_xf_id() {
+    fn load_reports_cell_style_with_out_of_range_xf_id() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_styles_and_theme_bytes())
             .expect("base workbook package");
@@ -27251,15 +27268,15 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when cellStyle xfId is out of range");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("cellStyle 0 references xfId 1"));
-        assert!(error.message.contains("outside cellStyleXfs range 1"));
+            .expect("load should succeed when cellStyle xfId is out of range");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("cellStyle 0 references xfId 1"));
+        assert!(inconsistencies.contains("outside cellStyleXfs range 1"));
     }
 
     #[test]
@@ -27549,7 +27566,7 @@
     }
 
     #[test]
-    fn load_rejects_stylesheet_when_custom_num_fmt_format_code_is_empty() {
+    fn load_reports_stylesheet_when_custom_num_fmt_format_code_is_empty() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_custom_num_fmt_bytes())
             .expect("base workbook package");
@@ -27566,14 +27583,14 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when custom numFmt formatCode is empty");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("formatCode must not be empty"));
+            .expect("load should succeed when custom numFmt formatCode is empty");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("formatCode must not be empty"));
     }
 
     #[test]
@@ -27669,7 +27686,7 @@
     }
 
     #[test]
-    fn load_rejects_stylesheet_when_first_custom_num_fmt_format_code_is_empty_in_multi_entry_stylesheet()
+    fn load_reports_stylesheet_when_first_custom_num_fmt_format_code_is_empty_in_multi_entry_stylesheet()
      {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_multiple_custom_num_fmt_bytes())
@@ -27690,16 +27707,16 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err(
-                "load should fail when first custom numFmt formatCode is empty in multi-entry stylesheet",
+            .expect(
+                "load should succeed when first custom numFmt formatCode is empty in multi-entry stylesheet",
             );
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("formatCode must not be empty"));
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("formatCode must not be empty"));
     }
 
     #[test]
@@ -27802,7 +27819,7 @@
     }
 
     #[test]
-    fn load_rejects_stylesheet_when_second_custom_num_fmt_format_code_is_empty_in_multi_entry_stylesheet()
+    fn load_reports_stylesheet_when_second_custom_num_fmt_format_code_is_empty_in_multi_entry_stylesheet()
      {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_multiple_custom_num_fmt_bytes())
@@ -27823,16 +27840,16 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err(
-                "load should fail when second custom numFmt formatCode is empty in multi-entry stylesheet",
+            .expect(
+                "load should succeed when second custom numFmt formatCode is empty in multi-entry stylesheet",
             );
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("formatCode must not be empty"));
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("formatCode must not be empty"));
     }
 
     #[test]
@@ -27926,7 +27943,7 @@
     }
 
     #[test]
-    fn load_rejects_stylesheet_when_dxf_num_fmt_format_code_is_empty() {
+    fn load_reports_stylesheet_when_dxf_num_fmt_format_code_is_empty() {
         let codec = XlsxCodec;
         let mut package = OpcPackage::from_bytes(&workbook_with_dxf_num_fmt_bytes())
             .expect("base workbook package");
@@ -27943,14 +27960,14 @@
             .replace_part_bytes("xl/styles.xml", styles_xml.into_bytes())
             .expect("replace styles part");
 
-        let error = codec
+        let loaded = codec
             .load(
                 &package.to_bytes().expect("package bytes"),
                 CommonLoadOptions::default(),
             )
-            .expect_err("load should fail when dxf numFmt formatCode is empty");
-        assert_eq!(error.code, OmErrorCode::InvalidState);
-        assert!(error.message.contains("formatCode must not be empty"));
+            .expect("load should succeed when dxf numFmt formatCode is empty");
+        let inconsistencies = stylesheet_inconsistencies(&loaded);
+        assert!(inconsistencies.contains("formatCode must not be empty"));
     }
 
     #[test]

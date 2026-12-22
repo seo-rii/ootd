@@ -11,7 +11,8 @@ use quick_xml::{Reader, Writer};
 use super::{
     LoadedXlsxWorkbook, PendingChartRelationshipGraph, PendingDrawingRelationshipGraph,
     PendingPackagePart, PendingPackageRelationship, chart_object_anchor_xml,
-    encode_chart_model_xml, normalize_relationship_target, xml_local_name,
+    encode_chart_model_xml, normalize_relationship_target,
+    state_validation::duplicate_drawing_object_key, xml_local_name,
 };
 
 const CONTENT_TYPES_PART_NAME: &str = "[Content_Types].xml";
@@ -342,6 +343,10 @@ pub(crate) fn validate_chart_graphs_for_save(
                     }
                     if let Some(non_visual_id) = non_visual_id
                         && !materialized_non_visual_ids.insert(*non_visual_id)
+                        && !package.has_source_defect(&duplicate_drawing_object_key(
+                            *drawing_id,
+                            *non_visual_id,
+                        ))
                     {
                         return Err(OmError::invalid_state(format!(
                             "drawing {} contains duplicate materialized non-visual id {}",
@@ -381,7 +386,12 @@ pub(crate) fn validate_chart_graphs_for_save(
                         ))
                     })?,
                 };
-                if !materialized_non_visual_ids.insert(non_visual_id) {
+                if !materialized_non_visual_ids.insert(non_visual_id)
+                    && !package.has_source_defect(&duplicate_drawing_object_key(
+                        *drawing_id,
+                        non_visual_id,
+                    ))
+                {
                     return Err(OmError::invalid_state(format!(
                         "drawing {} contains duplicate materialized non-visual id {}",
                         drawing_id.0, non_visual_id

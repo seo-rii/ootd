@@ -107,6 +107,8 @@ pub struct WorksheetStructuralOwners {
     pub table_relationship_ids: Vec<String>,
     pub table_owners: Vec<TableStructuralOwner>,
     pub conditional_formats: Vec<ConditionalFormatOwner>,
+    /// Whether the worksheet has drawings, notes, or controls that were kept without being decoded.
+    pub undecoded_drawings: bool,
 }
 
 /// A conditional format's ranges and rule formulas, from `conditionalFormatting` or, when
@@ -130,6 +132,8 @@ pub struct TableStructuralOwner {
     pub column_names: Vec<String>,
     /// Whether the table's first row is a header row (`headerRowCount` is not `0`).
     pub header_row: bool,
+    /// Whether the table's last row is a totals row (`totalsRowCount` is present and not `0`).
+    pub totals_row: bool,
     /// Whether the table is bound to a query (`tableType="queryTable"`).
     pub query_table: bool,
 }
@@ -2474,6 +2478,12 @@ impl WorkbookState {
         // Whole-row and whole-column shifts move merged ranges, validation ranges, and row and
         // column metadata. They still refuse a deletion that cuts through a merged range or
         // removes a whole validation range, and validation formulas they would have to rewrite.
+        if worksheet.structural_owners.undecoded_drawings {
+            return Err(OmError::unsupported(format!(
+                "Range.{member} structural retarget is not implemented for the undecoded drawings of worksheet {}",
+                sheet_id.0,
+            )));
+        }
         let merged_blocks = |range: &&Rect| match structural_shift {
             Some(shift) => shift.partially_deletes(**range) || shift.cuts(**range),
             None => in_corridor(range),
@@ -4843,6 +4853,7 @@ mod tests {
                 name: "Table1".to_string(),
                 column_names: vec!["A".to_string(), "B".to_string()],
                 header_row: true,
+                totals_row: false,
                 query_table: false,
             }],
             ..WorksheetStructuralOwners::default()

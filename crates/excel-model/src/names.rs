@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use office_common::{
     DefinedName, DefinedNameId, DefinedNameMetadata, ExcelLimits, FormulaSource, NameKey,
     NameScope, NameValidationMode, OmError, OmErrorCode, OmResult, SheetId,
-    canonicalize_excel_name,
+    canonicalize_excel_name, is_formula_name_char, is_formula_name_start,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -329,7 +329,7 @@ fn validate_defined_name(name: &str, mode: NameValidationMode) -> OmResult<()> {
             "defined name must not start with a number",
         ));
     }
-    if !(first_char.is_ascii_alphabetic() || first_char == '_' || first_char == '\\') {
+    if !is_formula_name_start(first_char) {
         return Err(OmError::invalid_argument(
             "defined name must start with a letter, underscore, or backslash",
         ));
@@ -342,7 +342,7 @@ fn validate_defined_name(name: &str, mode: NameValidationMode) -> OmResult<()> {
                 name,
             )));
         }
-        if !(ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '\\')) {
+        if !is_formula_name_char(ch) {
             return Err(OmError::invalid_argument(format!(
                 "defined name '{}' contains unsupported characters",
                 name,

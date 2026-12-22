@@ -14,7 +14,8 @@ mod retarget;
 
 pub use name::{
     BuiltinName, DefinedName, DefinedNameId, DefinedNameKind, DefinedNameMetadata, NameKey,
-    NameScope, NameValidationMode, canonicalize_excel_name,
+    NameScope, NameValidationMode, canonicalize_excel_name, is_formula_name_char,
+    is_formula_name_start,
 };
 pub use reference::{
     ExternalReference, RangeArea, RangeSet, ReferenceTarget, formula_contains_a1_reference,

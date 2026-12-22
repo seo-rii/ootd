@@ -35,7 +35,8 @@ An explicit table maps the following core relationship kinds for both dialects:
 - shared strings, styles, theme, and calculation chain;
 - drawing, chart, hyperlink, and comments.
 
-Dialog-sheet and VML relationship types are Transitional-only. Known relationship types from the
+Dialog-sheet and VML relationship types are Transitional-only, and a Strict workbook uses the
+Transitional VML type, because VML has no Strict form. Other known relationship types from the
 opposite dialect fail closed. Unknown vendor relationship types remain opaque unless a typed owner
 requires them, so lossless preservation does not turn into suffix-based type guessing.
 
@@ -55,7 +56,9 @@ The current Strict capability is preserve-only:
 - explicit or inferred Strict-to-Transitional and Transitional-to-Strict conversion returns
   `Unsupported` before output.
 
-Strict chart/drawing graph decoding and mutation, state-only graph materialization, and worksheet
+A Strict chart/drawing graph is kept without being decoded, so the workbook loads, saves, and takes
+cell edits, while row and column edits on its worksheet return `Unsupported`. Strict chart/drawing
+graph decoding and mutation, state-only graph materialization, and worksheet
 collection restructuring are not yet dialect-aware and return `Unsupported`. `supports_format`
 continues to report `false` for `StrictXlsx` because it represents general target-format capability,
 not this bounded same-dialect preservation path.

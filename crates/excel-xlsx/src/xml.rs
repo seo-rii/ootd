@@ -1,6 +1,58 @@
 use office_common::{OmError, OmResult};
-use quick_xml::events::BytesRef;
+use quick_xml::Reader;
+use quick_xml::events::{BytesRef, BytesText, Event};
 use quick_xml::name::{LocalName, NamespaceResolver, QName, ResolveResult};
+
+/// The namespace prefix of the root element, with its colon, or nothing when it has none.
+pub(crate) fn root_element_prefix(xml: &[u8]) -> Vec<u8> {
+    let mut reader = Reader::from_reader(xml);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(element) | Event::Empty(element)) => {
+                let mut prefix = element
+                    .name()
+                    .prefix()
+                    .map_or_else(Vec::new, |prefix| prefix.as_ref().to_vec());
+                if !prefix.is_empty() {
+                    prefix.push(b':');
+                }
+                return prefix;
+            }
+            Ok(Event::Eof) | Err(_) => return Vec::new(),
+            Ok(_) => {}
+        }
+    }
+}
+
+/// An entity or character reference as the text event of its spelling, such as `&amp;`. The reader
+/// reports references apart from the text around them, so a parser that only handles text events
+/// would lose them. Other events stay as they are.
+pub(crate) fn reference_as_text(event: Event<'_>) -> Event<'_> {
+    match event {
+        Event::GeneralRef(reference) => Event::Text(BytesText::from_escaped(format!(
+            "&{};",
+            String::from_utf8_lossy(&reference)
+        ))),
+        event => event,
+    }
+}
+
+/// `reference_as_text` for an event with its resolved namespace.
+pub(crate) fn resolved_reference_as_text<'n, 'e>(
+    (namespace, event): (ResolveResult<'n>, Event<'e>),
+) -> (ResolveResult<'n>, Event<'e>) {
+    (namespace, reference_as_text(event))
+}
+
+/// The content of a text event that may come from `reference_as_text`.
+pub(crate) fn text_content(text: &BytesText<'_>) -> OmResult<String> {
+    let content = text
+        .xml_content()
+        .map_err(|error| OmError::parse(error.to_string()))?;
+    quick_xml::escape::unescape(&content)
+        .map(|content| content.into_owned())
+        .map_err(|error| OmError::parse(error.to_string()))
+}
 
 pub(crate) fn decode_general_reference(
     reference: &BytesRef<'_>,

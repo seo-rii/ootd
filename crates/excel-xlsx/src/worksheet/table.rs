@@ -225,6 +225,7 @@ pub(crate) fn parse_table_structural_owner(
     let mut buffer = Vec::new();
     let mut table_name = String::new();
     let mut header_row = true;
+    let mut totals_row = false;
     let mut query_table = false;
     let mut column_names = Vec::new();
     let mut element_depth = 0usize;
@@ -266,6 +267,8 @@ pub(crate) fn parse_table_structural_owner(
                     };
                     header_row = attribute_value(&element, resolver, decoder, b"headerRowCount")?
                         .is_none_or(|count| count.trim() != "0");
+                    totals_row = attribute_value(&element, resolver, decoder, b"totalsRowCount")?
+                        .is_some_and(|count| count.trim() != "0");
                     query_table = attribute_value(&element, resolver, decoder, b"tableType")?
                         .is_some_and(|kind| kind == "queryTable");
                 } else if element_depth == 1
@@ -341,6 +344,8 @@ pub(crate) fn parse_table_structural_owner(
                     };
                     header_row = attribute_value(&element, resolver, decoder, b"headerRowCount")?
                         .is_none_or(|count| count.trim() != "0");
+                    totals_row = attribute_value(&element, resolver, decoder, b"totalsRowCount")?
+                        .is_some_and(|count| count.trim() != "0");
                     query_table = attribute_value(&element, resolver, decoder, b"tableType")?
                         .is_some_and(|kind| kind == "queryTable");
                 } else if table_columns_depth == Some(element_depth)
@@ -480,6 +485,7 @@ pub(crate) fn parse_table_structural_owner(
         name: table_name,
         column_names,
         header_row,
+        totals_row,
         query_table,
     })
 }

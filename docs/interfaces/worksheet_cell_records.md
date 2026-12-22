@@ -2,18 +2,20 @@
 
 OOTD treats worksheet row and cell coordinates as declared identities. The default XLSX load path
 must reject ambiguous or malformed declarations before it admits any cell from that worksheet into
-the workbook model.
+the workbook model. The spellings with a single meaning in `source_tolerance.md`, such as cells
+without coordinates, are first rewritten into the canonical form that this contract checks.
 
 ## Implemented Strict Boundary
 
 For every typed SpreadsheetML `row` and `c` element recognized by namespace URI plus local name:
 
 - `row@r` may be omitted, but when present it must be a positive decimal `u32`;
-- every cell must provide a nonempty coordinate declaration in `c@r`; the complete A1 grammar is
-  intentionally deferred to the checked reference work below;
+- a cell coordinate in `c@r` may be omitted, in which case the cell follows its predecessor; a
+  declared one must be nonempty, and the complete A1 grammar is intentionally deferred to the
+  checked reference work below;
 - when the containing row declares `row@r`, the row component of `c@r` must match it;
-- `c@s`, when present, must be a decimal `u64`; the existing workbook/style preflight separately
-  rejects numeric IDs outside the loaded `styles.xml` `cellXfs` range;
+- `c@s`, when present and not empty, must be a decimal `u64`; numeric IDs outside the loaded
+  `styles.xml` `cellXfs` range are source defects, which a save keeps but does not add to;
 - each normalized `(row, column)` coordinate may occur only once in the worksheet.
 
 Duplicate detection happens before blank-cell elision. Consequently, an unstyled empty cell still
@@ -22,8 +24,8 @@ cell elements use the same checks.
 
 Violations return a deterministic `OmErrorCode::Parse` for lexical, coordinate, and duplicate
 failures. Diagnostics include the worksheet part name and, whenever a reference is available, the
-cell address. Numeric style references outside `cellXfs` retain the save/load invariant error but
-now also identify the worksheet part and cell.
+cell address. A save that introduces a numeric style reference outside `cellXfs` returns the
+invariant error with the worksheet part and cell.
 
 ## Repair Boundary
 

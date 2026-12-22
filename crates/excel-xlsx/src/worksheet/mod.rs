@@ -1,6 +1,7 @@
 mod cell_metadata;
 mod cells;
 mod formula_grammar;
+mod normalize;
 mod table;
 
 pub use cell_metadata::WorkbookCellMetadata;
@@ -15,6 +16,7 @@ pub(super) use cells::{
 #[cfg(test)]
 pub(super) use cells::{parse_worksheet_cells, rewrite_worksheet_xml};
 pub(super) use formula_grammar::{file_formula_to_model, model_formula_to_file};
+pub(super) use normalize::normalize_worksheet_cell_records;
 pub(super) use table::resolve_table_structural_owners;
 
 #[cfg(test)]

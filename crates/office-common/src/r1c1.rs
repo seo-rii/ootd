@@ -3,7 +3,7 @@
 //! R1C1 references are relative to a base cell: `R[-1]C` is the cell above it. Conversion keeps
 //! string literals, quoted sheet names, and bracketed structured or external references unchanged.
 
-use crate::ExcelLimits;
+use crate::{ExcelLimits, is_formula_name_char};
 
 fn column_letters(mut col: u32) -> String {
     let mut letters = Vec::new();
@@ -106,7 +106,7 @@ pub fn parse_a1_axis_reference_to_r1c1(
         && formula[next_index..]
             .chars()
             .next()
-            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.' && ch != '(')
+            .is_none_or(|ch| !is_formula_name_char(ch) && ch != '(')
     {
         let start_ref = format_r1c1_column_reference(first_col, first_absolute, base_col);
         let end_ref = format_r1c1_column_reference(second_col, second_absolute, base_col);
@@ -126,7 +126,7 @@ pub fn parse_a1_axis_reference_to_r1c1(
         && formula[next_index..]
             .chars()
             .next()
-            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.' && ch != '(')
+            .is_none_or(|ch| !is_formula_name_char(ch) && ch != '(')
     {
         let start_ref = format_r1c1_row_reference(first_row, first_absolute, base_row);
         let end_ref = format_r1c1_row_reference(second_row, second_absolute, base_row);
@@ -221,7 +221,7 @@ pub fn convert_formula_a1_to_r1c1(formula: &str, base_row: u32, base_col: u32) -
         let previous_is_boundary = formula[..index]
             .chars()
             .next_back()
-            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.');
+            .is_none_or(|ch| !is_formula_name_char(ch));
         if previous_is_boundary {
             if let Some((reference, next_index)) =
                 parse_a1_axis_reference_to_r1c1(formula, index, base_row, base_col)
@@ -262,9 +262,8 @@ pub fn convert_formula_a1_to_r1c1(formula: &str, base_row: u32, base_col: u32) -
                 }
                 if digits_start < cursor {
                     let next_char = formula[cursor..].chars().next();
-                    let next_is_boundary = next_char.is_none_or(|ch| {
-                        !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.' && ch != '('
-                    });
+                    let next_is_boundary =
+                        next_char.is_none_or(|ch| !is_formula_name_char(ch) && ch != '(');
                     if next_is_boundary {
                         let mut col = 0u32;
                         for byte in &bytes[letters_start..letters_end] {
@@ -383,16 +382,15 @@ pub fn convert_formula_r1c1_to_a1(formula: &str, base_row: u32, base_col: u32) -
         let previous_is_boundary = formula[..index]
             .chars()
             .next_back()
-            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.');
+            .is_none_or(|ch| !is_formula_name_char(ch));
         if previous_is_boundary
             && matches!(bytes[index], b'R' | b'r')
             && let Some((row, row_absolute, col, column_absolute, next_index)) =
                 parse_r1c1_reference(formula, index, base_row, base_col)
         {
             let next_char = formula[next_index..].chars().next();
-            let next_is_boundary = next_char.is_none_or(|ch| {
-                !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.' && ch != '('
-            });
+            let next_is_boundary =
+                next_char.is_none_or(|ch| !is_formula_name_char(ch) && ch != '(');
             if next_is_boundary {
                 if row < 1
                     || row > i64::from(ExcelLimits::MAX_ROW_INDEX)
@@ -454,7 +452,7 @@ pub fn parse_r1c1_axis_reference_to_a1(
             if !formula[next_index..]
                 .chars()
                 .next()
-                .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.' && ch != '(')
+                .is_none_or(|ch| !is_formula_name_char(ch) && ch != '(')
             {
                 return None;
             }
@@ -465,7 +463,7 @@ pub fn parse_r1c1_axis_reference_to_a1(
         if formula[cursor..]
             .chars()
             .next()
-            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.' && ch != '(')
+            .is_none_or(|ch| !is_formula_name_char(ch) && ch != '(')
         {
             let first = format_a1_row_axis(first_row, first_absolute)?;
             return Some((format!("{first}:{first}"), cursor));
@@ -484,7 +482,7 @@ pub fn parse_r1c1_axis_reference_to_a1(
             if !formula[next_index..]
                 .chars()
                 .next()
-                .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.' && ch != '(')
+                .is_none_or(|ch| !is_formula_name_char(ch) && ch != '(')
             {
                 return None;
             }
@@ -495,7 +493,7 @@ pub fn parse_r1c1_axis_reference_to_a1(
         if formula[cursor..]
             .chars()
             .next()
-            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.' && ch != '(')
+            .is_none_or(|ch| !is_formula_name_char(ch) && ch != '(')
         {
             let first = format_a1_column_axis(first_col, first_absolute)?;
             return Some((format!("{first}:{first}"), cursor));

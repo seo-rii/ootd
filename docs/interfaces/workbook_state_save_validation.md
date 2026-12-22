@@ -366,6 +366,10 @@ strip/reload and prepared-save baseline reconstruction propagate the same error 
 publishing a partially rebound state. The prepare phase deliberately avoids cloning worksheet cell
 maps, source XML, or opaque package parts.
 
+A relationship between records that was already broken in the source, such as a cell style without
+a `cellXfs` entry, is a recorded source defect (`source_tolerance.md`). The checks here refuse only
+the inconsistencies a save would add.
+
 ## Scoped Names And Spill Topology
 
 A worksheet-scoped defined name must reference an ID in the worksheet collection. Save no longer

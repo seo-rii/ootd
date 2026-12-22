@@ -430,7 +430,8 @@ fn shift_worksheet_element(
             .iter()
             .find(|(name, _)| *name == key.as_slice())
             .map_or(value.as_str(), |(_, replacement)| replacement.as_str());
-        shifted.push_attribute((key.as_slice(), value.as_bytes()));
+        // The text form escapes the value again, which the byte form would not.
+        shifted.push_attribute((String::from_utf8_lossy(key).as_ref(), value));
     }
     Ok(Some(shifted))
 }
@@ -1560,7 +1561,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
     let mut cols_depth = None;
     let mut merge_cells_depth = None;
     let mut table_parts_depth = None;
-    let mut table_parts_has_owner = false;
     let mut data_validations_depth = None;
     let mut data_validation_depth = None;
     let mut data_validation_formula_depth = None;
@@ -1714,7 +1714,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     data_validations_depth = Some(element_depth + 1);
                 } else if element_depth == 1 && is_table_parts {
                     table_parts_depth = Some(element_depth + 1);
-                    table_parts_has_owner = false;
                 } else if element_depth == 1 && is_ext_lst {
                     worksheet_ext_lst_depth = Some(element_depth + 1);
                 } else if worksheet_ext_lst_depth == Some(element_depth)
@@ -1821,7 +1820,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         )));
                     }
                     table_relationship_ids.push(relationship_id);
-                    table_parts_has_owner = true;
                 } else if merge_cells_depth == Some(element_depth)
                     && resolved_element_is(
                         &namespace,
@@ -1956,17 +1954,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         metadata_reader.resolver(),
                         metadata_reader.decoder(),
                     )?);
-                } else if element_depth == 1
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"tableParts",
-                    )
-                {
-                    return Err(OmError::parse(format!(
-                        "{worksheet_part_uri}: worksheet tableParts has no tablePart owners"
-                    )));
                 } else if worksheet_ext_depth == Some(element_depth)
                     && resolved_element_is(
                         &namespace,
@@ -2065,7 +2052,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         )));
                     }
                     table_relationship_ids.push(relationship_id);
-                    table_parts_has_owner = true;
                 } else if merge_cells_depth == Some(element_depth)
                     && resolved_element_is(
                         &namespace,
@@ -2391,13 +2377,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         b"tableParts",
                     )
                 {
-                    if !table_parts_has_owner {
-                        return Err(OmError::parse(format!(
-                            "{worksheet_part_uri}: worksheet tableParts has no tablePart owners"
-                        )));
-                    }
                     table_parts_depth = None;
-                    table_parts_has_owner = false;
                 }
                 if let Some((depth, is_sqref)) = conditional_format_text_depth
                     && depth == element_depth
@@ -2452,6 +2432,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
             table_relationship_ids,
             table_owners: Vec::new(),
             conditional_formats,
+            undecoded_drawings: false,
         },
     })
 }

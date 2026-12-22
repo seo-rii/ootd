@@ -49,9 +49,17 @@ pub struct OpcPart {
     pub bytes: Vec<u8>,
 }
 
+const UTF8_BOM: &[u8] = b"\xef\xbb\xbf";
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OpcPackage {
     parts: Vec<OpcPart>,
+    /// XML parts whose source began with a UTF-8 byte order mark. Part bytes are held without it,
+    /// because XML reader offsets do not count it, and serialization writes it back.
+    utf8_bom_parts: BTreeSet<String>,
+    /// Inconsistencies the package was loaded with. Spreadsheet applications open such packages,
+    /// so rewriting one is allowed to keep them but not to add new ones.
+    source_defects: BTreeSet<String>,
 }
 
 impl OpcPackage {
@@ -66,7 +74,26 @@ impl OpcPackage {
         for (part, canonical_name) in parts.iter_mut().zip(canonical_names) {
             part.name = canonical_name.spelling;
         }
-        Ok(Self { parts })
+        Ok(Self {
+            parts,
+            ..Self::default()
+        })
+    }
+
+    /// Records an inconsistency the package had when it was loaded, under a caller-chosen key.
+    pub fn record_source_defect(&mut self, key: impl Into<String>) {
+        self.source_defects.insert(key.into());
+    }
+
+    /// Whether the package already had this inconsistency when it was loaded.
+    pub fn has_source_defect(&self, key: &str) -> bool {
+        self.source_defects.contains(key)
+    }
+
+    /// Replaces this package's source defects with those of `source`, for a package read back from
+    /// bytes that `source` was serialized to.
+    pub fn inherit_source_defects(&mut self, source: &Self) {
+        self.source_defects.clone_from(&source.source_defects);
     }
 
     pub fn from_bytes(bytes: &[u8]) -> OmResult<Self> {
@@ -108,7 +135,8 @@ impl OpcPackage {
             if file.is_dir() {
                 continue;
             }
-            let canonical_name = canonical_part_name(file.name(), OmErrorCode::Parse)?;
+            let canonical_name =
+                canonical_part_name(&zip_entry_part_name(file.name()), OmErrorCode::Parse)?;
             if !part_identities.insert(canonical_name.identity.clone()) {
                 return Err(OmError::parse(format!(
                     "duplicate OPC part identity: {}",
@@ -152,7 +180,7 @@ impl OpcPackage {
             if file.is_dir() {
                 continue;
             }
-            let name = normalize_part_name(file.name())?;
+            let name = normalize_part_name(&zip_entry_part_name(file.name()))?;
             let compression = file.compression();
             let mut part_bytes = Vec::new();
             let remaining_total = limits
@@ -204,13 +232,34 @@ impl OpcPackage {
             }
         }
 
-        for part in &parts {
-            if is_xml_bearing_part(&part.name, part.content_type.as_deref()) {
-                preflight_xml_part(&part.name, &part.bytes, &limits)?;
+        let mut utf8_bom_parts = BTreeSet::new();
+        for part in &mut parts {
+            if !is_xml_bearing_part(&part.name, part.content_type.as_deref()) {
+                continue;
+            }
+            if part.bytes.starts_with(UTF8_BOM) {
+                part.bytes.drain(..UTF8_BOM.len());
+                utf8_bom_parts.extend(part_identity_key(&part.name));
+            }
+            match preflight_xml_part(&part.name, &part.bytes, &limits) {
+                Err(error)
+                    if error.code == OmErrorCode::Parse
+                        && is_auxiliary_xml_part(&part.name, part.content_type.as_deref()) => {}
+                result => result?,
             }
         }
 
-        Self::try_new(parts).map_err(|error| OmError::new(OmErrorCode::Parse, error.message))
+        let mut package = Self::try_new(parts)
+            .map_err(|error| OmError::new(OmErrorCode::Parse, error.message))?;
+        package.utf8_bom_parts = utf8_bom_parts;
+        if let Ok(manifest) = package.content_types_manifest_for_save() {
+            package.source_defects = package
+                .content_type_defects(&manifest)
+                .into_iter()
+                .map(|(key, _)| key)
+                .collect();
+        }
+        Ok(package)
     }
 
     pub fn to_bytes(&self) -> OmResult<Vec<u8>> {
@@ -223,6 +272,9 @@ impl OpcPackage {
             writer
                 .start_file(&canonical_name.spelling, options)
                 .map_err(zip_error)?;
+            if self.utf8_bom_parts.contains(&canonical_name.identity) {
+                writer.write_all(UTF8_BOM).map_err(io_error)?;
+            }
             writer.write_all(&part.bytes).map_err(io_error)?;
         }
 
@@ -264,39 +316,57 @@ impl OpcPackage {
         self.validate_content_type_cache_against(&manifest)?;
         let content_types_identity = part_identity_key(CONTENT_TYPES_PART_NAME)
             .expect("the fixed content-types part name is canonical");
-        let package_part_identities = self
-            .parts
-            .iter()
-            .filter_map(|part| part_identity_key(&part.name))
-            .filter(|part_identity| part_identity != &content_types_identity)
-            .collect::<BTreeSet<_>>();
-
-        for override_part_identity in manifest.overrides.keys() {
-            if override_part_identity == &content_types_identity {
-                return Err(OmError::invalid_state(format!(
-                    "OPC content type Override cannot target the manifest itself: {override_part_identity}"
-                )));
-            }
-            if !package_part_identities.contains(override_part_identity) {
-                return Err(OmError::invalid_state(format!(
-                    "OPC content type Override targets a missing package part: {override_part_identity}"
-                )));
-            }
+        if manifest.overrides.contains_key(&content_types_identity) {
+            return Err(OmError::invalid_state(format!(
+                "OPC content type Override cannot target the manifest itself: {content_types_identity}"
+            )));
         }
-
-        for part in &self.parts {
-            if part_identity_key(&part.name).as_deref() == Some(content_types_identity.as_str()) {
-                continue;
-            }
-            if manifest.resolve(&part.name).is_none() {
-                return Err(OmError::invalid_state(format!(
-                    "OPC package part has no content type in {CONTENT_TYPES_PART_NAME}: {}",
-                    part.name
-                )));
+        for (key, message) in self.content_type_defects(&manifest) {
+            if !self.has_source_defect(&key) {
+                return Err(OmError::invalid_state(message));
             }
         }
 
         Ok(())
+    }
+
+    /// Overrides without a part and parts without a content type, as defect keys and messages.
+    fn content_type_defects(&self, manifest: &ContentTypesManifest) -> Vec<(String, String)> {
+        const CONTENT_TYPES_PART_NAME: &str = "[Content_Types].xml";
+
+        let content_types_identity = part_identity_key(CONTENT_TYPES_PART_NAME)
+            .expect("the fixed content-types part name is canonical");
+        let identities = self
+            .parts
+            .iter()
+            .filter_map(|part| part_identity_key(&part.name).map(|identity| (identity, part)))
+            .filter(|(identity, _)| identity != &content_types_identity)
+            .collect::<BTreeMap<_, _>>();
+        let orphan_overrides = manifest
+            .overrides
+            .keys()
+            .filter(|identity| {
+                *identity != &content_types_identity && !identities.contains_key(*identity)
+            })
+            .map(|identity| {
+                (
+                    format!("content-type-override:{identity}"),
+                    format!("OPC content type Override targets a missing package part: {identity}"),
+                )
+            });
+        let untyped_parts = identities
+            .iter()
+            .filter(|(_, part)| manifest.resolve(&part.name).is_none())
+            .map(|(identity, part)| {
+                (
+                    format!("content-type-missing:{identity}"),
+                    format!(
+                        "OPC package part has no content type in {CONTENT_TYPES_PART_NAME}: {}",
+                        part.name
+                    ),
+                )
+            });
+        orphan_overrides.chain(untyped_parts).collect()
     }
 
     fn content_types_manifest_for_save(&self) -> OmResult<ContentTypesManifest> {
@@ -449,6 +519,26 @@ fn content_type_is_xml(content_type: &str) -> bool {
         || media_type
             .get(media_type.len().saturating_sub(4)..)
             .is_some_and(|suffix| suffix.eq_ignore_ascii_case("+xml"))
+}
+
+/// Whether a malformed XML part can stay opaque instead of failing the whole package: custom XML
+/// data, legacy VML drawings, and document properties, none of which carry workbook content and
+/// which applications write in other encodings or with HTML-style markup.
+fn is_auxiliary_xml_part(part_name: &str, content_type: Option<&str>) -> bool {
+    let name = part_name.to_ascii_lowercase();
+    (name.starts_with("customxml/") && !name.ends_with(".rels"))
+        || (name.starts_with("docprops/") && !name.ends_with(".rels"))
+        || name.ends_with(".vml")
+        || content_type.is_some_and(|content_type| {
+            content_type
+                .eq_ignore_ascii_case("application/vnd.openxmlformats-officedocument.vmlDrawing")
+        })
+}
+
+/// The part name a ZIP entry stands for. Some producers write Windows path separators, which
+/// spreadsheet applications read as `/`.
+fn zip_entry_part_name(entry_name: &str) -> String {
+    entry_name.replace('\\', "/")
 }
 
 fn preflight_xml_part(part_name: &str, xml: &[u8], limits: &LoadLimits) -> OmResult<()> {
@@ -1090,7 +1180,7 @@ fn xml_error(error: impl std::fmt::Display) -> OmError {
 mod tests {
     use super::{CompressionMethod, LoadLimits, OpcPackage, OpcPart};
     use office_common::OmErrorCode;
-    use std::io::{Cursor, Write};
+    use std::io::{Cursor, Read, Write};
     use zip::write::SimpleFileOptions;
     use zip::{DateTime, ZipArchive, ZipWriter};
 
@@ -2057,7 +2147,7 @@ mod tests {
         for name in [
             "xl/workbook.xml",
             "xl/_rels/workbook.xml.rels",
-            "xl/drawings/vmlDrawing1.vml",
+            "customXml/_rels/item1.xml.rels",
         ] {
             let bytes = zip_bytes(&[(name, CompressionMethod::Stored, b"<root>")]);
             let error =
@@ -2066,6 +2156,100 @@ mod tests {
             assert_eq!(error.code, OmErrorCode::Parse, "name: {name}");
             assert!(error.message.contains(name), "name: {name}");
         }
+    }
+
+    #[test]
+    fn load_keeps_malformed_auxiliary_xml_parts_opaque() {
+        for name in [
+            "xl/drawings/vmlDrawing1.vml",
+            "customXml/item1.xml",
+            "docProps/app.xml",
+        ] {
+            let bytes = zip_bytes(&[(name, CompressionMethod::Stored, b"<div>a<br>b</div>")]);
+            let package = OpcPackage::from_bytes(&bytes).expect("auxiliary part should load");
+
+            assert_eq!(
+                package.part(name).expect("auxiliary part").bytes,
+                b"<div>a<br>b</div>",
+                "name: {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn xml_parts_lose_their_byte_order_mark_in_memory_and_keep_it_on_save() {
+        let bytes = zip_bytes(&[
+            (
+                "xl/workbook.xml",
+                CompressionMethod::Stored,
+                b"\xef\xbb\xbf<root/>",
+            ),
+            ("xl/other.xml", CompressionMethod::Stored, b"<root/>"),
+            ("xl/data.bin", CompressionMethod::Stored, b"\xef\xbb\xbfraw"),
+        ]);
+        let mut package = OpcPackage::from_bytes(&bytes).expect("package");
+        assert_eq!(package.part("xl/workbook.xml").unwrap().bytes, b"<root/>");
+        assert_eq!(
+            package.part("xl/data.bin").unwrap().bytes,
+            b"\xef\xbb\xbfraw"
+        );
+
+        package
+            .replace_part_bytes("xl/workbook.xml", b"<root><a/></root>".to_vec())
+            .expect("replace");
+        let saved = package.to_bytes().expect("save");
+        let mut archive = ZipArchive::new(Cursor::new(saved)).expect("archive");
+        for (name, expected) in [
+            ("xl/workbook.xml", &b"\xef\xbb\xbf<root><a/></root>"[..]),
+            ("xl/other.xml", b"<root/>"),
+            ("xl/data.bin", b"\xef\xbb\xbfraw"),
+        ] {
+            let mut contents = Vec::new();
+            archive
+                .by_name(name)
+                .expect("entry")
+                .read_to_end(&mut contents)
+                .expect("read");
+            assert_eq!(contents, expected, "name: {name}");
+        }
+    }
+
+    #[test]
+    fn zip_entries_with_windows_separators_name_the_same_parts() {
+        let bytes = zip_bytes(&[(
+            "xl\\worksheets\\sheet1.xml",
+            CompressionMethod::Stored,
+            b"<root/>",
+        )]);
+        let package = OpcPackage::from_bytes(&bytes).expect("package");
+        assert!(package.contains("xl/worksheets/sheet1.xml"));
+    }
+
+    #[test]
+    fn save_keeps_content_type_defects_of_the_source_and_refuses_new_ones() {
+        let manifest = br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/missing.xml" ContentType="application/xml"/></Types>"#;
+        let bytes = zip_bytes(&[
+            ("[Content_Types].xml", CompressionMethod::Stored, manifest),
+            ("xl/item.xml", CompressionMethod::Stored, b"<root/>"),
+            ("xl/untyped.dat", CompressionMethod::Stored, b"raw"),
+        ]);
+        let mut package = OpcPackage::from_bytes(&bytes).expect("package");
+        package
+            .validate_content_types_for_save()
+            .expect("source defects may stay");
+
+        package
+            .add_part(OpcPart {
+                name: "xl/new.dat".to_string(),
+                content_type: None,
+                compression: CompressionMethod::Stored,
+                bytes: b"raw".to_vec(),
+            })
+            .expect("insert part");
+        let error = package
+            .validate_content_types_for_save()
+            .expect_err("a new untyped part is refused");
+        assert!(error.message.contains("xl/new.dat"), "{}", error.message);
     }
 
     #[test]
@@ -2125,7 +2309,7 @@ mod tests {
         for name in [
             "xl/../evil.xml",
             "xl//evil.xml",
-            "xl\\evil.xml",
+            "xl\\..\\evil.xml",
             "xl/workbook.xml.",
             "xl/%GG.xml",
             "xl/%2F.xml",
@@ -2279,6 +2463,7 @@ mod tests {
                 compression: CompressionMethod::Stored,
                 bytes: b"opaque".to_vec(),
             }],
+            ..OpcPackage::default()
         };
 
         let error = package

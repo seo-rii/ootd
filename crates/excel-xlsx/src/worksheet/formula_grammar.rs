@@ -192,11 +192,11 @@ fn is_future_function(name: &str) -> bool {
 }
 
 fn is_identifier_start(ch: char) -> bool {
-    ch.is_ascii_alphabetic() || ch == '_' || ch == '\\'
+    office_common::is_formula_name_start(ch)
 }
 
 fn is_identifier_char(ch: char) -> bool {
-    ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '\\')
+    office_common::is_formula_name_char(ch)
 }
 
 /// Copies a quoted run (`"…"` string or `'…'` sheet name, with doubled-quote escapes) or a

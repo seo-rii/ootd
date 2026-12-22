@@ -50,6 +50,9 @@ requires all of the following:
 - every canonical `Override` identity names an existing package part and does not name the manifest
   itself.
 
+An uncovered part or an orphan `Override` that the source package already had is a source defect
+(`source_tolerance.md`): a save keeps it and refuses only new ones.
+
 The manifest item itself is excluded from part coverage and cache comparison. Active-content
 `Strip` deliberately applies the complete gate after removing active parts and their manifest
 entries, so repairable orphan active markers can be cleaned while a stale non-active declaration

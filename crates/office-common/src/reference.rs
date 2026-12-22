@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     CellError, CellValue, ExcelLimits, FormulaSource, OmArray, OmError, OmResult, RangeRef, Rect,
-    SheetScope, WorkbookId,
+    SheetScope, WorkbookId, is_formula_name_char,
 };
 
 pub fn formula_contains_a1_reference(formula: &str) -> bool {
@@ -32,7 +32,7 @@ pub fn formula_contains_a1_reference(formula: &str) -> bool {
         let previous_is_boundary = formula[..index]
             .chars()
             .next_back()
-            .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.');
+            .is_none_or(|ch| !is_formula_name_char(ch));
         if previous_is_boundary
             && (a1_cell_reference_end(formula, index).is_some()
                 || a1_axis_range_end(formula, index).is_some())
@@ -148,7 +148,7 @@ fn a1_reference_boundary(formula: &str, index: usize) -> bool {
     formula[index..]
         .chars()
         .next()
-        .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_' && ch != '.' && ch != '(')
+        .is_none_or(|ch| !is_formula_name_char(ch) && ch != '(')
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

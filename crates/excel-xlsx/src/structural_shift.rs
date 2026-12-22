@@ -372,7 +372,7 @@ fn shift_table_columns(xml: &[u8], shift: StructuralShift) -> OmResult<Vec<u8>> 
             BytesStart::new(String::from_utf8_lossy(element.name().as_ref()).into_owned());
         for attribute in element.attributes().flatten() {
             if attribute.key.as_ref() == name {
-                rewritten.push_attribute((name, value.as_bytes()));
+                rewritten.push_attribute((String::from_utf8_lossy(name).as_ref(), value));
             } else {
                 rewritten.push_attribute(attribute);
             }

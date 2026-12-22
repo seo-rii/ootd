@@ -28,8 +28,28 @@ impl NameKey {
     }
 }
 
+/// Whether a character can continue a name in a formula: a defined name, a table name, a function
+/// name, or an unquoted sheet name. Letters of every script count, as in `매출!A1`.
+pub fn is_formula_name_char(ch: char) -> bool {
+    ch.is_alphanumeric() || matches!(ch, '_' | '.' | '\\' | '?')
+}
+
+/// Whether a character can start a name in a formula.
+pub fn is_formula_name_start(ch: char) -> bool {
+    ch.is_alphabetic() || matches!(ch, '_' | '\\')
+}
+
 pub fn canonicalize_excel_name(name: &str) -> String {
-    name.to_ascii_uppercase()
+    // Letters whose upper case is longer, such as `ß`, stay as they are.
+    name.chars()
+        .map(|ch| {
+            let mut upper = ch.to_uppercase();
+            match (upper.next(), upper.next()) {
+                (Some(upper), None) => upper,
+                _ => ch,
+            }
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

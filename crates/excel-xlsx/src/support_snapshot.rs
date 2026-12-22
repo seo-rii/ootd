@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use office_common::{OmError, OmResult, SheetId, SheetKind, WorksheetModel};
 
-use super::relationships::relationships_part_uri_for_part;
+use super::relationships::{relationship_target_is_location, relationships_part_uri_for_part};
 use super::{LoadedXlsxWorkbook, SheetDrawingSupportParts, WorksheetSupportParts};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -389,7 +389,7 @@ fn validate_drawing_summary_targets(
             }
         }
         for relationship in &summary.opaque_relationships {
-            if is_external(relationship.target_mode.as_deref()) {
+            if has_no_target_part(&relationship.target, relationship.target_mode.as_deref()) {
                 continue;
             }
             if !opaque_parts.contains(&relationship.target) {
@@ -430,7 +430,7 @@ fn validate_chart_summary_targets(
             summary_relationship_parts.insert(relationships_part_uri.to_string());
         }
         for relationship in &summary.support_relationships {
-            if is_external(relationship.target_mode.as_deref()) {
+            if has_no_target_part(&relationship.target, relationship.target_mode.as_deref()) {
                 continue;
             }
             if !support_parts.contains(&relationship.target) {
@@ -441,7 +441,7 @@ fn validate_chart_summary_targets(
             }
         }
         for relationship in &summary.opaque_relationships {
-            if is_external(relationship.target_mode.as_deref()) {
+            if has_no_target_part(&relationship.target, relationship.target_mode.as_deref()) {
                 continue;
             }
             if !opaque_parts.contains(&relationship.target) {
@@ -547,6 +547,9 @@ fn validate_relationship_part_owners(
     Ok(())
 }
 
-fn is_external(target_mode: Option<&str>) -> bool {
+/// Whether a relationship target needs no package part: an external target, or an internal one that
+/// names a workbook location such as `#Sheet2!A1`.
+fn has_no_target_part(target: &str, target_mode: Option<&str>) -> bool {
     target_mode.is_some_and(|mode| mode.eq_ignore_ascii_case("External"))
+        || relationship_target_is_location(target)
 }

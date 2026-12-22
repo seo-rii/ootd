@@ -52,7 +52,7 @@ For retained source snapshots:
   respective inventories; and
 - at materialization and save boundaries, internal summary targets must be declared by the
   corresponding chart, support, or opaque inventory, while relationships with
-  `TargetMode="External"` do not require package parts.
+  `TargetMode="External"` and location targets such as `#Sheet2!A1` do not require package parts.
 
 Chart summaries account exactly for declared chart relationship parts. Chart support and opaque
 inventories, and drawing chart/opaque inventories, may retain additional historical or shared parts

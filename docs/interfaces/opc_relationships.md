@@ -23,9 +23,10 @@ case-insensitive `Internal` or `External`; external targets are returned only wh
 in, while still participating in duplicate-ID validation.
 
 Internal targets pass the shared package-target normalizer. It resolves owner-relative and absolute
-paths and rejects root escape, empty segments, forbidden URI characters, malformed percent
-encoding, encoded separators, control bytes, and dot-ending segments. External targets remain
-lexically unchanged.
+paths and rejects absolute root escape, empty segments, forbidden URI characters, malformed percent
+encoding, encoded separators, control bytes, and dot-ending segments. A relative step above the
+package root stays at the root, and a target that starts with `#` is a workbook location that needs
+no part. External targets remain lexically unchanged.
 
 ## Package Closure At Save
 
@@ -40,7 +41,8 @@ owner stems, `[Content_Types].xml` owners, relationship-on-relationship ownershi
 
 Every normalized internal target must resolve to an existing canonical OPC part; otherwise save
 returns `InvalidState` identifying the relationship part, relationship ID, and resolved missing
-target. Relationship-part and owner classification uses the same case/percent-normalized OPC
+target. A dangling target that the source package already had is a source defect
+(`source_tolerance.md`) and may stay. Relationship-part and owner classification uses the same case/percent-normalized OPC
 identity as package lookup, so alternate unreserved percent spellings cannot bypass either gate. An
 external target never requires a ZIP part.
 
