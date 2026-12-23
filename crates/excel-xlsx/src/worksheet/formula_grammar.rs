@@ -303,6 +303,9 @@ fn split_arguments(inner: &str) -> Vec<&str> {
     arguments
 }
 
+/// What is left of a reference to cells that are gone.
+const REF_ERROR: &str = "#REF!";
+
 /// Whether an operand can follow `@` or precede `#` without parentheses: a single reference,
 /// name, or function call.
 fn is_simple_operand(operand: &str) -> bool {
@@ -325,6 +328,12 @@ fn is_simple_operand(operand: &str) -> bool {
             .expect("index is a char boundary");
         if ch == '(' {
             return matching_paren_end(operand, index) == Some(operand.len());
+        }
+        if operand[index..].starts_with(REF_ERROR)
+            && (index == 0 || matches!(bytes[index - 1], b'!' | b':'))
+        {
+            index += REF_ERROR.len();
+            continue;
         }
         if ch == '[' {
             match quoted_or_bracketed_end(operand, index) {
@@ -441,6 +450,18 @@ fn convert_model_span(text: &str, parameters: &[String]) -> String {
             .chars()
             .next()
             .expect("index is a char boundary");
+        if text[index..].starts_with(REF_ERROR) {
+            // The sign of an error is not that of a spill, but one can follow.
+            let end = index + REF_ERROR.len();
+            if text[end..].starts_with('#') && !text[end..].starts_with(REF_ERROR) {
+                output.push_str(&format!("{FUTURE_PREFIX}ANCHORARRAY({REF_ERROR})"));
+                index = end + 1;
+            } else {
+                output.push_str(REF_ERROR);
+                index = end;
+            }
+            continue;
+        }
         if ch == '@' {
             let operand_start = index + 1;
             let (operand, operand_end) = if text[operand_start..].starts_with('(') {
@@ -573,6 +594,10 @@ fn spill_operand_end(text: &str, start: usize) -> Option<usize> {
             .expect("index is a char boundary");
         if is_identifier_char(ch) || matches!(ch, '$' | ':' | '!') {
             index += ch.len_utf8();
+        } else if text[index..].starts_with(REF_ERROR)
+            && (index == start || matches!(bytes[index - 1], b'!' | b':'))
+        {
+            index += REF_ERROR.len();
         } else if ch == '[' {
             index = quoted_or_bracketed_end(text, index)?;
         } else if ch == '(' && index > token_start {
@@ -624,6 +649,15 @@ mod tests {
                 "_xlfn.LET(_xlpm.f,_xlfn.LAMBDA(_xlpm.n,_xlpm.n+1),_xlpm.f(2))",
                 "LET(f,LAMBDA(n,n+1),f(2))",
             ),
+            ("Sheet1!#REF!+1", "Sheet1!#REF!+1"),
+            ("SUM('My Sheet'!#REF!,#REF!)", "SUM('My Sheet'!#REF!,#REF!)"),
+            ("#REF!:#REF!", "#REF!:#REF!"),
+            ("SUM(A1:#REF!)", "SUM(A1:#REF!)"),
+            ("'[2]a b'!#REF!", "'[2]a b'!#REF!"),
+            ("[1]Sheet1!#REF!", "[1]Sheet1!#REF!"),
+            ("_xlfn.SINGLE(Sheet1!#REF!)", "@Sheet1!#REF!"),
+            ("_xlfn.ANCHORARRAY(#REF!)*2", "#REF!#*2"),
+            ("_xlfn.ANCHORARRAY('My Sheet'!#REF!)", "'My Sheet'!#REF!#"),
             ("Table1[[#This Row],[Col]]+1", "Table1[[#This Row],[Col]]+1"),
             ("\"a@b#c\"&A1", "\"a@b#c\"&A1"),
         ] {
