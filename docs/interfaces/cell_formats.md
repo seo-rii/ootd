@@ -66,7 +66,8 @@ comes from the cell, its row, or its column.
 
 - **Another workbook.** Styles are looked up or added in the destination's stylesheet. Theme colors
   keep their place in the theme and so follow the destination's theme. Colors of a custom palette
-  become plain colors. A cell in the default font takes on the destination's default font.
+  become plain colors. A cell in the default format takes on the destination's default format, and
+  one in the default font its default font, as cells of the Normal style do in Excel.
 - **Merges** inside the source come along and replace those at the destination. A destination that
   cuts through a merge is refused.
 - **Whole rows and columns** bring their heights, widths, and visibility.
@@ -91,4 +92,5 @@ comes from the cell, its row, or its column.
 - Protected worksheets do not refuse a change of format.
 
 Regressions: `crates/excel-runtime/src/tests/cell_format_changes.rs` and
-`crates/excel-xlsx/src/styles/editor/tests.rs`.
+`crates/excel-xlsx/src/styles/editor/tests.rs`. How real files fare is in the
+[compatibility plan](../real_world_compatibility_plan.md#measured-state).

@@ -43,6 +43,14 @@ clock or on random numbers, 3,279 read other workbooks, and 111 have no stored v
 Without XlsxWriter's 1,033 small generated files, 1,097 files remain. Of those, 1,052 (95.9%) open,
 up from 797 (72.7%), and 892 (81.3%) pass everything, up from 515 (46.9%).
 
+Phase 2 added two stages, measured on 2026-12-23 over the same files. 1,893 files (88.9%) pass all
+eight stages:
+
+| Of 2,084 files | Passed | Reasons |
+|---|---|---|
+| Format cells, a row, a column, and a merged block | 2,082 | two signed workbooks cannot be saved |
+| Copy cells with their formats into a new workbook | 2,048 | the copied range holds array formulas or data tables, which are refused |
+
 The median file opens in 10 ms and 99% open within 131 ms, with light optimization. One file, with
 an 18 MB worksheet, needs more than the 20 seconds that this run gave each file; it passes alone.
 
@@ -59,13 +67,15 @@ an 18 MB worksheet, needs more than the 20 seconds that this run gave each file;
 
 ### Saved Files In Other Readers
 
-- **Schemas.** 10,207 saved files have no kind of schema error that their source lacks, except
+- **Schemas.** 14,337 saved files have no kind of schema error that their source lacks, except
   `xml:space="preserve"` on text, which Excel writes too.
 - **openpyxl** reads 2,060 of the sources, and every file saved from them except one that ran out of
-  time. Cells and formulas are the same apart from recalculated values.
+  time and one whose stylesheet is not where openpyxl expects it. Cells and formulas are the same
+  apart from recalculated values. It sees the formats that the sweep set, and the old ones elsewhere.
 - **LibreOffice** read 976 of a sample of 1,000 sources, and every file saved from them. The text of
   956 of 961 workbooks is the same after a save without edits; the other 5 hold random numbers or
-  the time.
+  the time. It shows the new formats in 171 of 174 workbooks that were checked for them; the other
+  3 start with a chart, dialog, or macro sheet, which the check did not account for.
 - **Shown text.** `Range.Text` agrees with LibreOffice for 66,522 of 69,945 formatted cells; the rest
   is explained in [Cell text](interfaces/cell_text.md).
 
