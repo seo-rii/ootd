@@ -8,8 +8,9 @@ pub use environment::{RuntimeClock, RuntimeDateOrder, RuntimeEnvironment, Runtim
 pub use recalculation::{CalculationCell, CalculationCellError, CalculationReport};
 
 use dispatch::{
-    CellFormatPart, CellPlace, CopiedFormats, CopiedRules, CopyRequest, FilterPart, RulePart, RulePlace, SortPart, TablePart,
-    WORKSHEET_LIST_MEMBERS,
+    AnnotationPart, CellFormatPart, CellPlace, CopiedFormats, CopiedRules, CopyRequest, FilterPart,
+    RulePart, RulePlace, SortPart, TablePart,
+    RANGE_ANNOTATION_MEMBERS, WORKSHEET_ANNOTATION_MEMBERS, WORKSHEET_LIST_MEMBERS,
 };
 use calc::{
     FormulaArrayResult, FormulaEvaluator, convert_formula_a1_to_r1c1,
@@ -1213,6 +1214,11 @@ enum RuntimeObjectKind {
         workbook: WorkbookHandle,
         sheet_id: SheetId,
         part: SortPart,
+    },
+    Annotation {
+        workbook: WorkbookHandle,
+        sheet_id: SheetId,
+        part: AnnotationPart,
     },
     Names {
         workbook: WorkbookHandle,
@@ -2653,6 +2659,16 @@ impl ExcelRuntime {
             {
                 self.worksheet_list_member(workbook, sheet_id, member, args)
             }
+            RuntimeObjectKind::Worksheet { workbook, sheet_id }
+                if WORKSHEET_ANNOTATION_MEMBERS.contains(&member) =>
+            {
+                self.worksheet_annotation_member(workbook, sheet_id, member, args)
+            }
+            RuntimeObjectKind::Range {
+                workbook, range, ..
+            } if RANGE_ANNOTATION_MEMBERS.contains(&member) => {
+                self.range_annotation_member(workbook, &range, member, args)
+            }
             RuntimeObjectKind::Worksheet { workbook, sheet_id } => {
                 self.dispatch_get_worksheet(workbook, sheet_id, member, args)
             }
@@ -2671,6 +2687,11 @@ impl ExcelRuntime {
                 sheet_id,
                 part,
             } => self.dispatch_get_sort(workbook, sheet_id, part, member, args),
+            RuntimeObjectKind::Annotation {
+                workbook,
+                sheet_id,
+                part,
+            } => self.dispatch_get_annotation(workbook, sheet_id, &part, member, args),
             RuntimeObjectKind::Range {
                 workbook, range, ..
             } if member == "ListObject" => {
@@ -4291,6 +4312,11 @@ impl ExcelRuntime {
                 sheet_id,
                 part,
             } => self.dispatch_set_sort(workbook, sheet_id, part, member, &value, args),
+            RuntimeObjectKind::Annotation {
+                workbook,
+                sheet_id,
+                part,
+            } => self.dispatch_set_annotation(workbook, sheet_id, &part, member, &value, args),
             RuntimeObjectKind::Filter { part, .. } => Err(OmError::unsupported(format!(
                 "{}.{member} is not writable",
                 part.name()
@@ -11162,6 +11188,16 @@ impl ExcelRuntime {
             {
                 self.worksheet_list_member(workbook, sheet_id, member, args)
             }
+            RuntimeObjectKind::Worksheet { workbook, sheet_id }
+                if WORKSHEET_ANNOTATION_MEMBERS.contains(&member) =>
+            {
+                self.worksheet_annotation_member(workbook, sheet_id, member, args)
+            }
+            RuntimeObjectKind::Range {
+                workbook, range, ..
+            } if RANGE_ANNOTATION_MEMBERS.contains(&member) => {
+                self.range_annotation_member(workbook, &range, member, args)
+            }
             RuntimeObjectKind::Worksheet { workbook, sheet_id } => {
                 self.dispatch_invoke_worksheet(workbook, sheet_id, member, args)
             }
@@ -11180,6 +11216,11 @@ impl ExcelRuntime {
                 sheet_id,
                 part,
             } => self.dispatch_invoke_sort(workbook, sheet_id, part, member, args),
+            RuntimeObjectKind::Annotation {
+                workbook,
+                sheet_id,
+                part,
+            } => self.dispatch_invoke_annotation(workbook, sheet_id, &part, member, args),
             RuntimeObjectKind::CellFormat {
                 workbook,
                 range,
@@ -12804,19 +12845,13 @@ impl ExcelRuntime {
                                     | XL_PASTE_FORMULAS
                                     | XL_PASTE_FORMATS
                                     | XL_PASTE_VALIDATION
+                                    | XL_PASTE_COMMENTS
                                     | XL_PASTE_VALUES_AND_NUMBER_FORMATS
                                     | XL_PASTE_FORMULAS_AND_NUMBER_FORMATS => paste_type,
-                                    XL_PASTE_COLUMN_WIDTHS | XL_PASTE_COMMENTS => {
-                                        let paste_name = match paste_type {
-                                            XL_PASTE_COLUMN_WIDTHS => "xlPasteColumnWidths",
-                                            XL_PASTE_COMMENTS => "xlPasteComments",
-                                            _ => unreachable!(
-                                                "metadata-only paste type match is exhaustive"
-                                            ),
-                                        };
-                                        return Err(OmError::unsupported(format!(
-                                            "Range.PasteSpecial Paste {paste_name} is not implemented",
-                                        )));
+                                    XL_PASTE_COLUMN_WIDTHS => {
+                                        return Err(OmError::unsupported(
+                                            "Range.PasteSpecial Paste xlPasteColumnWidths is not implemented",
+                                        ));
                                     }
                                     other => {
                                         return Err(OmError::unsupported(format!(
@@ -12913,9 +12948,11 @@ impl ExcelRuntime {
                                 "Range.PasteSpecial clipboard mode is invalid",
                             ));
                         }
-                        if clipboard.mode == XL_CUT && paste_type == XL_PASTE_VALIDATION {
+                        let pastes_no_cells =
+                            matches!(paste_type, XL_PASTE_VALIDATION | XL_PASTE_COMMENTS);
+                        if clipboard.mode == XL_CUT && pastes_no_cells {
                             return Err(OmError::unsupported(
-                                "Range.PasteSpecial Paste xlPasteValidation needs copied cells",
+                                "Range.PasteSpecial Paste xlPasteValidation and xlPasteComments need copied cells",
                             ));
                         }
                         if clipboard.range.areas().len() != 1 {
@@ -13036,9 +13073,10 @@ impl ExcelRuntime {
                             transpose,
                             skips_blanks: skip_blanks,
                             formats: match paste_type {
-                                XL_PASTE_VALUES | XL_PASTE_FORMULAS | XL_PASTE_VALIDATION => {
-                                    CopiedFormats::Nothing
-                                }
+                                XL_PASTE_VALUES
+                                | XL_PASTE_FORMULAS
+                                | XL_PASTE_VALIDATION
+                                | XL_PASTE_COMMENTS => CopiedFormats::Nothing,
                                 XL_PASTE_VALUES_AND_NUMBER_FORMATS
                                 | XL_PASTE_FORMULAS_AND_NUMBER_FORMATS => CopiedFormats::Number,
                                 XL_PASTE_ALL_EXCEPT_BORDERS => CopiedFormats::ExceptBorders,
@@ -13047,6 +13085,7 @@ impl ExcelRuntime {
                             rules: match paste_type {
                                 XL_PASTE_VALIDATION => CopiedRules::VALIDATIONS,
                                 XL_PASTE_FORMATS => CopiedRules::FORMATS,
+                                XL_PASTE_COMMENTS => CopiedRules::NOTES,
                                 _ if paste_type_is_all_like => CopiedRules::ALL,
                                 _ => CopiedRules::NONE,
                             },
@@ -13061,7 +13100,7 @@ impl ExcelRuntime {
                         for cell in copy
                             .cells
                             .iter()
-                            .filter(|_| paste_type != XL_PASTE_VALIDATION)
+                            .filter(|_| !pastes_no_cells)
                         {
                             let source_is_blank = cell.source.as_ref().is_none_or(|source| {
                                 let has_style = source.style_id.is_some();
@@ -27329,6 +27368,11 @@ impl ExcelRuntime {
                     workbook: object_workbook,
                     sheet_id: object_sheet_id,
                     ..
+                }
+                | RuntimeObjectKind::Annotation {
+                    workbook: object_workbook,
+                    sheet_id: object_sheet_id,
+                    ..
                 } if *object_workbook == workbook && *object_sheet_id == sheet_id => {
                     Some(object_id)
                 }
@@ -32038,6 +32082,7 @@ fn runtime_object_owner(object: RuntimeObjectKind) -> Option<WorkbookHandle> {
         | RuntimeObjectKind::Table { workbook, .. }
         | RuntimeObjectKind::Filter { workbook, .. }
         | RuntimeObjectKind::Sort { workbook, .. }
+        | RuntimeObjectKind::Annotation { workbook, .. }
         | RuntimeObjectKind::Names { workbook, .. }
         | RuntimeObjectKind::Name { workbook, .. }
         | RuntimeObjectKind::ChartObjects { workbook, .. }

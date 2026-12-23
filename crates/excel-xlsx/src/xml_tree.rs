@@ -128,7 +128,7 @@ pub(crate) struct Node {
     space: Space,
     /// Whether the element is in the namespace that was asked for.
     pub(crate) is_known: bool,
-    /// The attributes without a prefix.
+    /// The attributes with their prefixes, without the declarations of namespaces.
     attributes: Vec<(String, String)>,
     pub(crate) text: String,
     pub(crate) children: Vec<Node>,
@@ -148,7 +148,7 @@ impl Node {
         for attribute in element.attributes() {
             let attribute = attribute.map_err(xml_error)?;
             let name = String::from_utf8_lossy(attribute.key.as_ref()).into_owned();
-            if !name.contains(':') {
+            if !name.starts_with("xmlns") {
                 let value = attribute.unescape_value().map_err(xml_error)?;
                 attributes.push((name, value.into_owned()));
             }
@@ -186,6 +186,21 @@ impl Node {
             .iter()
             .find(|(found, _)| found == name)
             .map(|(_, value)| value.as_str())
+    }
+
+    /// The attributes that belong to the element itself.
+    pub(crate) fn own_attributes(&self) -> impl Iterator<Item = &(String, String)> {
+        self.attributes
+            .iter()
+            .filter(|(name, _)| !name.contains(':'))
+    }
+
+    /// The attribute that names a relationship, as in `r:id`, with the prefix that it has here.
+    pub(crate) fn relationship(&self) -> Option<(&str, &str)> {
+        self.attributes
+            .iter()
+            .find(|(name, _)| name.ends_with(":id"))
+            .map(|(name, value)| (name.as_str(), value.as_str()))
     }
 
     /// An attribute that is `0`, `1`, `true`, or `false`.
@@ -292,6 +307,33 @@ pub(crate) fn start_tag_end(xml: &[u8]) -> OmResult<usize> {
     }
 }
 
+/// The edit that puts content at the end of an element, which may be an empty one.
+pub(crate) fn appended(
+    xml: &[u8],
+    element: &Node,
+    content: Vec<u8>,
+) -> OmResult<(Range<usize>, Vec<u8>)> {
+    if element.open != element.span {
+        let end = xml[element.span.clone()]
+            .iter()
+            .rposition(|byte| *byte == b'<')
+            .ok_or_else(|| OmError::parse("an XML end tag was expected"))?;
+        let end = element.span.start + end;
+        return Ok((end..end, content));
+    }
+    let tag = String::from_utf8_lossy(&xml[element.open.clone()]);
+    let tag = tag.trim_end_matches('>').trim_end_matches('/').trim_end();
+    let name = tag
+        .trim_start_matches('<')
+        .split(|ch: char| ch.is_ascii_whitespace())
+        .next()
+        .unwrap_or_default();
+    let mut output = format!("{tag}>").into_bytes();
+    output.extend(content);
+    output.extend(format!("</{name}>").bytes());
+    Ok((element.span.clone(), output))
+}
+
 /// Replaces spans, which must not overlap.
 pub(crate) fn replace_spans(xml: &[u8], mut edits: Vec<(Range<usize>, Vec<u8>)>) -> Vec<u8> {
     // What is put in at a place comes before what replaces the element there.
@@ -309,10 +351,7 @@ pub(crate) fn replace_spans(xml: &[u8], mut edits: Vec<(Range<usize>, Vec<u8>)>)
 
 /// A start or empty tag with some attributes set, or taken out where the new value is `None`. The
 /// others keep their spelling and place.
-pub(crate) fn with_attributes(
-    tag: &[u8],
-    changes: &[(&'static str, Option<String>)],
-) -> OmResult<Vec<u8>> {
+pub(crate) fn with_attributes(tag: &[u8], changes: &[(&str, Option<String>)]) -> OmResult<Vec<u8>> {
     let mut reader = Reader::from_reader(tag);
     let event = reader.read_event().map_err(xml_error)?;
     let (Event::Start(element) | Event::Empty(element)) = &event else {
@@ -403,6 +442,20 @@ fn collect_fallbacks(xml: &[u8], element: &Element, edits: &mut Vec<(Range<usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn content_goes_at_the_end_of_an_element() {
+        for (xml, expected) in [
+            ("<a b='1'><c/></a>", "<a b='1'><c/>+</a>"),
+            ("<x:a b='1' />", "<x:a b='1'>+</x:a>"),
+            ("<a/>", "<a>+</a>"),
+        ] {
+            let node = parse_node(xml.as_bytes(), None).unwrap();
+            let edit = appended(xml.as_bytes(), &node, b"+".to_vec()).unwrap();
+            let changed = replace_spans(xml.as_bytes(), vec![edit]);
+            assert_eq!(String::from_utf8(changed).unwrap(), expected);
+        }
+    }
 
     #[test]
     fn attributes_change_where_they_are_and_new_ones_come_last() {

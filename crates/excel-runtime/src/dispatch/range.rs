@@ -13,7 +13,7 @@ use office_common::{
 
 impl ExcelRuntime {
     /// `Range.Text`: what every cell of the areas shows, or null when they differ.
-    fn shared_cell_text(
+    pub(super) fn shared_cell_text(
         &self,
         workbook: WorkbookHandle,
         areas: impl IntoIterator<Item = (SheetId, Rect)>,

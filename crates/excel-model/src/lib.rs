@@ -15,7 +15,9 @@ mod colors;
 mod conditional_formats;
 mod filters;
 mod formats;
+mod hyperlinks;
 mod names;
+mod notes;
 mod reference_changes;
 mod rules;
 mod shared_formulas;
@@ -46,7 +48,9 @@ pub use filters::{
     SortCondition, SortDraft, SortHeader, SortKey, SortPlace, SortState,
 };
 pub use formats::{ColumnLayout, DEFAULT_STYLE, RowLayout, SheetFormat, WorksheetLayoutChanges};
+pub use hyperlinks::Hyperlink;
 pub use names::DefinedNameTable;
+pub use notes::{Note, NoteRun, NoteRunProperty, text_length, text_part};
 pub use reference_changes::{CutCells, ReferenceChange};
 pub use rules::{
     CellRule, add_range, copied_rules, formulas_agree, intersection, rule_anchor, rule_formula_at,
@@ -246,6 +250,11 @@ pub struct WorksheetStructuralOwners {
     pub conditional_formats: Vec<ConditionalFormat>,
     /// The key of the newest conditional format.
     pub last_conditional_format: u32,
+    pub hyperlinks: Vec<Hyperlink>,
+    /// The notes by row and column.
+    pub notes: Vec<Note>,
+    /// The key of the newest link or note.
+    pub last_annotation: u32,
     /// Where the worksheet's pivot tables are, page fields included.
     pub pivot_table_ranges: Vec<Rect>,
     /// Whether the worksheet has drawings, notes, or controls that were kept without being decoded.
@@ -1408,6 +1417,7 @@ impl WorkbookState {
         worksheet
             .structural_owners
             .keep_conditional_format_keys(&old);
+        worksheet.structural_owners.keep_annotation_keys(&old);
         worksheet.structural_shifts.clear();
         worksheet.layout_changes = WorksheetLayoutChanges::default();
         Ok(())
@@ -2484,6 +2494,7 @@ impl WorkbookState {
             .collect();
         worksheet.shift_formats(shift);
         worksheet.shift_filters(shift)?;
+        worksheet.shift_annotations(shift);
         let owners = &mut worksheet.structural_owners;
         // A merge that shrinks to one cell is no merge.
         owners.merged_ranges = owners
@@ -3072,6 +3083,8 @@ impl WorkbookState {
             }
         }
 
+        changed_any |= worksheet.clear_hyperlinks(&rects);
+
         self.follow_table_cells(sheet_id, ReplacedCells::Areas(&rects))?;
         Ok(changed_any)
     }
@@ -3104,6 +3117,8 @@ impl WorkbookState {
         }
         changed_any |= worksheet.clear_validations(&rects);
         changed_any |= worksheet.clear_conditional_formats(&rects);
+        changed_any |= worksheet.clear_hyperlinks(&rects);
+        changed_any |= worksheet.clear_notes(&rects);
 
         self.follow_table_cells(sheet_id, ReplacedCells::Areas(&rects))?;
         Ok(changed_any)

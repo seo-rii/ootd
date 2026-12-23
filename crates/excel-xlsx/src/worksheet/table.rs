@@ -10,7 +10,7 @@ use excel_model::{
     WorksheetData, WorksheetStructuralOwners,
 };
 use office_common::{OmError, OmResult, decode_spreadsheet_text};
-use office_opc::{CompressionMethod, OpcPackage, OpcPart};
+use office_opc::OpcPackage;
 use quick_xml::escape::partial_escape;
 
 use super::cell_text::encode_attribute_text;
@@ -20,14 +20,11 @@ use super::filters::{
 };
 use super::formula_grammar::{file_formula_to_model, model_formula_to_file};
 use super::layout_changes::replace_table_parts;
-use crate::chart_graph::{
-    append_content_type_override_if_missing, append_relationship, empty_relationships_xml,
-    next_relationship_id, relationship_ids, relative_relationship_target,
-};
 use crate::dialect::{
     OoxmlDialect, OoxmlRelationshipKind, relationship_type, relationship_type_is,
     validate_known_relationship_dialect,
 };
+use crate::package_parts::{PartRelationships, add_part, remove_part, unused_part_uri};
 use crate::relationships::{
     parse_relationship_entries_with_options, relationship_base_segments_for_part,
     relationships_part_uri_for_part,
@@ -36,7 +33,6 @@ use crate::xml_tree::{Node, parse_node, replace_spans};
 
 const TABLE_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml";
-const RELATIONSHIPS_CONTENT_TYPE: &str = "application/vnd.openxmlformats-package.relationships+xml";
 
 pub(crate) fn resolve_table_structural_owners(
     structural_owners: &mut WorksheetStructuralOwners,
@@ -550,26 +546,14 @@ pub(crate) fn save_tables(
         return Ok(());
     }
 
-    let relationships_part_uri =
-        relationships_part_uri_for_part(worksheet_part_uri).ok_or_else(|| {
-            OmError::invalid_state(format!("invalid worksheet part URI: {worksheet_part_uri}"))
-        })?;
-    let has_relationships = package.contains(&relationships_part_uri);
-    let mut relationships = package
-        .part(&relationships_part_uri)
-        .map_or_else(empty_relationships_xml, |part| part.bytes.clone());
+    let mut relationships = PartRelationships::of(package, worksheet_part_uri)?;
     let kept = worksheet
         .structural_owners
         .tables
         .iter()
         .map(|table| table.relationship_id.as_str())
         .collect::<BTreeSet<_>>();
-    let entries = parse_relationship_entries_with_options(
-        &relationships,
-        &relationship_base_segments_for_part(worksheet_part_uri),
-        true,
-    )?;
-    for entry in entries {
+    for entry in relationships.entries()? {
         if kept.contains(entry.id.as_str())
             || !relationship_type_is(
                 dialect,
@@ -579,12 +563,8 @@ pub(crate) fn save_tables(
         {
             continue;
         }
-        relationships = without_relationship(&relationships, &entry.id)?;
-        if let Some(own) = relationships_part_uri_for_part(&entry.target) {
-            package.remove_part(&own);
-        }
-        package.remove_part(&entry.target);
-        remove_content_type(package, &entry.target)?;
+        remove_part(package, &entry.target)?;
+        relationships.remove(&entry.id);
     }
     let mut ids = worksheet
         .structural_owners
@@ -598,53 +578,17 @@ pub(crate) fn save_tables(
             .ok_or_else(|| {
                 OmError::unsupported("table relationships are not defined for this dialect")
             })?;
-        let mut used_ids = relationship_ids(&relationships)?;
         for table in new_tables {
-            let part_uri = (1..)
-                .map(|number| format!("xl/tables/table{number}.xml"))
-                .find(|candidate| !package.contains(candidate))
-                .expect("the search for a part name is unbounded");
-            let id = next_relationship_id(&mut used_ids);
-            relationships = append_relationship(
-                &relationships,
-                &id,
-                relationship_type,
-                &relative_relationship_target(worksheet_part_uri, &part_uri),
-            )?;
+            let part_uri = unused_part_uri(package, "xl/tables/table", "xml");
             let blank = format!(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<table xmlns=\"{namespace}\" id=\"0\" name=\"\" displayName=\"\" ref=\"XFD1048576\"/>"
             );
-            let content_types = package
-                .part("[Content_Types].xml")
-                .map(|part| part.bytes.clone())
-                .ok_or_else(|| OmError::invalid_state("the package has no content types"))?;
-            package.add_part(OpcPart {
-                name: part_uri.clone(),
-                content_type: Some(TABLE_CONTENT_TYPE.to_string()),
-                compression: CompressionMethod::Deflated,
-                bytes: write_table(blank.as_bytes(), table, namespace)?,
-            })?;
-            package.replace_part_bytes(
-                "[Content_Types].xml",
-                append_content_type_override_if_missing(
-                    &content_types,
-                    &part_uri,
-                    TABLE_CONTENT_TYPE,
-                )?,
-            )?;
-            ids.push(id);
+            let xml = write_table(blank.as_bytes(), table, namespace)?;
+            add_part(package, &part_uri, TABLE_CONTENT_TYPE, xml)?;
+            ids.push(relationships.add_part(relationship_type, &part_uri));
         }
     }
-    if has_relationships {
-        package.replace_part_bytes(&relationships_part_uri, relationships)?;
-    } else if !ids.is_empty() {
-        package.add_part(OpcPart {
-            name: relationships_part_uri,
-            content_type: Some(RELATIONSHIPS_CONTENT_TYPE.to_string()),
-            compression: CompressionMethod::Deflated,
-            bytes: relationships,
-        })?;
-    }
+    relationships.save(package)?;
     let source = package.part(worksheet_part_uri).ok_or_else(|| {
         OmError::invalid_state(format!("the package has no {worksheet_part_uri}"))
     })?;
@@ -654,37 +598,6 @@ pub(crate) fn save_tables(
         dialect.office_document_relationships_namespace(),
     )?;
     package.replace_part_bytes(worksheet_part_uri, xml)
-}
-
-fn without_relationship(xml: &[u8], id: &str) -> OmResult<Vec<u8>> {
-    without_child(xml, "Id", id)
-}
-
-fn remove_content_type(package: &mut OpcPackage, part_uri: &str) -> OmResult<()> {
-    let Some(part) = package.part("[Content_Types].xml") else {
-        return Ok(());
-    };
-    let xml = without_child(
-        &part.bytes,
-        "PartName",
-        &format!("/{}", part_uri.trim_start_matches('/')),
-    )?;
-    package.replace_part_bytes("[Content_Types].xml", xml)
-}
-
-/// The XML without the children of its root whose attribute has the value.
-fn without_child(xml: &[u8], attribute: &str, value: &str) -> OmResult<Vec<u8>> {
-    let edits = parse_node(xml, None)?
-        .children
-        .into_iter()
-        .filter(|child| {
-            child
-                .attribute(attribute)
-                .is_some_and(|found| found.eq_ignore_ascii_case(value))
-        })
-        .map(|child| (child.span, Vec::new()))
-        .collect();
-    Ok(replace_spans(xml, edits))
 }
 
 #[cfg(test)]

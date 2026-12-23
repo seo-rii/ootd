@@ -1,6 +1,7 @@
 //! Replaying recorded structural shifts onto the parts a worksheet owns: comment anchors, legacy
 //! VML shape anchors, hyperlink snapshots, and drawing anchors.
 
+use super::vml::shift_vml_part;
 use super::{
     WorksheetSupportParts, parse_comment_part_summary, parse_relationship_entries_for_part,
     parse_vml_drawing_part_summary, relationships_part_uri_for_part, replay_shifts_on_ref,
@@ -233,7 +234,7 @@ fn shift_drawing_anchor(anchor: &str, shifts: &[StructuralShift]) -> OmResult<St
 
 /// Replays structural shifts onto the `ref` attribute of every element named in `local_names`.
 /// A reference the shifts delete is refused, naming it as `owner`.
-fn shift_ref_attributes(
+pub(crate) fn shift_ref_attributes(
     xml: &[u8],
     shifts: &[StructuralShift],
     local_names: &[&[u8]],
@@ -278,216 +279,6 @@ fn shift_ref_attributes(
     Ok(writer.into_inner().into_inner())
 }
 
-/// Rewrites the zero-based `x:Row`/`x:Column` cell and `x:Anchor` box of every legacy VML
-/// shape's client data. VML is edited textually because Excel's VML is not reliably XML.
-pub(crate) fn shift_vml_part(xml: &[u8], shift: StructuralShift) -> OmResult<Vec<u8>> {
-    let text = std::str::from_utf8(xml)
-        .map_err(|_| OmError::parse("legacy VML drawing part is not UTF-8"))?;
-    let mut output = String::with_capacity(text.len());
-    let mut rest = text;
-    const OPEN: &str = "<v:shape";
-    const CLOSE: &str = "</v:shape>";
-    // `<v:shapetype` shares the prefix but is not a shape.
-    let shape_start = |text: &str| {
-        text.match_indices(OPEN)
-            .map(|(index, _)| index)
-            .find(|index| {
-                text[index + OPEN.len()..]
-                    .chars()
-                    .next()
-                    .is_some_and(|ch| ch.is_whitespace() || ch == '>')
-            })
-    };
-    while let Some(start) = shape_start(rest) {
-        let Some(end) = rest[start..]
-            .find(CLOSE)
-            .map(|end| start + end + CLOSE.len())
-        else {
-            break;
-        };
-        output.push_str(&shift_client_data_blocks(&rest[..start], shift)?);
-        let shape = &rest[start..end];
-        // A note whose cell is deleted is removed with its comment.
-        if !note_cell_is_deleted(shape, shift)? {
-            output.push_str(&shift_client_data_blocks(shape, shift)?);
-        }
-        rest = &rest[end..];
-    }
-    output.push_str(&shift_client_data_blocks(rest, shift)?);
-    Ok(output.into_bytes())
-}
-
-/// The zero-based number in a VML `<tag>…</tag>`, if the block has one.
-fn vml_tag_number(block: &str, tag: &str) -> OmResult<Option<u32>> {
-    let open = format!("<{tag}>");
-    let Some(start) = block.find(&open).map(|start| start + open.len()) else {
-        return Ok(None);
-    };
-    let end = start + block[start..].find('<').unwrap_or(0);
-    block[start..end]
-        .trim()
-        .parse::<u32>()
-        .map(Some)
-        .map_err(|_| OmError::parse(format!("legacy VML {tag} is not a number")))
-}
-
-/// Whether a VML shape is a note whose cell the shift deletes.
-fn note_cell_is_deleted(shape: &str, shift: StructuralShift) -> OmResult<bool> {
-    let (Some(row), Some(col)) = (
-        vml_tag_number(shape, "x:Row")?,
-        vml_tag_number(shape, "x:Column")?,
-    ) else {
-        return Ok(false);
-    };
-    Ok(shift.shift_cell((row + 1, col + 1)).is_none())
-}
-
-/// Moves every `x:ClientData` block in `text`.
-fn shift_client_data_blocks(text: &str, shift: StructuralShift) -> OmResult<String> {
-    let mut output = String::with_capacity(text.len());
-    let mut rest = text;
-    const OPEN: &str = "<x:ClientData";
-    const CLOSE: &str = "</x:ClientData>";
-    while let Some(start) = rest.find(OPEN) {
-        let Some(end) = rest[start..]
-            .find(CLOSE)
-            .map(|end| start + end + CLOSE.len())
-        else {
-            break;
-        };
-        output.push_str(&rest[..start]);
-        output.push_str(&shift_client_data(&rest[start..end], shift)?);
-        rest = &rest[end..];
-    }
-    output.push_str(rest);
-    Ok(output)
-}
-
-/// The one-based position a zero-based VML row or column index moves to on the shifted axis.
-fn shift_zero_based(value: u32, shift: StructuralShift) -> Option<u32> {
-    shift.shift_index(value + 1).map(|moved| moved - 1)
-}
-
-fn shift_client_data(block: &str, shift: StructuralShift) -> OmResult<String> {
-    if !shift.is_whole() {
-        return shift_banded_client_data(block, shift);
-    }
-    let (cell_tag, anchor_indices): (&str, [usize; 2]) = match shift.axis {
-        StructuralAxis::Rows => ("x:Row", [2, 6]),
-        StructuralAxis::Columns => ("x:Column", [0, 4]),
-    };
-    let mut block = replace_tag_text(block, cell_tag, |value| {
-        let index = value.trim().parse::<u32>().map_err(|_| {
-            OmError::parse(format!("legacy VML {cell_tag} is not a number: {value}"))
-        })?;
-        let moved = shift_zero_based(index, shift).ok_or_else(|| {
-            OmError::unsupported(
-                "structural comment removal is not implemented for a VML note on a deleted cell",
-            )
-        })?;
-        Ok(moved.to_string())
-    })?;
-    block = replace_tag_text(&block, "x:Anchor", |value| {
-        let mut parts = value
-            .split(',')
-            .map(|part| {
-                part.trim().parse::<u32>().map_err(|_| {
-                    OmError::parse(format!("legacy VML anchor is not numeric: {value}"))
-                })
-            })
-            .collect::<OmResult<Vec<_>>>()?;
-        if parts.len() != 8 {
-            return Err(OmError::parse(format!(
-                "legacy VML anchor needs 8 values: {value}"
-            )));
-        }
-        // A box edge inside a deleted span lands on the first index after the span.
-        let collapse = shift.first - 1;
-        for index in anchor_indices {
-            parts[index] = shift_zero_based(parts[index], shift).unwrap_or(collapse);
-        }
-        if parts[anchor_indices[1]] < parts[anchor_indices[0]] {
-            parts[anchor_indices[1]] = parts[anchor_indices[0]];
-        }
-        let leading = &value[..value.len() - value.trim_start().len()];
-        let trailing = &value[value.trim_end().len()..];
-        Ok(format!(
-            "{leading}{}{trailing}",
-            parts
-                .iter()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ))
-    })?;
-    Ok(block)
-}
-
-/// Moves a note whose cell lies in a banded shift by the cell's displacement, keeping the size of
-/// its box; notes outside the band stay put.
-fn shift_banded_client_data(block: &str, shift: StructuralShift) -> OmResult<String> {
-    let value_of = |tag: &str| -> OmResult<Option<u32>> {
-        let open = format!("<{tag}>");
-        let Some(start) = block.find(&open).map(|start| start + open.len()) else {
-            return Ok(None);
-        };
-        let end = start + block[start..].find('<').unwrap_or(0);
-        block[start..end]
-            .trim()
-            .parse::<u32>()
-            .map(Some)
-            .map_err(|_| OmError::parse(format!("legacy VML {tag} is not a number")))
-    };
-    let (Some(row), Some(col)) = (value_of("x:Row")?, value_of("x:Column")?) else {
-        return Ok(block.to_string());
-    };
-    let moved = shift.shift_cell((row + 1, col + 1)).ok_or_else(|| {
-        OmError::unsupported(
-            "structural comment removal is not implemented for a VML note on a deleted cell",
-        )
-    })?;
-    let (old, new, tag, anchor_indices) = match shift.axis {
-        StructuralAxis::Rows => (row + 1, moved.0, "x:Row", [2, 6]),
-        StructuralAxis::Columns => (col + 1, moved.1, "x:Column", [0, 4]),
-    };
-    if old == new {
-        return Ok(block.to_string());
-    }
-    let displace = |value: u32| -> u32 {
-        if new > old {
-            value.saturating_add(new - old)
-        } else {
-            value.saturating_sub(old - new)
-        }
-    };
-    let block = replace_tag_text(block, tag, |_| Ok((new - 1).to_string()))?;
-    replace_tag_text(&block, "x:Anchor", |value| {
-        let mut parts = value
-            .split(',')
-            .map(|part| part.trim().parse::<u32>())
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| OmError::parse(format!("legacy VML anchor is not numeric: {value}")))?;
-        if parts.len() != 8 {
-            return Err(OmError::parse(format!(
-                "legacy VML anchor needs 8 values: {value}"
-            )));
-        }
-        for index in anchor_indices {
-            parts[index] = displace(parts[index]);
-        }
-        let leading = &value[..value.len() - value.trim_start().len()];
-        let trailing = &value[value.trim_end().len()..];
-        Ok(format!(
-            "{leading}{}{trailing}",
-            parts
-                .iter()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ))
-    })
-}
-
 /// Replaces the text of every `<tag>…</tag>` in `block`.
 fn replace_tag_text(
     block: &str,
@@ -526,26 +317,6 @@ impl WorksheetSupportParts {
             return Err(OmError::unsupported(
                 "structural comment anchor retarget requires the source comment and VML parts",
             ));
-        }
-        // A legacy comment on a deleted cell is removed with its note, but a threaded comment
-        // paired with it, and its replies, would be left behind.
-        let has_threaded_comments = match (
-            self.relationships_part_source_bytes.as_deref(),
-            self.worksheet_part_uri.as_deref(),
-        ) {
-            (Some(bytes), Some(part_uri)) => parse_relationship_entries_for_part(bytes, part_uri)?
-                .iter()
-                .any(|relationship| relationship.relationship_type.ends_with("/threadedComment")),
-            _ => false,
-        };
-        if has_threaded_comments {
-            for reference in self.comment_anchor_refs.values().flatten() {
-                if replay_shifts_on_ref(&[shift], reference)?.is_none() {
-                    return Err(OmError::unsupported(format!(
-                        "structural threaded comment removal is not implemented for comment {reference}"
-                    )));
-                }
-            }
         }
         // Comment and VML parts move as bytes; their expected summaries are re-read from the
         // moved bytes so save validation checks the parts the save writes.
@@ -770,34 +541,5 @@ mod tests {
             deleted.contains("<xdr:from><xdr:col>1</xdr:col><xdr:colOff>5</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>"),
             "an edge on a deleted row collapses: {deleted}"
         );
-    }
-
-    #[test]
-    fn vml_note_rows_and_anchors_move() {
-        let vml = b"<v:shape><x:ClientData ObjectType=\"Note\"><x:Anchor>\n    2, 15, 2, 10, 4, 15, 6, 4</x:Anchor><x:Row>3</x:Row><x:Column>1</x:Column></x:ClientData></v:shape>";
-        let shifted = String::from_utf8(shift_vml_part(vml, rows(3, 2, true)).unwrap()).unwrap();
-        assert!(
-            shifted.contains("<x:Row>5</x:Row><x:Column>1</x:Column>"),
-            "{shifted}"
-        );
-        assert!(
-            shifted.contains("<x:Anchor>\n    2, 15, 4, 10, 4, 15, 8, 4</x:Anchor>"),
-            "{shifted}"
-        );
-        let columns = StructuralShift {
-            axis: StructuralAxis::Columns,
-            first: 1,
-            count: 1,
-            insert: true,
-            band: None,
-            until: None,
-            grows_from: None,
-        };
-        let shifted = String::from_utf8(shift_vml_part(vml, columns).unwrap()).unwrap();
-        assert!(
-            shifted.contains("<x:Row>3</x:Row><x:Column>2</x:Column>"),
-            "{shifted}"
-        );
-        assert!(shifted.contains("3, 15, 2, 10, 5, 15, 6, 4"), "{shifted}");
     }
 }

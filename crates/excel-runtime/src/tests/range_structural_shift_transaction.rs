@@ -2146,16 +2146,29 @@ fn whole_row_shifts_move_comments_notes_and_hyperlinks() {
     );
 
     let target = range_handle(&mut runtime, worksheet, "A3:XFD3");
-    let error = runtime
+    runtime
         .dispatch_invoke(target, "Delete", &[OmValue::Number(f64::from(XL_SHIFT_UP))])
-        .expect_err("deleting a cell with a threaded comment fails closed");
-    assert_eq!(error.code, OmErrorCode::Unsupported);
+        .expect("delete the row of a threaded comment");
+    let (without, sheet) = saved_sheet_xml(&runtime, workbook);
     assert!(
-        error
-            .message
-            .contains("structural threaded comment removal"),
-        "{error:?}"
+        !sheet.contains("hyperlink") && !sheet.contains("legacyDrawing"),
+        "{sheet}"
     );
+    // The thread, the note that stands in for it, and its box are gone.
+    let without = OpcPackage::from_bytes(&without).expect("package");
+    for name in [
+        "xl/comments1.xml",
+        "xl/threadedComments/threadedComment1.xml",
+        "xl/drawings/vmlDrawing1.vml",
+    ] {
+        assert!(without.part(name).is_none(), "{name}");
+    }
+    let relationships = without
+        .part("xl/worksheets/_rels/sheet1.xml.rels")
+        .expect("relationships");
+    let relationships = String::from_utf8_lossy(&relationships.bytes);
+    assert!(!relationships.contains("omment"), "{relationships}");
+    assert!(!relationships.contains("vmlDrawing"), "{relationships}");
 
     let mut reopened = ExcelRuntime::new();
     let reopened_workbook = reopened

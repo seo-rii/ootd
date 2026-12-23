@@ -12,7 +12,7 @@ use super::super::arguments::names_worksheet;
 use super::values;
 use excel_model::{
     CellData, CellRule, ColumnLayout, ConditionalFormat, CutCells, DEFAULT_STYLE, DataValidation,
-    RowLayout, WorkbookState, WorksheetData, add_range,
+    Hyperlink, Note, RowLayout, WorkbookState, WorksheetData, add_range,
 };
 use excel_xlsx::{CellFill, CellFormat, NumberFormat, StyleRequest};
 use office_common::r1c1::{convert_formula_a1_to_r1c1, convert_formula_r1c1_to_a1};
@@ -34,29 +34,39 @@ pub(crate) enum CopiedFormats {
     Nothing,
 }
 
-/// Which rules of the copied cells go to the destination, in place of its own.
+/// Which rules, links, and notes of the copied cells go to the destination, in place of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CopiedRules {
     validations: bool,
     conditional_formats: bool,
+    hyperlinks: bool,
+    notes: bool,
 }
 
 impl CopiedRules {
-    pub(crate) const ALL: Self = Self {
-        validations: true,
-        conditional_formats: true,
-    };
-    pub(crate) const VALIDATIONS: Self = Self {
-        validations: true,
-        conditional_formats: false,
-    };
-    pub(crate) const FORMATS: Self = Self {
-        validations: false,
-        conditional_formats: true,
-    };
     pub(crate) const NONE: Self = Self {
         validations: false,
         conditional_formats: false,
+        hyperlinks: false,
+        notes: false,
+    };
+    pub(crate) const ALL: Self = Self {
+        validations: true,
+        conditional_formats: true,
+        hyperlinks: true,
+        notes: true,
+    };
+    pub(crate) const VALIDATIONS: Self = Self {
+        validations: true,
+        ..Self::NONE
+    };
+    pub(crate) const FORMATS: Self = Self {
+        conditional_formats: true,
+        ..Self::NONE
+    };
+    pub(crate) const NOTES: Self = Self {
+        notes: true,
+        ..Self::NONE
     };
 }
 
@@ -80,6 +90,12 @@ pub(crate) struct CopyRequest {
     pub(crate) cuts: bool,
     /// Whether references follow the cells, as they do when all that is cut is pasted as it is.
     pub(crate) follows: bool,
+}
+
+impl CopyRequest {
+    fn pastes_no_cells(&self) -> bool {
+        self.formats == CopiedFormats::Nothing && self.rules != CopiedRules::NONE
+    }
 }
 
 type Key = (u32, u32);
@@ -150,6 +166,8 @@ pub(crate) struct CellCopy {
     merges: Option<Vec<Rect>>,
     validations: Option<Vec<DataValidation>>,
     conditional_formats: Option<Vec<ConditionalFormat>>,
+    hyperlinks: Option<Vec<Hyperlink>>,
+    notes: Option<Vec<Note>>,
 }
 
 /// A copy in the styles of the destination.
@@ -158,10 +176,12 @@ struct PlacedCopy {
     rows: Vec<(u32, Option<StyleId>, Option<RowLayout>)>,
     columns: Vec<(u32, Option<StyleId>, Option<ColumnLayout>)>,
     merges: Option<Vec<Rect>>,
-    /// The areas that get the rules of the source.
+    /// The areas that get the rules, links, and notes of the source.
     areas: Vec<Rect>,
     validations: Option<Vec<DataValidation>>,
     conditional_formats: Option<Vec<ConditionalFormat>>,
+    hyperlinks: Option<Vec<Hyperlink>>,
+    notes: Option<Vec<Note>>,
 }
 
 impl PlacedCopy {
@@ -214,6 +234,12 @@ impl PlacedCopy {
         }
         if let Some(rules) = self.conditional_formats {
             changed |= worksheet.put_conditional_formats(&self.areas, rules);
+        }
+        if let Some(links) = self.hyperlinks {
+            changed |= worksheet.put_hyperlinks(&self.areas, links);
+        }
+        if let Some(notes) = self.notes {
+            changed |= worksheet.put_notes(&self.areas, notes);
         }
         Ok(changed)
     }
@@ -558,6 +584,12 @@ impl ExcelRuntime {
                     "cutting cells of a pivot table is not supported",
                 ));
             }
+            let is_one_sheet = (from.workbook, from.sheet_id) == (to.workbook, to.sheet_id);
+            if !(request.follows && is_one_sheet) && source.has_threads_in(way.source) {
+                return Err(OmError::unsupported(
+                    "cutting threaded comments is only supported within a worksheet",
+                ));
+            }
         } else {
             source_state.validate_copy_source_cells(from.sheet_id, &source_keys)?;
         }
@@ -592,6 +624,14 @@ impl ExcelRuntime {
             .rules
             .conditional_formats
             .then(|| source.copied_conditional_formats(way.source, way.target, request.transpose));
+        let hyperlinks = request
+            .rules
+            .hyperlinks
+            .then(|| source.copied_hyperlinks(way.source, way.target, request.transpose));
+        let notes = request
+            .rules
+            .notes
+            .then(|| source.copied_notes(way.source, way.target, request.transpose));
         if from.workbook != to.workbook {
             ensure_rules_stay_inside(validations.iter().flatten())?;
             ensure_rules_stay_inside(conditional_formats.iter().flatten())?;
@@ -669,6 +709,8 @@ impl ExcelRuntime {
             merges,
             validations,
             conditional_formats,
+            hyperlinks,
+            notes,
         })
     }
 
@@ -743,6 +785,16 @@ impl ExcelRuntime {
         source_changed |= worksheet.clear_formats(source.rect)?;
         source_changed |= worksheet.clear_validations(&[source.rect]);
         source_changed |= worksheet.clear_conditional_formats(&[source.rect]);
+        if follows && is_one_sheet {
+            // Links and notes stay what they are, only elsewhere.
+            source_changed |= worksheet.cut_hyperlinks(source.rect, target.rect);
+            source_changed |= worksheet.cut_notes(source.rect, target.rect);
+            placed.hyperlinks = None;
+            placed.notes = None;
+        } else {
+            source_changed |= worksheet.clear_hyperlinks(&[source.rect]);
+            source_changed |= worksheet.clear_notes(&[source.rect]);
+        }
         if let Some(cut) = &cut {
             // The rules of the cells that are pasted over say nothing any more.
             let worksheet = source_state.worksheet_data_for_sheet_mut(target.sheet_id)?;
@@ -842,11 +894,19 @@ impl ExcelRuntime {
             ..
         } = copy.request;
         let is_all = formats == CopiedFormats::All;
-        // Blank cells that are skipped keep their rules.
-        let areas = if copy.request.skips_blanks {
-            cell_areas(contents.keys())
-        } else {
+        // Blank cells that are skipped keep their rules. Where rules or notes alone are pasted, the
+        // cells without them count as blank.
+        let areas = if !copy.request.skips_blanks {
             vec![to.rect]
+        } else if copy.request.pastes_no_cells() {
+            let validations = copy.validations.iter().flatten();
+            let notes = copy.notes.iter().flatten();
+            validations
+                .flat_map(|rule| rule.ranges().to_vec())
+                .chain(notes.map(|note| Rect::single_cell(note.cell.0, note.cell.1)))
+                .collect()
+        } else {
+            cell_areas(contents.keys())
         };
         let or_default = |style: Option<StyleId>| style.unwrap_or(DEFAULT_STYLE);
         // A row that states no style shows those of the columns. Where only one of the two rows
@@ -954,6 +1014,8 @@ impl ExcelRuntime {
             areas,
             validations: copy.validations,
             conditional_formats,
+            hyperlinks: copy.hyperlinks,
+            notes: copy.notes,
         })
     }
 

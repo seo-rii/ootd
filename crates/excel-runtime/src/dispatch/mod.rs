@@ -1,3 +1,4 @@
+mod annotations;
 mod application;
 mod arguments;
 mod chart;
@@ -13,6 +14,9 @@ mod workbook;
 mod worksheet;
 mod worksheet_function;
 
+pub(crate) use annotations::{
+    AnnotationPart, RANGE_ANNOTATION_MEMBERS, WORKSHEET_ANNOTATION_MEMBERS,
+};
 pub(crate) use conditional_formats::{RulePart, RulePlace};
 pub(crate) use filters::{FilterPart, WORKSHEET_LIST_MEMBERS};
 pub(crate) use formats::{

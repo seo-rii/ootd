@@ -51,7 +51,7 @@ impl CellFormatPart {
     }
 }
 
-type Areas = Vec<(SheetId, Rect)>;
+pub(in crate::dispatch) type Areas = Vec<(SheetId, Rect)>;
 
 fn areas(range: &RangeSet) -> OmResult<Areas> {
     range
@@ -469,7 +469,7 @@ impl ExcelRuntime {
     }
 
     /// Changes the format of every cell of some areas.
-    fn change_formats(
+    pub(in crate::dispatch) fn change_formats(
         &mut self,
         workbook: WorkbookHandle,
         areas: &Areas,

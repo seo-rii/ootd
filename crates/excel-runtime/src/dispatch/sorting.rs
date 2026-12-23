@@ -317,18 +317,36 @@ impl ExcelRuntime {
         if moved.is_empty() {
             return Ok(Some(data));
         }
-        self.ensure_cells_can_be_sorted(
-            place,
-            data,
-            draft.sorts_columns,
-            &places.into_iter().zip(sources).collect(),
-            label,
-        )?;
-        let runtime = self.runtime_workbook_mut(place.workbook)?;
-        let changed = runtime
-            .loaded
-            .state
-            .rearrange_cells_with_change(place.sheet_id, moved)?;
+        let sources = places.into_iter().zip(sources).collect::<BTreeMap<_, _>>();
+        self.ensure_cells_can_be_sorted(place, data, draft.sorts_columns, &sources, label)?;
+        let state = &mut self.runtime_workbook_mut(place.workbook)?.loaded.state;
+        let mut changed = state.rearrange_cells_with_change(place.sheet_id, moved)?;
+        // Links and notes go where their cells go.
+        let targets = sources
+            .iter()
+            .filter(|(line, source)| line != source)
+            .map(|(line, source)| (*source, *line))
+            .collect::<BTreeMap<_, _>>();
+        let new_cell = |(row, col): (u32, u32)| {
+            if !data.contains(row, col) {
+                None
+            } else if draft.sorts_columns {
+                Some((row, *targets.get(&col)?))
+            } else {
+                Some((*targets.get(&row)?, col))
+            }
+        };
+        let worksheet = state.worksheet_data_for_sheet_mut(place.sheet_id)?;
+        changed |= worksheet.move_notes(new_cell);
+        changed |= worksheet.move_hyperlinks(|range| {
+            let (row, col) = new_cell((range.row_first, range.col_first))?;
+            Some(Rect {
+                row_first: row,
+                row_last: row + range.height() - 1,
+                col_first: col,
+                col_last: col + range.width() - 1,
+            })
+        });
         self.finish_edit(place.workbook, changed)?;
         Ok(Some(data))
     }
@@ -389,26 +407,16 @@ impl ExcelRuntime {
         {
             return refuse("merged cells of different sizes");
         }
-        if let Some(parts) = runtime.loaded.worksheet_support_parts.get(&place.sheet_id) {
-            let current = |reference: &String| {
-                let rect = parse_rect_a1(&reference.replace('$', "")).ok()?;
-                worksheet
-                    .structural_shifts
-                    .iter()
-                    .try_fold(rect, |rect, shift| shift.shift_rect(rect))
-            };
-            if parts
-                .hyperlink_refs
-                .iter()
-                .filter_map(current)
-                .any(is_moved)
-            {
-                return refuse("links");
-            }
-            let mut notes = parts.comment_anchor_refs.values().flatten();
-            if notes.any(|note| current(note).is_some_and(is_moved)) {
-                return refuse("notes");
-            }
+        // A link goes along when all of it is on one line of the cells that are sorted.
+        let is_apart = |range: Rect| {
+            let (first, last) = lines(range);
+            first != last
+                || !data.contains(range.row_first, range.col_first)
+                || !data.contains(range.row_last, range.col_last)
+        };
+        let mut links = worksheet.hyperlinks().iter();
+        if links.any(|link| is_moved(link.range) && is_apart(link.range)) {
+            return refuse("a link over several rows, columns, or cells that are not sorted");
         }
         Ok(())
     }

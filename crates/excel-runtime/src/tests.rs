@@ -30,6 +30,7 @@
     };
     use office_opc::{CompressionMethod, OpcPackage, OpcPart};
 
+    mod annotations;
     mod array_idioms;
     mod cell_format_changes;
     mod cell_formats;
@@ -40155,12 +40156,6 @@
         }
 
         for (destination_address, paste_type, paste_name, seed) in [
-            (
-                "D3",
-                super::XL_PASTE_COMMENTS,
-                "xlPasteComments",
-                "keep-comments-destination",
-            ),
             (
                 "F3",
                 super::XL_PASTE_COLUMN_WIDTHS,

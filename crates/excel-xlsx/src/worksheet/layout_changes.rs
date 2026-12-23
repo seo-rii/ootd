@@ -193,6 +193,21 @@ pub(crate) fn write_layout_changes(xml: Vec<u8>, worksheet: &WorksheetData) -> O
     Ok(replace_spans(&xml, edits))
 }
 
+/// The declaration that a new element with an `r:id` needs, or nothing where the worksheet has it.
+pub(super) fn relationships_declaration(
+    xml: &[u8],
+    children: &[Child],
+    relationships_namespace: &str,
+) -> String {
+    let declaration = format!(" xmlns:r=\"{relationships_namespace}\"");
+    let root = &xml[..children.first().map_or(xml.len(), |first| first.span.start)];
+    if String::from_utf8_lossy(root).contains(&declaration) {
+        String::new()
+    } else {
+        declaration
+    }
+}
+
 /// The worksheet XML with these relationships as its list of tables.
 pub(super) fn replace_table_parts(
     xml: &[u8],
@@ -203,9 +218,9 @@ pub(super) fn replace_table_parts(
     let old = children
         .iter()
         .find(|child| child.local_name == b"tableParts");
-    let (Some(first), Some(last)) = (children.first(), children.last()) else {
-        return Err(OmError::invalid_state("worksheet XML has no sheetData"));
-    };
+    let last = children
+        .last()
+        .ok_or_else(|| OmError::invalid_state("worksheet XML has no sheetData"))?;
     let span = match old {
         Some(old) => old.span.clone(),
         // Only extensions come after the list of tables.
@@ -220,16 +235,9 @@ pub(super) fn replace_table_parts(
     let mut element = Vec::new();
     if !ids.is_empty() {
         let prefix = String::from_utf8_lossy(&crate::xml::root_element_prefix(xml)).into_owned();
-        let declaration = format!(" xmlns:r=\"{relationships_namespace}\"");
-        let is_declared = String::from_utf8_lossy(&xml[..first.span.start]).contains(&declaration);
-        element.extend(
-            format!(
-                "<{prefix}tableParts{} count=\"{}\">",
-                if is_declared { "" } else { &declaration },
-                ids.len()
-            )
-            .bytes(),
-        );
+        let declaration = relationships_declaration(xml, &children, relationships_namespace);
+        element
+            .extend(format!("<{prefix}tableParts{declaration} count=\"{}\">", ids.len()).bytes());
         for id in ids {
             let id = quick_xml::escape::escape(id.as_str());
             element.extend(format!("<{prefix}tablePart r:id=\"{id}\"/>").bytes());

@@ -108,6 +108,27 @@ pub(crate) fn collect_support_part_dimension_coords(
     coordinates
 }
 
+/// The cells that links and notes keep in the worksheet: those of the model where it changed them,
+/// or those of the source.
+fn anchored_coordinates(
+    worksheet: &WorksheetData,
+    support_parts: Option<&WorksheetSupportParts>,
+) -> BTreeSet<(u32, u32)> {
+    let changes = &worksheet.layout_changes;
+    if !changes.hyperlinks && !changes.notes {
+        return collect_support_part_dimension_coords(support_parts);
+    }
+    let corners = worksheet.hyperlinks().iter().flat_map(|link| {
+        let range = link.range;
+        [
+            (range.row_first, range.col_first),
+            (range.row_last, range.col_last),
+        ]
+    });
+    let notes = worksheet.notes().iter().map(|note| note.cell);
+    corners.chain(notes).collect()
+}
+
 pub(crate) fn extend_dimension_coords_from_reference(
     coordinates: &mut BTreeSet<(u32, u32)>,
     reference: &str,
@@ -2787,7 +2808,7 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
     let mut page_break_axis = StructuralAxis::Rows;
     let mut object_anchor = ObjectAnchor::default();
     let mut in_second_corner = false;
-    let support_part_dimension_coords = collect_support_part_dimension_coords(support_parts);
+    let support_part_dimension_coords = anchored_coordinates(worksheet, support_parts);
     let anchored_dirty_cells = support_part_dimension_coords
         .iter()
         .copied()
