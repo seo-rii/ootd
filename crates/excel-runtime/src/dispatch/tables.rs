@@ -719,9 +719,12 @@ impl ExcelRuntime {
             .worksheet(place.sheet_id)?;
         let cell = |row: u32, col: u32| worksheet.cells.get(&(row, col));
         let is_text = |row: u32, col: u32| {
-            cell(row, col).is_some_and(
-                |cell| matches!(&cell.value, CellValue::Text(text) if !text.is_empty()),
-            )
+            cell(row, col).is_some_and(|cell| match &cell.value {
+                CellValue::Text(_) | CellValue::RichText(_) => {
+                    cell.value.as_text().is_some_and(|text| !text.is_empty())
+                }
+                _ => false,
+            })
         };
         let columns = range.col_first..=range.col_last;
         Ok(range.height() > 1

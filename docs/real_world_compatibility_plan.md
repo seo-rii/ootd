@@ -51,8 +51,8 @@ eight stages:
 | Format cells, a row, a column, and a merged block | 2,082 | two signed workbooks cannot be saved |
 | Copy cells with their formats into a new workbook | 2,048 | the copied range holds array formulas or data tables, which are refused |
 
-Phase 3 has added thirteen stages so far, measured on 2026-12-23 over the same files. 1,909 files
-(89.6%) pass all twenty-one stages, and 1,886 of them with every formula right. Without the stage that
+Phase 3 has added fourteen stages so far, measured on 2026-12-23 over the same files. 1,909 files
+(89.6%) pass all twenty-two stages, and 1,886 of them with every formula right. Without the stage that
 renames worksheets, which 22 Strict workbooks refuse, they are 1,916 and 1,893:
 
 | Of 2,085 files | Passed | Reasons |
@@ -70,10 +70,11 @@ renames worksheets, which 22 Strict workbooks refuse, they are 1,916 and 1,893:
 | Move the worksheet that others name most to a new workbook, and get the same results in both | 2,083 | signatures |
 | Copy, move, and delete worksheets with pivot tables, their sources, or other tables | 2,085 | |
 | Find cells by kind, copy and delete what a filter shows, and delete blocks of rows together | 2,083 | signatures |
+| Fit rows and columns to their cells, twice with the same sizes | 2,083 | signatures |
 
 These stages make many edits, and some of them are refused without a trace: in 671 files a change to
 a table, mostly because its new column would push a chart or a picture, and in 11 files a sort, over
-merged cells or arrays. The last stage meets a refusal in 152 files, mostly because blocks of rows
+merged cells or arrays. The stage that deletes blocks of rows meets a refusal in 152 files, mostly because blocks of rows
 would cut a table or a pivot table. Because deleted table columns now leave `#REF!` in
 formulas, 1,963 files pass `deleteColumn`, and 1,920 files (90.1%) pass the stages of phase 1 with
 every formula right. Two files with impossible tables, which were edited blindly before, are refused.
@@ -88,6 +89,15 @@ another workbook (16 files), and for a worksheet with slicers (1).
 rows that the files hide in 33 cases; the other one filters by icon, which is refused. Of 30
 recorded sort orders, 23 leave the rows as they are. In three files the rows are out of order
 themselves, and four orders name a range that does not fit its table or its merged cells any more.
+
+**Sizes that the files record.** Excel marks the columns that it fitted and the rows whose height
+nobody chose. In files that name Excel as their program, 1,296 of 1,989 such rows come within two
+pixels of what the file says, and 1,296 of 1,394 (93%) without two files whose heights a converter made
+up. Of 2,734 columns, 1,586 (58%) come within two pixels. More cannot be expected of all of them: a
+column keeps its mark when its text changes later, files from a Mac or from a screen with another
+scale have other widths, and most of the rest are columns of pivot tables, whose buttons are not
+counted. The built-in widths of characters were checked on such columns: most short text in Calibri
+11 and Arial 10 agrees to the pixel.
 
 **Conditional formats that the files record.** For 110 files that have some, the fills that
 `DisplayFormat` gives were compared with those that LibreOffice exports. Of 5,334 cells, 1,302 of them
@@ -216,7 +226,7 @@ The contracts are [Tables](interfaces/tables.md),
 |---|---|
 | Writing into cells of a shared formula: only the written cell leaves it (done) | S |
 | Copies onto larger or several destinations and of several areas, `xlPasteColumnWidths` (done) | S |
-| `AutoFit` of columns and rows | S |
+| `AutoFit` of columns and rows (done) | S |
 | `ListObjects`: read, add, resize, and append rows; calculated columns and totals (done) | L |
 | `AutoFilter` and `Sort` that hide and order rows (done) | M |
 | Cells that a filter shows: `SpecialCells`, and copying or deleting without the hidden rows (done) | S |

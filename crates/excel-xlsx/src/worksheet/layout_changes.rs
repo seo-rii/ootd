@@ -453,6 +453,7 @@ fn columns_xml(
                 ("width", Some(width.to_string())),
                 ("style", style.map(|style| style.0.to_string())),
                 ("hidden", flag(layout.hidden)),
+                ("bestFit", flag(layout.best_fit)),
                 ("customWidth", flag(layout.custom_width)),
             ],
         )?;
@@ -564,7 +565,7 @@ mod tests {
             ColumnLayout {
                 width: Some(12.5),
                 custom_width: true,
-                hidden: false,
+                ..ColumnLayout::default()
             },
         )];
         worksheet.layout_changes.columns = true;

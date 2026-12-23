@@ -8,7 +8,7 @@ condition, and `Range.DisplayFormat`, are in [Validation and conditional formats
 
 | Object | Reads and writes |
 |---|---|
-| `Range` | `NumberFormat`, `NumberFormatLocal`, `HorizontalAlignment`, `VerticalAlignment`, `WrapText`, `ShrinkToFit`, `IndentLevel`, `Orientation`, `ReadingOrder`, `Locked`, `FormulaHidden`, `RowHeight`, `ColumnWidth`, `Hidden`, `MergeCells`; `MergeArea` reads; `Merge` and `UnMerge` |
+| `Range` | `NumberFormat`, `NumberFormatLocal`, `HorizontalAlignment`, `VerticalAlignment`, `WrapText`, `ShrinkToFit`, `IndentLevel`, `Orientation`, `ReadingOrder`, `Locked`, `FormulaHidden`, `RowHeight`, `ColumnWidth`, `Hidden`, `MergeCells`; `MergeArea` reads; `Merge`, `UnMerge`, and `AutoFit` |
 | `Range.Font` | `Name`, `Size`, `Bold`, `Italic`, `Underline`, `Strikethrough`, `Superscript`, `Subscript`, `FontStyle`, and the color members |
 | `Range.Interior` | `Pattern`, the color members, and those of the pattern: `PatternColor`, `PatternColorIndex`, `PatternThemeColor`, `PatternTintAndShade` |
 | `Range.Borders`, `Range.Borders(index)` | `LineStyle`, `Weight`, and the color members, for all lines or those at one `XlBordersIndex` |
@@ -51,7 +51,42 @@ range, and removes a competing line from the cell beyond.
   characters of the default font. Height 0 or width 0 hides, and `Hidden` needs whole rows or
   columns.
 - Rows whose height was not chosen lose their stored height when their font, wrapping, or
-  orientation changes, so that the reader fits them again.
+  orientation changes, or a cell with wrapped or turned text gets another value, so that the reader
+  fits them again. `RowHeight` of a row without a stored height is what `AutoFit` would give it.
+
+### `Range.AutoFit`
+
+A range of whole rows or whole columns is fitted, as are `Range.Rows` and `Range.Columns` to the
+cells of the range alone. Any other range is refused, as in Excel.
+
+**Columns** get the width of their widest text as it is shown, plus the space beside it.
+
+- The button of a filter or a table header takes room of its own. Text over several columns does not
+  count; text that is turned counts with the width that it then has.
+- Wrapped text keeps its lines: a column gets as narrow as its widest line, but not wider.
+- A column without anything in it keeps its width. A hidden column with text is shown again, and
+  text in hidden rows counts.
+- The file says that the width was fitted (`bestFit`), as with Excel, until a width is chosen.
+
+**Rows** get the height of their largest font, empty cells included, or of the lines of their wrapped
+text.
+
+- Text over several cells counts as one line, and text over several rows not at all.
+- A row with a format of its own can be lower than the others. Small cells alone do not make it so.
+- A fitted row stores no height, so that whoever opens the file fits it. It stores one where only a
+  part of its cells was asked for, where it is lower than the others, or where the worksheet states
+  a height for all rows.
+- Rows that a filter hides stay hidden. Other hidden rows are shown again.
+
+**Sizes are close to those of Excel, not the same.** Excel measures text with the fonts and the screen
+of its machine, and no font is read here. Built in are the widths of the characters of Calibri, Arial,
+and Times New Roman; other fonts are taken for one of them, made wider or narrower, and East Asian
+characters for squares. Calibri 11 and Arial 10 agree to the pixel for most short text. How close real
+files come is in the [compatibility plan](../real_world_compatibility_plan.md#measured-state).
+
+Not counted: fonts of single characters, the buttons of pivot tables, bold headers that only a table
+style gives, and thick borders. After a column changes its width, a row without a stored height
+follows at once, where Excel waits until something else fits it.
 
 ## Merges
 
@@ -108,8 +143,8 @@ once, that formulas of several areas stay formulas, and what hidden columns do t
 
 ## Remaining Boundaries
 
-- `AutoFit` needs font metrics. Column widths assume the digit width of the fonts Excel starts
-  workbooks with, and that of Calibri for all others.
+- Column widths count in digits of the default font, whose width is
+  [taken from built-in tables](#rangeautofit).
 - `Range.Style` and the named cell styles, `BorderAround`, gradients, `Font.ThemeFont`, and
   `Range.Width`, `Height`, `Left`, and `Top` are not implemented. Fonts of single characters are
   preserved and not changed.
@@ -119,6 +154,7 @@ once, that formulas of several areas stay formulas, and what hidden columns do t
 - Protected worksheets do not refuse a change of format.
 
 Regressions: `crates/excel-runtime/src/tests/cell_format_changes.rs`,
-`crates/excel-runtime/src/tests/repeated_copies.rs`, and
+`crates/excel-runtime/src/tests/repeated_copies.rs`,
+`crates/excel-runtime/src/tests/auto_fit.rs`, and
 `crates/excel-xlsx/src/styles/editor/tests.rs`. How real files fare is in the
 [compatibility plan](../real_world_compatibility_plan.md#measured-state).

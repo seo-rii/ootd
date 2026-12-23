@@ -809,7 +809,7 @@ impl ExcelRuntime {
                         values,
                     })?;
                 }
-                Ok(())
+                self.refit_written_rows(workbook, sheet_id, rect)
             }
             _ => Err(OmError::unsupported(format!(
                 "Range.{member} is not writable"

@@ -55,17 +55,17 @@ impl Book {
         self.try_delete(address).expect("Delete");
     }
 
-    fn only(&mut self, address: &str, field: f64, criterion: &str) {
+    pub(super) fn only(&mut self, address: &str, field: f64, criterion: &str) {
         let range = self.range(address);
         self.call(range, "AutoFilter", &[n(field), t(criterion)]);
     }
 
-    fn hide(&mut self, address: &str) {
+    pub(super) fn hide(&mut self, address: &str) {
         let range = self.range(address);
         self.set(range, "Hidden", OmValue::Bool(true));
     }
 
-    fn hidden_rows(&mut self, last: u32) -> Vec<u32> {
+    pub(super) fn hidden_rows(&mut self, last: u32) -> Vec<u32> {
         let rows = 1..=last;
         rows.filter(|row| {
             let range = self.range(&format!("{row}:{row}"));

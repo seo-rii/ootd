@@ -1640,6 +1640,8 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     layout.width = number_attribute(&attr.value);
                 } else if unqualified_attribute_is(resolver, attr.key, b"customWidth") {
                     layout.custom_width = is_true(&attr.value);
+                } else if unqualified_attribute_is(resolver, attr.key, b"bestFit") {
+                    layout.best_fit = is_true(&attr.value);
                 } else if unqualified_attribute_is(resolver, attr.key, b"hidden") {
                     layout.hidden = is_true(&attr.value);
                 }

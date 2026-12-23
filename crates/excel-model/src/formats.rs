@@ -35,8 +35,10 @@ pub struct RowLayout {
 pub struct ColumnLayout {
     /// In characters of the default font, padding included.
     pub width: Option<f64>,
-    /// Whether the width was chosen, rather than fitted to the cells.
+    /// Whether the width was chosen, rather than that of the worksheet.
     pub custom_width: bool,
+    /// Whether the width was fitted to the cells.
+    pub best_fit: bool,
     pub hidden: bool,
 }
 

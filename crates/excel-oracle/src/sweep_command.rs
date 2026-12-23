@@ -175,6 +175,7 @@ fn probe_in_child(
             status,
             message,
             calculation: None,
+            fit: None,
             millis: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         });
     }

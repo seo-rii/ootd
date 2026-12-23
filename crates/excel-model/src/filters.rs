@@ -392,6 +392,12 @@ impl WorksheetData {
         spans_between(hidden.range(first..=last).copied(), first, last)
     }
 
+    /// The rows from `first` to `last` that a filter hides.
+    pub fn rows_that_filters_hide(&self, first: u32, last: u32) -> BTreeSet<u32> {
+        let hidden = self.hidden_rows_of(&self.filtered_data());
+        hidden.range(first..=last).copied().collect()
+    }
+
     /// The rows that filters hide and that move with a shift of the cells of some columns.
     pub(crate) fn hidden_rows_that_move(&self, shift: &impl ReferenceShift) -> BTreeSet<u32> {
         let Some((first, last)) = shift.band() else {

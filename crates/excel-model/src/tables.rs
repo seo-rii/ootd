@@ -216,6 +216,12 @@ fn is_empty_cell(cell: &CellData) -> bool {
     cell.formula.is_none() && matches!(cell.value, CellValue::Blank)
 }
 
+/// Whether a cell has a text as its own, in one font or several.
+fn is_header(cell: &CellData, name: &str) -> bool {
+    let is_text = matches!(cell.value, CellValue::Text(_) | CellValue::RichText(_));
+    cell.formula.is_none() && is_text && cell.value.as_text() == Some(name)
+}
+
 /// The text of a value as a header has it.
 fn header_text(value: &CellValue) -> String {
     match value {
@@ -1085,9 +1091,10 @@ impl WorkbookState {
         let data = self.worksheet_data_for_sheet_mut(sheet_id)?;
         for (index, name) in names.into_iter().enumerate() {
             let key = (range.row_first, table.sheet_column(index));
-            let is_there = data.cells.get(&key).is_some_and(|cell| {
-                cell.formula.is_none() && cell.value == CellValue::Text(name.clone())
-            });
+            let is_there = data
+                .cells
+                .get(&key)
+                .is_some_and(|cell| is_header(cell, &name));
             if !is_there {
                 data.put_table_cell(key, CellValue::Text(name), None);
             }
@@ -1541,9 +1548,10 @@ impl WorkbookState {
             let data = self.worksheet_data_for_sheet_mut(sheet_id)?;
             for (&index, name) in &names {
                 let key = (old.range.row_first, old.sheet_column(index));
-                let is_there = data.cells.get(&key).is_some_and(|cell| {
-                    cell.formula.is_none() && cell.value == CellValue::Text(name.clone())
-                });
+                let is_there = data
+                    .cells
+                    .get(&key)
+                    .is_some_and(|cell| is_header(cell, name));
                 if !is_there {
                     data.put_table_cell(key, CellValue::Text(name.clone()), None);
                 }

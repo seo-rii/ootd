@@ -5,9 +5,11 @@
 //! differ. A member that writes changes that one thing in the format of every cell and keeps
 //! the rest.
 
+mod autofit;
 mod borders;
 mod copies;
 mod displayed;
+mod fonts;
 mod sizes;
 pub(super) mod values;
 
@@ -178,7 +180,7 @@ impl ExcelRuntime {
                     ))
                 }))?
             }
-            "RowHeight" => runtime.row_height(&areas)?,
+            "RowHeight" => self.row_height(workbook, &areas)?,
             "ColumnWidth" => runtime.column_width(&areas)?,
             "Hidden" => runtime.hidden(&areas, projection)?,
             "MergeCells" => {
@@ -318,6 +320,12 @@ impl ExcelRuntime {
             "UnMerge" => {
                 no_arguments("Range.UnMerge", args)?;
                 self.unmerge_cells(workbook, &areas(range)?)?;
+            }
+            "AutoFit" => {
+                no_arguments("Range.AutoFit", args)?;
+                return self
+                    .auto_fit(workbook, &areas(range)?, projection)
+                    .map(Some);
             }
             // A property that takes an index can be called like a method.
             "Borders" => {

@@ -56,12 +56,12 @@ impl Book {
         self.call(target, "PasteSpecial", &[n(kind.into())]);
     }
 
-    fn width(&mut self, address: &str) -> f64 {
+    pub(super) fn width(&mut self, address: &str) -> f64 {
         let range = self.range(address);
         expect_number(self.get(range, "ColumnWidth"))
     }
 
-    fn set_width(&mut self, address: &str, width: f64) {
+    pub(super) fn set_width(&mut self, address: &str, width: f64) {
         let range = self.range(address);
         self.set(range, "ColumnWidth", n(width));
     }

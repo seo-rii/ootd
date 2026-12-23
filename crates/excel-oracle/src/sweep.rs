@@ -31,6 +31,7 @@ mod presentation;
 mod shared_formulas;
 mod sheet_copies;
 mod shown_cells;
+mod sizes;
 mod tables;
 mod validations;
 
@@ -63,8 +64,26 @@ pub struct SweepStage {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calculation: Option<SweepCalculation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit: Option<SweepFit>,
     #[serde(default)]
     pub millis: u64,
+}
+
+/// The sizes that this runtime fits next to those that Excel fitted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SweepFit {
+    pub columns: usize,
+    /// At most two pixels wider or narrower.
+    pub close_columns: usize,
+    /// More than a character narrower, so that text may be cut off.
+    pub narrow_columns: usize,
+    pub rows: usize,
+    /// At most two pixels higher or lower.
+    pub close_rows: usize,
+    /// Lower by most of a line or more.
+    pub low_rows: usize,
 }
 
 /// Recalculated formula results compared with the values the file was saved with.
@@ -108,7 +127,7 @@ pub struct SweepFile {
 }
 
 /// The stages in the order a probe runs them.
-pub const SWEEP_STAGES: [&str; 21] = [
+pub const SWEEP_STAGES: [&str; 22] = [
     "open",
     "saveUnchanged",
     "editCells",
@@ -130,6 +149,7 @@ pub const SWEEP_STAGES: [&str; 21] = [
     "moveToNewWorkbook",
     "movePivotTables",
     "takeShownCells",
+    "fitSizes",
 ];
 
 struct Failure {
@@ -181,7 +201,7 @@ pub fn probe_workbook(
             return true;
         }
         let started = std::time::Instant::now();
-        let (status, message, calculation) = match probe() {
+        let (status, message, calculation, fit) = match probe() {
             Ok(probe) => {
                 if let (Some(directory), Some(output)) = (output_dir, &probe.output) {
                     let path = directory.join(format!("{stage}.xlsx"));
@@ -193,15 +213,17 @@ pub fn probe_workbook(
                     SweepStatus::Passed,
                     probe.refusals.join("\n"),
                     probe.calculation,
+                    probe.fit,
                 )
             }
-            Err(failure) => (failure.status, failure.message, None),
+            Err(failure) => (failure.status, failure.message, None, None),
         };
         on_stage(SweepStage {
             stage: stage.to_string(),
             status,
             message,
             calculation,
+            fit,
             millis: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         });
         status == SweepStatus::Passed
@@ -257,12 +279,14 @@ pub fn probe_workbook(
     run("takeShownCells", &mut || {
         shown_cells::take_shown_cells(bytes)
     });
+    run("fitSizes", &mut || sizes::fit_sizes(bytes));
 }
 
 #[derive(Default)]
 struct Probe {
     output: Option<Vec<u8>>,
     calculation: Option<SweepCalculation>,
+    fit: Option<SweepFit>,
     /// The edits of a passed stage that the runtime refused, each time without a trace.
     refusals: Vec<String>,
 }
@@ -806,6 +830,7 @@ pub struct SweepSummary {
     pub clean_files: usize,
     pub stages: BTreeMap<String, SweepStageSummary>,
     pub calculation: SweepCalculation,
+    pub fit: SweepFit,
 }
 
 /// Collapses numbers so equal causes group together.
@@ -865,6 +890,15 @@ pub fn summarize_sweep(files: &[SweepFile], stages: usize) -> SweepSummary {
                 total.unsupported += calculation.unsupported;
                 total.external += calculation.external;
                 total.circular += calculation.circular;
+            }
+            if let Some(fit) = &stage.fit {
+                let total = &mut summary.fit;
+                total.columns += fit.columns;
+                total.close_columns += fit.close_columns;
+                total.narrow_columns += fit.narrow_columns;
+                total.rows += fit.rows;
+                total.close_rows += fit.close_rows;
+                total.low_rows += fit.low_rows;
             }
         }
         summary.clean_files += usize::from(clean);
