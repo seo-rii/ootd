@@ -8,7 +8,7 @@ use office_common::{ObjectHandle, OmResult, OmValue, SheetKind, WorkbookHandle};
 
 use super::formats::worksheet_object;
 use super::tables::{count, is_refusal, object, text};
-use super::{Cells, Failure, Probe, a1, cells, failed, first_difference, open, save};
+use super::{Cells, Failure, Probe, a1, cells, failed, first_difference, open, reopen, save};
 
 /// What each filter gets, one after another.
 const STEPS: [Step; 5] = [
@@ -218,8 +218,7 @@ pub(super) fn filter_and_sort(bytes: &[u8]) -> Result<Probe, Failure> {
     }
 
     let output = save(&runtime, workbook)?;
-    let (reopened, reopened_workbook) =
-        open(&output).map_err(|error| failed(format!("reopen: {}", error.message)))?;
+    let (reopened, reopened_workbook) = reopen(&output, &runtime, workbook)?;
     let (expected, found) = (
         arrangement(&runtime, workbook)?,
         arrangement(&reopened, reopened_workbook)?,

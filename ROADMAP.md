@@ -504,8 +504,8 @@ Active order:
    (`docs/interfaces/cell_formats.md`). Phase 3 has made cells of shared formulas writable and given
    tables, filters, sorting, validation, and conditional formats their objects
    (`docs/interfaces/tables.md`, `docs/interfaces/filters_and_sorting.md`,
-   `docs/interfaces/cell_rules.md`); references that follow a renamed worksheet, comments, and page
-   setup are next.
+   `docs/interfaces/cell_rules.md`), and references follow renamed worksheets and cells that are cut
+   (`docs/interfaces/defined_name_evaluation.md`); comments and page setup are next.
 
 Every numbered work unit starts with a failing regression and lands as its own reviewable commit.
 The complete `OOTD-001`~`OOTD-086` ordering, regression inventory, and compatibility completion

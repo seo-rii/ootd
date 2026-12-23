@@ -12,8 +12,8 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use excel_runtime::{ExcelRuntime, RuntimeClock, RuntimeEnvironment};
 use office_common::{
-    CellValue, ExcelProfile, FileFormat, OmArray, OmError, OmErrorCode, OmResult, OmValue,
-    OpenWorkbookSpec, RangeRef, SaveWorkbookSpec, SetRangeValuesSpec, SheetId, SheetKind,
+    CellValue, ExcelProfile, FileFormat, NameScope, OmArray, OmError, OmErrorCode, OmResult,
+    OmValue, OpenWorkbookSpec, RangeRef, SaveWorkbookSpec, SetRangeValuesSpec, SheetId, SheetKind,
     WorkbookHandle,
 };
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,7 @@ use crate::sha256_hex;
 mod conditional_formats;
 mod filters;
 mod formats;
+mod moved_references;
 mod shared_formulas;
 mod tables;
 mod validations;
@@ -101,7 +102,7 @@ pub struct SweepFile {
 }
 
 /// The stages in the order a probe runs them.
-pub const SWEEP_STAGES: [&str; 13] = [
+pub const SWEEP_STAGES: [&str; 14] = [
     "open",
     "saveUnchanged",
     "editCells",
@@ -115,6 +116,7 @@ pub const SWEEP_STAGES: [&str; 13] = [
     "filterAndSort",
     "validateCells",
     "formatConditionally",
+    "moveReferences",
 ];
 
 struct Failure {
@@ -214,6 +216,9 @@ pub fn probe_workbook(
     run("formatConditionally", &mut || {
         conditional_formats::format_conditionally(bytes)
     });
+    run("moveReferences", &mut || {
+        moved_references::move_references(bytes)
+    });
 }
 
 #[derive(Default)]
@@ -245,6 +250,60 @@ fn save(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> OmResult<Vec<u8>> {
             lossless: true,
         },
     )
+}
+
+/// Opens a saved workbook, whose names must be those that were saved.
+fn reopen(
+    bytes: &[u8],
+    saved: &ExcelRuntime,
+    workbook: WorkbookHandle,
+) -> Result<(ExcelRuntime, WorkbookHandle), Failure> {
+    let (reopened, reopened_workbook) =
+        open(bytes).map_err(|error| failed(format!("reopen: {}", error.message)))?;
+    let (expected, found) = (
+        names(saved, workbook)?,
+        names(&reopened, reopened_workbook)?,
+    );
+    if let Some(name) = expected.symmetric_difference(&found).next() {
+        return Err(failed(format!("a defined name changed: {name:?}")));
+    }
+    if let Some(uri) = reopened
+        .opaque_parts(reopened_workbook)?
+        .iter()
+        .find(|part| part.uri.ends_with(".xml") && has_torn_error(&part.bytes))
+        .map(|part| &part.uri)
+    {
+        return Err(failed(format!("a reference error was torn apart in {uri}")));
+    }
+    Ok((reopened, reopened_workbook))
+}
+
+/// Whether `#REF!` was taken for a spill range, as in `ANCHORARRAY(Sheet1!)REF!`. The codec reads
+/// that as what it was, so that the reopened workbook does not show it.
+fn has_torn_error(xml: &[u8]) -> bool {
+    [b"!)REF!".as_slice(), b":)REF!", b"ANCHORARRAY(REF!"]
+        .iter()
+        .any(|torn| xml.windows(torn.len()).any(|window| window == *torn))
+}
+
+/// Every defined name with the sheet it belongs to and what it refers to.
+fn names(
+    runtime: &ExcelRuntime,
+    workbook: WorkbookHandle,
+) -> OmResult<BTreeSet<(Option<usize>, String, String)>> {
+    let state = runtime.workbook_state(workbook)?;
+    let names = state.defined_names.iter().map(|name| {
+        let sheet = match name.scope {
+            NameScope::Workbook => None,
+            NameScope::Worksheet(id) => state.worksheets().iter().position(|sheet| sheet.id == id),
+        };
+        (
+            sheet,
+            name.display_name.clone(),
+            name.refers_to.text.clone(),
+        )
+    });
+    Ok(names.collect())
 }
 
 fn part_text(runtime: &ExcelRuntime, workbook: WorkbookHandle, uri: &str) -> OmResult<String> {
@@ -371,8 +430,7 @@ fn first_difference(expected: &Cells, actual: &Cells) -> Option<String> {
 fn save_unchanged(bytes: &[u8]) -> Result<Probe, Failure> {
     let (runtime, workbook) = open(bytes)?;
     let output = save(&runtime, workbook)?;
-    let (reopened, reopened_workbook) =
-        open(&output).map_err(|error| failed(format!("reopen: {}", error.message)))?;
+    let (reopened, reopened_workbook) = reopen(&output, &runtime, workbook)?;
     if let Some(difference) = first_difference(
         &cells(&runtime, workbook)?,
         &cells(&reopened, reopened_workbook)?,
@@ -450,8 +508,7 @@ fn edit_cells(bytes: &[u8]) -> Result<Probe, Failure> {
         expected.insert((index, row, column), (CellValue::Number(value), None));
     }
     let output = save(&runtime, workbook)?;
-    let (reopened, reopened_workbook) =
-        open(&output).map_err(|error| failed(format!("reopen: {}", error.message)))?;
+    let (reopened, reopened_workbook) = reopen(&output, &runtime, workbook)?;
     if let Some(difference) = first_difference(&expected, &cells(&reopened, reopened_workbook)?) {
         return Err(failed(format!("cells changed: {difference}")));
     }
@@ -562,8 +619,7 @@ fn calculate(bytes: &[u8]) -> Result<Probe, Failure> {
             }
             let bytes = save(&runtime, workbook)
                 .map_err(|error| failed(format!("save calculated: {}", error.message)))?;
-            open(&bytes)
-                .map_err(|error| failed(format!("reopen calculated: {}", error.message)))?;
+            reopen(&bytes, &runtime, workbook)?;
             output = Some(bytes);
         }
         results.push(cells(&runtime, workbook)?);
@@ -642,8 +698,7 @@ fn structural_edit(bytes: &[u8], axis: &str, method: &str) -> Result<Probe, Fail
     let edited = cells(&runtime, workbook)?;
     let output = save(&runtime, workbook)
         .map_err(|error| failed(format!("save: {:?}: {}", error.code, error.message)))?;
-    let (reopened, reopened_workbook) =
-        open(&output).map_err(|error| failed(format!("reopen: {}", error.message)))?;
+    let (reopened, reopened_workbook) = reopen(&output, &runtime, workbook)?;
     if let Some(difference) = first_difference(&edited, &cells(&reopened, reopened_workbook)?) {
         return Err(failed(format!("cells changed: {difference}")));
     }

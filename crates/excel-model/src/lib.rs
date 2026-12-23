@@ -16,6 +16,7 @@ mod conditional_formats;
 mod filters;
 mod formats;
 mod names;
+mod reference_changes;
 mod rules;
 mod shared_formulas;
 mod structured_references;
@@ -46,6 +47,7 @@ pub use filters::{
 };
 pub use formats::{ColumnLayout, DEFAULT_STYLE, RowLayout, SheetFormat, WorksheetLayoutChanges};
 pub use names::DefinedNameTable;
+pub use reference_changes::{CutCells, ReferenceChange};
 pub use rules::{
     CellRule, add_range, copied_rules, formulas_agree, intersection, rule_anchor, rule_formula_at,
     set_rule_ranges, within, without,
@@ -200,6 +202,8 @@ pub struct FormulaGroup {
     pub range: Rect,
     pub shared_index: Option<u32>,
     pub members: BTreeSet<(u32, u32)>,
+    /// The cells that a data table puts its values into, one after the other.
+    pub inputs: BTreeSet<(u32, u32)>,
 }
 
 impl FormulaGroup {
@@ -613,20 +617,12 @@ pub struct WorkbookState {
     /// External link caches in `externalReferences` order: `[n]` names entry `n - 1`. Links that
     /// are not workbooks (DDE, OLE) keep their place as `None`.
     pub external_books: Vec<Option<ExternalBookCache>>,
-    /// Structural shifts since the package was read, in order. The save replays them onto the
-    /// references of parts that keep their source text, such as charts and pivot caches.
-    pub reference_shifts: Vec<ReferenceShift>,
+    /// What references had to follow since the package was read, in order. The save replays it
+    /// onto the references of parts that keep their source text, such as charts and pivot caches.
+    pub reference_changes: Vec<ReferenceChange>,
     /// Tables since the package was read that got another name or became plain cells. The save
     /// replays them onto pivot caches and connections, which name their source table.
     pub table_source_changes: Vec<TableSourceChange>,
-}
-
-/// A structural shift with the sheet it edited, as references named that sheet then.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReferenceShift {
-    pub sheet_id: SheetId,
-    pub sheet_name: String,
-    pub shift: StructuralShift,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -663,7 +659,7 @@ impl WorkbookState {
             chart_sheets,
             opaque_parts,
             external_books: Vec::new(),
-            reference_shifts: Vec::new(),
+            reference_changes: Vec::new(),
             table_source_changes: Vec::new(),
         };
         state.validate_for_save()?;
@@ -681,7 +677,7 @@ impl WorkbookState {
             chart_sheets,
             opaque_parts,
             external_books: _,
-            reference_shifts: _,
+            reference_changes: _,
             table_source_changes: _,
         } = self;
         WorkbookStateParts {
@@ -737,6 +733,7 @@ impl WorkbookState {
         true
     }
 
+    /// Gives a worksheet another name, and with it every formula that names the worksheet.
     pub fn rename_worksheet(
         &mut self,
         sheet_id: SheetId,
@@ -757,7 +754,9 @@ impl WorkbookState {
         if self.worksheets[worksheet_index].name == renamed.name {
             return Ok(false);
         }
-        self.worksheets[worksheet_index] = renamed;
+        let new_name = renamed.name.clone();
+        let old = std::mem::replace(&mut self.worksheets[worksheet_index], renamed);
+        self.follow_worksheet_name(old.name, new_name)?;
         Ok(true)
     }
 
@@ -2465,6 +2464,13 @@ impl WorkbookState {
         self.charts = charts;
         self.drawings = drawings;
         let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
+        for group in worksheet.formula_groups.values_mut() {
+            let inputs = std::mem::take(&mut group.inputs);
+            group.inputs = inputs
+                .into_iter()
+                .filter_map(|cell| shift.shift_cell(cell))
+                .collect();
+        }
         let owners = &mut worksheet.structural_owners;
         // Row metadata spans every column and column metadata every row, so each moves only along
         // its own axis.
@@ -2512,7 +2518,7 @@ impl WorkbookState {
             .find(|worksheet| worksheet.id == sheet_id)
             .map(|worksheet| worksheet.name.clone())
         {
-            self.reference_shifts.push(ReferenceShift {
+            self.reference_changes.push(ReferenceChange::Shifted {
                 sheet_id,
                 sheet_name,
                 shift,
@@ -3240,7 +3246,7 @@ mod tests {
             chart_sheets: BTreeMap::new(),
             opaque_parts: Vec::new(),
             external_books: Vec::new(),
-            reference_shifts: Vec::new(),
+            reference_changes: Vec::new(),
             table_source_changes: Vec::new(),
         }
     }
@@ -3324,6 +3330,7 @@ mod tests {
                 },
                 shared_index: Some(0),
                 members: BTreeSet::from([(7, 3)]),
+                inputs: BTreeSet::new(),
             },
         );
         worksheet.formula_groups.insert(
@@ -3338,6 +3345,7 @@ mod tests {
                 },
                 shared_index: None,
                 members: BTreeSet::new(),
+                inputs: BTreeSet::new(),
             },
         );
     }

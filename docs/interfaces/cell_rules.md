@@ -48,6 +48,8 @@ and `conditional_formats.rs`; the members are in `excel-runtime/src/dispatch/val
 
 - A copied rule joins the rule it comes from when both mean the same, so that copies do not pile up.
 - A rule that names a worksheet is not copied to another workbook; the copy is refused.
+- **Names and cuts.** Formulas and thresholds follow a renamed worksheet and
+  [cells that are cut](defined_name_evaluation.md#renamed-worksheets-and-cells-that-are-cut).
 
 ## Validation
 

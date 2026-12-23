@@ -11,13 +11,14 @@ use super::super::super::{
 use super::super::arguments::names_worksheet;
 use super::values;
 use excel_model::{
-    CellData, CellRule, ColumnLayout, ConditionalFormat, DEFAULT_STYLE, DataValidation, RowLayout,
-    WorkbookState, WorksheetData, add_range,
+    CellData, CellRule, ColumnLayout, ConditionalFormat, CutCells, DEFAULT_STYLE, DataValidation,
+    RowLayout, WorkbookState, WorksheetData, add_range,
 };
 use excel_xlsx::{CellFill, CellFormat, NumberFormat, StyleRequest};
+use office_common::r1c1::{convert_formula_a1_to_r1c1, convert_formula_r1c1_to_a1};
 use office_common::{
     CellValue, FormulaSource, ObjectHandle, OmError, OmResult, Rect, SheetId, StyleId,
-    WorkbookHandle,
+    WorkbookHandle, transpose_formula_references,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -77,6 +78,8 @@ pub(crate) struct CopyRequest {
     pub(crate) rules: CopiedRules,
     /// Whether the source is left empty.
     pub(crate) cuts: bool,
+    /// Whether references follow the cells, as they do when all that is cut is pasted as it is.
+    pub(crate) follows: bool,
 }
 
 type Key = (u32, u32);
@@ -109,10 +112,16 @@ impl CopiedCell {
         content(self.source.as_ref())
     }
 
-    /// What the source cell holds, with the relative references of its formula moved along.
-    pub(crate) fn moved_content(&self) -> Content {
+    /// What the source cell holds, with the relative references of its formula moved along, and
+    /// turned over with the cells if they are.
+    pub(crate) fn moved_content(&self, transpose: bool) -> Content {
         let (value, formula) = self.content();
-        let formula = formula.map(|formula| moved_formula(formula, self.source_key, self.key));
+        let moved = if transpose {
+            transposed_formula
+        } else {
+            moved_formula
+        };
+        let formula = formula.map(|formula| moved(formula, self.source_key, self.key));
         (value, formula)
     }
 
@@ -156,6 +165,31 @@ struct PlacedCopy {
 }
 
 impl PlacedCopy {
+    /// Takes the formulas of cells that are cut as they read now, for their new place.
+    fn take_formulas(&mut self, source: &WorksheetData, cut: &CutCells) {
+        let (from, to) = (cut.cells.source, cut.cells.target);
+        for (key, cell) in &mut self.replacements {
+            let source_key = (
+                key.0 - to.row_first + from.row_first,
+                key.1 - to.col_first + from.col_first,
+            );
+            if let Some(cell) = cell
+                && cell.formula.is_some()
+            {
+                cell.formula = source
+                    .cells
+                    .get(&source_key)
+                    .and_then(|source| source.formula.clone());
+            }
+        }
+    }
+
+    fn follow_with_rules(&mut self, state: &WorkbookState, cut: &CutCells) {
+        state.follow_cut_with_rules(cut, self.validations.as_deref_mut().unwrap_or_default());
+        let formats = self.conditional_formats.as_deref_mut();
+        state.follow_cut_with_rules(cut, formats.unwrap_or_default());
+    }
+
     fn write(self, state: &mut WorkbookState, target: CellPlace, cuts: bool) -> OmResult<bool> {
         let mut changed = if cuts {
             state.cut_cells_with_change(target.sheet_id, self.replacements)?
@@ -192,6 +226,17 @@ fn moved_formula(mut formula: FormulaSource, from: Key, to: Key) -> FormulaSourc
             i64::from(to.0) - i64::from(from.0),
             i64::from(to.1) - i64::from(from.1),
         );
+    }
+    formula
+}
+
+fn transposed_formula(mut formula: FormulaSource, from: Key, to: Key) -> FormulaSource {
+    if formula.is_r1c1 {
+        let a1 = convert_formula_r1c1_to_a1(&formula.text, from.0, from.1);
+        let turned = transpose_formula_references(&a1, from, to);
+        formula.text = convert_formula_a1_to_r1c1(&turned, to.0, to.1);
+    } else {
+        formula.text = transpose_formula_references(&formula.text, from, to);
     }
     formula
 }
@@ -507,6 +552,12 @@ impl ExcelRuntime {
         if request.cuts {
             source_state.validate_cut_source_cells(from.sheet_id, &source_keys)?;
             source.ensure_restyle_fits(way.source)?;
+            let pivots = &source.structural_owners.pivot_table_ranges;
+            if pivots.iter().any(|pivot| pivot.overlaps(&way.source)) {
+                return Err(OmError::unsupported(
+                    "cutting cells of a pivot table is not supported",
+                ));
+            }
         } else {
             source_state.validate_copy_source_cells(from.sheet_id, &source_keys)?;
         }
@@ -632,6 +683,7 @@ impl ExcelRuntime {
             source,
             target,
             cuts,
+            follows,
             ..
         } = copy.request;
         let operation = if cuts { "cut" } else { "copy into" };
@@ -639,7 +691,7 @@ impl ExcelRuntime {
             .loaded
             .state
             .validate_transfer_target_cells(target.sheet_id, contents.keys(), operation)?;
-        let placed = self.styled_copy(copy, contents)?;
+        let mut placed = self.styled_copy(copy, contents)?;
         if !cuts {
             let runtime = self.editable_workbook(target.workbook)?;
             if placed.write(&mut runtime.loaded.state, target, cuts)? {
@@ -654,6 +706,25 @@ impl ExcelRuntime {
             .loaded
             .state
             .clone();
+        let mut source_changed = false;
+        let mut target_state = None;
+        let cut = if !follows {
+            None
+        } else if is_one_workbook {
+            let cut = source_state.cut_cells_between(
+                (Some(source.sheet_id), source.rect),
+                (Some(target.sheet_id), target.rect),
+            )?;
+            source_changed |= source_state.follow_cut_cells(&cut)?;
+            placed.take_formulas(
+                source_state.worksheet_data_for_sheet(source.sheet_id)?,
+                &cut,
+            );
+            Some(cut)
+        } else {
+            target_state = Some(self.follow_cut_to_other_workbook(source, target, &mut placed)?);
+            None
+        };
         // A table whose cells are all cut goes with them.
         let tables = source_state.lift_tables(source.sheet_id, source.rect)?;
         if !tables.is_empty() && !is_one_workbook {
@@ -667,11 +738,19 @@ impl ExcelRuntime {
             .filter(|key| !(is_one_sheet && placed.replacements.contains_key(key)))
             .map(|key| (key, None))
             .collect();
-        let mut source_changed = source_state.cut_cells_with_change(source.sheet_id, emptied)?;
+        source_changed |= source_state.cut_cells_with_change(source.sheet_id, emptied)?;
         let worksheet = source_state.worksheet_data_for_sheet_mut(source.sheet_id)?;
         source_changed |= worksheet.clear_formats(source.rect)?;
         source_changed |= worksheet.clear_validations(&[source.rect]);
         source_changed |= worksheet.clear_conditional_formats(&[source.rect]);
+        if let Some(cut) = &cut {
+            // The rules of the cells that are pasted over say nothing any more.
+            let worksheet = source_state.worksheet_data_for_sheet_mut(target.sheet_id)?;
+            source_changed |= worksheet.clear_validations(&[target.rect]);
+            source_changed |= worksheet.clear_conditional_formats(&[target.rect]);
+            source_changed |= source_state.follow_cut_in_rules(cut);
+            placed.follow_with_rules(&source_state, cut);
+        }
         if is_one_workbook {
             source_changed |= placed.write(&mut source_state, target, cuts)?;
             source_state.put_down_tables(
@@ -684,7 +763,7 @@ impl ExcelRuntime {
             )?;
         } else {
             let runtime = self.editable_workbook(target.workbook)?;
-            let mut state = runtime.loaded.state.clone();
+            let mut state = target_state.unwrap_or_else(|| runtime.loaded.state.clone());
             let changed = placed.write(&mut state, target, cuts)?;
             runtime.loaded.state = state;
             if changed {
@@ -697,6 +776,56 @@ impl ExcelRuntime {
             runtime.mark_semantic_dirty();
         }
         Ok(())
+    }
+
+    /// Makes the formulas of cells that are cut right for another workbook, and returns what that
+    /// one becomes before they arrive. Excel would refer from one workbook to the other, which is
+    /// refused.
+    fn follow_cut_to_other_workbook(
+        &self,
+        source: CellPlace,
+        target: CellPlace,
+        placed: &mut PlacedCopy,
+    ) -> OmResult<WorkbookState> {
+        let mut state = self.runtime_workbook(source.workbook)?.loaded.state.clone();
+        let cut =
+            state.cut_cells_between((Some(source.sheet_id), source.rect), (None, target.rect))?;
+        let stays_behind = state.follow_cut_cells(&cut)?;
+        let worksheet = state.worksheet_data_for_sheet_mut(source.sheet_id)?;
+        worksheet.clear_validations(&[source.rect]);
+        worksheet.clear_conditional_formats(&[source.rect]);
+        if stays_behind || state.follow_cut_in_rules(&cut) {
+            return Err(OmError::unsupported(
+                "cutting cells that formulas refer to and pasting them in another workbook is not supported",
+            ));
+        }
+        placed.take_formulas(state.worksheet_data_for_sheet(source.sheet_id)?, &cut);
+        placed.follow_with_rules(&state, &cut);
+        let formulas = placed
+            .replacements
+            .values()
+            .filter_map(|cell| cell.as_ref()?.formula.as_ref());
+        if formulas
+            .into_iter()
+            .any(|formula| names_worksheet(&formula.text))
+        {
+            return Err(OmError::unsupported(
+                "cutting a formula that refers to cells that stay and pasting it in another workbook is not supported",
+            ));
+        }
+        ensure_rules_stay_inside(placed.validations.iter().flatten())?;
+        ensure_rules_stay_inside(placed.conditional_formats.iter().flatten())?;
+
+        // The formulas of the other workbook lose the cells that are pasted over.
+        let mut state = self.runtime_workbook(target.workbook)?.loaded.state.clone();
+        let cut =
+            state.cut_cells_between((None, source.rect), (Some(target.sheet_id), target.rect))?;
+        state.follow_cut_cells(&cut)?;
+        let worksheet = state.worksheet_data_for_sheet_mut(target.sheet_id)?;
+        worksheet.clear_validations(&[target.rect]);
+        worksheet.clear_conditional_formats(&[target.rect]);
+        state.follow_cut_in_rules(&cut);
+        Ok(state)
     }
 
     /// Adds the styles that a copy needs to the destination's stylesheet and gives its cells,

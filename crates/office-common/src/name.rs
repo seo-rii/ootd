@@ -29,14 +29,19 @@ impl NameKey {
 }
 
 /// Whether a character can continue a name in a formula: a defined name, a table name, a function
-/// name, or an unquoted sheet name. Letters of every script count, as in `매출!A1`.
+/// name, or an unquoted sheet name. Letters of every script count, as in `매출!A1`, and so do the
+/// signs beside them, as in `シート・1!A1`: every operator of a formula is ASCII.
 pub fn is_formula_name_char(ch: char) -> bool {
-    ch.is_alphanumeric() || matches!(ch, '_' | '.' | '\\' | '?')
+    ch.is_alphanumeric() || matches!(ch, '_' | '.' | '\\' | '?') || is_sign_of_a_script(ch)
+}
+
+fn is_sign_of_a_script(ch: char) -> bool {
+    !(ch.is_ascii() || ch.is_whitespace() || ch.is_control())
 }
 
 /// Whether a character can start a name in a formula.
 pub fn is_formula_name_start(ch: char) -> bool {
-    ch.is_alphabetic() || matches!(ch, '_' | '\\')
+    ch.is_alphabetic() || matches!(ch, '_' | '\\') || is_sign_of_a_script(ch)
 }
 
 pub fn canonicalize_excel_name(name: &str) -> String {

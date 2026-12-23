@@ -148,6 +148,53 @@ impl WorksheetData {
         }
     }
 
+    /// Gives cells the formulas that `rewrite` returns for them. Those of a shared formula get
+    /// their own, unless the shared one changes for all of them alike.
+    pub(crate) fn rewrite_formulas(
+        &mut self,
+        keeps_shared: bool,
+        rewrite: impl Fn(CellKey, &FormulaSource) -> Option<String>,
+    ) {
+        let mut shared = Vec::new();
+        for (&anchor, group) in &self.formula_groups {
+            if group.kind != FormulaGroupKind::Shared {
+                continue;
+            }
+            if keeps_shared {
+                // The save writes the text of a shared formula at its first cell alone.
+                shared.extend(&group.members);
+                continue;
+            }
+            let changes = |key: &CellKey| {
+                let formula = self.cells.get(key).and_then(|cell| cell.formula.as_ref());
+                formula.is_some_and(|formula| rewrite(*key, formula).is_some())
+            };
+            if std::iter::once(&anchor).chain(&group.members).any(changes) {
+                shared.push(anchor);
+            }
+        }
+        let followers = if keeps_shared {
+            shared.into_iter().collect()
+        } else {
+            for anchor in shared {
+                self.take_shared_formula_apart(anchor);
+            }
+            BTreeSet::new()
+        };
+        let mut rewritten = Vec::new();
+        for (&key, cell) in &mut self.cells {
+            if let Some(formula) = &mut cell.formula
+                && let Some(text) = rewrite(key, formula)
+            {
+                formula.text = text;
+                rewritten.push(key);
+            }
+        }
+        self.dirty |= !rewritten.is_empty();
+        self.dirty_cells
+            .extend(rewritten.into_iter().filter(|key| !followers.contains(key)));
+    }
+
     /// The formula of a cell, which is first taken from the shared one if the cell has none.
     fn give_formula_text(&mut self, key: CellKey, relative: &str) -> FormulaSource {
         let cell = self.cells.entry(key).or_insert(CellData {

@@ -329,7 +329,9 @@ pub(crate) fn validate_defined_name(name: &str, mode: NameValidationMode) -> OmR
             "defined name must not start with a number",
         ));
     }
-    if !is_formula_name_start(first_char) {
+    // Formulas are read with other signs in names as well, but no new name gets one.
+    let is_letter_or_ascii = |ch: char| ch.is_ascii() || ch.is_alphanumeric();
+    if !(is_formula_name_start(first_char) && is_letter_or_ascii(first_char)) {
         return Err(OmError::invalid_argument(
             "defined name must start with a letter, underscore, or backslash",
         ));
@@ -342,7 +344,7 @@ pub(crate) fn validate_defined_name(name: &str, mode: NameValidationMode) -> OmR
                 name,
             )));
         }
-        if !is_formula_name_char(ch) {
+        if !(is_formula_name_char(ch) && is_letter_or_ascii(ch)) {
             return Err(OmError::invalid_argument(format!(
                 "defined name '{}' contains unsupported characters",
                 name,

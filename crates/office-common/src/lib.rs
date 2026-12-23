@@ -7,12 +7,17 @@ use quick_xml::events::{BytesEnd, BytesStart, Event};
 use quick_xml::{NsReader, Writer};
 use serde::{Deserialize, Serialize};
 
+mod moves;
 mod name;
 pub mod r1c1;
 mod reference;
 mod retarget;
 mod translate;
 
+pub use moves::{
+    CellMove, FormulaMove, FormulaReader, MoveSide, MovedRange, rename_sheet_in_formula,
+    sheet_name_needs_quotes, sheet_qualifier_text, transpose_formula_references,
+};
 pub use name::{
     BuiltinName, DefinedName, DefinedNameId, DefinedNameKind, DefinedNameMetadata, NameKey,
     NameScope, NameValidationMode, canonicalize_excel_name, is_formula_name_char,

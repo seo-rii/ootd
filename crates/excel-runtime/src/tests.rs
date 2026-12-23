@@ -37,6 +37,7 @@
     mod filters;
     mod chart_fidelity;
     mod structural_edits;
+    mod moved_references;
     mod chart_paste_fail_closed;
     mod chart_paste_handle_lifecycle;
     mod chart_paste_values_transaction;
@@ -46139,7 +46140,10 @@
             .as_mut()
             .expect("series values");
         values.full_reference = Some(excel_model::ChartSourceReference {
-            raw: values.raw.clone(),
+            raw: office_common::FormulaSource {
+                text: "[Book1.xlsx]Sheet1!$B$1".to_string(),
+                is_r1c1: false,
+            },
             resolved: Some(ReferenceTarget::Range(
                 RangeSet::single_rect(workbook_id, SheetId(999), Rect::single_cell(1, 1))
                     .expect("out-of-model sheet range"),
@@ -118181,7 +118185,7 @@
     }
 
     #[test]
-    fn pivot_worksheet_rename_is_rejected_atomically() {
+    fn pivot_sources_follow_a_renamed_worksheet() {
         let mut runtime = ExcelRuntime::new();
         let workbook = open_synthetic_pivot_workbook(&mut runtime);
         let worksheet = expect_object_handle(
@@ -118189,20 +118193,36 @@
                 .dispatch_get(runtime.root_application(), "ActiveSheet", &[])
                 .expect("pivot ActiveSheet"),
         );
-        let before = runtime_workbook_persistence_snapshot(&runtime, workbook);
-
-        let error = runtime
+        runtime
             .dispatch_set(
                 worksheet,
                 "Name",
                 OmValue::Text("Renamed".to_string()),
                 &[],
             )
-            .expect_err("pivot worksheet rename must be rejected");
-
-        assert_eq!(error.code, OmErrorCode::Unsupported);
-        assert!(error.message.contains("pivot"));
-        assert_eq!(runtime_workbook_persistence_snapshot(&runtime, workbook), before);
+            .expect("rename worksheet with pivot tables");
+        let saved = runtime
+            .save_workbook(
+                workbook,
+                SaveWorkbookSpec {
+                    format: FileFormat::Xlsx,
+                    profile: ExcelProfile::Excel365,
+                    lossless: true,
+                },
+            )
+            .expect("save workbook after rename");
+        let package = OpcPackage::from_bytes(&saved).expect("saved package");
+        let caches = package
+            .parts()
+            .iter()
+            .filter(|part| part.name.contains("pivotCacheDefinition"))
+            .filter(|part| part.name.ends_with(".xml"))
+            .map(|part| String::from_utf8(part.bytes.clone()).expect("utf8"))
+            .collect::<Vec<_>>();
+        assert!(!caches.is_empty());
+        for cache in caches {
+            assert!(!cache.contains("Sheet1"), "{cache}");
+        }
     }
 
     #[test]

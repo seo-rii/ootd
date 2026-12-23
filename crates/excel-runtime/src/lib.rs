@@ -3731,10 +3731,6 @@ impl ExcelRuntime {
                                 OmError::new(OmErrorCode::NotFound, "unknown worksheet")
                             })?;
                         if runtime.loaded.state.worksheets()[worksheet_index].name != new_name {
-                            Self::ensure_pivot_sheet_lifecycle_supported(
-                                runtime,
-                                "Worksheet.Name",
-                            )?;
                             let old_worksheets = runtime.loaded.state.worksheets().to_vec();
                             let mut current_worksheets = old_worksheets.clone();
                             current_worksheets[worksheet_index].name = new_name.clone();
@@ -3763,6 +3759,11 @@ impl ExcelRuntime {
                                 } else {
                                     defined_name.refers_to.text.clone()
                                 };
+                                // The model follows the name in all references but those that
+                                // name this workbook too. Those without a sheet name get one.
+                                if refers_to_text.contains('!') && !refers_to_text.contains('[') {
+                                    continue;
+                                }
                                 let Some(ReferenceTarget::Range(range)) =
                                     resolve_chart_source_reference_with_names(
                                         refers_to_text.as_str(),
@@ -4056,6 +4057,15 @@ impl ExcelRuntime {
                                     let Some(source) = source.as_mut() else {
                                         return Ok(false);
                                     };
+                                    let full = source.full_reference.as_ref();
+                                    let is_left_to_model = std::iter::once(&source.raw)
+                                        .chain(full.map(|full| &full.raw))
+                                        .all(|raw| {
+                                            raw.text.contains('!') && !raw.text.contains('[')
+                                        });
+                                    if is_left_to_model {
+                                        return Ok(false);
+                                    }
                                     let rewrite_range_raw =
                                         |raw: &mut FormulaSource,
                                          resolved: Option<&ReferenceTarget>|
@@ -4154,12 +4164,10 @@ impl ExcelRuntime {
                                     chart.dirty = true;
                                 }
                             }
-                            runtime
-                                .loaded
-                                .state
-                                .rename_worksheet(sheet_id, new_name.clone())?;
-                            runtime.loaded.state.defined_names = next_defined_names;
-                            runtime.loaded.state.charts = next_charts;
+                            let state = &mut runtime.loaded.state;
+                            state.defined_names = next_defined_names;
+                            state.charts = next_charts;
+                            state.rename_worksheet(sheet_id, new_name.clone())?;
                             runtime.mark_semantic_dirty();
                             changed = true;
                         }
@@ -12620,11 +12628,12 @@ impl ExcelRuntime {
                             formats: CopiedFormats::All,
                             rules: CopiedRules::ALL,
                             cuts: false,
+                            follows: false,
                         })?;
                         let contents = copy
                             .cells
                             .iter()
-                            .map(|cell| (cell.key, cell.moved_content()))
+                            .map(|cell| (cell.key, cell.moved_content(false)))
                             .collect();
                         self.place_copy(copy, contents)?;
                         self.cut_copy_mode = None;
@@ -12752,6 +12761,7 @@ impl ExcelRuntime {
                             formats: CopiedFormats::All,
                             rules: CopiedRules::ALL,
                             cuts: true,
+                            follows: true,
                         })?;
                         let contents = copy
                             .cells
@@ -13041,6 +13051,11 @@ impl ExcelRuntime {
                                 _ => CopiedRules::NONE,
                             },
                             cuts: clipboard.mode == XL_CUT,
+                            follows: clipboard.mode == XL_CUT
+                                && paste_type_is_all_like
+                                && operation == XL_PASTE_SPECIAL_OPERATION_NONE
+                                && !skip_blanks
+                                && !transpose,
                         })?;
                         let mut contents = BTreeMap::new();
                         for cell in copy
@@ -13062,7 +13077,7 @@ impl ExcelRuntime {
                                 continue;
                             }
                             let (source_value, source_formula) = if clipboard.mode == XL_COPY {
-                                cell.moved_content()
+                                cell.moved_content(transpose)
                             } else {
                                 cell.content()
                             };

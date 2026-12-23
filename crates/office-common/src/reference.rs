@@ -49,6 +49,11 @@ pub fn formula_contains_a1_reference(formula: &str) -> bool {
     false
 }
 
+/// Whether a text is the address of one cell, such as `B7`.
+pub(crate) fn is_cell_address(text: &str) -> bool {
+    a1_cell_reference_end(text, 0) == Some(text.len())
+}
+
 fn a1_cell_reference_end(formula: &str, start: usize) -> Option<usize> {
     let bytes = formula.as_bytes();
     let mut cursor = start;

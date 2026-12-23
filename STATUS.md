@@ -138,7 +138,9 @@ in the [real-world compatibility plan](docs/real_world_compatibility_plan.md).
   only an immutable slice, and by-value parts reconstruction must pass through full model
   validation. Worksheet rename stages all fallible defined-name and chart-source rewrites on cloned
   substate before committing the live worksheet/name/chart state; rejected operations preserve the
-  model and dirty domains. Placement-target sheet-block Copy stages the entire batch in a cloned
+  model and dirty domains. Formulas of cells, rules, and tables, and the references that only the
+  package holds, follow a renamed worksheet and cells that are cut
+  ([contract](docs/interfaces/defined_name_evaluation.md#renamed-worksheets-and-cells-that-are-cut)). Placement-target sheet-block Copy stages the entire batch in a cloned
   target runtime and rolls back workbook/package/support, dirty, object/handle, and selection state
   on failure. Worksheet Add uses the same snapshot for Count/template/native graph/calc-chain/session
   mutations, and individual Delete keeps owner/package/support/calc-chain/handle/session changes

@@ -2,7 +2,7 @@
 
 use office_common::{CellValue, OmArray, OmValue, RangeRef, SetRangeValuesSpec, SheetKind};
 
-use super::{Failure, Probe, cells, failed, first_difference, open, save};
+use super::{Failure, Probe, cells, failed, first_difference, open, reopen, save};
 
 /// Overwrites the first cell, a later cell, or both of each shared formula, and requires that all
 /// other cells keep their formulas and values.
@@ -42,8 +42,7 @@ pub(super) fn edit_shared_formulas(bytes: &[u8]) -> Result<Probe, Failure> {
         expected.insert((index, row, column), (CellValue::Number(5432.25), None));
     }
     let output = save(&runtime, workbook)?;
-    let (reopened, reopened_workbook) =
-        open(&output).map_err(|error| failed(format!("reopen: {}", error.message)))?;
+    let (reopened, reopened_workbook) = reopen(&output, &runtime, workbook)?;
     if let Some(difference) = first_difference(&expected, &cells(&reopened, reopened_workbook)?) {
         return Err(failed(format!("cells changed: {difference}")));
     }

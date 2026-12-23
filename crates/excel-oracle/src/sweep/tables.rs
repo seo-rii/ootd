@@ -4,7 +4,7 @@ use excel_runtime::ExcelRuntime;
 use office_common::{ObjectHandle, OmResult, OmValue, SheetKind, WorkbookHandle};
 
 use super::formats::worksheet_object;
-use super::{Failure, Probe, SweepStatus, a1, cells, failed, first_difference, open, save};
+use super::{Failure, Probe, SweepStatus, a1, cells, failed, first_difference, open, reopen, save};
 
 /// Changes that each table gets, one after another. Excel refuses some of them on some tables.
 const CHANGES: [Change; 7] = [
@@ -192,8 +192,7 @@ pub(super) fn edit_tables(bytes: &[u8]) -> Result<Probe, Failure> {
     }
 
     let output = save(&runtime, workbook)?;
-    let (reopened, reopened_workbook) =
-        open(&output).map_err(|error| failed(format!("reopen: {}", error.message)))?;
+    let (reopened, reopened_workbook) = reopen(&output, &runtime, workbook)?;
     let (expected, found) = (
         tables(&runtime, workbook)?,
         tables(&reopened, reopened_workbook)?,

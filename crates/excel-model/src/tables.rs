@@ -185,8 +185,8 @@ pub struct TableSourceChange {
     /// The table's name until then.
     pub table: String,
     pub source: TableSource,
-    /// The number of `WorkbookState::reference_shifts` that came before.
-    pub shifts_before: usize,
+    /// The number of `WorkbookState::reference_changes` that came before.
+    pub changes_before: usize,
 }
 
 /// What a shift does to the tables of a workbook, prepared before anything moves.
@@ -474,7 +474,9 @@ impl Table {
         self.columns.len() == self.range.width() as usize && self.data_rows().is_some()
     }
 
-    fn formulas_mut(&mut self) -> impl Iterator<Item = (usize, bool, &mut TableFormula)> {
+    pub(crate) fn formulas_mut(
+        &mut self,
+    ) -> impl Iterator<Item = (usize, bool, &mut TableFormula)> {
         self.columns
             .iter_mut()
             .enumerate()
@@ -598,6 +600,7 @@ impl WorksheetData {
                     range: Rect::single_cell(key.0, key.1),
                     shared_index: None,
                     members: BTreeSet::new(),
+                    inputs: BTreeSet::new(),
                 },
             );
         }
@@ -962,35 +965,7 @@ impl WorkbookState {
                 let a1 = change.rewrite(&a1, table, cell);
                 Some(convert_formula_a1_to_r1c1(&a1, key.0, key.1))
             };
-            // Cells whose shared formula changes get formulas of their own.
-            let shared = data
-                .formula_groups
-                .iter()
-                .filter(|(anchor, group)| {
-                    group.kind == FormulaGroupKind::Shared
-                        && std::iter::once(*anchor).chain(&group.members).any(|key| {
-                            data.cells
-                                .get(key)
-                                .and_then(|cell| cell.formula.as_ref())
-                                .is_some_and(|formula| rewrite(*key, formula).is_some())
-                        })
-                })
-                .map(|(&anchor, _)| anchor)
-                .collect::<Vec<_>>();
-            for anchor in shared {
-                data.take_shared_formula_apart(anchor);
-            }
-            let mut rewritten = Vec::new();
-            for (&key, cell) in &mut data.cells {
-                if let Some(formula) = &mut cell.formula
-                    && let Some(text) = rewrite(key, formula)
-                {
-                    formula.text = text;
-                    rewritten.push(key);
-                }
-            }
-            data.dirty |= !rewritten.is_empty();
-            data.dirty_cells.extend(rewritten);
+            data.rewrite_formulas(false, rewrite);
         }
         for (&owner_id, data) in &mut self.worksheet_data {
             for other in &mut data.structural_owners.tables {
@@ -1508,7 +1483,7 @@ impl WorkbookState {
         self.table_source_changes.push(TableSourceChange {
             table: old.name.clone(),
             source: TableSource::Table(name.to_string()),
-            shifts_before: self.reference_shifts.len(),
+            changes_before: self.reference_changes.len(),
         });
         self.change_table_references(sheet_id, &old, &TableChange::Renamed(name))
     }
@@ -1726,7 +1701,7 @@ impl WorkbookState {
         self.table_source_changes.push(TableSourceChange {
             table: table.name.clone(),
             source: TableSource::Cells(sheet_name.clone(), table.filter_range()),
-            shifts_before: self.reference_shifts.len(),
+            changes_before: self.reference_changes.len(),
         });
         self.change_table_references(sheet_id, &table, &TableChange::Unlisted(&sheet_name))
     }

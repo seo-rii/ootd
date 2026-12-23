@@ -6,7 +6,7 @@ use office_common::{ObjectHandle, OmResult, OmValue, SheetKind, WorkbookHandle};
 
 use super::formats::worksheet_object;
 use super::tables::{count, is_refusal, object, paste, text};
-use super::{Failure, Probe, a1, cells, failed, first_difference, open, save};
+use super::{Failure, Probe, a1, cells, failed, first_difference, open, reopen, save};
 
 /// Members that every rule has.
 const READ: [&str; 6] = [
@@ -339,8 +339,7 @@ pub(super) fn format_conditionally(bytes: &[u8]) -> Result<Probe, Failure> {
     }
 
     let output = save(&runtime, workbook)?;
-    let (mut reopened, reopened_workbook) =
-        open(&output).map_err(|error| failed(format!("reopen: {}", error.message)))?;
+    let (mut reopened, reopened_workbook) = reopen(&output, &runtime, workbook)?;
     let (expected, found) = (
         rules(&runtime, workbook)?,
         rules(&reopened, reopened_workbook)?,

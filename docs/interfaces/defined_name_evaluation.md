@@ -143,7 +143,10 @@ attribute or text in place and leaves the rest of its part alone:
   the worksheet, the `ctrlProp` part, and the VML drawing;
 - the cell a shape's text is linked to (`textlink`);
 - the range of a consolidation (`dataRef`) and of a pivot cache's worksheet source
-  (`worksheetSource@ref`), which grows when rows are inserted inside it.
+  (`worksheetSource@ref`), which grows when rows are inserted inside it;
+- the cell that a query takes a parameter from (`parameter@cell` of the connections part), and the
+  input cells of a what-if data table (`f@r1`, `f@r2`). An input cell that is gone keeps its address
+  and gets Excel's mark for that (`del1`, `del2`).
 
 A pivot table (`location@ref`, with the page fields above it) moves as a whole. A shift that would
 resize it or cut into it is refused, as Excel refuses it.
@@ -211,6 +214,60 @@ regressions are their unit tests, `partial_corridor_shifts_retarget_formulas_ins
 `tests/structural_edits.rs`, with shared formulas pinned by
 `whole_row_shifts_unshare_moved_shared_formulas` and
 `whole_row_shifts_keep_untouched_shared_formulas_shared`.
+
+## Renamed Worksheets And Cells That Are Cut
+
+`Worksheet.Name` gives a worksheet another name in everything that refers to it: the formulas of
+cells, whether ordinary, shared, or array ones, and in A1 or R1C1 form; validations and conditional
+formats with their thresholds; the formulas of tables; defined names; the sources of charts; and
+the references that only the package holds, as listed above. The new name is quoted where it has to
+be. A shared formula stays shared. A 3D reference (`Sheet1:Sheet3!A1`) follows when one of its ends
+is renamed. Strings and references to other workbooks stay. So does the place a hyperlink inside
+the workbook goes to, as in Excel.
+
+`Range.Cut` with a destination, and a cut that is pasted with all it has, move the cells without
+changing what any formula reads:
+
+| Reference | After the cut |
+|---|---|
+| All of it is cut | it is where the cells are now, with the name of the other worksheet if they went there |
+| In a formula that is cut, to cells that stay | it reads the same cells, with the name of their worksheet if the formula left it |
+| To a range of which one end is cut and pasted along the range | the range grows or shrinks to the new end, unless that would turn it inside out |
+| To a range of which a part in the middle, or a corner, is cut | it stays |
+| To cells that are all pasted over | `#REF!` |
+| To a range of which cells are pasted over the end and past it | the range ends before them |
+| To several worksheets | it stays |
+
+- The two rows about ends follow the cases that Apache POI's `TestFormulaShifter` records as tried in
+  Excel 2007.
+- A name that belongs to the source worksheet gets the name of that worksheet in a formula that
+  leaves it. A relative defined name stays as it is, for it says how far away to look.
+- `_xlnm._FilterDatabase` stays, and the other built-in names do not leave their worksheet.
+- A shared formula of which one cell changes becomes ordinary formulas. A table whose cells are all
+  cut goes with them, and so do its formulas.
+- Validations and conditional formats that stay follow like formulas, as long as the reference of
+  every cell of the rule does. In rules that are cut, absolute references follow, and relative ones
+  are as far away as before.
+- Cutting cells of a pivot table, or a part of an array, is refused, and so is cutting the input cell
+  of a data table to another worksheet, where the data table could not name it.
+- **Another workbook.** Excel would refer from one workbook to the other. The cut is refused when
+  something in the workbook refers to the cells, or when they refer to cells that stay. References
+  in the destination to cells that are pasted over become `#REF!`.
+- Excel offers no other paste after a cut. Those that this runtime allows (values alone,
+  `SkipBlanks`, `Transpose`, an operation) move the content and leave the references.
+
+A **transposed** `PasteSpecial` turns relative references over with the cells: a formula that reads
+the cell two to the left reads the one two above. References with a `$`, and those to whole rows or
+columns, move as in any copy. The formulas of rules follow the same rule.
+
+Changes are recorded in their order (`WorkbookState::reference_changes`), shifts among them, and the
+save replays them onto the parts that keep their source text. The rules live in
+`office_common::moves` and `excel_model::reference_changes`; the regressions are the tests of the
+first and `crates/excel-runtime/src/tests/moved_references.rs`. The sweep stage `moveReferences`
+renames and cuts in real files and requires every formula to give what it gave before.
+
+Not confirmed against Excel: what a transposed paste makes of references with one `$`, and that
+relative references of a rule that is cut keep their distance.
 
 ## Remaining Boundaries
 

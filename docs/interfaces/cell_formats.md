@@ -72,7 +72,9 @@ comes from the cell, its row, or its column.
 - **Merges** inside the source come along and replace those at the destination. A destination that
   cuts through a merge is refused.
 - **Whole rows and columns** bring their heights, widths, and visibility.
-- **A cut** leaves cells in the default format and without merges.
+- **A cut** leaves cells in the default format and without merges. What refers to the cells
+  [follows them](defined_name_evaluation.md#renamed-worksheets-and-cells-that-are-cut), and a
+  transposed paste turns relative references over.
 - **Validation and conditional formats** come along as
   [their contract](cell_rules.md#both-kinds) says.
 - **`PasteSpecial`** carries what its type names: `xlPasteFormats` the format alone,
@@ -89,7 +91,8 @@ comes from the cell, its row, or its column.
 - `Range.Style` and the named cell styles, `BorderAround`, gradients, `Font.ThemeFont`, and
   `Range.Width`, `Height`, `Left`, and `Top` are not implemented. Fonts of single characters are
   preserved and not changed.
-- Comments do not come along with copied cells, and `xlPasteColumnWidths` is refused. The
+- Comments, hyperlinks, sparklines, and protected or ignored ranges do not come along with cells that
+  are copied or cut, and `xlPasteColumnWidths` is refused. The
   destination of a copy is one cell or as large as the source; a larger one is not filled with
   repetitions.
 - Protected worksheets do not refuse a change of format.

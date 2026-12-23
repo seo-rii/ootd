@@ -159,6 +159,7 @@ fn array_formulas_without_dynamic_metadata_are_protected_legacy_arrays() {
                 },
                 shared_index: None,
                 members: BTreeSet::new(),
+                inputs: BTreeSet::new(),
             }),
             "{label}"
         );

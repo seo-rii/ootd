@@ -6,7 +6,8 @@ pub(crate) use office_common::r1c1::{
     format_r1c1_reference, format_r1c1_row_reference,
 };
 pub(crate) use office_common::{
-    move_formula_references, shift_formula_a1_references, shift_formula_a1_references_wrapping,
+    move_formula_references, sheet_name_needs_quotes, shift_formula_a1_references,
+    shift_formula_a1_references_wrapping,
 };
 
 pub(super) fn parse_formula_reference_text(
@@ -453,31 +454,11 @@ pub(crate) fn format_external_address_qualifier(
     worksheet_name: &str,
 ) -> String {
     let qualifier = format!("[{workbook_name}]{worksheet_name}");
-    if excel_reference_qualifier_needs_quotes(workbook_name)
-        || excel_reference_qualifier_needs_quotes(worksheet_name)
-    {
+    if sheet_name_needs_quotes(workbook_name) || sheet_name_needs_quotes(worksheet_name) {
         format!("'{}'!", qualifier.replace('\'', "''"))
     } else {
         format!("{qualifier}!")
     }
-}
-
-pub(super) fn excel_reference_qualifier_needs_quotes(value: &str) -> bool {
-    let is_name = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '.');
-    // A name that reads as a number or a cell address needs quotes too: `'2024'`, `'Q1'`.
-    let reads_as_address = || {
-        let upper = value.to_ascii_uppercase();
-        let (row, col) = upper.split_once('C').unwrap_or((&upper, ""));
-        parse_rect_a1(value).is_ok()
-            || (row
-                .strip_prefix('R')
-                .is_some_and(|row| row.bytes().all(|ch| ch.is_ascii_digit()))
-                || row.is_empty())
-                && col.bytes().all(|ch| ch.is_ascii_digit())
-    };
-    !value.starts_with(|ch: char| is_name(ch) && !ch.is_numeric() && ch != '.')
-        || !value.chars().all(is_name)
-        || reads_as_address()
 }
 
 /// Gives every shared-formula child the master formula translated to the child's position, so

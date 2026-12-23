@@ -2,17 +2,17 @@
 
 use super::*;
 
-const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+pub(super) const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
-struct Book {
-    runtime: ExcelRuntime,
-    workbook: WorkbookHandle,
-    sheet: ObjectHandle,
+pub(super) struct Book {
+    pub(super) runtime: ExcelRuntime,
+    pub(super) workbook: WorkbookHandle,
+    pub(super) sheet: ObjectHandle,
 }
 
 impl Book {
     /// Opens a workbook whose first worksheet has this content.
-    fn new(content: &str) -> Self {
+    pub(super) fn new(content: &str) -> Self {
         let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
         package
             .replace_part_bytes(
@@ -23,7 +23,7 @@ impl Book {
         Self::open(package.to_bytes().expect("bytes"))
     }
 
-    fn open(bytes: Vec<u8>) -> Self {
+    pub(super) fn open(bytes: Vec<u8>) -> Self {
         let mut runtime = ExcelRuntime::new();
         let workbook = runtime
             .open_workbook(OpenWorkbookSpec {
@@ -45,7 +45,12 @@ impl Book {
         }
     }
 
-    fn edit(&mut self, axis: &str, index: f64, method: &str) -> office_common::OmResult<OmValue> {
+    pub(super) fn edit(
+        &mut self,
+        axis: &str,
+        index: f64,
+        method: &str,
+    ) -> office_common::OmResult<OmValue> {
         let range = expect_object_handle(
             self.runtime
                 .dispatch_get(self.sheet, axis, &[OmValue::Number(index)])
@@ -54,7 +59,7 @@ impl Book {
         self.runtime.dispatch_invoke(range, method, &[])
     }
 
-    fn value(&mut self, address: &str) -> OmValue {
+    pub(super) fn value(&mut self, address: &str) -> OmValue {
         let cell = expect_object_handle(
             self.runtime
                 .dispatch_invoke(self.sheet, "Range", &[OmValue::Text(address.to_string())])
@@ -66,7 +71,7 @@ impl Book {
     }
 
     /// The saved package, which must open again.
-    fn save(&self) -> OpcPackage {
+    pub(super) fn save(&self) -> OpcPackage {
         let bytes = self
             .runtime
             .save_workbook(
@@ -86,16 +91,16 @@ impl Book {
         OpcPackage::from_bytes(&bytes).expect("saved package")
     }
 
-    fn saved_sheet(&self) -> String {
+    pub(super) fn saved_sheet(&self) -> String {
         part_text(&self.save(), "xl/worksheets/sheet1.xml")
     }
 }
 
-fn part_text(package: &OpcPackage, part: &str) -> String {
+pub(super) fn part_text(package: &OpcPackage, part: &str) -> String {
     String::from_utf8(package.part(part).expect(part).bytes.clone()).expect("utf8")
 }
 
-fn assert_contains(xml: &str, expected: &[&str], absent: &[&str]) {
+pub(super) fn assert_contains(xml: &str, expected: &[&str], absent: &[&str]) {
     for text in expected {
         assert!(xml.contains(text), "{text} is not in {xml}");
     }
@@ -286,7 +291,7 @@ fn a_missing_dimension_is_written_where_the_schema_has_it() {
 }
 
 /// Opens a package after changing its parts, given as name, content type, and bytes.
-fn book_with_parts(sheet: &str, parts: &[(&str, &str, String)]) -> Book {
+pub(super) fn book_with_parts(sheet: &str, parts: &[(&str, &str, String)]) -> Book {
     let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
     package
         .replace_part_bytes("xl/worksheets/sheet1.xml", sheet.as_bytes().to_vec())
@@ -338,6 +343,23 @@ fn page_breaks_protection_sparklines_and_sorts_move_with_their_cells() {
             r#"<rowBreaks count="2" manualBreakCount="1">"#,
         ],
         &["colBreaks", "ignoredError", "sparkline", "extLst"],
+    );
+}
+
+#[test]
+fn formulas_beside_sparklines_move_once() {
+    let sheet = r##"<sheetData><row r="1"><c r="A1"><f>Sheet1!C5</f></c></row></sheetData><extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings><x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:cfRule type="expression" priority="1" id="{00000000-0001-0000-0000-000000000000}"><xm:f>Sheet1!$C$7&gt;1</xm:f></x14:cfRule><xm:sqref>A1</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext><ext uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:sparklineGroups xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:sparklineGroup><xm:f>Sheet1!C4:F4</xm:f><x14:sparklines><x14:sparkline><xm:f>Sheet1!C5:F5</xm:f><xm:sqref>B5</xm:sqref></x14:sparkline></x14:sparklines></x14:sparklineGroup></x14:sparklineGroups></ext></extLst>"##;
+    let mut book = Book::new(sheet);
+    book.edit("Rows", 3.0, "Insert").expect("insert row");
+    assert_contains(
+        &book.saved_sheet(),
+        &[
+            "<f>Sheet1!C6</f>",
+            "<xm:f>Sheet1!$C$8&gt;1</xm:f>",
+            "<xm:f>Sheet1!C5:F5</xm:f><x14:sparklines>",
+            "<xm:f>Sheet1!C6:F6</xm:f><xm:sqref>B6</xm:sqref>",
+        ],
+        &[],
     );
 }
 

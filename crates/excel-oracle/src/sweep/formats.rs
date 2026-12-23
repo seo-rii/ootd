@@ -7,7 +7,7 @@ use office_common::{ObjectHandle, OmResult, OmValue, Rect, SheetId, WorkbookHand
 
 use super::{
     Failure, Probe, SweepStatus, a1, cells, changed_parts, failed, first_difference,
-    first_worksheet, open, parts, save,
+    first_worksheet, open, parts, reopen, save,
 };
 
 const MAX_ROW: u32 = 1_048_576;
@@ -273,8 +273,7 @@ pub(super) fn format_cells(bytes: &[u8]) -> Result<Probe, Failure> {
     check("after the change", &mut runtime, workbook, sheet_id)?;
     let output = save(&runtime, workbook)
         .map_err(|error| failed(format!("save: {:?}: {}", error.code, error.message)))?;
-    let (mut reopened, reopened_workbook) =
-        open(&output).map_err(|error| failed(format!("reopen: {}", error.message)))?;
+    let (mut reopened, reopened_workbook) = reopen(&output, &runtime, workbook)?;
     let reopened_sheet = first_worksheet(&reopened, reopened_workbook)?
         .ok_or_else(|| failed("reopen: the worksheet is gone"))?
         .1;
@@ -349,8 +348,7 @@ pub(super) fn copy_cells(bytes: &[u8]) -> Result<Probe, Failure> {
     }
     require_same("after the copy", &before, &after)?;
 
-    let (mut reopened, reopened_workbook) =
-        open(&output).map_err(|error| failed(format!("reopen: {}", error.message)))?;
+    let (mut reopened, reopened_workbook) = reopen(&output, &runtime, target)?;
     let (_, reopened_id, _) = first_worksheet(&reopened, reopened_workbook)?
         .ok_or_else(|| failed("reopen: the worksheet is gone"))?;
     if merges(&reopened, reopened_workbook, reopened_id)? != expected_merges {

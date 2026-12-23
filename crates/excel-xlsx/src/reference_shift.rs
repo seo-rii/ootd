@@ -1,5 +1,5 @@
-//! Replaying structural shifts onto the references that parts outside the edited cells hold:
-//! chart sources, sparklines, text links, form controls, and pivot tables.
+//! Replaying shifts, cuts, and new sheet names onto the references that parts outside the edited
+//! cells hold: chart sources, sparklines, text links, form controls, and pivot tables.
 //!
 //! Only the references change. Every other byte of a part stays as it is.
 
@@ -11,13 +11,17 @@ use super::{
 use crate::chart_type_from_summary;
 use crate::worksheet::rect_reference;
 use crate::xml_tree::{parse_node, replace_spans, with_attributes};
-use excel_model::{ReferenceShift, TableSource, WorkbookState, table_text_key};
-use office_common::{OmError, OmResult, Rect, SheetId, SheetMatch, retarget_formula_references};
+use excel_model::{ReferenceChange, TableSource, WorkbookState, table_text_key};
+use office_common::{
+    FormulaReader, MoveSide, MovedRange, OmError, OmResult, Rect, SheetId, SheetMatch,
+    rename_sheet_in_formula, retarget_formula_references,
+};
 use office_opc::OpcPackage;
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 use std::collections::BTreeMap;
 
+const REF_ERROR: &str = "#REF!";
 const CHART_CONTENT_TYPES: [&str; 2] = [
     "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
     "application/vnd.ms-office.chartex+xml",
@@ -29,7 +33,8 @@ const CONNECTIONS_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml";
 
 /// Rewrites attribute values and element text in place. `attribute` sees the element's local name
-/// and its attributes, and `text` the local name and content of each element of `text_elements`.
+/// and its attributes, and `text` the local name of the parent and the content of each element of
+/// `text_elements`.
 fn edit_xml(
     xml: &[u8],
     text_elements: &[&[u8]],
@@ -39,6 +44,7 @@ fn edit_xml(
     let mut reader = Reader::from_reader(xml);
     let mut output = Vec::with_capacity(xml.len());
     let mut copied = 0usize;
+    let mut parents = Vec::<Vec<u8>>::new();
     let position =
         |reader: &Reader<&[u8]>| usize::try_from(reader.buffer_position()).unwrap_or(xml.len());
     loop {
@@ -47,6 +53,10 @@ fn edit_xml(
         let (element, empty) = match &event {
             Event::Start(element) => (element, false),
             Event::Empty(element) => (element, true),
+            Event::End(_) => {
+                parents.pop();
+                continue;
+            }
             Event::Eof => break,
             _ => continue,
         };
@@ -61,18 +71,29 @@ fn edit_xml(
                 attribute.unescape_value().map_err(xml_error)?.into_owned(),
             ));
         }
-        let mut changed = false;
-        let mut edited = BytesStart::new(String::from_utf8_lossy(name.as_ref()).into_owned());
-        for (key, value) in &attributes {
-            let replacement = attribute(local_name, &attributes, key, value)?
-                .filter(|replacement| replacement != value);
-            changed |= replacement.is_some();
-            edited.push_attribute((
-                key.as_str(),
-                replacement.as_deref().unwrap_or(value.as_str()),
-            ));
+        let mut edited_attributes = attributes.clone();
+        for (index, (key, value)) in attributes.iter().enumerate() {
+            let replacement = attribute(local_name, &attributes, key, value)?;
+            let Some(replacement) = replacement.filter(|replacement| replacement != value) else {
+                continue;
+            };
+            // An input cell of a data table that is gone keeps its address and gets a mark.
+            let mark = match (local_name, key.as_str(), replacement.as_str()) {
+                (b"f", "r1", REF_ERROR) => "del1",
+                (b"f", "r2", REF_ERROR) => "del2",
+                _ => {
+                    edited_attributes[index].1 = replacement;
+                    continue;
+                }
+            };
+            edited_attributes.retain(|(key, _)| key != mark);
+            edited_attributes.push((mark.to_string(), "1".to_string()));
         }
-        if changed {
+        if edited_attributes != attributes {
+            let mut edited = BytesStart::new(String::from_utf8_lossy(name.as_ref()).into_owned());
+            for (key, value) in &edited_attributes {
+                edited.push_attribute((key.as_str(), value.as_str()));
+            }
             output.extend_from_slice(&xml[copied..start]);
             output.push(b'<');
             output.extend_from_slice(edited.as_ref());
@@ -80,58 +101,125 @@ fn edit_xml(
             copied = end;
         }
         if !empty && text_elements.contains(&local_name) {
+            // This reads the end of the element as well.
             let content = reader.read_text(name).map_err(xml_error)?;
             if content.contains('<') {
                 continue;
             }
             let value = quick_xml::escape::unescape(&content).map_err(xml_error)?;
-            if let Some(replacement) = text(local_name, &value)?.filter(|new| *new != value) {
+            let parent = parents.last().map_or(b"".as_slice(), Vec::as_slice);
+            if let Some(replacement) = text(parent, &value)?.filter(|new| *new != value) {
                 output.extend_from_slice(&xml[copied..end]);
                 output.extend_from_slice(
                     quick_xml::escape::partial_escape(replacement.as_str()).as_bytes(),
                 );
                 copied = end + content.len();
             }
+        } else if !empty {
+            parents.push(local_name.to_vec());
         }
     }
     output.extend_from_slice(&xml[copied..]);
     Ok(output)
 }
 
-/// The recorded shifts, applied to one reference at a time.
-struct Shifts<'a>(&'a [ReferenceShift]);
+/// The recorded changes, applied to one reference at a time.
+struct Changes<'a>(&'a [ReferenceChange]);
 
-impl Shifts<'_> {
-    /// Moves a formula, whose unqualified references read `host`. What cannot be moved stays.
+fn is_same_sheet(left: &str, right: &str) -> bool {
+    left.to_lowercase() == right.to_lowercase()
+}
+
+impl Changes<'_> {
+    /// Changes a formula, whose unqualified references read `host`. What cannot be moved stays.
     fn formula(&self, host: Option<SheetId>, formula: &str) -> String {
-        self.0.iter().fold(formula.to_string(), |formula, record| {
-            retarget_formula_references(&formula, record.shift, false, |qualifier| {
-                let edited = match qualifier {
-                    Some(name) => name.to_lowercase() == record.sheet_name.to_lowercase(),
-                    None => host == Some(record.sheet_id),
-                };
-                if edited {
-                    SheetMatch::Edited
-                } else {
-                    SheetMatch::Other
+        self.0
+            .iter()
+            .fold(formula.to_string(), |formula, change| match change {
+                ReferenceChange::Shifted {
+                    sheet_id,
+                    sheet_name,
+                    shift,
+                } => retarget_formula_references(&formula, *shift, false, |qualifier| {
+                    let edited = match qualifier {
+                        Some(name) => is_same_sheet(name, sheet_name),
+                        None => host == Some(*sheet_id),
+                    };
+                    if edited {
+                        SheetMatch::Edited
+                    } else {
+                        SheetMatch::Other
+                    }
+                })
+                .unwrap_or(formula),
+                ReferenceChange::Renamed { old, new } => {
+                    rename_sheet_in_formula(&formula, old, new).into_owned()
                 }
+                ReferenceChange::Cut(cut) => cut
+                    .rewrite(&formula, host, false, FormulaReader::Cell, &|_| false)
+                    .into_owned(),
             })
-            .unwrap_or(formula)
-        })
     }
 
-    /// Moves a range of a named sheet. A deleted range stays, as a source to choose anew.
-    fn range(&self, sheet_name: &str, reference: &str) -> OmResult<String> {
-        let mut moved = reference.to_string();
-        for record in self.0 {
-            if record.sheet_name.to_lowercase() == sheet_name.to_lowercase()
-                && let Some(next) = replay_shifts_on_ref(&[record.shift], &moved)?
-            {
-                moved = next;
+    /// Changes a range of a named sheet. A range that is gone stays, as a source to choose anew.
+    fn range(&self, sheet_name: &str, reference: Option<&str>) -> OmResult<SheetRange> {
+        let mut current = SheetRange {
+            sheet_name: sheet_name.to_string(),
+            reference: reference.map(str::to_string),
+        };
+        for change in self.0 {
+            match change {
+                ReferenceChange::Shifted {
+                    sheet_name, shift, ..
+                } if is_same_sheet(sheet_name, &current.sheet_name) => {
+                    if let Some(reference) = &current.reference
+                        && let Some(next) = replay_shifts_on_ref(&[*shift], reference)?
+                    {
+                        current.reference = Some(next);
+                    }
+                }
+                ReferenceChange::Renamed { old, new }
+                    if is_same_sheet(old, &current.sheet_name) =>
+                {
+                    current.sheet_name.clone_from(new);
+                }
+                ReferenceChange::Cut(cut) => {
+                    let Some(rect) = current
+                        .reference
+                        .as_deref()
+                        .and_then(|text| parse_bounded_a1_rect(text, "source", "range").ok())
+                    else {
+                        continue;
+                    };
+                    let side = if is_same_sheet(&cut.source_name, &current.sheet_name) {
+                        MoveSide::Source
+                    } else if is_same_sheet(&cut.target_name, &current.sheet_name) {
+                        MoveSide::Target
+                    } else {
+                        continue;
+                    };
+                    match cut.cells.range(side, rect) {
+                        MovedRange::Unchanged | MovedRange::Gone => {}
+                        MovedRange::Resized(rect) => {
+                            current.reference = Some(rect_reference(&rect));
+                        }
+                        MovedRange::Moved(rect) => {
+                            current.reference = Some(rect_reference(&rect));
+                            current.sheet_name.clone_from(&cut.target_name);
+                        }
+                    }
+                }
+                ReferenceChange::Shifted { .. } | ReferenceChange::Renamed { .. } => {}
             }
         }
-        Ok(moved)
+        Ok(current)
     }
+}
+
+/// A range as an element with a `sheet` and a `ref` states it.
+struct SheetRange {
+    sheet_name: String,
+    reference: Option<String>,
 }
 
 fn local(key: &str) -> &str {
@@ -149,8 +237,8 @@ fn no_text(_: &[u8], _: &str) -> OmResult<Option<String>> {
 /// Moves the references of every chart part, and then writes the charts whose own content
 /// changed from the model.
 pub(crate) fn save_chart_parts(package: &mut OpcPackage, state: &WorkbookState) -> OmResult<()> {
-    let shifts = Shifts(&state.reference_shifts);
-    if !shifts.0.is_empty() {
+    let changes = Changes(&state.reference_changes);
+    if !changes.0.is_empty() {
         let known = state
             .charts
             .values()
@@ -158,7 +246,7 @@ pub(crate) fn save_chart_parts(package: &mut OpcPackage, state: &WorkbookState) 
             .collect::<Vec<_>>();
         edit_parts(package, &CHART_CONTENT_TYPES, &known, |xml| {
             edit_xml(xml, &[b"f", b"sqref"], unchanged, |_, formula| {
-                Ok(Some(shifts.formula(None, formula)))
+                Ok(Some(changes.formula(None, formula)))
             })
         })?;
     }
@@ -194,9 +282,9 @@ pub(crate) fn shift_opaque_references(
     package: &mut OpcPackage,
     state: &WorkbookState,
 ) -> OmResult<()> {
-    let shifts = Shifts(&state.reference_shifts);
-    if !shifts.0.is_empty() {
-        shift_opaque_ranges(package, state, &shifts)?;
+    let changes = Changes(&state.reference_changes);
+    if !changes.0.is_empty() {
+        shift_opaque_ranges(package, state, &changes)?;
     }
     if !state.table_source_changes.is_empty() {
         edit_parts(package, &[PIVOT_CACHE_CONTENT_TYPE], &[], |xml| {
@@ -223,7 +311,7 @@ pub(crate) fn shift_opaque_references(
     Ok(())
 }
 
-/// What became of the table with this name, and how many shifts came before.
+/// What became of the table with this name, and how many changes came before.
 fn source_of_table(state: &WorkbookState, name: &str) -> Option<(TableSource, usize)> {
     let mut current = None;
     for change in &state.table_source_changes {
@@ -233,7 +321,7 @@ fn source_of_table(state: &WorkbookState, name: &str) -> Option<(TableSource, us
             Some((TableSource::Cells(..), _)) => break,
         };
         if table_text_key(&change.table) == table_text_key(name) {
-            current = Some((change.source.clone(), change.shifts_before));
+            current = Some((change.source.clone(), change.changes_before));
         }
     }
     current
@@ -252,13 +340,13 @@ fn follow_source_tables(xml: &[u8], state: &WorkbookState) -> OmResult<Vec<u8>> 
     let attributes = match source_of_table(state, name) {
         None => return Ok(xml.to_vec()),
         Some((TableSource::Table(name), _)) => vec![("name", Some(name))],
-        Some((TableSource::Cells(sheet_name, range), shifts_before)) => {
-            let later = Shifts(&state.reference_shifts[shifts_before..]);
-            let range = later.range(&sheet_name, &rect_reference(&range))?;
+        Some((TableSource::Cells(sheet_name, range), changes_before)) => {
+            let later = Changes(&state.reference_changes[changes_before..]);
+            let source = later.range(&sheet_name, Some(&rect_reference(&range)))?;
             vec![
                 ("name", None),
-                ("ref", Some(range)),
-                ("sheet", Some(sheet_name)),
+                ("ref", source.reference),
+                ("sheet", Some(source.sheet_name)),
             ]
         }
     };
@@ -269,7 +357,7 @@ fn follow_source_tables(xml: &[u8], state: &WorkbookState) -> OmResult<Vec<u8>> 
 fn shift_opaque_ranges(
     package: &mut OpcPackage,
     state: &WorkbookState,
-    shifts: &Shifts<'_>,
+    changes: &Changes<'_>,
 ) -> OmResult<()> {
     edit_parts(package, &[DRAWING_CONTENT_TYPE], &[], |xml| {
         edit_xml(
@@ -277,7 +365,7 @@ fn shift_opaque_ranges(
             &[],
             |_, _, key, value| {
                 Ok((local(key) == "textlink" && !value.is_empty())
-                    .then(|| shifts.formula(None, value)))
+                    .then(|| changes.formula(None, value)))
             },
             no_text,
         )
@@ -286,8 +374,20 @@ fn shift_opaque_ranges(
         edit_xml(
             xml,
             &[],
-            |element, attributes, key, value| {
-                move_sheet_range(shifts, element, attributes, key, value)
+            |element, attributes, key, _| move_sheet_range(changes, element, attributes, key),
+            no_text,
+        )
+    })?;
+    edit_parts(package, &[CONNECTIONS_CONTENT_TYPE], &[], |xml| {
+        edit_xml(
+            xml,
+            &[],
+            |element, _, key, value| {
+                // The cell that a query takes a parameter from.
+                Ok(
+                    (element == b"parameter" && key == "cell")
+                        .then(|| changes.formula(None, value)),
+                )
             },
             no_text,
         )
@@ -303,6 +403,7 @@ fn shift_opaque_ranges(
                 b"linkedCell",
                 b"listFillRange",
                 b"dataRef",
+                b"dataTable",
             ]
             .iter()
             .any(|needle| {
@@ -311,16 +412,28 @@ fn shift_opaque_ranges(
                     .any(|window| window == *needle)
             })
         {
-            // Sparklines name their data by sheet. The rewriter moved the ranges of rules, whose
-            // formulas are in the same `f` elements, so unqualified references stay.
+            // The formulas of cells and rules, which have the same name as those of sparklines,
+            // come from the model and have been moved.
             let edited = edit_xml(
                 &part.bytes,
                 &[b"f"],
                 |element, attributes, key, value| match local(key) {
-                    "linkedCell" | "listFillRange" => Ok(Some(shifts.formula(host, value))),
-                    _ => move_sheet_range(shifts, element, attributes, key, value),
+                    "linkedCell" | "listFillRange" => Ok(Some(changes.formula(host, value))),
+                    // The cells whose values a data table replaces.
+                    "r1" | "r2" if element == b"f" => {
+                        let mark = if key == "r1" { "del1" } else { "del2" };
+                        let is_gone = attributes.iter().any(|(key, value)| {
+                            key == mark && matches!(value.as_str(), "1" | "true")
+                        });
+                        Ok((!is_gone).then(|| changes.formula(host, value)))
+                    }
+                    _ => move_sheet_range(changes, element, attributes, key),
                 },
-                |_, formula| Ok(formula.contains('!').then(|| shifts.formula(None, formula))),
+                |parent, formula| {
+                    // The data of a sparkline, and the dates of a group of them.
+                    Ok(matches!(parent, b"sparkline" | b"sparklineGroup")
+                        .then(|| changes.formula(host, formula)))
+                },
             )?;
             package.replace_part_bytes(part_uri, edited)?;
         }
@@ -337,7 +450,7 @@ fn shift_opaque_ranges(
                             local(key),
                             "fmlaLink" | "fmlaRange" | "fmlaTxbx" | "fmlaGroup"
                         )
-                        .then(|| shifts.formula(host, value)))
+                        .then(|| changes.formula(host, value)))
                     },
                     no_text,
                 )?,
@@ -346,15 +459,19 @@ fn shift_opaque_ranges(
                     &part.bytes,
                     &[b"FmlaLink", b"FmlaRange", b"FmlaTxbx", b"FmlaGroup"],
                     unchanged,
-                    |_, formula| Ok(Some(shifts.formula(host, formula))),
+                    |_, formula| Ok(Some(changes.formula(host, formula))),
                 )
                 .unwrap_or_else(|_| part.bytes.clone()),
                 "pivotTable" | "tableSingleCells" => {
-                    let own = shifts
+                    let own = changes
                         .0
                         .iter()
-                        .filter(|record| Some(record.sheet_id) == host)
-                        .map(|record| record.shift)
+                        .filter_map(|change| match change {
+                            ReferenceChange::Shifted {
+                                sheet_id, shift, ..
+                            } if Some(*sheet_id) == host => Some(*shift),
+                            _ => None,
+                        })
                         .collect::<Vec<_>>();
                     edit_xml(
                         &part.bytes,
@@ -379,15 +496,16 @@ fn shift_opaque_ranges(
     Ok(())
 }
 
-/// The `ref` of an element that names its sheet in a `sheet` attribute.
+/// The `ref` and the `sheet` of an element that names its sheet.
 fn move_sheet_range(
-    shifts: &Shifts<'_>,
+    changes: &Changes<'_>,
     element: &[u8],
     attributes: &[(String, String)],
     key: &str,
-    value: &str,
 ) -> OmResult<Option<String>> {
-    if !matches!(element, b"worksheetSource" | b"dataRef") || key != "ref" {
+    if !matches!(element, b"worksheetSource" | b"dataRef" | b"rangeSet")
+        || !matches!(key, "ref" | "sheet")
+    {
         return Ok(None);
     }
     let attribute = |name: &str| {
@@ -397,10 +515,15 @@ fn move_sheet_range(
             .map(|(_, value)| value.as_str())
     };
     // A source with a relationship is in another workbook.
-    match attribute("sheet") {
-        Some(sheet_name) if attribute("id").is_none() => shifts.range(sheet_name, value).map(Some),
-        _ => Ok(None),
-    }
+    let Some(sheet_name) = attribute("sheet").filter(|_| attribute("id").is_none()) else {
+        return Ok(None);
+    };
+    let source = changes.range(sheet_name, attribute("ref"))?;
+    Ok(if key == "ref" {
+        source.reference
+    } else {
+        Some(source.sheet_name)
+    })
 }
 
 /// Edits the parts of the content types, and those named.

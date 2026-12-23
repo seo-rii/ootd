@@ -1,6 +1,6 @@
 //! Rewriting A1 references when whole rows or columns are inserted or deleted.
 
-use crate::ExcelLimits;
+use crate::{ExcelLimits, is_formula_name_char, is_formula_name_start};
 
 /// The axis a structural edit inserts or deletes along.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,78 +63,23 @@ pub fn retarget_formula_references(
     require_absolute: bool,
     sheet_of: impl Fn(Option<&str>) -> SheetMatch,
 ) -> Result<String, RetargetBlocker> {
-    let bytes = formula.as_bytes();
-    let mut output = String::with_capacity(formula.len());
-    let mut index = 0usize;
-    let mut external_pending = false;
-    while index < bytes.len() {
-        match bytes[index] {
-            b'"' => {
-                let end = quoted_end(formula, index, b'"');
-                output.push_str(&formula[index..end]);
-                index = end;
-                continue;
-            }
-            b'[' => {
-                let end = bracket_end(formula, index);
-                // A bracket at a token boundary is an external-workbook index; one after an
-                // identifier is a structured reference.
-                external_pending = previous_is_boundary(formula, index);
-                output.push_str(&formula[index..end]);
-                index = end;
-                continue;
-            }
-            _ => {}
-        }
-        if !previous_is_boundary(formula, index) {
-            let ch = next_char(formula, index);
-            output.push(ch);
-            index += ch.len_utf8();
-            continue;
-        }
-
-        let token_start = index;
-        let (qualifier, reference_start) = match sheet_qualifier(formula, index) {
-            Some((qualifier, after)) => (Some(qualifier), after),
-            None => (None, index),
+    rewrite_references(formula, |found| {
+        let Item::Reference(reference) = found.item else {
+            return Ok(None);
         };
-        let Some((reference, reference_end)) = parse_reference(formula, reference_start) else {
-            if qualifier.is_some() {
-                // A qualified name such as `Sheet1!Total`: copy the qualifier and the name.
-                let name_end = formula[reference_start..]
-                    .char_indices()
-                    .find(|(_, ch)| !(ch.is_alphanumeric() || matches!(ch, '_' | '.')))
-                    .map_or(formula.len(), |(offset, _)| reference_start + offset);
-                output.push_str(&formula[token_start..name_end]);
-                index = name_end;
-                external_pending = false;
-            } else {
-                let ch = next_char(formula, index);
-                output.push(ch);
-                index += ch.len_utf8();
-            }
-            continue;
-        };
-        let original = &formula[token_start..reference_end];
-        let qualifier_text = &formula[token_start..reference_start];
-        index = reference_end;
-        if std::mem::take(&mut external_pending) {
-            output.push_str(original);
-            continue;
+        if found.is_external {
+            return Ok(None);
         }
-        let sheet = match &qualifier {
-            Some(Qualifier::Span) => return Err(RetargetBlocker::ThreeDimensionalReference),
+        let sheet = match &found.qualifier {
+            Some(Qualifier::Span(..)) => return Err(RetargetBlocker::ThreeDimensionalReference),
             Some(Qualifier::Sheet(name)) => sheet_of(Some(name)),
             None => sheet_of(None),
         };
         match sheet {
             SheetMatch::Edited => {}
-            SheetMatch::Other => {
-                output.push_str(original);
-                continue;
-            }
+            SheetMatch::Other => return Ok(None),
             SheetMatch::Unknown => {
-                return Err(RetargetBlocker::UnknownSheet(match qualifier {
+                return Err(RetargetBlocker::UnknownSheet(match found.qualifier {
                     Some(Qualifier::Sheet(name)) => name,
                     _ => String::new(),
                 }));
@@ -147,20 +92,132 @@ pub fn retarget_formula_references(
         {
             return Err(RetargetBlocker::RelativeReference);
         }
-        match retargeted {
-            Retargeted::Unchanged => output.push_str(original),
-            Retargeted::Moved(moved) => {
-                output.push_str(qualifier_text);
-                output.push_str(&moved.render());
-            }
+        let qualifier_text = found.qualifier_text;
+        Ok(match retargeted {
+            Retargeted::Unchanged => None,
+            Retargeted::Moved(moved) => Some(format!("{qualifier_text}{}", moved.render())),
             // Excel keeps the sheet qualifier of a deleted reference: `Sheet1!#REF!`.
-            Retargeted::Deleted => {
-                output.push_str(qualifier_text);
-                output.push_str("#REF!");
+            Retargeted::Deleted => Some(format!("{qualifier_text}#REF!")),
+        })
+    })
+}
+
+/// What a formula names at one place.
+pub(crate) enum Item<'f> {
+    Reference(Reference),
+    /// A defined name, which is empty where a sheet name stands before `#REF!`.
+    Name(&'f str),
+}
+
+/// A reference or a name in a formula, with the sheet that it states.
+pub(crate) struct Found<'f> {
+    pub(crate) qualifier: Option<Qualifier>,
+    /// The sheet as written, with its `!`.
+    pub(crate) qualifier_text: &'f str,
+    pub(crate) item: Item<'f>,
+    /// The reference or the name as written.
+    pub(crate) item_text: &'f str,
+    /// Whether it is in the workbook of an index before it, as in `[1]Sheet1!A1`.
+    pub(crate) is_external: bool,
+}
+
+/// Replaces references and names, each where `edit` returns a new text for it. Text, structured
+/// references, function names, and error values stay.
+pub(crate) fn rewrite_references<E>(
+    formula: &str,
+    mut edit: impl FnMut(Found<'_>) -> Result<Option<String>, E>,
+) -> Result<String, E> {
+    let bytes = formula.as_bytes();
+    let mut output = String::with_capacity(formula.len());
+    let mut index = 0usize;
+    // Where the reference of an external workbook starts.
+    let mut external_at = None;
+    let name_end = |start: usize| {
+        formula[start..]
+            .char_indices()
+            .find(|(_, ch)| !is_formula_name_char(*ch))
+            .map_or(formula.len(), |(offset, _)| start + offset)
+    };
+    while index < bytes.len() {
+        let kept_until = match bytes[index] {
+            b'"' => Some(quoted_end(formula, index, b'"')),
+            b'[' => {
+                let mut end = bracket_end(formula, index);
+                // A bracket at a token boundary is an external-workbook index; one after an
+                // identifier is a structured reference.
+                if previous_is_boundary(formula, index) {
+                    // A name of the workbook itself: `[1]!Total`.
+                    end += usize::from(bytes.get(end) == Some(&b'!'));
+                    external_at = Some(end);
+                }
+                Some(end)
             }
+            b'#' => error_end(formula, index),
+            _ if !previous_is_boundary(formula, index) => {
+                Some(index + next_char(formula, index).len_utf8())
+            }
+            _ => None,
+        };
+        if let Some(end) = kept_until {
+            output.push_str(&formula[index..end]);
+            index = end;
+            continue;
         }
+
+        let token_start = index;
+        let (qualifier, item_start) = match sheet_qualifier(formula, index) {
+            Some((qualifier, after)) => (Some(qualifier), after),
+            None => (None, index),
+        };
+        let (item, end) = match parse_reference(formula, item_start) {
+            Some((reference, end)) => (Item::Reference(reference), end),
+            None => {
+                let end = name_end(item_start);
+                let is_name = qualifier.is_some()
+                    || is_formula_name_start(next_char(formula, item_start))
+                        && !matches!(bytes.get(end), Some(b'(' | b'['));
+                if !is_name {
+                    let end = end.max(index + next_char(formula, index).len_utf8());
+                    output.push_str(&formula[index..end]);
+                    index = end;
+                    continue;
+                }
+                (Item::Name(&formula[item_start..end]), end)
+            }
+        };
+        let replacement = edit(Found {
+            qualifier,
+            qualifier_text: &formula[token_start..item_start],
+            item,
+            item_text: &formula[item_start..end],
+            is_external: external_at == Some(token_start),
+        })?;
+        output.push_str(replacement.as_deref().unwrap_or(&formula[token_start..end]));
+        index = end;
     }
     Ok(output)
+}
+
+/// The end of an error value at `start`. What follows `#REF!` belongs to it, as in `#REF!A1`.
+fn error_end(formula: &str, start: usize) -> Option<usize> {
+    let rest = &formula.as_bytes()[start..];
+    let length = [
+        "#REF!", "#DIV/0!", "#VALUE!", "#NULL!", "#NUM!", "#NAME?", "#N/A",
+    ]
+    .iter()
+    .find(|error| {
+        rest.get(..error.len())
+            .is_some_and(|text| text.eq_ignore_ascii_case(error.as_bytes()))
+    })?
+    .len();
+    let is_reference =
+        |byte: &&u8| byte.is_ascii_alphanumeric() || matches!(byte, b'$' | b':' | b'_' | b'.');
+    let more = if length == "#REF!".len() {
+        rest[length..].iter().take_while(is_reference).count()
+    } else {
+        0
+    };
+    Some(start + length + more)
 }
 
 /// Rewrites the unqualified references of a formula that lives on the edited sheet, such as a
@@ -193,9 +250,11 @@ pub fn new_table_column_names(existing: &[String], count: u32) -> Vec<String> {
     names
 }
 
-enum Qualifier {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Qualifier {
     Sheet(String),
-    Span,
+    /// The first and the last sheet of a 3D reference: `Sheet1:Sheet3!`.
+    Span(String, String),
 }
 
 fn next_char(formula: &str, index: usize) -> char {
@@ -209,7 +268,7 @@ fn previous_is_boundary(formula: &str, index: usize) -> bool {
     formula[..index]
         .chars()
         .next_back()
-        .is_none_or(|ch| !(ch.is_alphanumeric() || matches!(ch, '_' | '.' | '$' | '\\')))
+        .is_none_or(|ch| !(is_formula_name_char(ch) || ch == '$'))
 }
 
 fn quoted_end(formula: &str, start: usize, quote: u8) -> usize {
@@ -258,7 +317,7 @@ fn sheet_qualifier(formula: &str, start: usize) -> Option<(Qualifier, usize)> {
     } else {
         let end = formula[start..]
             .char_indices()
-            .find(|(_, ch)| !(ch.is_alphanumeric() || matches!(ch, '_' | '.' | ':')))
+            .find(|(_, ch)| !(is_formula_name_char(*ch) || *ch == ':'))
             .map_or(formula.len(), |(offset, _)| start + offset);
         if end == start {
             return None;
@@ -268,22 +327,24 @@ fn sheet_qualifier(formula: &str, start: usize) -> Option<(Qualifier, usize)> {
     if bytes.get(after_name) != Some(&b'!') {
         return None;
     }
-    let qualifier = if raw.contains(':') {
-        Qualifier::Span
-    } else {
-        Qualifier::Sheet(raw)
+    // The path of an external workbook has a colon too: `'C:\[Book1.xlsx]Sheet1'!`.
+    let qualifier = match raw.rsplit_once(':') {
+        Some((first, last)) if !raw.contains('[') => {
+            Qualifier::Span(first.to_string(), last.to_string())
+        }
+        _ => Qualifier::Sheet(raw),
     };
     Some((qualifier, after_name + 1))
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Endpoint {
-    value: u32,
-    absolute: bool,
+pub(crate) struct Endpoint {
+    pub(crate) value: u32,
+    pub(crate) absolute: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
-enum Reference {
+pub(crate) enum Reference {
     Cells {
         first: (Endpoint, Endpoint),
         last: Option<(Endpoint, Endpoint)>,
@@ -349,7 +410,7 @@ fn reference_ends_here(formula: &str, index: usize) -> bool {
     formula[index..]
         .chars()
         .next()
-        .is_none_or(|ch| !(ch.is_alphanumeric() || matches!(ch, '_' | '.' | '(' | '!' | '$')))
+        .is_none_or(|ch| !(is_formula_name_char(ch) || matches!(ch, '(' | '!' | '$')))
 }
 
 fn parse_reference(formula: &str, start: usize) -> Option<(Reference, usize)> {
@@ -542,7 +603,7 @@ impl Reference {
         })
     }
 
-    fn render(&self) -> String {
+    pub(crate) fn render(&self) -> String {
         let cell = |cell: &(Endpoint, Endpoint)| {
             format!(
                 "{}{}",

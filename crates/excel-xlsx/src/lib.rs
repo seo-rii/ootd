@@ -4010,7 +4010,7 @@ impl XlsxCodec {
                     saved_worksheet_data.structural_owners.clone(),
                 )?;
             }
-            next_state.reference_shifts.clear();
+            next_state.reference_changes.clear();
             next_state.table_source_changes.clear();
             next_state.opaque_parts = std::mem::take(&mut next_loaded.state.opaque_parts);
             next_loaded.state = next_state;

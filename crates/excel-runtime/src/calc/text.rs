@@ -482,10 +482,7 @@ pub(crate) fn formula_sheet_address_qualifier(sheet_name: &str) -> String {
         .strip_prefix('[')
         .and_then(|rest| rest.split_once(']'))
         .map_or(["Sheet1", sheet_name], |(book, sheet)| [book, sheet]);
-    if names
-        .into_iter()
-        .any(excel_reference_qualifier_needs_quotes)
-    {
+    if names.into_iter().any(sheet_name_needs_quotes) {
         format!("'{}'!", sheet_name.replace('\'', "''"))
     } else {
         format!("{sheet_name}!")

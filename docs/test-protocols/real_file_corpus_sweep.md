@@ -30,6 +30,10 @@ the run.
 | `filterAndSort` | every filter is applied again, cleared, sorted by its first column in both orders, and given a criterion, or a workbook without filters gets one; sorting keeps all values, a refused step leaves everything as it was, and filters, orders, hidden rows, styles, and cells read back alike |
 | `validateCells` | the first 40 validations of every worksheet are read, stated again without a change, replaced in one of their cells, and copied, or a workbook without validations gets one; validations and cells read back alike after a reopen |
 | `formatConditionally` | the first 40 conditional formats of every worksheet are read, stated again, recolored, and copied, one of each of twelve kinds is added, and one cell loses its rules; rules, cells, and what `DisplayFormat` shows read back alike after a reopen |
+| `moveReferences` | up to twelve worksheets get names that need quotes, and in up to three of them the cells that a formula reads are cut, with everything that belongs together with them, and pasted below all content, every other time on another worksheet; after a recalculation every formula gives what it gave before, and the cells read back alike |
+
+Every stage that reopens a file also requires that all defined names refer to what they did when it
+was saved, and that no `#REF!` in the saved XML was taken for a spill range.
 
 A stage is `passed`, `refused` (a deliberate `Unsupported` boundary), `failed`, `crashed`, or
 `timedOut`. The later stages run only for files that open. A stage that makes many edits passes when
@@ -49,9 +53,14 @@ A mismatch is evidence, not proof. Some producers store placeholder zeros, some 
 without being recalculated, and stored values can come from an older Excel or from another program.
 The details record names the producing application for that reason.
 
+`moveReferences` compares the runtime with itself, so stored values play no part. It leaves the
+results out when a formula depends on where cells are (`ROW`, `OFFSET`, `INDIRECT`, a relative name,
+a column of a table where one value is due), and those of random numbers and the time.
+
 ## Checking The Saved Files
 
-The sweep opens its own output, which cannot show that another program can. With `--output-dir`,
+The sweep opens its own output, which cannot show that another program can, or that the codec does
+not merely undo its own mistakes. With `--output-dir`,
 also:
 
 - validate every changed part against the ECMA-376 transitional schemas, and report only errors
@@ -59,6 +68,8 @@ also:
 - open source and saved file with another reader (openpyxl, LibreOffice) and compare the cells.
   A file that this reader could not open before proves nothing. Values that the reader recalculates
   or that depend on the clock differ without a defect;
+- let the reader recalculate source and saved file of `moveReferences`: all cells have the same
+  values, if in other places;
 - for `Range.Text`, compare with a reader that exports cells as shown.
 
 ## Corpus Rules

@@ -4,7 +4,10 @@
 //! That cell is the top left one of the rectangle around all the ranges, even where the rule does
 //! not apply to it.
 
-use office_common::{Rect, RetargetBlocker, StructuralShift, shift_formula_a1_references_wrapping};
+use office_common::{
+    Rect, RetargetBlocker, StructuralShift, shift_formula_a1_references_wrapping,
+    transpose_formula_references,
+};
 
 type Key = (u32, u32);
 
@@ -217,8 +220,21 @@ pub fn copied_rules<R: CellRule>(
     };
     let mut rules = rules_within(rules, &[source]);
     for rule in &mut rules {
-        let ranges = rule.ranges().iter().copied().map(copied).collect();
-        set_rule_ranges(rule, ranges);
+        let ranges = rule
+            .ranges()
+            .iter()
+            .copied()
+            .map(copied)
+            .collect::<Vec<_>>();
+        if transpose {
+            let (from, to) = (rule_anchor(rule.ranges()), rule_anchor(&ranges));
+            for formula in rule.formulas_mut() {
+                *formula = transpose_formula_references(formula, from, to);
+            }
+            rule.set_ranges(ranges);
+        } else {
+            set_rule_ranges(rule, ranges);
+        }
     }
     rules
 }
@@ -519,7 +535,7 @@ mod tests {
         );
         assert_eq!(
             copied_rules(&rules, rect(3, 1, 4, 3), rect(13, 5, 15, 6), true),
-            [rule(&[rect(14, 5, 14, 6)], "D14>$D$1")]
+            [rule(&[rect(14, 5, 14, 6)], "E13>$D$1")]
         );
     }
 }

@@ -246,6 +246,7 @@ struct PendingFormulaGroup {
     kind: FormulaGroupKind,
     reference: Option<String>,
     shared_index: Option<String>,
+    inputs: BTreeSet<(u32, u32)>,
 }
 
 fn rect_contains(rect: &Rect, (row, col): (u32, u32)) -> bool {
@@ -588,6 +589,9 @@ fn begin_formula_element(
     let mut formula_type = None;
     let mut formula_reference = None;
     let mut shared_index = None;
+    // The cells that a data table takes its values to, unless they were deleted.
+    let mut inputs = [None, None];
+    let (mut has_two_inputs, mut are_deleted) = (false, [false, false]);
     for attr in element.attributes() {
         let attr = attr.map_err(xml_error)?;
         let value = attr
@@ -600,6 +604,16 @@ fn begin_formula_element(
             formula_reference = Some(value);
         } else if unqualified_attribute_is(resolver, attr.key, b"si") {
             shared_index = Some(value);
+        } else if unqualified_attribute_is(resolver, attr.key, b"r1") {
+            inputs[0] = Some(value);
+        } else if unqualified_attribute_is(resolver, attr.key, b"r2") {
+            inputs[1] = Some(value);
+        } else if unqualified_attribute_is(resolver, attr.key, b"dt2D") {
+            has_two_inputs = is_true(value.as_bytes());
+        } else if unqualified_attribute_is(resolver, attr.key, b"del1") {
+            are_deleted[0] = is_true(value.as_bytes());
+        } else if unqualified_attribute_is(resolver, attr.key, b"del2") {
+            are_deleted[1] = is_true(value.as_bytes());
         }
     }
     let group_kind = match formula_type.as_deref() {
@@ -621,10 +635,20 @@ fn begin_formula_element(
         )));
     };
     if let Some(kind) = group_kind {
+        let [first, second] = are_deleted;
+        let inputs = [
+            inputs[0].take().filter(|_| !first),
+            inputs[1].take().filter(|_| has_two_inputs && !second),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(|cell| parse_cell_reference(&cell.replace('$', ""), None).ok())
+        .collect();
         *pending_group = Some(PendingFormulaGroup {
             kind,
             reference: formula_reference,
             shared_index,
+            inputs,
         });
         return Ok(());
     }
@@ -731,6 +755,7 @@ fn record_formula_group(
                     range,
                     shared_index: Some(shared_index),
                     members: BTreeSet::new(),
+                    inputs: BTreeSet::new(),
                 },
             );
         }
@@ -763,6 +788,7 @@ fn record_formula_group(
                     range,
                     shared_index: None,
                     members: BTreeSet::new(),
+                    inputs: pending.inputs,
                 },
             );
         }

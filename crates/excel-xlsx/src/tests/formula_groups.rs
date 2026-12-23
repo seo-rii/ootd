@@ -98,6 +98,7 @@ fn expected_formula_groups() -> BTreeMap<(u32, u32), FormulaGroup> {
                 },
                 shared_index: Some(0),
                 members: BTreeSet::from([(2, 2), (3, 2)]),
+                inputs: BTreeSet::new(),
             },
         ),
         (
@@ -112,6 +113,7 @@ fn expected_formula_groups() -> BTreeMap<(u32, u32), FormulaGroup> {
                 },
                 shared_index: None,
                 members: BTreeSet::new(),
+                inputs: BTreeSet::new(),
             },
         ),
         (
@@ -126,6 +128,7 @@ fn expected_formula_groups() -> BTreeMap<(u32, u32), FormulaGroup> {
                 },
                 shared_index: None,
                 members: BTreeSet::new(),
+                inputs: BTreeSet::from([(2, 5)]),
             },
         ),
     ])

@@ -6,7 +6,7 @@ use office_common::{ObjectHandle, OmResult, OmValue, SheetKind, WorkbookHandle};
 
 use super::formats::worksheet_object;
 use super::tables::{is_refusal, object, paste, text};
-use super::{Failure, Probe, a1, cells, failed, first_difference, open, save};
+use super::{Failure, Probe, a1, cells, failed, first_difference, open, reopen, save};
 
 const READ: [&str; 11] = [
     "IgnoreBlank",
@@ -169,8 +169,7 @@ pub(super) fn validate_cells(bytes: &[u8]) -> Result<Probe, Failure> {
     }
 
     let output = save(&runtime, workbook)?;
-    let (reopened, reopened_workbook) =
-        open(&output).map_err(|error| failed(format!("reopen: {}", error.message)))?;
+    let (reopened, reopened_workbook) = reopen(&output, &runtime, workbook)?;
     let (expected, found) = (
         validations(&runtime, workbook)?,
         validations(&reopened, reopened_workbook)?,
