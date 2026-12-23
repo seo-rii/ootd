@@ -466,7 +466,15 @@ pub(crate) fn format_external_address_qualifier(
 /// XLSX rewriter keeps emitting the child's original formula-less `<f>` element.
 pub(crate) fn expand_shared_formula_children(state: &mut WorkbookState) -> OmResult<()> {
     let sheet_ids = state.worksheet_data().keys().copied().collect::<Vec<_>>();
-    for sheet_id in sheet_ids {
+    expand_shared_formula_children_of(state, &sheet_ids)
+}
+
+/// [`expand_shared_formula_children`] for some of the worksheets.
+pub(crate) fn expand_shared_formula_children_of(
+    state: &mut WorkbookState,
+    sheet_ids: &[SheetId],
+) -> OmResult<()> {
+    for &sheet_id in sheet_ids {
         let worksheet = state.worksheet_data_for_sheet_mut(sheet_id)?;
         let mut expansions = Vec::new();
         for (&anchor, group) in &worksheet.formula_groups {

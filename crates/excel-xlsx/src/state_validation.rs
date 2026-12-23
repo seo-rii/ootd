@@ -5,7 +5,7 @@
 //! defects, so a save may keep them but not add others.
 
 use super::{WorkbookSupportParts, cell_reference};
-use excel_model::{DrawingObjectModel, WorkbookState};
+use excel_model::{DrawingModel, DrawingObjectModel, WorkbookState};
 use office_common::{DrawingId, ExcelLimits, OmError, OmErrorCode, OmResult};
 use office_opc::OpcPackage;
 use std::collections::BTreeSet;
@@ -17,12 +17,17 @@ pub(super) fn record_source_defects(
     support_parts: &WorkbookSupportParts,
 ) {
     record_source_dangling_cell_styles(package, state, support_parts);
-    for (&drawing_id, drawing) in &state.drawings {
-        let mut ids = BTreeSet::new();
-        for id in drawing.objects.iter().filter_map(object_non_visual_id) {
-            if !ids.insert(id) {
-                package.record_source_defect(duplicate_drawing_object_key(drawing_id, id));
-            }
+    for drawing in state.drawings.values() {
+        record_source_duplicate_objects(package, drawing);
+    }
+}
+
+/// Records the numbers that several objects of a loaded drawing have.
+pub(super) fn record_source_duplicate_objects(package: &mut OpcPackage, drawing: &DrawingModel) {
+    let mut ids = BTreeSet::new();
+    for id in drawing.objects.iter().filter_map(object_non_visual_id) {
+        if !ids.insert(id) {
+            package.record_source_defect(duplicate_drawing_object_key(drawing.id, id));
         }
     }
 }

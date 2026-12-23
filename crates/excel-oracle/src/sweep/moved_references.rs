@@ -160,7 +160,7 @@ fn object(value: OmValue) -> Result<ObjectHandle, Failure> {
     }
 }
 
-fn worksheet(
+pub(super) fn worksheet(
     runtime: &mut ExcelRuntime,
     workbook: WorkbookHandle,
     index: usize,
@@ -169,7 +169,11 @@ fn worksheet(
     object(runtime.dispatch_get(workbook.0, "Sheets", &[position])?)
 }
 
-fn calculated(runtime: &mut ExcelRuntime, workbook: WorkbookHandle, seed: u64) -> OmResult<Cells> {
+pub(super) fn calculated(
+    runtime: &mut ExcelRuntime,
+    workbook: WorkbookHandle,
+    seed: u64,
+) -> OmResult<Cells> {
     let saved_at = saved_at(runtime, workbook)?.unwrap_or(1_500_000_000);
     runtime.set_environment(RuntimeEnvironment {
         clock: RuntimeClock::Fixed(

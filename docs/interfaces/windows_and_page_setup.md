@@ -106,8 +106,8 @@ These follow no documentation or observation:
 - whether `PrintQuality` gives its two values as one row;
 - how large the window is that decides whether the active cell is in it.
 
-A copied worksheet has the page setup and view of its source, but not yet its print area and titles,
-as with [all names of a worksheet](defined_name_evaluation.md).
+A copied worksheet has the page setup, the view, and the print area and titles of its source
+([copied_worksheets.md](copied_worksheets.md)).
 
 Regressions: `crates/excel-runtime/src/tests/windows.rs` and `page_setup.rs`, and the tests beside
 `crates/excel-xlsx/src/windows.rs`, `worksheet/views.rs`, and `worksheet/page_setup.rs`. How real

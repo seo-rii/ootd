@@ -14,7 +14,8 @@ use crate::xml_tree::{parse_node, replace_spans, with_attributes};
 use excel_model::{ReferenceChange, TableSource, WorkbookState, table_text_key};
 use office_common::{
     FormulaReader, MoveSide, MovedRange, OmError, OmResult, Rect, SheetId, SheetMatch,
-    remove_sheet_from_formula, rename_sheet_in_formula, retarget_formula_references,
+    copy_sheets_in_formula, remove_sheet_from_formula, rename_sheet_in_formula,
+    retarget_formula_references,
 };
 use office_opc::OpcPackage;
 use quick_xml::Reader;
@@ -126,6 +127,14 @@ fn edit_xml(
 /// The recorded changes, applied to one reference at a time.
 struct Changes<'a>(&'a [ReferenceChange]);
 
+impl<'a> Changes<'a> {
+    /// The changes since a part is in the package.
+    fn of_part(state: &'a WorkbookState, part_uri: &str) -> Self {
+        let before = state.later_parts.get(part_uri).copied().unwrap_or(0);
+        Self(state.reference_changes.get(before..).unwrap_or_default())
+    }
+}
+
 fn is_same_sheet(left: &str, right: &str) -> bool {
     left.to_lowercase() == right.to_lowercase()
 }
@@ -160,6 +169,9 @@ impl Changes<'_> {
                     .into_owned(),
                 ReferenceChange::Removed { name, sheets } => {
                     remove_sheet_from_formula(&formula, name, sheets).into_owned()
+                }
+                ReferenceChange::Copied { copies } => {
+                    copy_sheets_in_formula(&formula, copies).into_owned()
                 }
             })
     }
@@ -218,6 +230,14 @@ impl Changes<'_> {
                 {
                     break;
                 }
+                ReferenceChange::Copied { copies } => {
+                    let copy = copies
+                        .iter()
+                        .find(|(source, _)| is_same_sheet(source, &current.sheet_name));
+                    if let Some((_, copy)) = copy {
+                        current.sheet_name.clone_from(copy);
+                    }
+                }
                 ReferenceChange::Shifted { .. }
                 | ReferenceChange::Renamed { .. }
                 | ReferenceChange::Removed { .. } => {}
@@ -248,14 +268,14 @@ fn no_text(_: &[u8], _: &str) -> OmResult<Option<String>> {
 /// Moves the references of every chart part, and then writes the charts whose own content
 /// changed from the model.
 pub(crate) fn save_chart_parts(package: &mut OpcPackage, state: &WorkbookState) -> OmResult<()> {
-    let changes = Changes(&state.reference_changes);
-    if !changes.0.is_empty() {
+    if !state.reference_changes.is_empty() {
         let known = state
             .charts
             .values()
             .filter_map(|chart| chart.raw_part_uri.as_deref())
             .collect::<Vec<_>>();
-        edit_parts(package, &CHART_CONTENT_TYPES, &known, |xml| {
+        edit_parts(package, &CHART_CONTENT_TYPES, &known, |part_uri, xml| {
+            let changes = Changes::of_part(state, part_uri);
             edit_xml(xml, &[b"f", b"sqref"], unchanged, |_, formula| {
                 Ok(Some(changes.formula(None, formula)))
             })
@@ -293,15 +313,14 @@ pub(crate) fn shift_opaque_references(
     package: &mut OpcPackage,
     state: &WorkbookState,
 ) -> OmResult<()> {
-    let changes = Changes(&state.reference_changes);
-    if !changes.0.is_empty() {
-        shift_opaque_ranges(package, state, &changes)?;
+    if !state.reference_changes.is_empty() {
+        shift_opaque_ranges(package, state)?;
     }
     if !state.table_source_changes.is_empty() {
-        edit_parts(package, &[PIVOT_CACHE_CONTENT_TYPE], &[], |xml| {
+        edit_parts(package, &[PIVOT_CACHE_CONTENT_TYPE], &[], |_, xml| {
             follow_source_tables(xml, state)
         })?;
-        edit_parts(package, &[CONNECTIONS_CONTENT_TYPE], &[], |xml| {
+        edit_parts(package, &[CONNECTIONS_CONTENT_TYPE], &[], |_, xml| {
             edit_xml(
                 xml,
                 &[],
@@ -365,12 +384,9 @@ fn follow_source_tables(xml: &[u8], state: &WorkbookState) -> OmResult<Vec<u8>> 
     Ok(replace_spans(xml, vec![(source.open.clone(), tag)]))
 }
 
-fn shift_opaque_ranges(
-    package: &mut OpcPackage,
-    state: &WorkbookState,
-    changes: &Changes<'_>,
-) -> OmResult<()> {
-    edit_parts(package, &[DRAWING_CONTENT_TYPE], &[], |xml| {
+fn shift_opaque_ranges(package: &mut OpcPackage, state: &WorkbookState) -> OmResult<()> {
+    edit_parts(package, &[DRAWING_CONTENT_TYPE], &[], |part_uri, xml| {
+        let changes = Changes::of_part(state, part_uri);
         edit_xml(
             xml,
             &[],
@@ -381,33 +397,44 @@ fn shift_opaque_ranges(
             no_text,
         )
     })?;
-    edit_parts(package, &[PIVOT_CACHE_CONTENT_TYPE], &[], |xml| {
-        edit_xml(
-            xml,
-            &[],
-            |element, attributes, key, _| move_sheet_range(changes, element, attributes, key),
-            no_text,
-        )
-    })?;
-    edit_parts(package, &[CONNECTIONS_CONTENT_TYPE], &[], |xml| {
-        edit_xml(
-            xml,
-            &[],
-            |element, _, key, value| {
-                // The cell that a query takes a parameter from.
-                Ok(
-                    (element == b"parameter" && key == "cell")
-                        .then(|| changes.formula(None, value)),
-                )
-            },
-            no_text,
-        )
-    })?;
+    edit_parts(
+        package,
+        &[PIVOT_CACHE_CONTENT_TYPE],
+        &[],
+        |part_uri, xml| {
+            let changes = Changes::of_part(state, part_uri);
+            edit_xml(
+                xml,
+                &[],
+                |element, attributes, key, _| move_sheet_range(&changes, element, attributes, key),
+                no_text,
+            )
+        },
+    )?;
+    edit_parts(
+        package,
+        &[CONNECTIONS_CONTENT_TYPE],
+        &[],
+        |part_uri, xml| {
+            let changes = Changes::of_part(state, part_uri);
+            edit_xml(
+                xml,
+                &[],
+                |element, _, key, value| {
+                    // The cell that a query takes a parameter from.
+                    Ok((element == b"parameter" && key == "cell")
+                        .then(|| changes.formula(None, value)))
+                },
+                no_text,
+            )
+        },
+    )?;
     for worksheet in state.worksheets() {
         let Some(part_uri) = worksheet.part_uri.as_deref() else {
             continue;
         };
         let host = Some(worksheet.id);
+        let changes = &Changes::of_part(state, part_uri);
         if let Some(part) = package.part(part_uri)
             && [
                 b"sparkline".as_slice(),
@@ -452,6 +479,7 @@ fn shift_opaque_ranges(
             let Some(part) = package.part(&target) else {
                 continue;
             };
+            let changes = &Changes::of_part(state, &part.name);
             let edited = match relationship_type.as_str() {
                 "ctrlProp" => edit_xml(
                     &part.bytes,
@@ -537,12 +565,13 @@ fn move_sheet_range(
     })
 }
 
-/// Edits the parts of the content types, and those named.
+/// Edits the parts of the content types, and those named. `edit` gets the name of a part and what
+/// is in it.
 fn edit_parts(
     package: &mut OpcPackage,
     content_types: &[&str],
     names: &[&str],
-    edit: impl Fn(&[u8]) -> OmResult<Vec<u8>>,
+    edit: impl Fn(&str, &[u8]) -> OmResult<Vec<u8>>,
 ) -> OmResult<()> {
     let edited = package
         .parts()
@@ -553,7 +582,7 @@ fn edit_parts(
                 .is_some_and(|content_type| content_types.contains(&content_type))
                 || names.contains(&part.name.as_str())
         })
-        .map(|part| Ok((part.name.clone(), edit(&part.bytes)?)))
+        .map(|part| Ok((part.name.clone(), edit(&part.name, &part.bytes)?)))
         .collect::<OmResult<Vec<_>>>()?;
     for (name, bytes) in edited {
         package.replace_part_bytes(&name, bytes)?;

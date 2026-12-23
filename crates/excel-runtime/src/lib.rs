@@ -4,6 +4,7 @@ mod environment;
 mod persistence;
 mod recalculation;
 mod selection;
+mod sheet_copies;
 
 pub use environment::{RuntimeClock, RuntimeDateOrder, RuntimeEnvironment, RuntimeLocale};
 pub use recalculation::{CalculationCell, CalculationCellError, CalculationReport};
@@ -49,7 +50,7 @@ use excel_xlsx::{
 use office_codegen::{OmFocusSurfaceRegistry, build_focus_surface_registry_from_json};
 use office_common::{
     AbsoluteAnchor, ActiveContentPolicy, CellValue, ChartId, ChartObjectId,
-    DefinedNameId, DrawingAnchor, DrawingId, DrawingObjectId, ExcelLimits, ExcelProfile,
+    DefinedNameId, DrawingAnchor, DrawingId, ExcelLimits, ExcelProfile,
     ExternalDataAccessReport, ExternalDataPolicy, FileFormat, FormulaSource, GetRangeValuesSpec,
     LoadOptions, NameScope, NameValidationMode, ObjectHandle, ObjectPlacement, OmArray, OmError,
     OmErrorCode, OmResult, OmValue, OpaquePart,
@@ -545,7 +546,6 @@ const XL_TIME_LEADING_ZERO: i32 = 45;
 const CONTENT_TYPES_PART_NAME: &str = "[Content_Types].xml";
 const WORKBOOK_PART_NAME: &str = "xl/workbook.xml";
 const WORKBOOK_RELS_PART_NAME: &str = "xl/_rels/workbook.xml.rels";
-const SHARED_STRINGS_PART_NAME: &str = "xl/sharedStrings.xml";
 const WORKBOOK_XLSX_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
 const WORKBOOK_XLSM_CONTENT_TYPE: &str = "application/vnd.ms-excel.sheet.macroEnabled.main+xml";
@@ -554,14 +554,19 @@ const WORKBOOK_XLTX_CONTENT_TYPE: &str =
 const WORKBOOK_XLTM_CONTENT_TYPE: &str = "application/vnd.ms-excel.template.macroEnabled.main+xml";
 const WORKSHEET_PART_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
-const SHARED_STRINGS_PART_CONTENT_TYPE: &str =
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml";
 const CHARTSHEET_PART_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.chartsheet+xml";
 const DIALOGSHEET_PART_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.dialogsheet+xml";
 const MACROSHEET_PART_CONTENT_TYPE: &str = "application/vnd.ms-excel.macrosheet+xml";
 const DRAWING_PART_CONTENT_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawing+xml";
+#[cfg(test)]
+const SHARED_STRINGS_PART_NAME: &str = "xl/sharedStrings.xml";
+#[cfg(test)]
+const COMMENTS_PART_CONTENT_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml";
+#[cfg(test)]
+const VML_DRAWING_CONTENT_TYPE: &str = "application/vnd.openxmlformats-officedocument.vmlDrawing";
 const CHART_PART_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
 const WORKSHEET_RELATIONSHIP_TYPE: &str =
@@ -640,9 +645,6 @@ impl RuntimeSheetTemplate {
     }
 }
 
-const COMMENTS_PART_CONTENT_TYPE: &str =
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml";
-const VML_DRAWING_CONTENT_TYPE: &str = "application/vnd.openxmlformats-officedocument.vmlDrawing";
 const RELATIONSHIPS_PART_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-package.relationships+xml";
 const PINNED_OM_TEMPLATE_JSON: &str = include_str!(concat!(
@@ -18963,55 +18965,10 @@ impl ExcelRuntime {
         Ok(())
     }
 
-    fn copy_sheet_block_to_workbook(
-        &mut self,
-        workbook: WorkbookHandle,
-        sheet_ids: &[SheetId],
-        target_workbook: WorkbookHandle,
-        base_insertion_index: usize,
-        operation: &str,
-    ) -> OmResult<Vec<SheetId>> {
-        let snapshot = self.begin_runtime_workbook_mutation(target_workbook)?;
-        let result = (|| {
-            let mut copied_sheet_ids = Vec::with_capacity(sheet_ids.len());
-            for (offset, sheet_id) in sheet_ids.iter().copied().enumerate() {
-                let insertion_index =
-                    base_insertion_index.checked_add(offset).ok_or_else(|| {
-                        OmError::invalid_argument(format!("{operation} target index is too large"))
-                    })?;
-                let copied_sheet = self.copy_basic_worksheet_to_workbook(
-                    workbook,
-                    sheet_id,
-                    target_workbook,
-                    insertion_index,
-                )?;
-                let RuntimeObjectKind::Worksheet {
-                    sheet_id: copied_sheet_id,
-                    ..
-                } = self.runtime_object(copied_sheet.0)?
-                else {
-                    return Err(OmError::new(
-                        OmErrorCode::InvalidState,
-                        format!("{operation} did not create a sheet"),
-                    ));
-                };
-                copied_sheet_ids.push(copied_sheet_id);
-            }
-            Ok(copied_sheet_ids)
-        })();
-
-        if result.is_err() {
-            self.rollback_runtime_workbook_mutation(snapshot);
-        }
-
-        result
-    }
-
     fn create_workbook_from_sheet_block(
         &mut self,
         workbook: WorkbookHandle,
         sheet_ids: &[SheetId],
-        operation: &str,
     ) -> OmResult<(WorkbookHandle, Vec<SheetId>)> {
         let source_sheet_names = sheet_ids
             .iter()
@@ -19036,13 +18993,8 @@ impl ExcelRuntime {
             .state
             .worksheets()
             .len();
-        let copied_sheet_ids = self.copy_sheet_block_to_workbook(
-            workbook,
-            sheet_ids,
-            copied_workbook,
-            base_insertion_index,
-            operation,
-        )?;
+        let copied_sheet_ids =
+            self.copy_sheets(workbook, sheet_ids, copied_workbook, base_insertion_index)?;
         self.delete_worksheet(copied_workbook, default_sheet_id, false)?;
         for (copied_sheet_id, source_name) in copied_sheet_ids
             .iter()
@@ -19377,14 +19329,16 @@ impl ExcelRuntime {
                         base_insertion_index.checked_add(offset).ok_or_else(|| {
                             OmError::invalid_argument("Worksheets.Add Count is too large")
                         })?;
-                    last_sheet = Some(self.copy_basic_worksheet_to_workbook(
+                    let copied = self.copy_sheets(
                         template_workbook,
-                        template_sheet_id,
+                        &[template_sheet_id],
                         workbook,
                         insertion_index,
-                    )?);
+                    )?;
+                    last_sheet = copied.first().copied();
                 }
-                Ok(last_sheet.expect("Worksheets.Add count should be positive"))
+                let sheet_id = last_sheet.expect("Worksheets.Add count should be positive");
+                Ok(self.register_worksheet_handle(workbook, sheet_id))
             })();
             let close_result = self.close_workbook(template_workbook);
             return match (result, close_result) {
@@ -19410,18 +19364,6 @@ impl ExcelRuntime {
                     ));
                 }
 
-                let workbook_xml = runtime
-                    .loaded
-                    .package
-                    .part(WORKBOOK_PART_NAME)
-                    .ok_or_else(|| {
-                        OmError::new(
-                            OmErrorCode::Parse,
-                            format!("workbook package is missing {WORKBOOK_PART_NAME}"),
-                        )
-                    })?
-                    .bytes
-                    .clone();
                 let content_types_xml = runtime
                     .loaded
                     .package
@@ -19434,18 +19376,6 @@ impl ExcelRuntime {
                     })?
                     .bytes
                     .clone();
-                let workbook_rels_part = runtime.loaded.package.part(WORKBOOK_RELS_PART_NAME);
-                let workbook_rels_xml = workbook_rels_part
-                    .map(|part| part.bytes.clone())
-                    .unwrap_or_else(|| {
-                        br#"<?xml version="1.0" encoding="UTF-8"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-</Relationships>"#
-                            .to_vec()
-                    });
-                let workbook_rels_compression = workbook_rels_part
-                    .map(|part| part.compression)
-                    .unwrap_or(CompressionMethod::Stored);
                 let worksheet_compression = runtime
                     .loaded
                     .package
@@ -19472,38 +19402,6 @@ impl ExcelRuntime {
                         .unwrap_or(0)
                         + 1,
                 );
-                let mut used_relationship_ids = BTreeSet::new();
-                let mut reader = Reader::from_reader(Cursor::new(workbook_rels_xml.as_slice()));
-                reader.config_mut().trim_text(true);
-                let mut buffer = Vec::new();
-                loop {
-                    match reader.read_event_into(&mut buffer) {
-                        Ok(Event::Start(element)) | Ok(Event::Empty(element))
-                            if xml_local_name(element.name().as_ref()) == b"Relationship" =>
-                        {
-                            for attr in element.attributes() {
-                                let attr = attr.map_err(runtime_xml_error)?;
-                                if attr.key.as_ref() != b"Id" {
-                                    continue;
-                                }
-                                used_relationship_ids.insert(
-                                    attr.decode_and_unescape_value(reader.decoder())
-                                        .map_err(runtime_xml_error)?
-                                        .into_owned(),
-                                );
-                            }
-                        }
-                        Ok(Event::Eof) => break,
-                        Ok(_) => {}
-                        Err(error) => return Err(runtime_xml_error(error)),
-                    }
-                    buffer.clear();
-                }
-
-                let relationship_id = (1..)
-                    .map(|index| format!("rId{index}"))
-                    .find(|candidate| !used_relationship_ids.contains(candidate))
-                    .expect("workbook relationship id");
                 let sheet_kind = sheet_template.sheet_kind();
                 let mut used_part_names = runtime
                     .loaded
@@ -19552,10 +19450,6 @@ impl ExcelRuntime {
                             WORKSHEET_RELATIONSHIP_TYPE,
                         ),
                     };
-                let relationship_target = part_uri
-                    .strip_prefix("xl/")
-                    .unwrap_or(part_uri.as_str())
-                    .to_string();
                 let mut content_types_xml = append_content_type_override_if_missing(
                     content_types_xml.as_slice(),
                     part_uri.as_str(),
@@ -19808,42 +19702,23 @@ impl ExcelRuntime {
                     .loaded
                     .package
                     .replace_part_bytes(CONTENT_TYPES_PART_NAME, content_types_xml)?;
-                runtime.loaded.package.replace_part_bytes(
-                    WORKBOOK_PART_NAME,
-                    insert_sheet_into_workbook_xml(
-                        workbook_xml.as_slice(),
-                        insertion_index,
-                        worksheet_name.as_str(),
-                        sheet_id,
-                        relationship_id.as_str(),
-                    )?,
+                let worksheet_index =
+                    insertion_index.min(runtime.loaded.state.worksheets().len());
+                let mut worksheet = WorksheetModel {
+                    id: sheet_id,
+                    workbook_id: runtime.loaded.state.model().id,
+                    name: worksheet_name,
+                    kind: sheet_kind,
+                    visibility: SheetVisibility::Visible,
+                    relationship_id: None,
+                    part_uri: Some(part_uri.clone()),
+                };
+                let relationship_id = runtime.loaded.list_sheet(
+                    &worksheet,
+                    workbook_relationship_type,
+                    worksheet_index,
                 )?;
-                let updated_workbook_rels = append_empty_xml_child_before_container_end(
-                    workbook_rels_xml.as_slice(),
-                    b"Relationships",
-                    {
-                        let mut element = BytesStart::new("Relationship");
-                        element.push_attribute(("Id", relationship_id.as_str()));
-                        element.push_attribute(("Type", workbook_relationship_type));
-                        element.push_attribute(("Target", relationship_target.as_str()));
-                        element
-                    },
-                )?;
-                if runtime.loaded.package.contains(WORKBOOK_RELS_PART_NAME) {
-                    runtime
-                        .loaded
-                        .package
-                        .replace_part_bytes(WORKBOOK_RELS_PART_NAME, updated_workbook_rels)?;
-                } else {
-                    runtime.loaded.package.add_part(OpcPart {
-                        name: WORKBOOK_RELS_PART_NAME.to_string(),
-                        content_type: Some(
-                            "application/vnd.openxmlformats-package.relationships+xml".to_string(),
-                        ),
-                        compression: workbook_rels_compression,
-                        bytes: updated_workbook_rels,
-                    })?;
-                }
+                worksheet.relationship_id = Some(relationship_id);
                 runtime.loaded.package.add_part(OpcPart {
                     name: part_uri.clone(),
                     content_type: Some(sheet_part_content_type.to_string()),
@@ -19866,19 +19741,9 @@ impl ExcelRuntime {
                     );
                 }
 
-                let worksheet_index =
-                    insertion_index.min(runtime.loaded.state.worksheets().len());
                 runtime.loaded.state.insert_worksheet_with_data(
                     worksheet_index,
-                    WorksheetModel {
-                        id: sheet_id,
-                        workbook_id: runtime.loaded.state.model().id,
-                        name: worksheet_name,
-                        kind: sheet_kind,
-                        visibility: SheetVisibility::Visible,
-                        relationship_id: Some(relationship_id),
-                        part_uri: Some(part_uri.clone()),
-                    },
+                    worksheet,
                     WorksheetData {
                         source_xml: sheet_xml,
                         ..WorksheetData::default()
@@ -19985,1645 +19850,6 @@ impl ExcelRuntime {
         Ok(copied_workbook)
     }
 
-    fn copy_basic_worksheet_to_workbook(
-        &mut self,
-        workbook: WorkbookHandle,
-        sheet_id: SheetId,
-        target_workbook: WorkbookHandle,
-        insertion_index: usize,
-    ) -> OmResult<WorksheetHandle> {
-        if self.worksheet_model(workbook, sheet_id)?.kind == SheetKind::ChartSheet {
-            let (source_drawing, source_primary_chart_id) = {
-                let runtime = self.runtime_workbook(workbook)?;
-                let chart_binding = runtime
-                    .loaded
-                    .state
-                    .chart_sheets
-                    .get(&sheet_id)
-                    .ok_or_else(|| {
-                        OmError::new(
-                            OmErrorCode::InvalidState,
-                            "chart sheet is missing a chart binding",
-                        )
-                    })?;
-                (
-                    chart_binding.drawing_id.and_then(|drawing_id| {
-                        runtime.loaded.state.drawings.get(&drawing_id).cloned()
-                    }),
-                    chart_binding.chart_id,
-                )
-            };
-            let source_pending_drawing_relationship_graph = source_drawing
-                .as_ref()
-                .map(|drawing| {
-                    self.pending_drawing_relationship_graph_for_drawing(
-                        workbook, sheet_id, drawing,
-                    )
-                })
-                .transpose()?
-                .flatten();
-            let source_primary_chart = self
-                .chart_model(workbook, source_primary_chart_id)?
-                .clone();
-            let source_primary_pending_chart_relationship_graph = self
-                .pending_chart_relationship_graph_for_chart(
-                    workbook,
-                    sheet_id,
-                    &source_primary_chart,
-                )?;
-            let requires_full_drawing_copy = source_drawing
-                .as_ref()
-                .is_some_and(|drawing| {
-                    !matches!(
-                        drawing.objects.as_slice(),
-                        [DrawingObjectModel::ChartFrame(chart_object)]
-                            if chart_object.chart_id == source_primary_chart_id
-                    )
-                })
-                || source_pending_drawing_relationship_graph.is_some()
-                || source_primary_pending_chart_relationship_graph.is_some();
-
-            if requires_full_drawing_copy {
-                let source_drawing = source_drawing.ok_or_else(|| {
-                    OmError::new(
-                        OmErrorCode::InvalidState,
-                        "chart sheet drawing inventory is missing",
-                    )
-                })?;
-                let (source_name, source_visibility, source_charts) = {
-                    let runtime = self.runtime_workbook(workbook)?;
-                    let worksheet = runtime
-                        .loaded
-                        .state
-                        .worksheets()
-                        .iter()
-                        .find(|worksheet| worksheet.id == sheet_id)
-                        .ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "unknown worksheet")
-                        })?;
-                    let chart_binding = runtime
-                        .loaded
-                        .state
-                        .chart_sheets
-                        .get(&sheet_id)
-                        .ok_or_else(|| {
-                            OmError::new(
-                                OmErrorCode::InvalidState,
-                                "chart sheet is missing a chart binding",
-                            )
-                        })?;
-                    let mut chart_ids = BTreeSet::new();
-                    let mut primary_chart_count = 0usize;
-                    for object in &source_drawing.objects {
-                        match object {
-                            DrawingObjectModel::ChartFrame(chart_object) => {
-                                if !chart_ids.insert(chart_object.chart_id) {
-                                    return Err(OmError::unsupported(format!(
-                                        "chart sheet drawing binds chart {} more than once",
-                                        chart_object.chart_id.0
-                                    )));
-                                }
-                                if chart_object.chart_id == chart_binding.chart_id {
-                                    primary_chart_count += 1;
-                                }
-                            }
-                            DrawingObjectModel::UnsupportedRaw {
-                                id,
-                                raw_anchor_xml,
-                                ..
-                            } => {
-                                if raw_anchor_xml.trim().is_empty() {
-                                    return Err(OmError::new(
-                                        OmErrorCode::InvalidState,
-                                        format!(
-                                            "opaque drawing object {} has no anchor XML",
-                                            id.0
-                                        ),
-                                    ));
-                                }
-                            }
-                        }
-                    }
-                    if primary_chart_count != 1 {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "chart sheet drawing must contain exactly one primary chart frame",
-                        ));
-                    }
-                    let source_charts = chart_ids
-                        .into_iter()
-                        .map(|chart_id| {
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get(&chart_id)
-                                .cloned()
-                                .map(|chart| (chart_id, chart))
-                                .ok_or_else(|| {
-                                    OmError::new(
-                                        OmErrorCode::InvalidState,
-                                        format!(
-                                            "chart sheet drawing references missing chart {}",
-                                            chart_id.0
-                                        ),
-                                    )
-                                })
-                        })
-                        .collect::<OmResult<BTreeMap<_, _>>>()?;
-                    (worksheet.name.clone(), worksheet.visibility, source_charts)
-                };
-                let source_chart_support_part_sources = source_charts
-                    .iter()
-                    .map(|(chart_id, chart)| {
-                        Ok((
-                            *chart_id,
-                            self.chart_support_part_sources_for_chart(
-                                workbook,
-                                sheet_id,
-                                chart,
-                            )?,
-                        ))
-                    })
-                    .collect::<OmResult<BTreeMap<_, _>>>()?;
-                let source_pending_chart_relationship_graphs = source_charts
-                    .iter()
-                    .map(|(chart_id, chart)| {
-                        Ok((
-                            *chart_id,
-                            self.pending_chart_relationship_graph_for_chart(
-                                workbook, sheet_id, chart,
-                            )?,
-                        ))
-                    })
-                    .collect::<OmResult<BTreeMap<_, _>>>()?;
-
-                let (
-                    target_workbook_id,
-                    copied_sheet_id,
-                    copied_drawing_id,
-                    mut next_chart_id,
-                    mut next_drawing_object_id,
-                    copied_name,
-                ) = {
-                    let runtime = self.runtime_workbook(target_workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let copied_name = if runtime.loaded.state.worksheets().iter().all(|worksheet| {
-                        !worksheet.name.eq_ignore_ascii_case(source_name.as_str())
-                    }) {
-                        source_name.clone()
-                    } else {
-                        let mut suffix = 2usize;
-                        loop {
-                            let suffix_text = format!(" ({suffix})");
-                            let base_len = 31usize.saturating_sub(suffix_text.chars().count());
-                            let base = source_name.chars().take(base_len).collect::<String>();
-                            let candidate = format!("{base}{suffix_text}");
-                            if runtime.loaded.state.worksheets().iter().all(|worksheet| {
-                                !worksheet.name.eq_ignore_ascii_case(candidate.as_str())
-                            }) {
-                                break candidate;
-                            }
-                            suffix += 1;
-                        }
-                    };
-                    (
-                        runtime.loaded.state.model().id,
-                        SheetId(
-                            runtime
-                                .loaded
-                                .state
-                                .worksheets()
-                                .iter()
-                                .map(|worksheet| worksheet.id.0)
-                                .max()
-                                .unwrap_or_default()
-                                + 1,
-                        ),
-                        DrawingId(
-                            runtime
-                                .loaded
-                                .state
-                                .drawings
-                                .keys()
-                                .map(|drawing_id| drawing_id.0)
-                                .max()
-                                .unwrap_or_default()
-                                + 1,
-                        ),
-                        runtime
-                            .loaded
-                            .state
-                            .charts
-                            .keys()
-                            .map(|chart_id| chart_id.0)
-                            .max()
-                            .unwrap_or_default()
-                            + 1,
-                        runtime
-                            .loaded
-                            .state
-                            .drawings
-                            .values()
-                            .flat_map(|drawing| drawing.objects.iter())
-                            .map(|object| match object {
-                                DrawingObjectModel::ChartFrame(chart_object) => chart_object.id.0,
-                                DrawingObjectModel::UnsupportedRaw { id, .. } => id.0,
-                            })
-                            .max()
-                            .unwrap_or_default()
-                            + 1,
-                        copied_name,
-                    )
-                };
-
-                let mut chart_id_map = BTreeMap::new();
-                let mut copied_charts = BTreeMap::new();
-                let mut copied_chart_support_part_sources = BTreeMap::new();
-                let mut copied_pending_chart_relationship_graphs = BTreeMap::new();
-                let mut copied_objects = Vec::with_capacity(source_drawing.objects.len());
-                for source_object in &source_drawing.objects {
-                    match source_object {
-                        DrawingObjectModel::ChartFrame(source_chart_object) => {
-                            let copied_chart_id = ChartId(next_chart_id);
-                            next_chart_id += 1;
-                            chart_id_map.insert(source_chart_object.chart_id, copied_chart_id);
-                            let mut copied_chart = source_charts
-                                .get(&source_chart_object.chart_id)
-                                .expect("source chart inventory validated above")
-                                .clone();
-                            copied_chart.id = copied_chart_id;
-                            copied_chart.workbook_id = target_workbook_id;
-                            copied_chart.raw_part_uri = None;
-                            copied_chart.content_dirty = true;
-                            copied_chart.dirty = true;
-                            copied_charts.insert(copied_chart_id, copied_chart);
-                            if let Some(support_sources) = source_chart_support_part_sources
-                                .get(&source_chart_object.chart_id)
-                                && !support_sources.is_empty()
-                            {
-                                copied_chart_support_part_sources
-                                    .insert(copied_chart_id, support_sources.clone());
-                            }
-                            if let Some(graph) = source_pending_chart_relationship_graphs
-                                .get(&source_chart_object.chart_id)
-                                .and_then(Option::as_ref)
-                            {
-                                copied_pending_chart_relationship_graphs
-                                    .insert(copied_chart_id, graph.clone());
-                            }
-
-                            let mut copied_chart_object = source_chart_object.clone();
-                            copied_chart_object.id = ChartObjectId(next_drawing_object_id);
-                            next_drawing_object_id += 1;
-                            copied_chart_object.workbook_id = target_workbook_id;
-                            copied_chart_object.host_sheet_id = copied_sheet_id;
-                            copied_chart_object.chart_id = copied_chart_id;
-                            copied_chart_object.raw_binding = None;
-                            copied_chart_object.dirty = true;
-                            copied_objects
-                                .push(DrawingObjectModel::ChartFrame(copied_chart_object));
-                        }
-                        DrawingObjectModel::UnsupportedRaw { .. } => {
-                            let mut copied_object = source_object.clone();
-                            let DrawingObjectModel::UnsupportedRaw {
-                                id, raw_part_uri, ..
-                            } = &mut copied_object
-                            else {
-                                unreachable!("opaque drawing object clone")
-                            };
-                            *id = DrawingObjectId(next_drawing_object_id);
-                            next_drawing_object_id += 1;
-                            *raw_part_uri = None;
-                            copied_objects.push(copied_object);
-                        }
-                    }
-                }
-                let copied_primary_chart_id = *chart_id_map
-                    .get(&source_primary_chart_id)
-                    .expect("primary chart frame validated above");
-                let copied_drawing = DrawingModel {
-                    id: copied_drawing_id,
-                    workbook_id: target_workbook_id,
-                    host_sheet_id: copied_sheet_id,
-                    objects: copied_objects,
-                    raw_part_uri: None,
-                    dirty: true,
-                };
-
-                {
-                    let runtime = self.runtime_workbook_mut(target_workbook)?;
-                    let worksheet_index =
-                        insertion_index.min(runtime.loaded.state.worksheets().len());
-                    runtime.loaded.state.insert_worksheet_with_data(
-                        worksheet_index,
-                        WorksheetModel {
-                            id: copied_sheet_id,
-                            workbook_id: target_workbook_id,
-                            name: copied_name,
-                            kind: SheetKind::ChartSheet,
-                            visibility: source_visibility,
-                            relationship_id: None,
-                            part_uri: None,
-                        },
-                        WorksheetData::default(),
-                    )?;
-                    runtime.loaded.state.charts.extend(copied_charts);
-                    runtime
-                        .loaded
-                        .pending_chart_relationship_graphs
-                        .extend(copied_pending_chart_relationship_graphs);
-                    runtime
-                        .loaded
-                        .state
-                        .drawings
-                        .insert(copied_drawing_id, copied_drawing);
-                    runtime.loaded.state.chart_sheets.insert(
-                        copied_sheet_id,
-                        ChartSheetBinding {
-                            sheet_id: copied_sheet_id,
-                            chart_id: copied_primary_chart_id,
-                            drawing_id: Some(copied_drawing_id),
-                            raw_part_uri: None,
-                        },
-                    );
-                    if let Some(graph) = source_pending_drawing_relationship_graph {
-                        runtime
-                            .loaded
-                            .pending_drawing_relationship_graphs
-                            .insert(copied_drawing_id, graph);
-                    }
-                    runtime
-                        .chart_support_part_sources
-                        .extend(copied_chart_support_part_sources);
-                    runtime.mark_semantic_dirty();
-                }
-                self.find_state = None;
-                self.cut_copy_mode = None;
-                self.clipboard = None;
-                self.show_sheet(target_workbook, copied_sheet_id)?;
-                return Ok(self.register_worksheet_handle(target_workbook, copied_sheet_id));
-            }
-
-            let result = (|| {
-                let (source_name, source_visibility, source_chart) = {
-                    let runtime = self.runtime_workbook(workbook)?;
-                    let worksheet = runtime
-                        .loaded
-                        .state
-                        .worksheets()
-                        .iter()
-                        .find(|worksheet| worksheet.id == sheet_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "unknown worksheet"))?;
-                    let chart_binding = runtime
-                        .loaded
-                        .state
-                        .chart_sheets
-                        .get(&sheet_id)
-                        .ok_or_else(|| {
-                            OmError::new(
-                                OmErrorCode::InvalidState,
-                                "chart sheet is missing a chart binding",
-                            )
-                        })?;
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get(&chart_binding.chart_id)
-                        .ok_or_else(|| {
-                            OmError::new(OmErrorCode::InvalidState, "chart sheet chart is missing")
-                        })?
-                        .clone();
-                    if runtime
-                        .loaded
-                        .state
-                        .drawings
-                        .values()
-                        .filter(|drawing| drawing.host_sheet_id == sheet_id)
-                        .flat_map(|drawing| drawing.objects.iter())
-                        .any(|object| matches!(object, DrawingObjectModel::UnsupportedRaw { .. }))
-                    {
-                        return Err(OmError::unsupported(
-                            "copying a chart sheet with opaque drawing objects is not yet supported",
-                        ));
-                    }
-                    (worksheet.name.clone(), worksheet.visibility, chart)
-                };
-                let source_chart_support_parts = self.chart_support_part_sources_for_chart(
-                    workbook,
-                    sheet_id,
-                    &source_chart,
-                )?;
-
-                let placement_args = {
-                    let worksheets = &self
-                        .runtime_workbook(target_workbook)?
-                        .loaded
-                        .state
-                        .worksheets();
-                    if insertion_index >= worksheets.len() {
-                        let last_sheet_id = worksheets
-                            .last()
-                            .map(|worksheet| worksheet.id)
-                            .ok_or_else(|| {
-                                OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "workbook has no worksheets",
-                                )
-                            })?;
-                        vec![
-                            OmValue::Missing,
-                            OmValue::Object(
-                                self.register_worksheet_handle(target_workbook, last_sheet_id)
-                                    .0,
-                            ),
-                            OmValue::Missing,
-                            OmValue::Number(f64::from(XL_SHEET_TYPE_CHART)),
-                        ]
-                    } else {
-                        let before_sheet_id = worksheets[insertion_index].id;
-                        vec![
-                            OmValue::Object(
-                                self.register_worksheet_handle(target_workbook, before_sheet_id)
-                                    .0,
-                            ),
-                            OmValue::Missing,
-                            OmValue::Missing,
-                            OmValue::Number(f64::from(XL_SHEET_TYPE_CHART)),
-                        ]
-                    }
-                };
-                let added_sheet = self.add_worksheet(target_workbook, &placement_args)?;
-                let added_sheet_id = match self.runtime_object(added_sheet.0)? {
-                    RuntimeObjectKind::Worksheet { sheet_id, .. } => sheet_id,
-                    _ => unreachable!("worksheet handle should resolve to a worksheet object"),
-                };
-
-                {
-                    let runtime = self.runtime_workbook_mut(target_workbook)?;
-                    let chart_binding = runtime
-                        .loaded
-                        .state
-                        .chart_sheets
-                        .get(&added_sheet_id)
-                        .cloned()
-                        .ok_or_else(|| {
-                            OmError::new(
-                                OmErrorCode::InvalidState,
-                                "copied chart sheet is missing a chart binding",
-                            )
-                        })?;
-                    let target_chart_raw_part_uri = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get(&chart_binding.chart_id)
-                        .and_then(|chart| chart.raw_part_uri.clone());
-                    let target_sheet_part_uri = runtime
-                        .loaded
-                        .state
-                        .worksheets()
-                        .iter()
-                        .find(|worksheet| worksheet.id == added_sheet_id)
-                        .and_then(|worksheet| worksheet.part_uri.clone());
-                    if let Some(target_chart_part_uri) = target_chart_raw_part_uri.as_deref()
-                        && !source_chart_support_parts.is_empty()
-                    {
-                        let chart_rels_part_uri =
-                            worksheet_relationships_part_uri_for(target_chart_part_uri);
-                        let mut used_part_names = runtime
-                            .loaded
-                            .package
-                            .parts()
-                            .iter()
-                            .map(|part| part.name.clone())
-                            .collect::<BTreeSet<_>>();
-                        used_part_names.insert(chart_rels_part_uri.clone());
-                        let content_types_xml = runtime
-                            .loaded
-                            .package
-                            .part(CONTENT_TYPES_PART_NAME)
-                            .ok_or_else(|| {
-                                OmError::new(
-                                    OmErrorCode::Parse,
-                                    format!(
-                                        "workbook package is missing {CONTENT_TYPES_PART_NAME}"
-                                    ),
-                                )
-                            })?
-                            .bytes
-                            .clone();
-                        let (materialized, content_types_xml) =
-                            materialize_chart_support_relationships(
-                                &mut runtime.loaded.package,
-                                target_chart_part_uri,
-                                br#"<?xml version="1.0" encoding="UTF-8"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-</Relationships>"#
-                                    .to_vec(),
-                                content_types_xml,
-                                &mut used_part_names,
-                                &source_chart_support_parts,
-                            )?;
-                        let MaterializedChartSupportRelationships {
-                            relationship_bytes,
-                            relationships: target_support_relationships,
-                            part_bytes: target_support_part_bytes,
-                            content_types_dirty,
-                        } = materialized;
-                        if runtime.loaded.package.contains(&chart_rels_part_uri) {
-                            runtime.loaded.package.replace_part_bytes(
-                                &chart_rels_part_uri,
-                                relationship_bytes.clone(),
-                            )?;
-                        } else {
-                            runtime.loaded.package.add_part(OpcPart {
-                                name: chart_rels_part_uri.clone(),
-                                content_type: Some(RELATIONSHIPS_PART_CONTENT_TYPE.to_string()),
-                                compression: CompressionMethod::Stored,
-                                bytes: relationship_bytes.clone(),
-                            })?;
-                        }
-                        if content_types_dirty {
-                            runtime
-                                .loaded
-                                .package
-                                .replace_part_bytes(CONTENT_TYPES_PART_NAME, content_types_xml)?;
-                        }
-                        let support_parts = runtime
-                            .loaded
-                            .sheet_drawing_support_parts
-                            .entry(added_sheet_id)
-                            .or_insert_with(SheetDrawingSupportParts::default);
-                        support_parts.sheet_part_uri = target_sheet_part_uri.clone();
-                        if support_parts
-                            .chart_part_uris
-                            .iter()
-                            .all(|part_uri| part_uri != target_chart_part_uri)
-                        {
-                            support_parts
-                                .chart_part_uris
-                                .push(target_chart_part_uri.to_string());
-                        }
-                        if let Some(target_chart_part) =
-                            runtime.loaded.package.part(target_chart_part_uri)
-                        {
-                            support_parts.chart_part_source_bytes.insert(
-                                target_chart_part_uri.to_string(),
-                                target_chart_part.bytes.clone(),
-                            );
-                        }
-                        if support_parts
-                            .chart_relationships_part_uris
-                            .iter()
-                            .all(|part_uri| part_uri != &chart_rels_part_uri)
-                        {
-                            support_parts
-                                .chart_relationships_part_uris
-                                .push(chart_rels_part_uri.clone());
-                        }
-                        support_parts
-                            .chart_relationships_part_source_bytes
-                            .insert(chart_rels_part_uri.clone(), relationship_bytes);
-                        for (target_part_uri, bytes) in target_support_part_bytes {
-                            if support_parts
-                                .chart_support_part_uris
-                                .iter()
-                                .all(|part_uri| part_uri != &target_part_uri)
-                            {
-                                support_parts
-                                    .chart_support_part_uris
-                                    .push(target_part_uri.clone());
-                            }
-                            support_parts
-                                .chart_support_part_source_bytes
-                                .insert(target_part_uri, bytes);
-                        }
-                        let chart_summary = support_parts
-                            .chart_summaries
-                            .entry(target_chart_part_uri.to_string())
-                            .or_default();
-                        chart_summary.relationships_part_uri = Some(chart_rels_part_uri);
-                        chart_summary.support_relationships = target_support_relationships;
-                    }
-                    let mut copied_chart = source_chart;
-                    copied_chart.id = chart_binding.chart_id;
-                    copied_chart.workbook_id = runtime.loaded.state.model().id;
-                    copied_chart.raw_part_uri = target_chart_raw_part_uri;
-                    copied_chart.content_dirty = true;
-                    copied_chart.dirty = true;
-                    runtime
-                        .loaded
-                        .state
-                        .charts
-                        .insert(chart_binding.chart_id, copied_chart);
-                    runtime
-                        .loaded
-                        .state
-                        .set_worksheet_visibility(added_sheet_id, source_visibility)?;
-                    runtime.mark_semantic_dirty();
-                }
-                self.find_state = None;
-                self.cut_copy_mode = None;
-                self.clipboard = None;
-
-                let copied_name = {
-                    let worksheets = &self
-                        .runtime_workbook(target_workbook)?
-                        .loaded
-                        .state
-                        .worksheets();
-                    if !worksheets.iter().any(|worksheet| {
-                        worksheet.id != added_sheet_id
-                            && worksheet.name.eq_ignore_ascii_case(source_name.as_str())
-                    }) {
-                        source_name.clone()
-                    } else {
-                        let mut suffix = 2usize;
-                        loop {
-                            let suffix_text = format!(" ({suffix})");
-                            let base_len = 31usize.saturating_sub(suffix_text.chars().count());
-                            let base = source_name.chars().take(base_len).collect::<String>();
-                            let candidate = format!("{base}{suffix_text}");
-                            if !worksheets.iter().any(|worksheet| {
-                                worksheet.id != added_sheet_id
-                                    && worksheet.name.eq_ignore_ascii_case(candidate.as_str())
-                            }) {
-                                break candidate;
-                            }
-                            suffix += 1;
-                        }
-                    }
-                };
-                self.dispatch_set(added_sheet.0, "Name", OmValue::Text(copied_name), &[])?;
-                Ok(added_sheet)
-            })();
-            return result;
-        }
-        let source_sheet_kind = self.worksheet_model(workbook, sheet_id)?.kind;
-        if matches!(
-            source_sheet_kind,
-            SheetKind::MacroSheet | SheetKind::DialogSheet
-        ) {
-            let (source_name, source_visibility, source_sheet_data) = {
-                let runtime = self.runtime_workbook(workbook)?;
-                let worksheet = runtime
-                    .loaded
-                    .state
-                    .worksheets()
-                    .iter()
-                    .find(|worksheet| worksheet.id == sheet_id)
-                    .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "unknown worksheet"))?;
-                (
-                    worksheet.name.clone(),
-                    worksheet.visibility,
-                    runtime
-                        .loaded
-                        .state
-                        .worksheet_data_for_sheet(sheet_id)?
-                        .clone(),
-                )
-            };
-            let sheet_type = match source_sheet_kind {
-                SheetKind::MacroSheet => XL_SHEET_TYPE_EXCEL4_MACRO_SHEET,
-                SheetKind::DialogSheet => XL_SHEET_TYPE_DIALOG_SHEET,
-                SheetKind::Worksheet | SheetKind::ChartSheet => unreachable!(),
-            };
-            let placement_args = {
-                let worksheets = &self
-                    .runtime_workbook(target_workbook)?
-                    .loaded
-                    .state
-                    .worksheets();
-                if insertion_index >= worksheets.len() {
-                    let last_sheet_id = worksheets
-                        .last()
-                        .map(|worksheet| worksheet.id)
-                        .ok_or_else(|| {
-                            OmError::new(OmErrorCode::InvalidState, "workbook has no worksheets")
-                        })?;
-                    vec![
-                        OmValue::Missing,
-                        OmValue::Object(
-                            self.register_worksheet_handle(target_workbook, last_sheet_id)
-                                .0,
-                        ),
-                        OmValue::Missing,
-                        OmValue::Number(f64::from(sheet_type)),
-                    ]
-                } else {
-                    let before_sheet_id = worksheets[insertion_index].id;
-                    vec![
-                        OmValue::Object(
-                            self.register_worksheet_handle(target_workbook, before_sheet_id)
-                                .0,
-                        ),
-                        OmValue::Missing,
-                        OmValue::Missing,
-                        OmValue::Number(f64::from(sheet_type)),
-                    ]
-                }
-            };
-            let added_sheet = self.add_worksheet(target_workbook, &placement_args)?;
-            let added_sheet_id = match self.runtime_object(added_sheet.0)? {
-                RuntimeObjectKind::Worksheet { sheet_id, .. } => sheet_id,
-                _ => unreachable!("worksheet handle should resolve to a worksheet object"),
-            };
-            let target_part_uri = self
-                .worksheet_model(target_workbook, added_sheet_id)?
-                .part_uri
-                .clone()
-                .ok_or_else(|| {
-                    OmError::new(
-                        OmErrorCode::InvalidState,
-                        "target worksheet is missing a part uri",
-                    )
-                })?;
-
-            {
-                let runtime = self.runtime_workbook_mut(target_workbook)?;
-                runtime.loaded.package.replace_part_bytes(
-                    target_part_uri.as_str(),
-                    source_sheet_data.source_xml.clone(),
-                )?;
-                runtime.loaded.state.replace_worksheet_data_for_sheet(
-                    added_sheet_id,
-                    WorksheetData {
-                        cells: BTreeMap::new(),
-                        source_xml: source_sheet_data.source_xml,
-                        dirty: false,
-                        dirty_cells: BTreeSet::new(),
-                        ..WorksheetData::default()
-                    },
-                )?;
-                runtime
-                    .loaded
-                    .state
-                    .set_worksheet_visibility(added_sheet_id, source_visibility)?;
-                runtime.mark_semantic_dirty();
-            }
-            self.find_state = None;
-            self.cut_copy_mode = None;
-            self.clipboard = None;
-
-            let copied_name = {
-                let worksheets = &self
-                    .runtime_workbook(target_workbook)?
-                    .loaded
-                    .state
-                    .worksheets();
-                if !worksheets.iter().any(|worksheet| {
-                    worksheet.id != added_sheet_id
-                        && worksheet.name.eq_ignore_ascii_case(source_name.as_str())
-                }) {
-                    source_name.clone()
-                } else {
-                    let mut suffix = 2usize;
-                    loop {
-                        let suffix_text = format!(" ({suffix})");
-                        let base_len = 31usize.saturating_sub(suffix_text.chars().count());
-                        let base = source_name.chars().take(base_len).collect::<String>();
-                        let candidate = format!("{base}{suffix_text}");
-                        if !worksheets.iter().any(|worksheet| {
-                            worksheet.id != added_sheet_id
-                                && worksheet.name.eq_ignore_ascii_case(candidate.as_str())
-                        }) {
-                            break candidate;
-                        }
-                        suffix += 1;
-                    }
-                }
-            };
-            self.dispatch_set(added_sheet.0, "Name", OmValue::Text(copied_name), &[])?;
-            return Ok(added_sheet);
-        }
-        let source_pending_drawing_relationship_graphs = self
-            .runtime_workbook(workbook)?
-            .loaded
-            .state
-            .drawings
-            .values()
-            .filter(|drawing| drawing.host_sheet_id == sheet_id)
-            .cloned()
-            .collect::<Vec<_>>()
-            .iter()
-            .map(|drawing| {
-                self.pending_drawing_relationship_graph_for_drawing(workbook, sheet_id, drawing)
-            })
-            .collect::<OmResult<Vec<_>>>()?
-            .into_iter()
-            .flatten()
-            .map(|graph| (graph.source_drawing_part_uri.clone(), graph))
-            .collect::<BTreeMap<_, _>>();
-        let source_charts_for_pending_relationship_graphs = {
-            let runtime = self.runtime_workbook(workbook)?;
-            runtime
-                .loaded
-                .state
-                .drawings
-                .values()
-                .filter(|drawing| drawing.host_sheet_id == sheet_id)
-                .flat_map(|drawing| drawing.objects.iter())
-                .filter_map(|object| match object {
-                    DrawingObjectModel::ChartFrame(chart_object) => runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get(&chart_object.chart_id)
-                        .cloned()
-                        .map(|chart| (chart_object.chart_id, chart)),
-                    DrawingObjectModel::UnsupportedRaw { .. } => None,
-                })
-                .collect::<BTreeMap<_, _>>()
-        };
-        let source_pending_chart_relationship_graphs =
-            source_charts_for_pending_relationship_graphs
-                .iter()
-                .map(|(chart_id, chart)| {
-                    Ok((
-                        *chart_id,
-                        self.pending_chart_relationship_graph_for_chart(
-                            workbook, sheet_id, chart,
-                        )?,
-                    ))
-                })
-                .collect::<OmResult<BTreeMap<_, _>>>()?;
-        let source_chart_support_part_sources = source_charts_for_pending_relationship_graphs
-            .iter()
-            .map(|(chart_id, chart)| {
-                Ok((
-                    *chart_id,
-                    self.chart_support_part_sources_for_chart(workbook, sheet_id, chart)?,
-                ))
-            })
-            .collect::<OmResult<BTreeMap<_, _>>>()?;
-        let snapshot = self.open_saved_copy(workbook)?;
-        let result = (|| {
-            let (
-                source_name,
-                source_visibility,
-                source_sheet_data,
-                source_support_parts,
-                source_relationships_part,
-                source_comment_parts,
-                source_vml_parts,
-                source_shared_strings_part,
-                source_drawings,
-                source_charts,
-                source_has_drawing_support,
-            ) = {
-                let runtime = self.runtime_workbook(snapshot)?;
-                let worksheet = runtime
-                    .loaded
-                    .state
-                    .worksheets()
-                    .iter()
-                    .find(|worksheet| worksheet.id == sheet_id)
-                    .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "unknown worksheet"))?;
-                let sheet_data = runtime
-                    .loaded
-                    .state
-                    .worksheet_data_for_sheet(sheet_id)?
-                    .clone();
-                let support_parts = runtime
-                    .loaded
-                    .worksheet_support_parts
-                    .get(&sheet_id)
-                    .cloned()
-                    .ok_or_else(|| {
-                        OmError::new(
-                            OmErrorCode::InvalidState,
-                            "worksheet support parts are missing",
-                        )
-                    })?;
-                let source_has_drawing_support = runtime
-                    .loaded
-                    .sheet_drawing_support_parts
-                    .get(&sheet_id)
-                    .is_some_and(|support_parts| {
-                        !support_parts.drawing_relationship_ids.is_empty()
-                            || !support_parts.drawing_part_uris.is_empty()
-                            || !support_parts.chart_part_uris.is_empty()
-                    });
-                let relationships_part = support_parts
-                    .relationships_part_uri
-                    .as_deref()
-                    .map(|part_uri| {
-                        let package_part = runtime.loaded.package.part(part_uri);
-                        let mut source_bytes = support_parts
-                            .relationships_part_source_bytes
-                            .clone()
-                            .or_else(|| package_part.map(|part| part.bytes.clone()))
-                            .ok_or_else(|| {
-                                OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "worksheet relationships part is missing",
-                                )
-                            })?;
-                        if source_has_drawing_support {
-                            source_bytes = strip_relationship_entries_by_type_or_target(
-                                source_bytes.as_slice(),
-                                &[DRAWING_RELATIONSHIP_TYPE],
-                                &[],
-                            )?;
-                        }
-                        Ok((
-                            source_bytes,
-                            package_part
-                                .map(|part| part.compression)
-                                .unwrap_or(CompressionMethod::Stored),
-                        ))
-                    })
-                    .transpose()?;
-                let comment_parts = support_parts
-                    .comment_part_uris
-                    .iter()
-                    .map(|part_uri| {
-                        let package_part = runtime.loaded.package.part(part_uri);
-                        let source_bytes = support_parts
-                            .comment_part_source_bytes
-                            .get(part_uri)
-                            .cloned()
-                            .or_else(|| package_part.map(|part| part.bytes.clone()))
-                            .ok_or_else(|| {
-                                OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    format!("worksheet comment part is missing: {part_uri}"),
-                                )
-                            })?;
-                        Ok((
-                            part_uri.clone(),
-                            (
-                                source_bytes,
-                                package_part
-                                    .map(|part| part.compression)
-                                    .unwrap_or(CompressionMethod::Stored),
-                            ),
-                        ))
-                    })
-                    .collect::<OmResult<BTreeMap<_, _>>>()?;
-                let vml_parts = support_parts
-                    .vml_drawing_part_uris
-                    .iter()
-                    .map(|part_uri| {
-                        let package_part = runtime.loaded.package.part(part_uri);
-                        let source_bytes = support_parts
-                            .vml_drawing_part_source_bytes
-                            .get(part_uri)
-                            .cloned()
-                            .or_else(|| package_part.map(|part| part.bytes.clone()))
-                            .ok_or_else(|| {
-                                OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    format!("worksheet VML drawing part is missing: {part_uri}"),
-                                )
-                            })?;
-                        Ok((
-                            part_uri.clone(),
-                            (
-                                source_bytes,
-                                package_part
-                                    .map(|part| part.compression)
-                                    .unwrap_or(CompressionMethod::Stored),
-                            ),
-                        ))
-                    })
-                    .collect::<OmResult<BTreeMap<_, _>>>()?;
-                let source_shared_strings_part = runtime
-                    .loaded
-                    .package
-                    .part(SHARED_STRINGS_PART_NAME)
-                    .map(|part| {
-                        (
-                            part.bytes.clone(),
-                            part.content_type.clone(),
-                            part.compression,
-                        )
-                    });
-                let source_drawings = runtime
-                    .loaded
-                    .state
-                    .drawings
-                    .values()
-                    .filter(|drawing| drawing.host_sheet_id == sheet_id)
-                    .cloned()
-                    .collect::<Vec<_>>();
-                let source_chart_ids = source_drawings
-                    .iter()
-                    .flat_map(|drawing| drawing.objects.iter())
-                    .filter_map(|object| match object {
-                        DrawingObjectModel::ChartFrame(chart_object) => Some(chart_object.chart_id),
-                        DrawingObjectModel::UnsupportedRaw { .. } => None,
-                    })
-                    .collect::<BTreeSet<_>>();
-                let mut source_charts = BTreeMap::new();
-                for chart_id in source_chart_ids {
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get(&chart_id)
-                        .ok_or_else(|| {
-                            OmError::new(OmErrorCode::InvalidState, "worksheet chart is missing")
-                        })?
-                        .clone();
-                    source_charts.insert(chart_id, chart);
-                }
-                (
-                    worksheet.name.clone(),
-                    worksheet.visibility,
-                    sheet_data,
-                    support_parts,
-                    relationships_part,
-                    comment_parts,
-                    vml_parts,
-                    source_shared_strings_part,
-                    source_drawings,
-                    source_charts,
-                    source_has_drawing_support,
-                )
-            };
-            for object in source_drawings
-                .iter()
-                .flat_map(|drawing| drawing.objects.iter())
-            {
-                let DrawingObjectModel::UnsupportedRaw {
-                    id,
-                    raw_anchor_xml,
-                    ..
-                } = object
-                else {
-                    continue;
-                };
-                if raw_anchor_xml.trim().is_empty() {
-                    return Err(OmError::new(
-                        OmErrorCode::InvalidState,
-                        format!("opaque drawing object {} has no anchor XML", id.0),
-                    ));
-                }
-            }
-
-            let placement_args = {
-                let worksheets = &self
-                    .runtime_workbook(target_workbook)?
-                    .loaded
-                    .state
-                    .worksheets();
-                if insertion_index >= worksheets.len() {
-                    let last_sheet_id = worksheets
-                        .last()
-                        .map(|worksheet| worksheet.id)
-                        .ok_or_else(|| {
-                            OmError::new(OmErrorCode::InvalidState, "workbook has no worksheets")
-                        })?;
-                    vec![
-                        OmValue::Missing,
-                        OmValue::Object(
-                            self.register_worksheet_handle(target_workbook, last_sheet_id)
-                                .0,
-                        ),
-                    ]
-                } else {
-                    let before_sheet_id = worksheets[insertion_index].id;
-                    vec![OmValue::Object(
-                        self.register_worksheet_handle(target_workbook, before_sheet_id)
-                            .0,
-                    )]
-                }
-            };
-            let added_sheet = self.add_worksheet(target_workbook, &placement_args)?;
-            let added_sheet_id = match self.runtime_object(added_sheet.0)? {
-                RuntimeObjectKind::Worksheet { sheet_id, .. } => sheet_id,
-                _ => unreachable!("worksheet handle should resolve to a worksheet object"),
-            };
-            let target_part_uri = self
-                .worksheet_model(target_workbook, added_sheet_id)?
-                .part_uri
-                .clone()
-                .ok_or_else(|| {
-                    OmError::new(
-                        OmErrorCode::InvalidState,
-                        "target worksheet is missing a part uri",
-                    )
-                })?;
-
-            {
-                let runtime = self.runtime_workbook_mut(target_workbook)?;
-                let mut copied_sheet_data = source_sheet_data;
-                runtime.loaded.package.replace_part_bytes(
-                    target_part_uri.as_str(),
-                    copied_sheet_data.source_xml.clone(),
-                )?;
-                let target_relationships_part_uri =
-                    worksheet_relationships_part_uri_for(target_part_uri.as_str());
-                let mut used_part_names = runtime
-                    .loaded
-                    .package
-                    .parts()
-                    .iter()
-                    .map(|part| part.name.clone())
-                    .collect::<BTreeSet<_>>();
-                let comment_part_uri_map = source_support_parts
-                    .comment_part_uris
-                    .iter()
-                    .map(|part_uri| {
-                        (
-                            part_uri.clone(),
-                            next_available_sequential_part_uri(
-                                &mut used_part_names,
-                                "xl/comments",
-                                ".xml",
-                            ),
-                        )
-                    })
-                    .collect::<BTreeMap<_, _>>();
-                let vml_part_uri_map = source_support_parts
-                    .vml_drawing_part_uris
-                    .iter()
-                    .map(|part_uri| {
-                        (
-                            part_uri.clone(),
-                            next_available_sequential_part_uri(
-                                &mut used_part_names,
-                                "xl/drawings/vmlDrawing",
-                                ".vml",
-                            ),
-                        )
-                    })
-                    .collect::<BTreeMap<_, _>>();
-                let rewritten_relationship_targets = source_support_parts
-                    .comment_relationships
-                    .iter()
-                    .filter_map(|binding| {
-                        comment_part_uri_map
-                            .get(&binding.target)
-                            .cloned()
-                            .map(|target| (binding.relationship_id.clone(), target))
-                    })
-                    .chain(
-                        source_support_parts
-                            .legacy_drawing_relationships
-                            .iter()
-                            .filter_map(|binding| {
-                                vml_part_uri_map
-                                    .get(&binding.target)
-                                    .cloned()
-                                    .map(|target| (binding.relationship_id.clone(), target))
-                            }),
-                    )
-                    .collect::<BTreeMap<_, _>>();
-                let mut content_types_xml = runtime
-                    .loaded
-                    .package
-                    .part(CONTENT_TYPES_PART_NAME)
-                    .ok_or_else(|| {
-                        OmError::new(
-                            OmErrorCode::Parse,
-                            format!("workbook package is missing {CONTENT_TYPES_PART_NAME}"),
-                        )
-                    })?
-                    .bytes
-                    .clone();
-                for part_uri in comment_part_uri_map.values() {
-                    content_types_xml = append_content_type_override_if_missing(
-                        content_types_xml.as_slice(),
-                        part_uri.as_str(),
-                        COMMENTS_PART_CONTENT_TYPE,
-                    )?;
-                }
-                if !vml_part_uri_map.is_empty() {
-                    content_types_xml = append_content_type_default_if_missing(
-                        content_types_xml.as_slice(),
-                        "vml",
-                        VML_DRAWING_CONTENT_TYPE,
-                    )?;
-                }
-                if let Some((bytes, content_type, compression)) =
-                    source_shared_strings_part.as_ref()
-                {
-                    if let Some(target_shared_strings_part) =
-                        runtime.loaded.package.part(SHARED_STRINGS_PART_NAME)
-                    {
-                        if target_shared_strings_part.bytes.as_slice() != bytes.as_slice() {
-                            copied_sheet_data.dirty = true;
-                            copied_sheet_data
-                                .dirty_cells
-                                .extend(copied_sheet_data.cells.keys().copied());
-                        }
-                    } else {
-                        let content_type = content_type
-                            .as_deref()
-                            .unwrap_or(SHARED_STRINGS_PART_CONTENT_TYPE);
-                        runtime.loaded.package.add_part(OpcPart {
-                            name: SHARED_STRINGS_PART_NAME.to_string(),
-                            content_type: Some(content_type.to_string()),
-                            compression: *compression,
-                            bytes: bytes.clone(),
-                        })?;
-                        content_types_xml = append_content_type_override_if_missing(
-                            content_types_xml.as_slice(),
-                            SHARED_STRINGS_PART_NAME,
-                            content_type,
-                        )?;
-                    }
-                }
-                runtime
-                    .loaded
-                    .package
-                    .replace_part_bytes(CONTENT_TYPES_PART_NAME, content_types_xml)?;
-
-                let rewritten_relationships_part =
-                    if let Some((relationships_bytes, relationships_compression)) =
-                        source_relationships_part.as_ref()
-                    {
-                        let rewritten_bytes = if rewritten_relationship_targets.is_empty() {
-                            relationships_bytes.clone()
-                        } else {
-                            rewrite_relationship_targets(
-                                relationships_bytes.as_slice(),
-                                &rewritten_relationship_targets,
-                                target_part_uri.as_str(),
-                            )?
-                        };
-                        if runtime
-                            .loaded
-                            .package
-                            .contains(&target_relationships_part_uri)
-                        {
-                            runtime.loaded.package.replace_part_bytes(
-                                target_relationships_part_uri.as_str(),
-                                rewritten_bytes.clone(),
-                            )?;
-                        } else {
-                            runtime.loaded.package.add_part(OpcPart {
-                                name: target_relationships_part_uri.clone(),
-                                content_type: Some(RELATIONSHIPS_PART_CONTENT_TYPE.to_string()),
-                                compression: *relationships_compression,
-                                bytes: rewritten_bytes.clone(),
-                            })?;
-                        }
-                        Some(rewritten_bytes)
-                    } else {
-                        None
-                    };
-                for (source_part_uri, target_part_uri) in &comment_part_uri_map {
-                    let (part_bytes, compression) =
-                        source_comment_parts.get(source_part_uri).ok_or_else(|| {
-                            OmError::new(
-                                OmErrorCode::InvalidState,
-                                format!("worksheet comment part is missing: {source_part_uri}"),
-                            )
-                        })?;
-                    runtime.loaded.package.add_part(OpcPart {
-                        name: target_part_uri.clone(),
-                        content_type: Some(COMMENTS_PART_CONTENT_TYPE.to_string()),
-                        compression: *compression,
-                        bytes: part_bytes.clone(),
-                    })?;
-                }
-                for (source_part_uri, target_part_uri) in &vml_part_uri_map {
-                    let (part_bytes, compression) =
-                        source_vml_parts.get(source_part_uri).ok_or_else(|| {
-                            OmError::new(
-                                OmErrorCode::InvalidState,
-                                format!("worksheet VML drawing part is missing: {source_part_uri}"),
-                            )
-                        })?;
-                    runtime.loaded.package.add_part(OpcPart {
-                        name: target_part_uri.clone(),
-                        content_type: Some(VML_DRAWING_CONTENT_TYPE.to_string()),
-                        compression: *compression,
-                        bytes: part_bytes.clone(),
-                    })?;
-                }
-                runtime
-                    .loaded
-                    .state
-                    .replace_worksheet_data_for_sheet(added_sheet_id, copied_sheet_data)?;
-                runtime
-                    .loaded
-                    .state
-                    .set_worksheet_visibility(added_sheet_id, source_visibility)?;
-
-                let mut copied_support_parts = source_support_parts;
-                copied_support_parts.worksheet_part_uri = Some(target_part_uri.clone());
-                copied_support_parts.relationships_part_uri = rewritten_relationships_part
-                    .as_ref()
-                    .map(|_| target_relationships_part_uri);
-                copied_support_parts.relationships_part_source_bytes = rewritten_relationships_part;
-                if source_has_drawing_support || !rewritten_relationship_targets.is_empty() {
-                    copied_support_parts.relationships_summary = None;
-                }
-                copied_support_parts.comment_part_uris = copied_support_parts
-                    .comment_part_uris
-                    .iter()
-                    .map(|part_uri| {
-                        comment_part_uri_map
-                            .get(part_uri)
-                            .cloned()
-                            .unwrap_or_else(|| part_uri.clone())
-                    })
-                    .collect();
-                copied_support_parts.comment_anchor_refs = copied_support_parts
-                    .comment_anchor_refs
-                    .iter()
-                    .map(|(part_uri, refs)| {
-                        (
-                            comment_part_uri_map
-                                .get(part_uri)
-                                .cloned()
-                                .unwrap_or_else(|| part_uri.clone()),
-                            refs.clone(),
-                        )
-                    })
-                    .collect();
-                copied_support_parts.comment_part_source_bytes = copied_support_parts
-                    .comment_part_source_bytes
-                    .iter()
-                    .map(|(part_uri, bytes)| {
-                        (
-                            comment_part_uri_map
-                                .get(part_uri)
-                                .cloned()
-                                .unwrap_or_else(|| part_uri.clone()),
-                            bytes.clone(),
-                        )
-                    })
-                    .collect();
-                copied_support_parts.comment_summaries = copied_support_parts
-                    .comment_summaries
-                    .iter()
-                    .map(|(part_uri, summary)| {
-                        (
-                            comment_part_uri_map
-                                .get(part_uri)
-                                .cloned()
-                                .unwrap_or_else(|| part_uri.clone()),
-                            summary.clone(),
-                        )
-                    })
-                    .collect();
-                copied_support_parts.vml_drawing_part_uris = copied_support_parts
-                    .vml_drawing_part_uris
-                    .iter()
-                    .map(|part_uri| {
-                        vml_part_uri_map
-                            .get(part_uri)
-                            .cloned()
-                            .unwrap_or_else(|| part_uri.clone())
-                    })
-                    .collect();
-                copied_support_parts.vml_drawing_part_source_bytes = copied_support_parts
-                    .vml_drawing_part_source_bytes
-                    .iter()
-                    .map(|(part_uri, bytes)| {
-                        (
-                            vml_part_uri_map
-                                .get(part_uri)
-                                .cloned()
-                                .unwrap_or_else(|| part_uri.clone()),
-                            bytes.clone(),
-                        )
-                    })
-                    .collect();
-                copied_support_parts.vml_drawing_summaries = copied_support_parts
-                    .vml_drawing_summaries
-                    .iter()
-                    .map(|(part_uri, summary)| {
-                        (
-                            vml_part_uri_map
-                                .get(part_uri)
-                                .cloned()
-                                .unwrap_or_else(|| part_uri.clone()),
-                            summary.clone(),
-                        )
-                    })
-                    .collect();
-                copied_support_parts.comment_relationships = copied_support_parts
-                    .comment_relationships
-                    .iter()
-                    .map(|binding| excel_xlsx::WorksheetRelationshipBinding {
-                        relationship_id: binding.relationship_id.clone(),
-                        target: comment_part_uri_map
-                            .get(&binding.target)
-                            .cloned()
-                            .unwrap_or_else(|| binding.target.clone()),
-                    })
-                    .collect();
-                copied_support_parts.legacy_drawing_relationships = copied_support_parts
-                    .legacy_drawing_relationships
-                    .iter()
-                    .map(|binding| excel_xlsx::WorksheetRelationshipBinding {
-                        relationship_id: binding.relationship_id.clone(),
-                        target: vml_part_uri_map
-                            .get(&binding.target)
-                            .cloned()
-                            .unwrap_or_else(|| binding.target.clone()),
-                    })
-                    .collect();
-                runtime
-                    .loaded
-                    .worksheet_support_parts
-                    .insert(added_sheet_id, copied_support_parts);
-                if !source_drawings.is_empty() {
-                    let workbook_id = runtime.loaded.state.model().id;
-                    let mut next_drawing_id = runtime
-                        .loaded
-                        .state
-                        .drawings
-                        .keys()
-                        .map(|drawing_id| drawing_id.0)
-                        .max()
-                        .unwrap_or_default()
-                        + 1;
-                    let mut next_chart_id = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .keys()
-                        .map(|chart_id| chart_id.0)
-                        .max()
-                        .unwrap_or_default()
-                        + 1;
-                    let mut next_chart_object_id = runtime
-                        .loaded
-                        .state
-                        .drawings
-                        .values()
-                        .flat_map(|drawing| drawing.objects.iter())
-                        .filter_map(|object| match object {
-                            DrawingObjectModel::ChartFrame(chart_object) => Some(chart_object.id.0),
-                            DrawingObjectModel::UnsupportedRaw { id, .. } => Some(id.0),
-                        })
-                        .max()
-                        .unwrap_or_default()
-                        + 1;
-                    let mut chart_id_map = BTreeMap::<ChartId, ChartId>::new();
-                    for source_drawing in &source_drawings {
-                        let drawing_id = DrawingId(next_drawing_id);
-                        next_drawing_id += 1;
-                        let mut copied_objects = Vec::new();
-                        for object in &source_drawing.objects {
-                            match object {
-                                DrawingObjectModel::ChartFrame(source_chart_object) => {
-                                    let chart_id = if let Some(chart_id) =
-                                        chart_id_map.get(&source_chart_object.chart_id)
-                                    {
-                                        *chart_id
-                                    } else {
-                                        let chart_id = ChartId(next_chart_id);
-                                        next_chart_id += 1;
-                                        let source_chart = source_charts
-                                            .get(&source_chart_object.chart_id)
-                                            .ok_or_else(|| {
-                                                OmError::new(
-                                                    OmErrorCode::InvalidState,
-                                                    "worksheet chart is missing",
-                                                )
-                                            })?;
-                                        let mut copied_chart = source_chart.clone();
-                                        copied_chart.id = chart_id;
-                                        copied_chart.workbook_id = workbook_id;
-                                        copied_chart.raw_part_uri = None;
-                                        copied_chart.content_dirty = true;
-                                        copied_chart.dirty = true;
-                                        runtime
-                                            .loaded
-                                            .state
-                                            .charts
-                                            .insert(chart_id, copied_chart);
-                                        if let Some(support_sources) =
-                                            source_chart_support_part_sources
-                                                .get(&source_chart_object.chart_id)
-                                            && !support_sources.is_empty()
-                                        {
-                                            runtime
-                                                .chart_support_part_sources
-                                                .insert(chart_id, support_sources.clone());
-                                        }
-                                        if let Some(graph) =
-                                            source_pending_chart_relationship_graphs
-                                                .get(&source_chart_object.chart_id)
-                                                .and_then(Option::as_ref)
-                                        {
-                                            runtime
-                                                .loaded
-                                                .pending_chart_relationship_graphs
-                                                .insert(chart_id, graph.clone());
-                                        }
-                                        chart_id_map.insert(source_chart_object.chart_id, chart_id);
-                                        chart_id
-                                    };
-                                    let chart_object_id = ChartObjectId(next_chart_object_id);
-                                    next_chart_object_id += 1;
-                                    let mut copied_chart_object = source_chart_object.clone();
-                                    copied_chart_object.id = chart_object_id;
-                                    copied_chart_object.workbook_id = workbook_id;
-                                    copied_chart_object.host_sheet_id = added_sheet_id;
-                                    copied_chart_object.chart_id = chart_id;
-                                    copied_chart_object.non_visual_id =
-                                        u32::try_from(chart_object_id.0).ok();
-                                    copied_chart_object.raw_binding = None;
-                                    copied_chart_object.dirty = true;
-                                    copied_objects.push(DrawingObjectModel::ChartFrame(
-                                        copied_chart_object,
-                                    ));
-                                }
-                                DrawingObjectModel::UnsupportedRaw { .. } => {
-                                    let mut copied_object = object.clone();
-                                    let DrawingObjectModel::UnsupportedRaw {
-                                        id,
-                                        raw_part_uri,
-                                        ..
-                                    } = &mut copied_object
-                                    else {
-                                        unreachable!("opaque drawing object clone")
-                                    };
-                                    *id = DrawingObjectId(next_chart_object_id);
-                                    next_chart_object_id += 1;
-                                    *raw_part_uri = None;
-                                    copied_objects.push(copied_object);
-                                }
-                            }
-                        }
-                        if !copied_objects.is_empty() {
-                            let mut copied_drawing = source_drawing.clone();
-                            copied_drawing.id = drawing_id;
-                            copied_drawing.workbook_id = workbook_id;
-                            copied_drawing.host_sheet_id = added_sheet_id;
-                            copied_drawing.objects = copied_objects;
-                            copied_drawing.raw_part_uri = None;
-                            copied_drawing.dirty = true;
-                            runtime
-                                .loaded
-                                .state
-                                .drawings
-                                .insert(drawing_id, copied_drawing);
-                            if let Some(graph) = source_drawing
-                                .raw_part_uri
-                                .as_ref()
-                                .and_then(|part_uri| {
-                                    source_pending_drawing_relationship_graphs.get(part_uri)
-                                })
-                            {
-                                runtime
-                                    .loaded
-                                    .pending_drawing_relationship_graphs
-                                    .insert(drawing_id, graph.clone());
-                            }
-                        }
-                    }
-                }
-            }
-            self.find_state = None;
-            self.cut_copy_mode = None;
-            self.clipboard = None;
-
-            let copied_name = {
-                let worksheets = &self
-                    .runtime_workbook(target_workbook)?
-                    .loaded
-                    .state
-                    .worksheets();
-                if !worksheets.iter().any(|worksheet| {
-                    worksheet.id != added_sheet_id
-                        && worksheet.name.eq_ignore_ascii_case(source_name.as_str())
-                }) {
-                    source_name.clone()
-                } else {
-                    let mut suffix = 2usize;
-                    loop {
-                        let suffix_text = format!(" ({suffix})");
-                        let base_len = 31usize.saturating_sub(suffix_text.chars().count());
-                        let base = source_name.chars().take(base_len).collect::<String>();
-                        let candidate = format!("{base}{suffix_text}");
-                        if !worksheets.iter().any(|worksheet| {
-                            worksheet.id != added_sheet_id
-                                && worksheet.name.eq_ignore_ascii_case(candidate.as_str())
-                        }) {
-                            break candidate;
-                        }
-                        suffix += 1;
-                    }
-                }
-            };
-            self.dispatch_set(added_sheet.0, "Name", OmValue::Text(copied_name), &[])?;
-            Ok(added_sheet)
-        })();
-        let close_result = self.close_workbook(snapshot);
-        match (result, close_result) {
-            (Ok(value), Ok(())) => Ok(value),
-            (Ok(_), Err(error)) => Err(error),
-            (Err(error), _) => Err(error),
-        }
-    }
-
     fn move_worksheet(
         &mut self,
         workbook: WorkbookHandle,
@@ -21685,12 +19911,7 @@ impl ExcelRuntime {
                 self.runtime_workbook(target_workbook)?,
                 "Worksheet.Move",
             )?;
-            self.copy_basic_worksheet_to_workbook(
-                workbook,
-                sheet_id,
-                target_workbook,
-                insertion_index,
-            )?;
+            self.copy_sheets(workbook, &[sheet_id], target_workbook, insertion_index)?;
             if source_sheet_count > 1 {
                 self.delete_worksheet(workbook, sheet_id, false)?;
             } else {
@@ -21733,20 +19954,21 @@ impl ExcelRuntime {
             .loaded
             .state
             .validate_worksheet_reorder(ordered_sheet_ids.as_slice())?;
+        let workbook_part_name = workbook_part_name_of(&runtime.loaded);
         let workbook_xml = runtime
             .loaded
             .package
-            .part(WORKBOOK_PART_NAME)
+            .part(&workbook_part_name)
             .ok_or_else(|| {
                 OmError::new(
                     OmErrorCode::Parse,
-                    format!("workbook package is missing {WORKBOOK_PART_NAME}"),
+                    format!("workbook package is missing {workbook_part_name}"),
                 )
             })?
             .bytes
             .clone();
         runtime.loaded.package.replace_part_bytes(
-            WORKBOOK_PART_NAME,
+            &workbook_part_name,
             reorder_workbook_sheet_entries(
                 workbook_xml.as_slice(),
                 &reordered_worksheets,
@@ -22021,20 +20243,21 @@ impl ExcelRuntime {
                 }
             }
 
+            let workbook_part_name = workbook_part_name_of(&runtime.loaded);
             let workbook_xml = runtime
                 .loaded
                 .package
-                .part(WORKBOOK_PART_NAME)
+                .part(&workbook_part_name)
                 .ok_or_else(|| {
                     OmError::new(
                         OmErrorCode::Parse,
-                        format!("workbook package is missing {WORKBOOK_PART_NAME}"),
+                        format!("workbook package is missing {workbook_part_name}"),
                     )
                 })?
                 .bytes
                 .clone();
             runtime.loaded.package.replace_part_bytes(
-                WORKBOOK_PART_NAME,
+                &workbook_part_name,
                 strip_workbook_sheet_entry(
                     workbook_xml.as_slice(),
                     sheet_id,
@@ -22069,10 +20292,8 @@ impl ExcelRuntime {
             }
 
             let mut package_parts_to_remove = BTreeSet::<String>::new();
-            let mut content_type_overrides_to_strip = Vec::<String>::new();
             if let Some(part_uri) = removed_worksheet.part_uri.as_ref() {
                 package_parts_to_remove.insert(part_uri.clone());
-                content_type_overrides_to_strip.push(part_uri.clone());
                 if removed_support_parts.is_none() {
                     package_parts_to_remove.insert(worksheet_relationships_part_uri_for(part_uri));
                 }
@@ -22083,21 +20304,17 @@ impl ExcelRuntime {
             {
                 package_parts_to_remove.insert(relationships_part_uri.to_string());
             }
-            for part_uri in drawing_chart_part_uris_to_remove {
-                package_parts_to_remove.insert(part_uri.clone());
-                content_type_overrides_to_strip.push(part_uri);
-            }
+            package_parts_to_remove.extend(drawing_chart_part_uris_to_remove);
             for part_uri in removed_package_graph_part_uris {
                 package_parts_to_remove.insert(
                     worksheet_relationships_part_uri_for(part_uri.as_str()),
                 );
-                package_parts_to_remove.insert(part_uri.clone());
-                content_type_overrides_to_strip.push(part_uri);
+                package_parts_to_remove.insert(part_uri);
             }
-            for part_uri in package_parts_to_remove {
+            for part_uri in &package_parts_to_remove {
                 runtime.loaded.package.remove_part(part_uri.as_str());
             }
-            if !content_type_overrides_to_strip.is_empty()
+            if !package_parts_to_remove.is_empty()
                 && let Some(content_types_xml) = runtime
                     .loaded
                     .package
@@ -22108,7 +20325,7 @@ impl ExcelRuntime {
                     CONTENT_TYPES_PART_NAME,
                     strip_content_type_overrides(
                         content_types_xml.as_slice(),
-                        &content_type_overrides_to_strip,
+                        &package_parts_to_remove.into_iter().collect::<Vec<_>>(),
                     )?,
                 )?;
             }
@@ -23120,7 +21337,7 @@ impl ExcelRuntime {
 
         let mut parts = BTreeMap::new();
         for relationship in &root_relationships {
-            if !pending_package_relationship_is_external(relationship) {
+            if pending_package_relationship_has_part(relationship) {
                 collect_pending_package_part_graph(
                     &runtime.loaded.package,
                     &relationship.target,
@@ -23207,7 +21424,7 @@ impl ExcelRuntime {
         }
         let mut parts = BTreeMap::new();
         for relationship in &root_relationships {
-            if !pending_package_relationship_is_external(relationship) {
+            if pending_package_relationship_has_part(relationship) {
                 collect_pending_package_part_graph(
                     &runtime.loaded.package,
                     &relationship.target,
@@ -28527,6 +26744,11 @@ fn pending_package_relationship_is_external(relationship: &PendingPackageRelatio
         .is_some_and(|target_mode| target_mode.eq_ignore_ascii_case("External"))
 }
 
+/// Whether a relationship leads to a part and not to a place in the workbook or elsewhere.
+fn pending_package_relationship_has_part(relationship: &PendingPackageRelationship) -> bool {
+    !pending_package_relationship_is_external(relationship) && !relationship.target.starts_with('#')
+}
+
 fn validate_pending_runtime_relationship(
     relationship: &PendingPackageRelationship,
 ) -> OmResult<()> {
@@ -28592,7 +26814,7 @@ fn collect_pending_package_part_graph(
         },
     );
     for relationship in relationships {
-        if !pending_package_relationship_is_external(&relationship) {
+        if pending_package_relationship_has_part(&relationship) {
             collect_pending_package_part_graph(package, &relationship.target, parts)?;
         }
     }
@@ -28843,106 +27065,7 @@ fn relative_relationship_target(worksheet_part_uri: &str, target_part_uri: &str)
     }
 }
 
-fn rewrite_relationship_targets(
-    rels_xml: &[u8],
-    rewritten_targets: &BTreeMap<String, String>,
-    worksheet_part_uri: &str,
-) -> OmResult<Vec<u8>> {
-    let mut reader = Reader::from_reader(Cursor::new(rels_xml));
-    reader.config_mut().trim_text(false);
-    let mut writer = Writer::new(Cursor::new(Vec::new()));
-    let mut buffer = Vec::new();
 
-    loop {
-        match reader.read_event_into(&mut buffer) {
-            Ok(Event::Start(element))
-                if xml_local_name(element.name().as_ref()) == b"Relationship" =>
-            {
-                writer
-                    .write_event(Event::Start(rewrite_relationship_target(
-                        &element,
-                        reader.decoder(),
-                        rewritten_targets,
-                        worksheet_part_uri,
-                    )?))
-                    .map_err(runtime_xml_error)?;
-            }
-            Ok(Event::Empty(element))
-                if xml_local_name(element.name().as_ref()) == b"Relationship" =>
-            {
-                writer
-                    .write_event(Event::Empty(rewrite_relationship_target(
-                        &element,
-                        reader.decoder(),
-                        rewritten_targets,
-                        worksheet_part_uri,
-                    )?))
-                    .map_err(runtime_xml_error)?;
-            }
-            Ok(Event::Eof) => {
-                writer.write_event(Event::Eof).map_err(runtime_xml_error)?;
-                break;
-            }
-            Ok(event) => writer
-                .write_event(event.into_owned())
-                .map_err(runtime_xml_error)?,
-            Err(error) => return Err(runtime_xml_error(error)),
-        }
-        buffer.clear();
-    }
-
-    Ok(writer.into_inner().into_inner())
-}
-
-fn rewrite_relationship_target(
-    element: &BytesStart<'_>,
-    decoder: quick_xml::encoding::Decoder,
-    rewritten_targets: &BTreeMap<String, String>,
-    worksheet_part_uri: &str,
-) -> OmResult<BytesStart<'static>> {
-    let mut relationship_id = None::<String>;
-    for attr in element.attributes() {
-        let attr = attr.map_err(runtime_xml_error)?;
-        if attr.key.as_ref() == b"Id" {
-            relationship_id = Some(
-                attr.decode_and_unescape_value(decoder)
-                    .map_err(runtime_xml_error)?
-                    .into_owned(),
-            );
-            break;
-        }
-    }
-    let Some(relationship_id) = relationship_id else {
-        return Ok(element.to_owned());
-    };
-    let Some(target_part_uri) = rewritten_targets.get(&relationship_id) else {
-        return Ok(element.to_owned());
-    };
-    let target = relative_relationship_target(worksheet_part_uri, target_part_uri);
-
-    let qualified_name = String::from_utf8_lossy(element.name().as_ref()).into_owned();
-    let mut rewritten = BytesStart::new(qualified_name);
-    let mut saw_target = false;
-    for attr in element.attributes() {
-        let attr = attr.map_err(runtime_xml_error)?;
-        let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
-        let value = attr
-            .decode_and_unescape_value(decoder)
-            .map_err(runtime_xml_error)?
-            .into_owned();
-        let value = if attr.key.as_ref() == b"Target" {
-            saw_target = true;
-            target.as_str()
-        } else {
-            value.as_str()
-        };
-        rewritten.push_attribute((key.as_str(), value));
-    }
-    if !saw_target {
-        rewritten.push_attribute(("Target", target.as_str()));
-    }
-    Ok(rewritten)
-}
 
 fn content_types_has_override(content_types_xml: &[u8], part_uri: &str) -> OmResult<bool> {
     let wanted_part_name = format!("/{}", part_uri.trim_start_matches('/'));
@@ -28977,45 +27100,6 @@ fn content_types_has_override(content_types_xml: &[u8], part_uri: &str) -> OmRes
     }
 }
 
-fn content_types_has_default(
-    content_types_xml: &[u8],
-    extension: &str,
-    content_type: &str,
-) -> OmResult<bool> {
-    let mut reader = Reader::from_reader(Cursor::new(content_types_xml));
-    reader.config_mut().trim_text(false);
-    let mut buffer = Vec::new();
-
-    loop {
-        match reader.read_event_into(&mut buffer) {
-            Ok(Event::Start(element)) | Ok(Event::Empty(element))
-                if xml_local_name(element.name().as_ref()) == b"Default" =>
-            {
-                let mut seen_extension = false;
-                let mut seen_content_type = false;
-                for attr in element.attributes() {
-                    let attr = attr.map_err(runtime_xml_error)?;
-                    let value = attr
-                        .decode_and_unescape_value(reader.decoder())
-                        .map_err(runtime_xml_error)?
-                        .into_owned();
-                    match attr.key.as_ref() {
-                        b"Extension" if value == extension => seen_extension = true,
-                        b"ContentType" if value == content_type => seen_content_type = true,
-                        _ => {}
-                    }
-                }
-                if seen_extension && seen_content_type {
-                    return Ok(true);
-                }
-            }
-            Ok(Event::Eof) => return Ok(false),
-            Ok(_) => {}
-            Err(error) => return Err(runtime_xml_error(error)),
-        }
-        buffer.clear();
-    }
-}
 
 fn append_content_type_override_if_missing(
     content_types_xml: &[u8],
@@ -29036,21 +27120,6 @@ fn append_content_type_override_if_missing(
     })
 }
 
-fn append_content_type_default_if_missing(
-    content_types_xml: &[u8],
-    extension: &str,
-    content_type: &str,
-) -> OmResult<Vec<u8>> {
-    if content_types_has_default(content_types_xml, extension, content_type)? {
-        return Ok(content_types_xml.to_vec());
-    }
-    append_empty_xml_child_before_container_end(content_types_xml, b"Types", {
-        let mut element = BytesStart::new("Default");
-        element.push_attribute(("Extension", extension));
-        element.push_attribute(("ContentType", content_type));
-        element
-    })
-}
 
 fn set_content_type_override(
     content_types_xml: &[u8],
@@ -29168,131 +27237,10 @@ fn rewrite_content_type_override_element(
     Ok(rewritten)
 }
 
-fn insert_sheet_into_workbook_xml(
-    workbook_xml: &[u8],
-    insert_at: usize,
-    worksheet_name: &str,
-    sheet_id: SheetId,
-    relationship_id: &str,
-) -> OmResult<Vec<u8>> {
-    let mut reader = Reader::from_reader(Cursor::new(workbook_xml));
-    reader.config_mut().trim_text(false);
-    let mut writer = Writer::new(Cursor::new(Vec::new()));
-    let mut buffer = Vec::new();
-    let mut sheets_seen = false;
-    let mut inside_sheets = false;
-    let mut sheets_depth = 0usize;
-    let mut sheet_index = 0usize;
-    let mut inserted = false;
-
-    let mut inserted_sheet = BytesStart::new("sheet");
-    inserted_sheet.push_attribute(("name", worksheet_name));
-    inserted_sheet.push_attribute(("sheetId", sheet_id.0.to_string().as_str()));
-    inserted_sheet.push_attribute(("r:id", relationship_id));
-
-    loop {
-        match reader.read_event_into(&mut buffer) {
-            Ok(Event::Start(element)) if xml_local_name(element.name().as_ref()) == b"sheets" => {
-                sheets_seen = true;
-                inside_sheets = true;
-                sheets_depth = 1;
-                writer
-                    .write_event(Event::Start(element.into_owned()))
-                    .map_err(runtime_xml_error)?;
-            }
-            Ok(Event::Empty(element)) if xml_local_name(element.name().as_ref()) == b"sheets" => {
-                sheets_seen = true;
-                inserted = true;
-                let qualified_name = String::from_utf8_lossy(element.name().as_ref()).into_owned();
-                writer
-                    .write_event(Event::Start(element.into_owned()))
-                    .map_err(runtime_xml_error)?;
-                writer
-                    .write_event(Event::Empty(inserted_sheet.clone()))
-                    .map_err(runtime_xml_error)?;
-                writer
-                    .write_event(Event::End(BytesEnd::new(qualified_name)))
-                    .map_err(runtime_xml_error)?;
-            }
-            Ok(Event::Start(element))
-                if inside_sheets
-                    && sheets_depth == 1
-                    && xml_local_name(element.name().as_ref()) == b"sheet" =>
-            {
-                if !inserted && sheet_index == insert_at {
-                    writer
-                        .write_event(Event::Empty(inserted_sheet.clone()))
-                        .map_err(runtime_xml_error)?;
-                    inserted = true;
-                }
-                sheet_index += 1;
-                sheets_depth += 1;
-                writer
-                    .write_event(Event::Start(element.into_owned()))
-                    .map_err(runtime_xml_error)?;
-            }
-            Ok(Event::Empty(element))
-                if inside_sheets
-                    && sheets_depth == 1
-                    && xml_local_name(element.name().as_ref()) == b"sheet" =>
-            {
-                if !inserted && sheet_index == insert_at {
-                    writer
-                        .write_event(Event::Empty(inserted_sheet.clone()))
-                        .map_err(runtime_xml_error)?;
-                    inserted = true;
-                }
-                sheet_index += 1;
-                writer
-                    .write_event(Event::Empty(element.into_owned()))
-                    .map_err(runtime_xml_error)?;
-            }
-            Ok(Event::Start(element)) => {
-                if inside_sheets {
-                    sheets_depth += 1;
-                }
-                writer
-                    .write_event(Event::Start(element.into_owned()))
-                    .map_err(runtime_xml_error)?;
-            }
-            Ok(Event::End(element)) if inside_sheets && sheets_depth == 1 => {
-                if !inserted {
-                    writer
-                        .write_event(Event::Empty(inserted_sheet.clone()))
-                        .map_err(runtime_xml_error)?;
-                    inserted = true;
-                }
-                inside_sheets = false;
-                sheets_depth = 0;
-                writer
-                    .write_event(Event::End(element.into_owned()))
-                    .map_err(runtime_xml_error)?;
-            }
-            Ok(Event::End(element)) => {
-                if inside_sheets && sheets_depth > 0 {
-                    sheets_depth -= 1;
-                }
-                writer
-                    .write_event(Event::End(element.into_owned()))
-                    .map_err(runtime_xml_error)?;
-            }
-            Ok(Event::Eof) => break,
-            Ok(event) => writer
-                .write_event(event.into_owned())
-                .map_err(runtime_xml_error)?,
-            Err(error) => return Err(runtime_xml_error(error)),
-        }
-        buffer.clear();
-    }
-
-    if !sheets_seen {
-        return Err(OmError::new(
-            OmErrorCode::Parse,
-            "workbook.xml does not contain a sheets container",
-        ));
-    }
-
-    Ok(writer.into_inner().into_inner())
+/// The name of the part that lists the sheets.
+fn workbook_part_name_of(loaded: &LoadedXlsxWorkbook) -> String {
+    let part_uri = loaded.support_parts.workbook_part_uri.as_deref();
+    part_uri.unwrap_or(WORKBOOK_PART_NAME).to_string()
 }
 
 fn reorder_workbook_sheet_entries(
@@ -29575,61 +27523,6 @@ fn strip_relationship_entries_by_id(
     Ok(writer.into_inner().into_inner())
 }
 
-fn strip_relationship_entries_by_type_or_target(
-    rels_xml: &[u8],
-    relationship_types: &[&str],
-    relationship_targets: &[&str],
-) -> OmResult<Vec<u8>> {
-    let relationship_types = relationship_types.iter().copied().collect::<BTreeSet<_>>();
-    let relationship_targets = relationship_targets
-        .iter()
-        .copied()
-        .collect::<BTreeSet<_>>();
-    let mut reader = Reader::from_reader(Cursor::new(rels_xml));
-    reader.config_mut().trim_text(false);
-    let mut writer = Writer::new(Cursor::new(Vec::new()));
-    let mut buffer = Vec::new();
-    let mut skip_depth = 0usize;
-
-    loop {
-        match reader.read_event_into(&mut buffer) {
-            Ok(Event::Start(_)) if skip_depth > 0 => {
-                skip_depth += 1;
-            }
-            Ok(Event::End(_)) if skip_depth > 0 => {
-                skip_depth -= 1;
-            }
-            Ok(Event::Empty(element))
-                if xml_local_name(element.name().as_ref()) == b"Relationship"
-                    && should_strip_relationship_entry_by_type_or_target(
-                        &element,
-                        reader.decoder(),
-                        &relationship_types,
-                        &relationship_targets,
-                    )? => {}
-            Ok(Event::Start(element))
-                if xml_local_name(element.name().as_ref()) == b"Relationship"
-                    && should_strip_relationship_entry_by_type_or_target(
-                        &element,
-                        reader.decoder(),
-                        &relationship_types,
-                        &relationship_targets,
-                    )? =>
-            {
-                skip_depth = 1;
-            }
-            Ok(Event::Eof) => break,
-            Ok(event) if skip_depth == 0 => writer
-                .write_event(event.into_owned())
-                .map_err(runtime_xml_error)?,
-            Ok(_) => {}
-            Err(error) => return Err(runtime_xml_error(error)),
-        }
-        buffer.clear();
-    }
-
-    Ok(writer.into_inner().into_inner())
-}
 
 fn should_strip_relationship_entry(
     element: &BytesStart<'_>,
@@ -29652,36 +27545,6 @@ fn should_strip_relationship_entry(
     Ok(false)
 }
 
-fn should_strip_relationship_entry_by_type_or_target(
-    element: &BytesStart<'_>,
-    decoder: quick_xml::encoding::Decoder,
-    relationship_types: &BTreeSet<&str>,
-    relationship_targets: &BTreeSet<&str>,
-) -> OmResult<bool> {
-    for attr in element.attributes() {
-        let attr = attr.map_err(runtime_xml_error)?;
-        let value = attr
-            .decode_and_unescape_value(decoder)
-            .map_err(runtime_xml_error)?
-            .into_owned();
-        match attr.key.as_ref() {
-            b"Type" if relationship_types.contains(value.as_str()) => return Ok(true),
-            b"Target" => {
-                if relationship_targets.contains(value.trim_start_matches('/'))
-                    || relationship_targets.iter().any(|target| {
-                        value.ends_with(target)
-                            && value.len() > target.len()
-                            && value.as_bytes()[value.len() - target.len() - 1] == b'/'
-                    })
-                {
-                    return Ok(true);
-                }
-            }
-            _ => {}
-        }
-    }
-    Ok(false)
-}
 
 fn strip_content_type_overrides(
     content_types_xml: &[u8],

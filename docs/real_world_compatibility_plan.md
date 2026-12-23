@@ -209,7 +209,7 @@ The contracts are [Tables](interfaces/tables.md),
 | `Comments`, `Hyperlinks` (done) | M |
 | Threaded comments as objects (`CommentsThreaded`) | M |
 | `PageSetup`, `FreezePanes`, print areas (done) | S |
-| References follow a worksheet that is copied or deleted: a copy's formulas and names mean the copy, and those of a deleted worksheet become `#REF!` | S |
+| References follow a worksheet that is copied or deleted: a copy's formulas and names mean the copy, and those of a deleted worksheet become `#REF!` (done; references to other worksheets of a workbook that the copy leaves are next) | M |
 | Renaming a sheet updates every reference that only the package holds (done) | S |
 | Links and notes come along with cells that are cut or copied (done) | S |
 | Sparklines come along with cells that are cut or copied | S |

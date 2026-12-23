@@ -38,17 +38,28 @@ fn number_value(args: &mut dyn Iterator<Item = OsString>, flag: &str) -> usize {
         .unwrap_or_else(|| usage(&format!("{flag} expects a positive integer")))
 }
 
+/// The value of `--stage`, which is one of the stages after the first.
+fn stage_value(args: &mut dyn Iterator<Item = OsString>) -> String {
+    flag_value(args, "--stage")
+        .into_string()
+        .ok()
+        .filter(|name| SWEEP_STAGES[1..].contains(&name.as_str()))
+        .unwrap_or_else(|| usage(&format!("--stage expects one of {:?}", &SWEEP_STAGES[1..])))
+}
+
 /// Probes one file and prints the producer and every finished stage as JSON lines.
 pub fn corpus_probe(mut args: impl Iterator<Item = OsString>) {
     let mut file = None;
     let mut output = None;
+    let mut only = Vec::new();
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--file") => file = Some(PathBuf::from(flag_value(&mut args, "--file"))),
             Some("--output-dir") => {
                 output = Some(PathBuf::from(flag_value(&mut args, "--output-dir")));
             }
-            _ => usage("corpus-probe accepts --file PATH and --output-dir PATH"),
+            Some("--stage") => only.push(stage_value(&mut args)),
+            _ => usage("corpus-probe accepts --file, --output-dir, and --stage"),
         }
     }
     let file = file.unwrap_or_else(|| usage("missing required --file"));
@@ -62,6 +73,7 @@ pub fn corpus_probe(mut args: impl Iterator<Item = OsString>) {
     probe_workbook(
         &bytes,
         output.as_deref(),
+        &only,
         |producer| emit(serde_json::json!({ "producer": producer })),
         |stage| emit(serde_json::json!(stage)),
     );
@@ -71,6 +83,7 @@ fn probe_in_child(
     executable: &Path,
     path: &Path,
     output: Option<&Path>,
+    only: &[String],
     limit: Duration,
 ) -> SweepFile {
     let bytes = std::fs::read(path).unwrap_or_default();
@@ -83,6 +96,9 @@ fn probe_in_child(
     };
     let mut command = Command::new(executable);
     command.arg("corpus-probe").arg("--file").arg(path);
+    for stage in only {
+        command.arg("--stage").arg(stage);
+    }
     if let Some(output) = output {
         let directory = output.join(&result.sha256[..16]);
         if let Err(error) = std::fs::create_dir_all(&directory) {
@@ -148,11 +164,14 @@ fn probe_in_child(
         )),
         Some(_) => None,
     };
+    let mut stages = SWEEP_STAGES.into_iter().filter(|stage| {
+        *stage == "open" || only.is_empty() || only.iter().any(|name| name == stage)
+    });
     if let Some((status, message)) = dead
-        && let Some(stage) = SWEEP_STAGES.get(result.stages.len())
+        && let Some(stage) = stages.nth(result.stages.len())
     {
         result.stages.push(SweepStage {
-            stage: (*stage).to_string(),
+            stage: stage.to_string(),
             status,
             message,
             calculation: None,
@@ -169,6 +188,7 @@ pub fn corpus_sweep(mut args: impl Iterator<Item = OsString>) {
     let mut output = None;
     let mut jobs = std::thread::available_parallelism().map_or(1, usize::from);
     let mut limit = 60;
+    let mut only = Vec::new();
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--root") => roots.push(PathBuf::from(flag_value(&mut args, "--root"))),
@@ -178,8 +198,10 @@ pub fn corpus_sweep(mut args: impl Iterator<Item = OsString>) {
             }
             Some("--jobs") => jobs = number_value(&mut args, "--jobs"),
             Some("--timeout-seconds") => limit = number_value(&mut args, "--timeout-seconds"),
+            Some("--stage") => only.push(stage_value(&mut args)),
             _ => usage(
-                "corpus-sweep accepts --root, --details, --output-dir, --jobs, and --timeout-seconds",
+                "corpus-sweep accepts --root, --details, --output-dir, --jobs, --stage, and \
+                 --timeout-seconds",
             ),
         }
     }
@@ -197,7 +219,7 @@ pub fn corpus_sweep(mut args: impl Iterator<Item = OsString>) {
         for _ in 0..jobs.min(files.len().max(1)) {
             scope.spawn(|| {
                 while let Some(path) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let result = probe_in_child(&executable, path, output.as_deref(), limit);
+                    let result = probe_in_child(&executable, path, output.as_deref(), &only, limit);
                     results.lock().expect("sweep results").push(result);
                 }
             });
@@ -213,8 +235,13 @@ pub fn corpus_sweep(mut args: impl Iterator<Item = OsString>) {
         std::fs::write(&details, lines)
             .unwrap_or_else(|error| fail(&format!("cannot write {}: {error}", details.display())));
     }
+    let stages = match only.len() {
+        0 => SWEEP_STAGES.len(),
+        named => named + 1,
+    };
+    let summary = summarize_sweep(&results, stages);
     println!(
         "{}",
-        serde_json::to_string_pretty(&summarize_sweep(&results)).expect("sweep summary serializes")
+        serde_json::to_string_pretty(&summary).expect("sweep summary serializes")
     );
 }

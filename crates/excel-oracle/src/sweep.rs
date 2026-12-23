@@ -27,6 +27,7 @@ mod formats;
 mod moved_references;
 mod presentation;
 mod shared_formulas;
+mod sheet_copies;
 mod tables;
 mod validations;
 
@@ -104,7 +105,7 @@ pub struct SweepFile {
 }
 
 /// The stages in the order a probe runs them.
-pub const SWEEP_STAGES: [&str; 16] = [
+pub const SWEEP_STAGES: [&str; 17] = [
     "open",
     "saveUnchanged",
     "editCells",
@@ -121,6 +122,7 @@ pub const SWEEP_STAGES: [&str; 16] = [
     "moveReferences",
     "annotateCells",
     "presentDifferently",
+    "copyWorksheets",
 ];
 
 struct Failure {
@@ -158,13 +160,19 @@ fn failed(message: impl Into<String>) -> Failure {
 ///
 /// Saved outputs are written below `output_dir` when it is given, for verification by another
 /// spreadsheet application.
+///
+/// With names in `only`, the other stages after the first one are left out.
 pub fn probe_workbook(
     bytes: &[u8],
     output_dir: Option<&Path>,
+    only: &[String],
     mut on_producer: impl FnMut(&str),
     mut on_stage: impl FnMut(SweepStage),
 ) {
     let mut run = |stage: &str, probe: &mut dyn FnMut() -> Result<Probe, Failure>| -> bool {
+        if stage != "open" && !only.is_empty() && !only.iter().any(|name| name == stage) {
+            return true;
+        }
         let started = std::time::Instant::now();
         let (status, message, calculation) = match probe() {
             Ok(probe) => {
@@ -226,6 +234,9 @@ pub fn probe_workbook(
     run("annotateCells", &mut || annotations::annotate_cells(bytes));
     run("presentDifferently", &mut || {
         presentation::present_differently(bytes)
+    });
+    run("copyWorksheets", &mut || {
+        sheet_copies::copy_worksheets(bytes)
     });
 }
 
@@ -796,14 +807,15 @@ fn normalize_reason(message: &str) -> String {
     normalized
 }
 
-pub fn summarize_sweep(files: &[SweepFile]) -> SweepSummary {
+/// `stages` is how many stages a file has to pass.
+pub fn summarize_sweep(files: &[SweepFile], stages: usize) -> SweepSummary {
     let mut summary = SweepSummary {
         files: files.len(),
         ..SweepSummary::default()
     };
     let mut reasons = BTreeMap::<&str, BTreeMap<String, usize>>::new();
     for file in files {
-        let mut clean = file.stages.len() == SWEEP_STAGES.len();
+        let mut clean = file.stages.len() == stages;
         for stage in &file.stages {
             let counts = summary.stages.entry(stage.stage.clone()).or_default();
             counts.files += 1;

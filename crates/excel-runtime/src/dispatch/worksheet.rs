@@ -571,12 +571,11 @@ impl ExcelRuntime {
                     )?;
                 }
                 if let Some((target_workbook, base_insertion_index)) = placement_target {
-                    let copied_sheet_ids = self.copy_sheet_block_to_workbook(
+                    let copied_sheet_ids = self.copy_sheets(
                         workbook,
-                        sheet_ids.as_slice(),
+                        &sheet_ids,
                         target_workbook,
                         base_insertion_index,
-                        operation.as_str(),
                     )?;
                     if let Some(active_sheet_id) = copied_sheet_ids.first().copied() {
                         self.show_sheet(target_workbook, active_sheet_id)?;
@@ -586,11 +585,7 @@ impl ExcelRuntime {
 
                 let snapshot = self.begin_runtime_workbook_mutation(workbook)?;
                 let result = self
-                    .create_workbook_from_sheet_block(
-                        workbook,
-                        sheet_ids.as_slice(),
-                        operation.as_str(),
-                    )
+                    .create_workbook_from_sheet_block(workbook, &sheet_ids)
                     .map(|_| OmValue::Empty);
                 if result.is_err() {
                     self.rollback_runtime_workbook_mutation(snapshot);
@@ -728,12 +723,11 @@ impl ExcelRuntime {
                         return Ok(OmValue::Empty);
                     }
 
-                    let copied_sheet_ids = self.copy_sheet_block_to_workbook(
+                    let copied_sheet_ids = self.copy_sheets(
                         workbook,
-                        sheet_ids.as_slice(),
+                        &sheet_ids,
                         target_workbook,
                         base_insertion_index,
-                        &format!("{collection_name}.Move"),
                     )?;
                     if source_sheet_count > sheet_ids.len() {
                         self.ensure_sheet_block_can_be_deleted_from_workbook(
@@ -752,11 +746,8 @@ impl ExcelRuntime {
                     return Ok(OmValue::Empty);
                 }
 
-                let (moved_workbook, moved_sheet_ids) = self.create_workbook_from_sheet_block(
-                    workbook,
-                    sheet_ids.as_slice(),
-                    &format!("{collection_name}.Move"),
-                )?;
+                let (moved_workbook, moved_sheet_ids) =
+                    self.create_workbook_from_sheet_block(workbook, &sheet_ids)?;
                 if source_sheet_count > sheet_ids.len() {
                     self.ensure_sheet_block_can_be_deleted_from_workbook(
                         workbook,
@@ -1231,12 +1222,7 @@ impl ExcelRuntime {
                     )?;
                 }
                 if let Some((target_workbook, insertion_index)) = placement_target {
-                    self.copy_basic_worksheet_to_workbook(
-                        workbook,
-                        sheet_id,
-                        target_workbook,
-                        insertion_index,
-                    )?;
+                    self.copy_sheets(workbook, &[sheet_id], target_workbook, insertion_index)?;
                 } else {
                     self.spawn_single_sheet_workbook_from_source(workbook, sheet_id)?;
                 }

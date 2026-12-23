@@ -10,11 +10,11 @@ use excel_model::{
     ChartObjectModel, ChartPointModel, ChartProtectionModel, ChartSheetBinding, ChartSizeRepresents,
     ChartSourceExpr, ChartSourceReference, ChartSplitType, ChartText, ChartTickLabelPosition,
     ChartTickMark, ChartType, ChartView3DModel, DefinedNameTable, DrawingModel, DrawingObjectModel,
-    LegendModel, SeriesModel, WorkbookState, WorkbookStateParts, WorksheetData,
+    LegendModel, SeriesModel, WorkbookState, WorkbookStateParts,
     resolve_chart_source_reference_with_names,
 };
 #[cfg(test)]
-use excel_model::CellData;
+use excel_model::{CellData, WorksheetData};
 pub use office_common::{
     StructuralShift,
     ActiveContentAuditManifest, ActiveContentContentTypeEntryKind, ActiveContentKind,
@@ -50,6 +50,9 @@ mod pivot;
 mod reference_shift;
 mod relationships;
 mod shared_strings;
+mod sheet_copies;
+mod sheet_reading;
+mod sheet_translation;
 mod state_validation;
 mod structural_shift;
 mod styles;
@@ -82,7 +85,9 @@ use relationships::{
 };
 #[cfg(test)]
 use relationships::parse_workbook_relationship_entries;
+#[cfg(test)]
 use shared_strings::parse_shared_strings;
+use sheet_reading::SheetReader;
 use state_validation::{
     ensure_workbook_grid_coordinates_are_valid, ensure_workbook_style_ids_are_valid,
     record_source_defects,
@@ -95,13 +100,12 @@ pub use styles::{
 pub use worksheet::{DEFAULT_ROW_HEIGHT, WorkbookCellMetadata, WorksheetLayout};
 use worksheet::{
     SHEET_METADATA_CONTENT_TYPE, cell_reference, collect_support_part_dimension_coords,
-    normalize_worksheet_cell_records,
     dynamic_array_cell_metadata_xml, file_formula_to_model, format_cell_error,
     model_formula_to_file, parse_dynamic_array_cell_metadata,
-    parse_bounded_a1_rect, parse_worksheet_cells_with_cell_metadata,
+    parse_bounded_a1_rect,
     parse_worksheet_hyperlink_reference_relationship_ids, parse_worksheet_hyperlink_refs,
     parse_worksheet_hyperlink_summaries, parse_worksheet_hyperlinks_part_summary,
-    read_owned_parts, read_presentation, save_owned_parts, write_presentation,
+    save_owned_parts, write_presentation,
     replay_shifts_on_ref, rewrite_worksheet_xml_with_cell_metadata, write_layout_changes,
 };
 #[cfg(test)]
@@ -1711,148 +1715,21 @@ impl XlsxCodec {
         let worksheets = parsed_workbook.worksheets;
         let defined_names = parsed_workbook.defined_names;
         let sheet_positions = parsed_workbook.sheet_positions;
-        let mut shared_string_relationships = relationship_entries.iter().filter(|relationship| {
-            relationship_type_is(
-                main_document.dialect,
-                &relationship.relationship_type,
-                OoxmlRelationshipKind::SharedStrings,
-            )
-        });
-        let shared_string_relationship = shared_string_relationships.next();
-        if shared_string_relationships.next().is_some() {
-            return Err(OmError::parse(format!(
-                "{} contains multiple sharedStrings relationships",
-                main_document.relationships_part_uri
-            )));
-        }
-        let shared_strings_part = shared_string_relationship
-            .map(|relationship| {
-                if relationship_target_mode_is_external(relationship.target_mode.as_deref()) {
-                    return Err(OmError::parse(
-                        "workbook sharedStrings relationship must target an internal part",
-                    ));
-                }
-                package.part(&relationship.target).ok_or_else(|| {
-                    OmError::parse(format!(
-                        "workbook sharedStrings relationship target is missing: {}",
-                        relationship.target
-                    ))
-                })
-            })
-            .transpose()?
-            .or_else(|| {
-                (main_document.dialect == OoxmlDialect::Transitional)
-                    .then(|| package.part("xl/sharedStrings.xml"))
-                    .flatten()
-            });
-        let shared_strings = shared_strings_part
-            .map(|part| {
-                validate_xml_root_namespace(
-                    part.bytes.as_slice(),
-                    b"sst",
-                    main_document.dialect.spreadsheetml_namespace(),
-                    &part.name,
-                )?;
-                parse_shared_strings(
-                    part.bytes.as_slice(),
-                    main_document.dialect.spreadsheetml_namespace(),
-                )
-            })
-            .transpose()?
-            .unwrap_or_default();
-        let cell_metadata =
-            collect_workbook_cell_metadata(&relationship_entries, &package, main_document.dialect)?;
+        let sheet_reader = SheetReader::of(&package, &main_document, &relationship_entries)?;
         let mut worksheet_data = BTreeMap::new();
         let mut worksheet_support_parts = BTreeMap::new();
         let mut sheet_drawing_support_parts = BTreeMap::new();
-
         for worksheet in &worksheets {
-            if let Some(part_uri) = worksheet.part_uri.as_deref() {
-                let sheet_part = package.part(part_uri).ok_or_else(|| {
-                    OmError::new(
-                        OmErrorCode::Parse,
-                        format!("sheet part is missing: {part_uri}"),
-                    )
-                })?;
-                if worksheet.kind != SheetKind::Worksheet {
-                    let mut data = WorksheetData {
-                        source_xml: sheet_part.bytes.clone(),
-                        ..WorksheetData::default()
-                    };
-                    read_presentation(&data.source_xml, &mut data.structural_owners);
-                    worksheet_data.insert(worksheet.id, data);
-                } else {
-                    validate_xml_root_namespace(
-                        sheet_part.bytes.as_slice(),
-                        b"worksheet",
-                        main_document.dialect.spreadsheetml_namespace(),
-                        part_uri,
-                    )?;
-                    let spreadsheet_namespace = main_document.dialect.spreadsheetml_namespace();
-                    let parse_cells = |source_xml: &[u8]| {
-                        parse_worksheet_cells_with_cell_metadata(
-                            source_xml,
-                            &shared_strings,
-                            spreadsheet_namespace,
-                            part_uri,
-                            &cell_metadata.dynamic_array_indices,
-                        )
-                    };
-                    // The package part keeps its source spelling. Only the copy that edits are
-                    // written into takes the canonical one.
-                    let (mut parsed_cells, source_xml) = match parse_cells(&sheet_part.bytes) {
-                        Ok(parsed_cells) => (parsed_cells, sheet_part.bytes.clone()),
-                        Err(error) => match normalize_worksheet_cell_records(
-                            &sheet_part.bytes,
-                            spreadsheet_namespace,
-                        )? {
-                            Some(source_xml) => (parse_cells(&source_xml)?, source_xml),
-                            None => return Err(error),
-                        },
-                    };
-                    parsed_cells.structural_owners.undecoded_drawings =
-                        main_document.dialect == OoxmlDialect::Strict
-                            && !parse_worksheet_relationship_ids(&sheet_part.bytes, b"drawing")?
-                                .is_empty();
-                    read_owned_parts(
-                        &mut parsed_cells.structural_owners,
-                        part_uri,
-                        &package,
-                        main_document.dialect,
-                    )?;
-                    worksheet_data.insert(
-                        worksheet.id,
-                        WorksheetData {
-                            structural_shifts: Default::default(),
-                            cells: parsed_cells.cells,
-                            source_xml,
-                            dirty: false,
-                            dirty_cells: Default::default(),
-                            dynamic_array_formulas: parsed_cells.dynamic_array_formulas,
-                            spill_ranges: parsed_cells.spill_ranges,
-                            spill_owners: parsed_cells.spill_owners,
-                            formula_groups: parsed_cells.formula_groups,
-                            structural_owners: parsed_cells.structural_owners,
-                            layout_changes: Default::default(),
-                        },
-                    );
-                    worksheet_support_parts.insert(
-                        worksheet.id,
-                        collect_worksheet_support_parts(
-                            part_uri,
-                            &package,
-                            main_document.dialect,
-                        )?,
-                    );
-                }
-                let drawing_support_parts = collect_sheet_drawing_support_parts(
-                    part_uri,
-                    &package,
-                    main_document.dialect,
-                )?;
-                if worksheet.kind == SheetKind::ChartSheet || !drawing_support_parts.is_empty() {
-                    sheet_drawing_support_parts.insert(worksheet.id, drawing_support_parts);
-                }
+            let Some(part_uri) = worksheet.part_uri.as_deref() else {
+                continue;
+            };
+            let sheet = sheet_reader.read(&package, worksheet.kind, part_uri)?;
+            worksheet_data.insert(worksheet.id, sheet.data);
+            if let Some(parts) = sheet.support_parts {
+                worksheet_support_parts.insert(worksheet.id, parts);
+            }
+            if let Some(parts) = sheet.drawing_support_parts {
+                sheet_drawing_support_parts.insert(worksheet.id, parts);
             }
         }
 
@@ -4064,6 +3941,7 @@ impl XlsxCodec {
                 )?;
             }
             next_state.reference_changes.clear();
+            next_state.later_parts.clear();
             next_state.table_source_changes.clear();
             next_state.opaque_parts = std::mem::take(&mut next_loaded.state.opaque_parts);
             next_loaded.state = next_state;

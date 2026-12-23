@@ -37,6 +37,11 @@ pub enum ReferenceChange {
         name: String,
         sheets: Vec<String>,
     },
+    /// Worksheets became the copies of themselves that go into another place. Each has its own
+    /// name first and then that of its copy.
+    Copied {
+        copies: Vec<(String, String)>,
+    },
 }
 
 /// Cells that are cut and pasted in their workbook.
@@ -138,7 +143,7 @@ impl CutCells {
 }
 
 /// Rewrites a formula in A1 form. One that is stored in R1C1 form is relative to `to` afterwards.
-fn rewritten_source(
+pub(super) fn rewritten_source(
     formula: &FormulaSource,
     from: Key,
     to: Key,
@@ -156,7 +161,7 @@ fn rewritten_source(
     (text != formula.text).then_some(text)
 }
 
-fn owned(text: Cow<'_, str>) -> Option<String> {
+pub(super) fn owned(text: Cow<'_, str>) -> Option<String> {
     match text {
         Cow::Owned(text) => Some(text),
         Cow::Borrowed(_) => None,
@@ -165,7 +170,10 @@ fn owned(text: Cow<'_, str>) -> Option<String> {
 
 impl WorksheetData {
     /// Rewrites the formulas of the rules. `rewrite` also gets the cells that a rule applies to.
-    fn rewrite_rule_formulas(&mut self, rewrite: impl Fn(&[Rect], &str) -> Option<String>) {
+    pub(super) fn rewrite_rule_formulas(
+        &mut self,
+        rewrite: impl Fn(&[Rect], &str) -> Option<String>,
+    ) {
         fn rewritten<R: CellRule>(
             rules: &mut [R],
             rewrite: impl Fn(&[Rect], &str) -> Option<String>,
@@ -192,7 +200,10 @@ impl WorksheetData {
 
     /// Rewrites the formulas that tables keep for their columns. `rewrite` also gets the table
     /// and whether the formula is that of the totals row.
-    fn rewrite_table_formulas(&mut self, rewrite: impl Fn(&Table, bool, &str) -> Option<String>) {
+    pub(super) fn rewrite_table_formulas(
+        &mut self,
+        rewrite: impl Fn(&Table, bool, &str) -> Option<String>,
+    ) {
         for table in &mut self.structural_owners.tables {
             let old = table.clone();
             for (_, is_total, formula) in table.formulas_mut() {
@@ -412,7 +423,7 @@ impl WorkbookState {
         }
     }
 
-    fn rewrite_names(
+    pub(super) fn rewrite_names(
         &mut self,
         rewrite: impl Fn(NameScope, Option<&BuiltinName>, &str) -> Option<String>,
     ) -> OmResult<()> {
@@ -441,7 +452,7 @@ impl WorkbookState {
 
     /// Rewrites what the series of charts show. `retarget` moves the cells that a source was
     /// found to mean.
-    fn rewrite_chart_sources(
+    pub(super) fn rewrite_chart_sources(
         &mut self,
         rewrite: impl Fn(&str) -> Option<String>,
         retarget: impl Fn(&mut Option<ReferenceTarget>) -> OmResult<bool>,

@@ -75,6 +75,7 @@ fn probe_passes_every_stage_of_a_consistent_workbook() {
     probe_workbook(
         &workbook_bytes(false),
         None,
+        &[],
         |_| {},
         |stage| stages.push(stage),
     );
@@ -101,6 +102,7 @@ fn probe_reports_a_cached_value_the_runtime_does_not_reproduce() {
     probe_workbook(
         &workbook_bytes(true),
         None,
+        &[],
         |_| {},
         |stage| stages.push(stage),
     );
@@ -147,4 +149,18 @@ fn sweep_counts_unreadable_files_without_stopping() {
     let details = std::fs::read_to_string(root.join("details.jsonl")).expect("details");
     assert_eq!(details.lines().count(), 2);
     std::fs::remove_dir_all(&root).expect("remove sweep root");
+}
+
+#[test]
+fn a_probe_can_run_single_stages() {
+    let mut stages = Vec::new();
+    let only = ["copyWorksheets".to_string()];
+    probe_workbook(
+        &workbook_bytes(false),
+        None,
+        &only,
+        |_| {},
+        |stage| stages.push(stage.stage),
+    );
+    assert_eq!(stages, ["open", "copyWorksheets"]);
 }

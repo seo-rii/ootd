@@ -432,7 +432,7 @@ impl LoadedXlsxWorkbook {
 
     /// Differential formats of this workbook that say the same as those of another workbook, or
     /// `None` for one that says nothing.
-    fn import_differential_formats(
+    pub(super) fn import_differential_formats(
         &mut self,
         source: &LoadedXlsxWorkbook,
         formats: &BTreeSet<u32>,

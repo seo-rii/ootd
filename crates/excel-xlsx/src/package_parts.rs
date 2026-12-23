@@ -140,6 +140,14 @@ pub(crate) fn add_part_by_extension(
     bytes: Vec<u8>,
 ) -> OmResult<()> {
     let extension = part_uri.rsplit('.').next().unwrap_or_default();
+    let is_undeclared = |part: &OpcPart| {
+        let other = part.name.rsplit('.').next().unwrap_or_default();
+        part.content_type.is_none() && other.eq_ignore_ascii_case(extension)
+    };
+    if package.parts().iter().any(is_undeclared) {
+        // A declaration for all would change what the others are.
+        return add_part(package, part_uri, content_type, bytes);
+    }
     let xml = content_types(package)?;
     let root = parse_node(&xml, None)?;
     let default = root.children.iter().find(|child| {

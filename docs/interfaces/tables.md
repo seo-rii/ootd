@@ -79,7 +79,8 @@ A change is made whole or not at all. The model's side is `excel-model/src/table
 
 - Tables do not grow by themselves when a cell next to them is written, and a formula in one cell
   does not fill its column. Both are features of typing into Excel, not of its object model.
-- Copying all of a table copies its cells and makes no new table.
+- Copying all cells of a table copies them and makes no new table. Copying its worksheet does
+  ([copied_worksheets.md](copied_worksheets.md)).
 - A `ListRow` object is a position: after a row above it is gone, it is the next one.
 - `Unlist` leaves the look of the table style behind; Excel turns it into cell formats.
 - `Unlist` writes the sheet name of new references in quotes.

@@ -8,6 +8,7 @@ use quick_xml::escape::escape;
 use quick_xml::events::{BytesEnd, BytesStart, Event};
 use quick_xml::{Reader, Writer};
 
+use super::relationships::relationship_target_is_location;
 use super::{
     LoadedXlsxWorkbook, PendingChartRelationshipGraph, PendingDrawingRelationshipGraph,
     PendingPackagePart, PendingPackageRelationship, chart_object_anchor_xml,
@@ -486,11 +487,12 @@ pub(crate) fn validate_chart_graphs_for_save(
         }
 
         if host.kind == SheetKind::ChartSheet {
-            let binding = workbook
-                .state
-                .chart_sheets
-                .get(&host.id)
-                .expect("chart sheet binding validated above");
+            let binding = workbook.state.chart_sheets.get(&host.id).ok_or_else(|| {
+                OmError::invalid_state(format!(
+                    "chart sheet {} is missing a chart binding",
+                    host.name
+                ))
+            })?;
             if binding.drawing_id != Some(*drawing_id) {
                 return Err(OmError::invalid_state(format!(
                     "chart sheet {} does not bind drawing {}",
@@ -690,7 +692,7 @@ fn validate_pending_relationship_graph(
 
     let mut pending_targets = root_relationships
         .iter()
-        .filter(|relationship| !pending_relationship_is_external(relationship))
+        .filter(|relationship| !pending_relationship_has_no_part(relationship))
         .map(|relationship| relationship.target.clone())
         .collect::<Vec<_>>();
     let mut reachable_parts = BTreeSet::new();
@@ -706,7 +708,7 @@ fn validate_pending_relationship_graph(
         pending_targets.extend(
             part.relationships
                 .iter()
-                .filter(|relationship| !pending_relationship_is_external(relationship))
+                .filter(|relationship| !pending_relationship_has_no_part(relationship))
                 .map(|relationship| relationship.target.clone()),
         );
     }
@@ -745,11 +747,13 @@ fn validate_pending_package_relationship(
     Ok(())
 }
 
-fn pending_relationship_is_external(relationship: &PendingPackageRelationship) -> bool {
-    relationship
-        .target_mode
-        .as_deref()
-        .is_some_and(|target_mode| target_mode.eq_ignore_ascii_case("External"))
+/// Whether a relationship leads out of the package or to a place in the workbook.
+fn pending_relationship_has_no_part(relationship: &PendingPackageRelationship) -> bool {
+    relationship_target_is_location(&relationship.target)
+        || relationship
+            .target_mode
+            .as_deref()
+            .is_some_and(|target_mode| target_mode.eq_ignore_ascii_case("External"))
 }
 
 fn normalize_state_only_non_visual_ids(workbook: &mut LoadedXlsxWorkbook) -> OmResult<()> {
@@ -2014,7 +2018,7 @@ fn materialized_relationship_record(
     source_part_uri: &str,
     copied_part_uris: &BTreeMap<String, String>,
 ) -> OmResult<MaterializedRelationshipRecord> {
-    let target = if pending_relationship_is_external(relationship) {
+    let target = if pending_relationship_has_no_part(relationship) {
         relationship.target.clone()
     } else {
         let target_part_uri = copied_part_uris.get(&relationship.target).ok_or_else(|| {
@@ -2127,7 +2131,7 @@ fn rewrite_pending_relationship_element(
             relationship_id
         )));
     }
-    let rewritten_target = if pending_relationship_is_external(relationship) {
+    let rewritten_target = if pending_relationship_has_no_part(relationship) {
         None
     } else {
         let copied_target = copied_part_uris.get(&relationship.target).ok_or_else(|| {

@@ -120625,7 +120625,7 @@
     }
 
     #[test]
-    fn worksheet_copy_reallocates_internal_image_part_for_opaque_anchor() {
+    fn worksheet_copy_shares_internal_image_part_of_opaque_anchor() {
         let mut runtime = ExcelRuntime::new();
         let workbook = runtime
             .open_workbook(OpenWorkbookSpec {
@@ -120671,13 +120671,7 @@
                 .bytes,
             vec![1, 2, 3, 4]
         );
-        assert_eq!(
-            package
-                .part("xl/media/image2.png")
-                .expect("copied image part")
-                .bytes,
-            vec![1, 2, 3, 4]
-        );
+        assert!(!package.contains("xl/media/image2.png"));
         let copied_relationships = String::from_utf8(
             package
                 .part("xl/drawings/_rels/drawing2.xml.rels")
@@ -120687,7 +120681,7 @@
         )
         .expect("copied drawing relationships XML");
         assert!(copied_relationships.contains(r#"Id="rIdShapeImage""#));
-        assert!(copied_relationships.contains(r#"Target="../media/image2.png""#));
+        assert!(copied_relationships.contains(r#"Target="../media/image1.png""#));
         assert!(copied_relationships.contains(r#"keep:edge="image""#));
 
         let saved_again = runtime
@@ -120701,8 +120695,8 @@
             )
             .expect("save copied image-backed worksheet twice");
         let saved_again_package = OpcPackage::from_bytes(&saved_again).expect("second package");
-        assert!(saved_again_package.contains("xl/media/image2.png"));
-        assert!(!saved_again_package.contains("xl/media/image3.png"));
+        assert!(saved_again_package.contains("xl/media/image1.png"));
+        assert!(!saved_again_package.contains("xl/media/image2.png"));
     }
 
     #[test]
@@ -120979,7 +120973,8 @@
         assert!(
             error
                 .message
-                .contains("opaque relationship target part is missing")
+                .contains("opaque target xl/media/image1.png is not declared"),
+            "{error:?}"
         );
         assert_eq!(
             runtime
@@ -121396,7 +121391,8 @@
         assert!(
             error
                 .message
-                .contains("opaque relationship target part is missing")
+                .contains("opaque target xl/media/image1.png is not declared"),
+            "{error:?}"
         );
         assert_eq!(
             runtime
@@ -121449,15 +121445,6 @@
                 .dispatch_get(runtime.root_application(), "ActiveWorkbook", &[])
                 .expect("ActiveWorkbook after chart sheet copy"),
         ));
-        assert_eq!(
-            runtime
-                .runtime_workbook(target_workbook)
-                .expect("target runtime workbook")
-                .loaded
-                .pending_chart_relationship_graphs
-                .len(),
-            1
-        );
 
         let saved = runtime
             .save_workbook(
@@ -121507,15 +121494,6 @@
                 &[OmValue::Missing, OmValue::Number(1.0)],
             )
             .expect("copy worksheet chart relationship graph");
-        assert_eq!(
-            runtime
-                .runtime_workbook(workbook)
-                .expect("runtime workbook after worksheet copy")
-                .loaded
-                .pending_chart_relationship_graphs
-                .len(),
-            1
-        );
 
         let saved = runtime
             .save_workbook(
@@ -121579,7 +121557,8 @@
         assert!(
             error
                 .message
-                .contains("opaque relationship target part is missing")
+                .contains("opaque relationship target part is missing"),
+            "{error:?}"
         );
         let target_runtime = runtime
             .runtime_workbook(target_workbook)

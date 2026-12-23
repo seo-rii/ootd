@@ -142,9 +142,10 @@ in the [real-world compatibility plan](docs/real_world_compatibility_plan.md).
   substate before committing the live worksheet/name/chart state; rejected operations preserve the
   model and dirty domains. Formulas of cells, rules, and tables, and the references that only the
   package holds, follow a renamed worksheet and cells that are cut
-  ([contract](docs/interfaces/defined_name_evaluation.md#renamed-worksheets-and-cells-that-are-cut)). Placement-target sheet-block Copy stages the entire batch in a cloned
-  target runtime and rolls back workbook/package/support, dirty, object/handle, and selection state
-  on failure. Worksheet Add uses the same snapshot for Count/template/native graph/calc-chain/session
+  ([contract](docs/interfaces/defined_name_evaluation.md#renamed-worksheets-and-cells-that-are-cut)). Copied
+  worksheets have all parts of their source and refer to themselves
+  ([contract](docs/interfaces/copied_worksheets.md)). Placement-target sheet-block Copy adds the
+  entire batch or restores workbook/package/support, dirty, object/handle, and selection state. Worksheet Add uses the same snapshot for Count/template/native graph/calc-chain/session
   mutations, and individual Delete keeps owner/package/support/calc-chain/handle/session changes
   atomic through late content-types failures. Collection Delete adds an outer all-or-none snapshot
   around the validated sheet block, including later-sheet graph failures. Target-less collection

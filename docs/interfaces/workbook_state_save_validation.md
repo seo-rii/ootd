@@ -80,13 +80,15 @@ therefore preserves the complete `WorkbookState` and every dirty domain, includi
 chart source has already been rewritten in the prepared map before an invalid full-reference source
 fails. The package is not touched until the later save transaction.
 
-Placement-target sheet-block Copy now stages the complete target `RuntimeWorkbook` in a clone. Every
-sheet in the requested block is copied into that prepared target; only an entirely successful block
-remains live. A failure on any later sheet restores the original workbook/package/support state and
-dirty domains, runtime object and stale registries, workbook/object handle allocators, active
-workbook/chart and selection state, clipboard/find state, and removes temporary workbooks created
-during preparation. The regression corrupts only the second of two source chart-sheet bindings and
-requires the first copy to leave no target or runtime residue.
+Sheet-block Copy, a Move to another workbook, and Add with a template go through one operation. It
+prepares the copies in a workbook of their own: a clone of the source whose model turns the sheets
+into their copies, saved and loaded again, so that parts and model agree. Then it adds them to the
+target, whose complete `RuntimeWorkbook` is kept until the last sheet is in. A failure on any sheet
+restores the original workbook/package/support state and dirty domains, runtime object and stale
+registries, workbook/object handle allocators, active workbook/chart and selection state, and
+clipboard/find state, and removes temporary workbooks. The regression corrupts only the second of two
+source chart-sheet bindings and requires the first copy to leave no target or runtime residue. What a
+copy contains is in [copied_worksheets.md](copied_worksheets.md).
 
 This is deliberately a correctness-first clone boundary. `OOTD-034`/`OOTD-056` retain the COW and
 memory-reduction follow-up.

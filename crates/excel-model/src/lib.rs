@@ -22,6 +22,7 @@ mod page_setup;
 mod reference_changes;
 mod rules;
 mod shared_formulas;
+mod sheet_copies;
 mod structured_references;
 mod tables;
 mod validations;
@@ -64,6 +65,7 @@ pub use rules::{
 };
 use rules::{retargeted_rule, shifted_rule};
 use shared_formulas::ReplacedCells;
+pub use sheet_copies::{SheetCopies, SheetCopy};
 pub use structured_references::{
     StructuredReference, TableArea, TableSpecifier, file_structured_references,
     structured_references, table_column_reference, table_text_key,
@@ -640,6 +642,9 @@ pub struct WorkbookState {
     /// What references had to follow since the package was read, in order. The save replays it
     /// onto the references of parts that keep their source text, such as charts and pivot caches.
     pub reference_changes: Vec<ReferenceChange>,
+    /// Parts that came into the package later, with the number of `reference_changes` before
+    /// that. Those are not for them.
+    pub later_parts: BTreeMap<String, usize>,
     /// Tables since the package was read that got another name or became plain cells. The save
     /// replays them onto pivot caches and connections, which name their source table.
     pub table_source_changes: Vec<TableSourceChange>,
@@ -682,6 +687,7 @@ impl WorkbookState {
             opaque_parts,
             external_books: Vec::new(),
             reference_changes: Vec::new(),
+            later_parts: BTreeMap::new(),
             table_source_changes: Vec::new(),
             window: WorkbookWindow::default(),
         };
@@ -701,6 +707,7 @@ impl WorkbookState {
             opaque_parts,
             external_books: _,
             reference_changes: _,
+            later_parts: _,
             table_source_changes: _,
             window: _,
         } = self;
@@ -3288,6 +3295,7 @@ mod tests {
             opaque_parts: Vec::new(),
             external_books: Vec::new(),
             reference_changes: Vec::new(),
+            later_parts: BTreeMap::new(),
             table_source_changes: Vec::new(),
         }
     }

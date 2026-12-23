@@ -908,7 +908,11 @@ impl WorkbookState {
     }
 
     /// Refuses a table name that is not one or that something else has.
-    fn ensure_table_name_is_free(&self, name: &str, except: Option<u32>) -> OmResult<()> {
+    pub(super) fn ensure_table_name_is_free(
+        &self,
+        name: &str,
+        except: Option<u32>,
+    ) -> OmResult<()> {
         validate_defined_name(name, NameValidationMode::StrictExcel)
             .map_err(|_| invalid(format!("'{name}' cannot be the name of a table")))?;
         let key = table_text_key(name);

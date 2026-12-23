@@ -508,8 +508,9 @@ Active order:
    `docs/interfaces/cell_rules.md`), and references follow renamed worksheets and cells that are cut
    (`docs/interfaces/defined_name_evaluation.md`). Links and notes have objects and go with their
    cells (`docs/interfaces/links_and_notes.md`), and pages and windows can be set up
-   (`docs/interfaces/windows_and_page_setup.md`); worksheets that are copied or deleted, with the
-   references to them, are next.
+   (`docs/interfaces/windows_and_page_setup.md`). Deleted worksheets leave `#REF!`, and copies have
+   everything their sources have and refer to themselves
+   (`docs/interfaces/copied_worksheets.md`); what refers from one workbook to another is next.
 
 Every numbered work unit starts with a failing regression and lands as its own reviewable commit.
 The complete `OOTD-001`~`OOTD-086` ordering, regression inventory, and compatibility completion
