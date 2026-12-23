@@ -82,6 +82,8 @@ comes from the cell, its row, or its column.
   and `xlPasteValues` and `xlPasteFormulas` no format. Merges come with every type that carries a
   format. `SkipBlanks` leaves the destination of a blank cell as it is.
 - **`FillDown`, `FillRight`, `FillUp`, `FillLeft`** carry the format of blank cells too.
+- **Rows that a filter hides** are [left out](special_cells.md#copies-fills-and-deletions-under-a-filter)
+  of copies and fills, but not of cuts.
 - A copy is written whole or not at all, and a cut changes both workbooks or neither.
 
 **How much is pasted.** Rows and columns are looked at on their own. A destination of one row, or

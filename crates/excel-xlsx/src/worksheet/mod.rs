@@ -1,4 +1,5 @@
 mod cell_metadata;
+mod cell_moves;
 mod cell_text;
 mod cells;
 mod conditional_formats;

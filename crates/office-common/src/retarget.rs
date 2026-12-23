@@ -29,6 +29,134 @@ pub struct StructuralShift {
     pub grows_from: Option<u32>,
 }
 
+/// How cells move, for the references to them.
+pub trait ReferenceShift {
+    /// The axis that the cells move along.
+    fn axis(&self) -> StructuralAxis;
+
+    /// The columns whose cells move up or down, or the rows whose cells move sideways, unless all
+    /// do.
+    fn band(&self) -> Option<(u32, u32)>;
+
+    /// Where the rows or columns of a reference in the band are afterwards, or `None` when it
+    /// loses them all.
+    fn span(&self, first: u32, last: u32, is_range: bool) -> Option<(u32, u32)>;
+
+    /// Where a cell is afterwards, or `None` when it is deleted or pushed off the grid.
+    fn cell(&self, key: (u32, u32)) -> Option<(u32, u32)>;
+}
+
+impl<S: ReferenceShift> ReferenceShift for &S {
+    fn axis(&self) -> StructuralAxis {
+        S::axis(self)
+    }
+
+    fn band(&self) -> Option<(u32, u32)> {
+        S::band(self)
+    }
+
+    fn span(&self, first: u32, last: u32, is_range: bool) -> Option<(u32, u32)> {
+        S::span(self, first, last, is_range)
+    }
+
+    fn cell(&self, key: (u32, u32)) -> Option<(u32, u32)> {
+        S::cell(self, key)
+    }
+}
+
+impl ReferenceShift for StructuralShift {
+    fn axis(&self) -> StructuralAxis {
+        self.axis
+    }
+
+    fn band(&self) -> Option<(u32, u32)> {
+        self.band
+    }
+
+    fn span(&self, first: u32, last: u32, is_range: bool) -> Option<(u32, u32)> {
+        retarget_span(first, last, *self, self.axis_max(), is_range)
+    }
+
+    fn cell(&self, key: (u32, u32)) -> Option<(u32, u32)> {
+        self.shift_cell(key)
+    }
+}
+
+/// Rows, or their cells in some columns, that are deleted together. It is what the shifts that
+/// delete them one after the other, from the last to the first, come to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedRows {
+    band: Option<(u32, u32)>,
+    /// The first and last of the rows that follow each other, in order, and how many rows are
+    /// deleted before them.
+    spans: Vec<(u32, u32, u32)>,
+}
+
+impl DeletedRows {
+    /// The spans come in order and do not overlap.
+    pub fn new(band: Option<(u32, u32)>, spans: impl IntoIterator<Item = (u32, u32)>) -> Self {
+        let mut before = 0;
+        let spans = spans.into_iter().map(|(first, last)| {
+            let span = (first, last, before);
+            before += last - first + 1;
+            span
+        });
+        Self {
+            band,
+            spans: spans.collect(),
+        }
+    }
+
+    /// The first row from which on cells move.
+    pub fn first(&self) -> Option<u32> {
+        self.spans.first().map(|span| span.0)
+    }
+
+    /// How many rows are deleted before a row, and whether it is deleted itself.
+    fn before(&self, row: u32) -> (u32, bool) {
+        let index = self.spans.partition_point(|span| span.0 <= row);
+        match index.checked_sub(1).map(|index| self.spans[index]) {
+            None => (0, false),
+            Some((first, last, before)) if row <= last => (before + row - first, true),
+            Some((first, last, before)) => (before + last - first + 1, false),
+        }
+    }
+
+    pub fn row(&self, row: u32) -> Option<u32> {
+        let (before, is_deleted) = self.before(row);
+        (!is_deleted).then_some(row - before)
+    }
+}
+
+impl ReferenceShift for DeletedRows {
+    fn axis(&self) -> StructuralAxis {
+        StructuralAxis::Rows
+    }
+
+    fn band(&self) -> Option<(u32, u32)> {
+        self.band
+    }
+
+    fn span(&self, first: u32, last: u32, _is_range: bool) -> Option<(u32, u32)> {
+        let (low, high) = (first.min(last), first.max(last));
+        // What follows deleted rows takes their place.
+        let new_low = low - self.before(low).0;
+        let (before, is_deleted) = self.before(high);
+        let new_high = high.checked_sub(before + u32::from(is_deleted))?;
+        (new_low <= new_high).then_some((new_low, new_high))
+    }
+
+    fn cell(&self, (row, col): (u32, u32)) -> Option<(u32, u32)> {
+        let is_outside = self
+            .band
+            .is_some_and(|(first, last)| !(first..=last).contains(&col));
+        if is_outside {
+            return Some((row, col));
+        }
+        self.row(row).map(|row| (row, col))
+    }
+}
+
 /// Why a formula's references cannot be retargeted automatically.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RetargetBlocker {
@@ -59,7 +187,7 @@ pub enum SheetMatch {
 /// references entirely inside the span become `#REF!`.
 pub fn retarget_formula_references(
     formula: &str,
-    shift: StructuralShift,
+    shift: impl ReferenceShift,
     require_absolute: bool,
     sheet_of: impl Fn(Option<&str>) -> SheetMatch,
 ) -> Result<String, RetargetBlocker> {
@@ -85,10 +213,10 @@ pub fn retarget_formula_references(
                 }));
             }
         }
-        let retargeted = reference.retarget(shift);
+        let retargeted = reference.retarget(&shift);
         if !matches!(retargeted, Retargeted::Unchanged)
             && require_absolute
-            && reference.has_relative_on(shift.axis)
+            && reference.has_relative_on(shift.axis())
         {
             return Err(RetargetBlocker::RelativeReference);
         }
@@ -529,23 +657,22 @@ impl Reference {
         }
     }
 
-    fn retarget(&self, shift: StructuralShift) -> Retargeted {
-        let max = match shift.axis {
-            StructuralAxis::Rows => ExcelLimits::MAX_ROW_INDEX,
-            StructuralAxis::Columns => ExcelLimits::MAX_COLUMN_INDEX,
-        };
-        let pick = |cell: &(Endpoint, Endpoint)| match shift.axis {
+    fn retarget(&self, shift: &impl ReferenceShift) -> Retargeted {
+        let (axis, band) = (shift.axis(), shift.band());
+        let pick = |cell: &(Endpoint, Endpoint)| match axis {
             StructuralAxis::Rows => cell.1,
             StructuralAxis::Columns => cell.0,
         };
-        let cross = |cell: &(Endpoint, Endpoint)| match shift.axis {
+        let cross = |cell: &(Endpoint, Endpoint)| match axis {
             StructuralAxis::Rows => cell.0.value,
             StructuralAxis::Columns => cell.1.value,
         };
         let (first, last, is_range) = match self {
             Reference::Cells { first, last } => {
                 let (a, b) = (cross(first), last.as_ref().map_or(cross(first), cross));
-                if !shift.band_contains(a.min(b), a.max(b)) {
+                let is_inside =
+                    band.is_none_or(|(first, last)| first <= a.min(b) && a.max(b) <= last);
+                if !is_inside {
                     return Retargeted::Unchanged;
                 }
                 (
@@ -555,19 +682,17 @@ impl Reference {
                 )
             }
             // Whole-row and whole-column references span the other axis entirely.
-            Reference::Rows(first, last)
-                if shift.axis == StructuralAxis::Rows && shift.is_whole() =>
-            {
+            Reference::Rows(first, last) if axis == StructuralAxis::Rows && band.is_none() => {
                 (*first, *last, true)
             }
             Reference::Columns(first, last)
-                if shift.axis == StructuralAxis::Columns && shift.is_whole() =>
+                if axis == StructuralAxis::Columns && band.is_none() =>
             {
                 (*first, *last, true)
             }
             _ => return Retargeted::Unchanged,
         };
-        let Some((low, high)) = retarget_span(first.value, last.value, shift, max, is_range) else {
+        let Some((low, high)) = shift.span(first.value, last.value, is_range) else {
             return Retargeted::Deleted;
         };
         let (new_first, new_last) = if first.value <= last.value {
@@ -579,7 +704,7 @@ impl Reference {
             return Retargeted::Unchanged;
         }
         let with = |endpoint: Endpoint, value: u32| Endpoint { value, ..endpoint };
-        let place = |cell: (Endpoint, Endpoint), value: u32| match shift.axis {
+        let place = |cell: (Endpoint, Endpoint), value: u32| match axis {
             StructuralAxis::Rows => (cell.0, with(cell.1, value)),
             StructuralAxis::Columns => (with(cell.0, value), cell.1),
         };
@@ -961,6 +1086,51 @@ mod tests {
             Some(name) if name.eq_ignore_ascii_case("Data") => SheetMatch::Edited,
             Some("Other" | "Q1") => SheetMatch::Other,
             Some(_) => SheetMatch::Unknown,
+        }
+    }
+
+    #[test]
+    fn rows_deleted_together_are_those_deleted_one_after_the_other() {
+        for band in [None, Some((2, 4))] {
+            for spans in [
+                vec![(2, 2), (4, 5), (9, 12)],
+                vec![(1, 3)],
+                vec![(1, 1), (3, 3), (5, 5), (7, 7), (8, 8)],
+            ] {
+                let together = DeletedRows::new(band, spans.iter().copied());
+                let one_by_one = spans.iter().rev().map(|(first, last)| StructuralShift {
+                    band,
+                    ..rows(*first, last - first + 1, false)
+                });
+                let one_by_one = one_by_one.collect::<Vec<_>>();
+                for low in 1..15 {
+                    for col in [2, 5] {
+                        let cell = one_by_one
+                            .iter()
+                            .try_fold((low, col), |cell, shift| shift.shift_cell(cell));
+                        assert_eq!(together.cell((low, col)), cell, "{spans:?} {low}");
+                    }
+                    for high in low..15 {
+                        let span = one_by_one
+                            .iter()
+                            .try_fold((low, high), |(low, high), shift| {
+                                ReferenceShift::span(shift, low, high, true)
+                            });
+                        assert_eq!(
+                            together.span(low, high, true),
+                            span,
+                            "{spans:?} {low}:{high}"
+                        );
+                        let formula = format!("B{low}:$C${high}+E{low}+{low}:{high}+D{high}");
+                        let expected = one_by_one
+                            .iter()
+                            .fold(formula.clone(), |text, shift| retarget(&text, *shift));
+                        let result =
+                            retarget_formula_references(&formula, together.clone(), false, on_data);
+                        assert_eq!(result, Ok(expected), "{formula} {spans:?}");
+                    }
+                }
+            }
         }
     }
 

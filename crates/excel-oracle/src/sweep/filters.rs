@@ -20,7 +20,7 @@ const STEPS: [Step; 5] = [
 ];
 
 #[derive(Debug, Clone, Copy)]
-enum Step {
+pub(super) enum Step {
     Apply,
     ShowAll,
     /// Sorts the rows by the first column.
@@ -82,7 +82,7 @@ fn occurrences(cells: &Cells) -> BTreeMap<String, usize> {
     counts
 }
 
-fn take_step(
+pub(super) fn take_step(
     runtime: &mut ExcelRuntime,
     sheet: ObjectHandle,
     filter: ObjectHandle,
@@ -131,7 +131,7 @@ fn take_step(
 
 /// The filters of the workbook with their worksheets, or a new one around the first cell of the
 /// first worksheet that has any.
-fn filters(
+pub(super) fn filters(
     runtime: &mut ExcelRuntime,
     workbook: WorkbookHandle,
 ) -> Result<Vec<(ObjectHandle, ObjectHandle)>, Failure> {

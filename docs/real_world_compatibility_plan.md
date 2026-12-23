@@ -51,8 +51,8 @@ eight stages:
 | Format cells, a row, a column, and a merged block | 2,082 | two signed workbooks cannot be saved |
 | Copy cells with their formats into a new workbook | 2,048 | the copied range holds array formulas or data tables, which are refused |
 
-Phase 3 has added twelve stages so far, measured on 2026-12-23 over the same files. 1,909 files
-(89.6%) pass all twenty stages, and 1,886 of them with every formula right. Without the stage that
+Phase 3 has added thirteen stages so far, measured on 2026-12-23 over the same files. 1,909 files
+(89.6%) pass all twenty-one stages, and 1,886 of them with every formula right. Without the stage that
 renames worksheets, which 22 Strict workbooks refuse, they are 1,916 and 1,893:
 
 | Of 2,085 files | Passed | Reasons |
@@ -69,10 +69,12 @@ renames worksheets, which 22 Strict workbooks refuse, they are 1,916 and 1,893:
 | Copy the same sheets to new workbooks, with links to what stays behind, and get the same results | 2,082 | signatures, a chart sheet of a Strict workbook |
 | Move the worksheet that others name most to a new workbook, and get the same results in both | 2,083 | signatures |
 | Copy, move, and delete worksheets with pivot tables, their sources, or other tables | 2,085 | |
+| Find cells by kind, copy and delete what a filter shows, and delete blocks of rows together | 2,083 | signatures |
 
 These stages make many edits, and some of them are refused without a trace: in 671 files a change to
 a table, mostly because its new column would push a chart or a picture, and in 11 files a sort, over
-merged cells or arrays. Because deleted table columns now leave `#REF!` in
+merged cells or arrays. The last stage meets a refusal in 152 files, mostly because blocks of rows
+would cut a table or a pivot table. Because deleted table columns now leave `#REF!` in
 formulas, 1,963 files pass `deleteColumn`, and 1,920 files (90.1%) pass the stages of phase 1 with
 every formula right. Two files with impossible tables, which were edited blindly before, are refused.
 Five files whose rules name another worksheet no longer copy into a new workbook, because the rules
@@ -94,7 +96,7 @@ of the file instead of by priority, applies only the first that holds, drops tho
 mixes a pattern into one color, and rounds tints in its own way.
 
 The median file opens in 10 ms and 99% open within 131 ms, with light optimization. Two large files,
-one of them with an 18 MB worksheet, need more for twenty stages than the minute that each file got;
+one of them with an 18 MB worksheet, need more for all stages than the minute that each file got;
 they were run alone.
 
 ### How To Read This
@@ -173,6 +175,11 @@ looks for it in the saved XML. In the same way, the count of notes and boxes in 
 showed that boxes with round corners, which Excel for Mac has made, were taken for something else
 than notes. The one file with them had passed every stage.
 
+Comparing two ways to the same result found three more, all old. A deletion that put a row in the
+place of one with the same cells kept the height and outline of the latter, and a formula in the
+place of an equal one could keep the mark of a shared formula that was gone, so that the file no
+longer opened. `UsedRange` began at the column of its first cell, even with others to its left.
+
 ## Plan
 
 Size is relative: S is one work unit, M a few, L a subsystem, XL several subsystems.
@@ -199,6 +206,7 @@ The contract is [Changing cell formats](interfaces/cell_formats.md).
 
 The contracts are [Tables](interfaces/tables.md),
 [Filters and sorting](interfaces/filters_and_sorting.md),
+[Special cells](interfaces/special_cells.md),
 [Validation and conditional formats](interfaces/cell_rules.md),
 [Links and notes](interfaces/links_and_notes.md),
 [Windows and page setup](interfaces/windows_and_page_setup.md), and
@@ -211,7 +219,7 @@ The contracts are [Tables](interfaces/tables.md),
 | `AutoFit` of columns and rows | S |
 | `ListObjects`: read, add, resize, and append rows; calculated columns and totals (done) | L |
 | `AutoFilter` and `Sort` that hide and order rows (done) | M |
-| Cells that a filter shows: `SpecialCells`, and copying or deleting without the hidden rows | S |
+| Cells that a filter shows: `SpecialCells`, and copying or deleting without the hidden rows (done) | S |
 | Sorting cells with links and notes (done) | S |
 | `Validation`, `FormatConditions`, `DisplayFormat` (done) | L |
 | Formulas and rules follow a renamed worksheet and cells that are cut; transposed pastes transpose relative references (done) | M |

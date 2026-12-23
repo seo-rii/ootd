@@ -33,8 +33,8 @@ pub use reference::{
     ExternalReference, RangeArea, RangeSet, ReferenceTarget, formula_contains_a1_reference,
 };
 pub use retarget::{
-    RetargetBlocker, SheetMatch, StructuralAxis, StructuralShift, new_table_column_names,
-    retarget_formula_references, retarget_unqualified_references,
+    DeletedRows, ReferenceShift, RetargetBlocker, SheetMatch, StructuralAxis, StructuralShift,
+    new_table_column_names, retarget_formula_references, retarget_unqualified_references,
 };
 pub use translate::{
     move_formula_references, shift_formula_a1_references, shift_formula_a1_references_wrapping,

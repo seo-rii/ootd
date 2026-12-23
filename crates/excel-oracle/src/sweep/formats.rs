@@ -1,6 +1,6 @@
 //! Stages that change formats and that carry them into another workbook.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use excel_runtime::ExcelRuntime;
 use office_common::{ObjectHandle, OmResult, OmValue, Rect, SheetId, WorkbookHandle};
@@ -318,7 +318,17 @@ pub(super) fn copy_cells(bytes: &[u8]) -> Result<Probe, Failure> {
         col_last: copied.col_last - 1,
         ..copied
     };
-    let keys = samples(&runtime, workbook, sheet_id, Some(inner))?;
+    // Rows that a filter hides stay behind, and the others move up.
+    let shown = runtime
+        .workbook_state(workbook)?
+        .worksheet_data_for_sheet(sheet_id)?
+        .rows_that_filters_show(copied.row_first, copied.row_last);
+    let shown = shown.into_iter().flat_map(|(first, last)| first..=last);
+    let new_rows = shown.zip(1..).collect::<BTreeMap<u32, u32>>();
+    let mut keys = samples(&runtime, workbook, sheet_id, Some(inner))?;
+    keys.retain(|(row, _)| new_rows.contains_key(row));
+    let new_keys = keys.iter().map(|(row, col)| (new_rows[row], *col));
+    let new_keys = new_keys.collect::<Vec<_>>();
     let members = KEPT_MEMBERS
         .into_iter()
         .chain(COPIED_MEMBERS)
@@ -327,6 +337,10 @@ pub(super) fn copy_cells(bytes: &[u8]) -> Result<Probe, Failure> {
     let expected_merges = merges(&runtime, workbook, sheet_id)?
         .into_iter()
         .filter(|merge| merge[2] <= copied.row_last && merge[3] <= copied.col_last)
+        .filter_map(|merge| {
+            let row = |index: usize| new_rows.get(&merge[index]).copied();
+            Some(vec![row(0)?, merge[1], row(2)?, merge[3]])
+        })
         .collect::<BTreeSet<_>>();
 
     let target = runtime.create_workbook()?;
@@ -336,7 +350,7 @@ pub(super) fn copy_cells(bytes: &[u8]) -> Result<Probe, Failure> {
     runtime.dispatch_invoke(source, "Copy", &[OmValue::Object(destination)])?;
     let output = save(&runtime, target)
         .map_err(|error| failed(format!("save: {:?}: {}", error.code, error.message)))?;
-    let after = read(&mut runtime, target_sheet, &keys, &members)?;
+    let after = read(&mut runtime, target_sheet, &new_keys, &members)?;
     // Cells in the default format of one workbook take that of the other.
     let source_default = read(&mut runtime, sheet, &[LAST_CELL], &members)?;
     let target_default = read(&mut runtime, target_sheet, &[LAST_CELL], &members)?;
@@ -358,7 +372,7 @@ pub(super) fn copy_cells(bytes: &[u8]) -> Result<Probe, Failure> {
     require_same(
         "reopened",
         &before,
-        &read(&mut reopened, reopened_object, &keys, &members)?,
+        &read(&mut reopened, reopened_object, &new_keys, &members)?,
     )?;
     Ok(Probe {
         output: Some(output),

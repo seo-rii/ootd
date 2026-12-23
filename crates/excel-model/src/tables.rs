@@ -201,6 +201,8 @@ pub(crate) struct TableShift {
     new_rows: Vec<(u32, u32, u32)>,
     /// The formulas that have to change, by the table that they name.
     references: Vec<(Table, RemovedColumns)>,
+    /// Whether the rows stay where they are.
+    moves_columns: bool,
 }
 
 /// The keys of the columns that a table loses, or `None` when it loses all of itself.
@@ -1918,7 +1920,10 @@ impl WorkbookState {
         classify: impl Fn(SheetId, Option<&str>) -> SheetMatch,
     ) -> OmResult<TableShift> {
         let shift = cells.structural();
-        let mut prepared = TableShift::default();
+        let mut prepared = TableShift {
+            moves_columns: shift.axis == StructuralAxis::Columns,
+            ..TableShift::default()
+        };
         for (&owner_id, data) in &self.worksheet_data {
             for (position, old) in data.structural_owners.tables.iter().enumerate() {
                 let refused = |what: &str| {
@@ -2030,7 +2035,10 @@ impl WorkbookState {
                     data.show_unfiltered_rows(&old, Some(&table))?;
                 }
                 None => {
-                    data.remove_table(position);
+                    let old = data.remove_table(position);
+                    if prepared.moves_columns {
+                        data.show_unfiltered_rows(&old, None)?;
+                    }
                 }
             }
         }

@@ -29,6 +29,8 @@ Some detailed implementation notes currently remain in Korean because they were 
 - [Windows and page setup](interfaces/windows_and_page_setup.md): the active sheet, selections, frozen panes, and zoom (`Window`), and paper, margins, headers, print areas, and titles (`PageSetup`).
 - [Copied worksheets](interfaces/copied_worksheets.md): what a copy brings along, what it and its tables and names are called, what refers to it, and the links that a copy or a move to another workbook leaves.
 - [Filters and sorting](interfaces/filters_and_sorting.md): `AutoFilter`, `Range.Sort`, and `Sort` objects, what they select and order, and what a save writes.
+- [Special cells](interfaces/special_cells.md): `Range.SpecialCells`, deleting several ranges, and the
+  rows that a filter hides.
 - [Worksheet cell value channel policy](interfaces/worksheet_cell_values.md): blank versus missing cells, typed value lexicals, entity resolution, and formula-cache presence.
 - [Source tolerance and source defects](interfaces/source_tolerance.md): spellings and inconsistencies of real files that load without repair, and what a save may keep.
 - [Unsupported execution method contract](interfaces/unsupported_execution_methods.md): refresh, spelling, fixed-format export, and print methods without configured backends.

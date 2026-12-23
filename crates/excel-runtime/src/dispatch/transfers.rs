@@ -12,7 +12,7 @@ use super::super::{
 };
 use super::arguments::argument;
 use super::{CellPlace, CopiedCell, CopiedFormats, CopiedRules, CopyRequest};
-use excel_model::CopyPath;
+use excel_model::{CopyPath, WorksheetData};
 use office_common::{
     CellValue, OmError, OmResult, OmValue, RangeSet, Rect, SheetId, WorkbookHandle,
 };
@@ -209,6 +209,16 @@ fn lines(rects: &[Rect]) -> Option<(Vec<Span>, Vec<Span>)> {
     let [rows, columns] = [rows, columns].map(|spans| spans.into_iter().collect::<Vec<_>>());
     let is_apart = |spans: &[Span]| spans.windows(2).all(|pair| pair[0].1 < pair[1].0);
     (is_apart(&rows) && is_apart(&columns)).then_some((rows, columns))
+}
+
+/// The rows without those that a filter hides, which a copy leaves out. Rows that are all hidden
+/// are copied as they are.
+fn shown_rows(worksheet: &WorksheetData, rows: Vec<Span>) -> Vec<Span> {
+    let shown = rows
+        .iter()
+        .flat_map(|(first, last)| worksheet.rows_that_filters_show(*first, *last))
+        .collect::<Vec<_>>();
+    if shown.is_empty() { rows } else { shown }
 }
 
 /// The smallest range that holds others.
@@ -429,6 +439,14 @@ impl ExcelRuntime {
                 "areas that do not have the same rows or columns cannot be copied together",
             )
         })?;
+        let rows = if source.cuts {
+            rows
+        } else {
+            let source_sheet = self
+                .runtime_workbook(source.workbook)?
+                .worksheet(source.sheet_id)?;
+            shown_rows(source_sheet, rows)
+        };
         let from = CellPlace {
             workbook: source.workbook,
             sheet_id: source.sheet_id,

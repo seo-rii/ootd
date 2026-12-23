@@ -5,6 +5,8 @@
 //! not apply to it.
 
 use super::CopyPath;
+use std::collections::BTreeMap;
+
 use office_common::{
     Rect, RetargetBlocker, StructuralShift, shift_formula_a1_references_wrapping,
     transpose_formula_references,
@@ -61,6 +63,18 @@ pub fn intersection(left: Rect, right: Rect) -> Option<Rect> {
         row_last: left.row_last.min(right.row_last),
         col_first: left.col_first.max(right.col_first),
         col_last: left.col_last.min(right.col_last),
+    })
+}
+
+/// Whether two of the ranges have a cell in common.
+pub fn have_overlaps(ranges: &[Rect]) -> bool {
+    let mut sorted = ranges.to_vec();
+    sorted.sort_unstable_by_key(|range| (range.row_first, range.col_first));
+    sorted.iter().enumerate().any(|(index, range)| {
+        sorted[index + 1..]
+            .iter()
+            .take_while(|other| other.row_first <= range.row_last)
+            .any(|other| other.overlaps(range))
     })
 }
 
@@ -136,6 +150,38 @@ pub fn add_range(ranges: &mut Vec<Rect>, range: Rect) {
         }
         ranges.push(range);
     }
+}
+
+/// The cells, which come in row order, as ranges that do not overlap: the runs of each row, as one
+/// range with the same runs of the rows below.
+pub fn ranges_of_cells(cells: impl IntoIterator<Item = Key>) -> Vec<Rect> {
+    let mut runs = Vec::<Rect>::new();
+    for (row, col) in cells {
+        match runs.last_mut() {
+            Some(run) if run.row_first == row && run.col_last + 1 == col => run.col_last = col,
+            _ => runs.push(Rect::single_cell(row, col)),
+        }
+    }
+    joined_runs(runs)
+}
+
+/// Runs of cells, which come in row order, with those that continue one from the rows above joined
+/// to it.
+pub fn joined_runs(runs: impl IntoIterator<Item = Rect>) -> Vec<Rect> {
+    let mut ranges = Vec::<Rect>::new();
+    let mut last = BTreeMap::<Key, usize>::new();
+    for run in runs {
+        let columns = (run.col_first, run.col_last);
+        let above = last.get(&columns).copied();
+        match above.filter(|index| ranges[*index].row_last.checked_add(1) == Some(run.row_first)) {
+            Some(index) => ranges[index].row_last = run.row_last,
+            None => {
+                last.insert(columns, ranges.len());
+                ranges.push(run);
+            }
+        }
+    }
+    ranges
 }
 
 fn joins(left: Rect, right: Rect) -> bool {

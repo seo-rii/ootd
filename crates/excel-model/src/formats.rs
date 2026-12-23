@@ -6,8 +6,8 @@
 
 use crate::{CellData, FormulaGroupKind, ReplacedCells, WorksheetData};
 use office_common::{
-    CellValue, ExcelLimits, OmError, OmErrorCode, OmResult, Rect, StructuralAxis, StructuralShift,
-    StyleId,
+    CellValue, DeletedRows, ExcelLimits, OmError, OmErrorCode, OmResult, Rect, StructuralAxis,
+    StructuralShift, StyleId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -210,6 +210,26 @@ fn set_column_spans<T: Copy + PartialEq>(
         .into_iter()
         .filter_map(|(first, last, value)| Some((columns_rect(first, last), value?)))
         .collect();
+}
+
+/// What is left from `first` to `last` without some rows, which come in order.
+pub(crate) fn spans_between(
+    left_out: impl IntoIterator<Item = u32>,
+    first: u32,
+    last: u32,
+) -> Vec<(u32, u32)> {
+    let mut spans = Vec::new();
+    let mut next = first;
+    for row in left_out {
+        if next < row {
+            spans.push((next, row - 1));
+        }
+        next = row + 1;
+    }
+    if next <= last {
+        spans.push((next, last));
+    }
+    spans
 }
 
 impl WorksheetData {
@@ -563,6 +583,42 @@ impl WorksheetData {
             // Where rows start hidden, the source states every row that is not.
             hidden: stated.map_or(format.rows_hidden, |layout| layout.hidden),
         }
+    }
+
+    /// The rows from `first` to `last` that are not hidden, as the first and last of those that
+    /// follow each other.
+    pub fn shown_rows(&self, first: u32, last: u32) -> Vec<(u32, u32)> {
+        let owners = &self.structural_owners;
+        let stated = owners.row_layouts.range(first..=last);
+        if owners.sheet_format.rows_hidden {
+            let shown = stated.filter(|(_, layout)| !layout.hidden);
+            let mut spans = Vec::<(u32, u32)>::new();
+            for (&row, _) in shown {
+                match spans.last_mut() {
+                    Some(span) if span.1 + 1 == row => span.1 = row,
+                    _ => spans.push((row, row)),
+                }
+            }
+            return spans;
+        }
+        let hidden = stated.filter(|(_, layout)| layout.hidden);
+        spans_between(hidden.map(|(row, _)| *row), first, last)
+    }
+
+    /// The columns from `first` to `last` that are not hidden, as the first and last of those that
+    /// follow each other.
+    pub fn shown_columns(&self, first: u32, last: u32) -> Vec<(u32, u32)> {
+        let mut spans = Vec::<(u32, u32)>::new();
+        for (start, end, layout) in
+            column_spans(&self.structural_owners.column_layouts, first, last)
+        {
+            match spans.last_mut() {
+                _ if layout.is_some_and(|layout| layout.hidden) => {}
+                Some(span) if span.1 + 1 == start => span.1 = end,
+                _ => spans.push((start, end)),
+            }
+        }
+        spans
     }
 
     pub fn column_layout(&self, column: u32) -> ColumnLayout {
@@ -969,6 +1025,17 @@ impl WorksheetData {
         }
     }
 
+    /// Moves the styles and layouts of rows when many are deleted.
+    pub(crate) fn delete_row_formats(&mut self, deleted: &DeletedRows) {
+        let owners = &mut self.structural_owners;
+        delete_row_keys(&mut owners.row_styles, deleted);
+        delete_row_keys(&mut owners.row_layouts, deleted);
+        self.layout_changes.rows = std::mem::take(&mut self.layout_changes.rows)
+            .into_iter()
+            .filter_map(|row| deleted.row(row))
+            .collect();
+    }
+
     /// Moves row and column styles, layouts, and pending changes with a shift, then gives inserted
     /// cells the format of the row above or the column to the left, as Excel does.
     pub(crate) fn shift_formats(&mut self, shift: StructuralShift) {
@@ -1078,6 +1145,13 @@ impl WorksheetData {
         set_column_spans(&mut owners.column_layouts, &[(first, last, layout)]);
         self.mark_columns_changed();
     }
+}
+
+fn delete_row_keys<T>(rows: &mut BTreeMap<u32, T>, deleted: &DeletedRows) {
+    *rows = std::mem::take(rows)
+        .into_iter()
+        .filter_map(|(row, value)| Some((deleted.row(row)?, value)))
+        .collect();
 }
 
 fn shift_row_keys<T>(rows: &mut BTreeMap<u32, T>, shift: StructuralShift) {

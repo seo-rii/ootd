@@ -4,11 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use office_common::{
     DefinedNameMetadata, FormulaSource, NameScope, NameValidationMode, OmError, OmResult, Rect,
-    SheetId, StructuralAxis, StructuralShift,
+    ReferenceShift, SheetId, StructuralAxis, StructuralShift,
     r1c1::{format_a1_column_axis, format_a1_row_axis},
 };
 
-use crate::{WorkbookState, WorksheetData};
+use crate::formats::spans_between;
+use crate::{Table, WorkbookState, WorksheetData};
 
 /// The name that Excel gives the range of a worksheet's filter.
 const FILTER_NAME: &str = "_xlnm._FilterDatabase";
@@ -339,7 +340,7 @@ impl WorksheetData {
 
     /// Hides the data rows of a filter's range, except those that it shows.
     pub fn hide_filtered_rows(&mut self, range: Rect, shown: &BTreeSet<u32>) -> OmResult<bool> {
-        let mut changed = self.show_rows(range.row_first + 1, range.row_last, |row| {
+        let mut changed = self.show_chosen_rows(range.row_first + 1, range.row_last, |row| {
             shown.contains(&row)
         })?;
         let Some((first, last)) = self.filterable_rows(range) else {
@@ -353,10 +354,91 @@ impl WorksheetData {
 
     /// Shows all data rows of a filter's range.
     pub fn show_filtered_rows(&mut self, range: Rect) -> OmResult<bool> {
-        self.show_rows(range.row_first + 1, range.row_last, |_| true)
+        self.show_rows(range.row_first + 1, range.row_last)
     }
 
-    fn show_rows(
+    /// The data of the filters that can hide rows, the worksheet's own and those of its tables.
+    fn filtered_data(&self) -> Vec<Rect> {
+        let owners = &self.structural_owners;
+        let own = owners
+            .auto_filter
+            .iter()
+            .filter(|filter| filter.is_active());
+        let own = own.map(|filter| Rect {
+            row_first: filter.range.row_first + 1,
+            ..filter.range
+        });
+        let tables = owners.tables.iter().filter(|table| table.is_filtered());
+        own.chain(tables.filter_map(Table::data_range))
+            .filter(|data| data.row_first <= data.row_last)
+            .collect()
+    }
+
+    /// The hidden rows of some data, in order.
+    fn hidden_rows_of(&self, data: &[Rect]) -> BTreeSet<u32> {
+        let layouts = &self.structural_owners.row_layouts;
+        data.iter()
+            .flat_map(|data| layouts.range(data.row_first..=data.row_last))
+            .filter(|(_, layout)| layout.hidden)
+            .map(|(row, _)| *row)
+            .collect()
+    }
+
+    /// The rows from `first` to `last` that no filter hides, as the first and last of those that
+    /// follow each other. A row that was hidden by hand is one of them, unless it is in the data of
+    /// a filter that hides rows, where nothing tells the two apart.
+    pub fn rows_that_filters_show(&self, first: u32, last: u32) -> Vec<(u32, u32)> {
+        let hidden = self.hidden_rows_of(&self.filtered_data());
+        spans_between(hidden.range(first..=last).copied(), first, last)
+    }
+
+    /// The rows that filters hide and that move with a shift of the cells of some columns.
+    pub(crate) fn hidden_rows_that_move(&self, shift: &impl ReferenceShift) -> BTreeSet<u32> {
+        let Some((first, last)) = shift.band() else {
+            return BTreeSet::new();
+        };
+        if shift.axis() == StructuralAxis::Columns {
+            return BTreeSet::new();
+        }
+        let mut data = self.filtered_data();
+        data.retain(|data| first <= data.col_first && data.col_last <= last);
+        self.hidden_rows_of(&data)
+    }
+
+    /// Hides the rows where a shift of the cells of some columns put data that a filter hides, in
+    /// place of those where it was. The other cells of these rows stay where they are.
+    pub(crate) fn move_hidden_rows(
+        &mut self,
+        old: &BTreeSet<u32>,
+        shift: &impl ReferenceShift,
+    ) -> OmResult<()> {
+        let column = shift.band().map_or(1, |(first, _)| first);
+        let data = self.filtered_data();
+        let is_filtered = |row: &u32| {
+            data.iter()
+                .any(|data| (data.row_first..=data.row_last).contains(row))
+        };
+        let new = old
+            .iter()
+            .filter_map(|row| shift.cell((*row, column)))
+            .map(|(row, _)| row)
+            .filter(is_filtered)
+            .collect::<BTreeSet<_>>();
+        for row in old.difference(&new) {
+            self.change_row_layouts(*row, *row, |layout| layout.hidden = false)?;
+        }
+        for row in new.difference(old) {
+            self.change_row_layouts(*row, *row, |layout| layout.hidden = true)?;
+        }
+        Ok(())
+    }
+
+    /// Shows the hidden rows from `first` to `last`.
+    pub(crate) fn show_rows(&mut self, first: u32, last: u32) -> OmResult<bool> {
+        self.show_chosen_rows(first, last, |_| true)
+    }
+
+    fn show_chosen_rows(
         &mut self,
         first: u32,
         last: u32,
@@ -379,8 +461,8 @@ impl WorksheetData {
     }
 
     /// Moves the worksheet's filter and its sort orders with a shift. A filter goes with its
-    /// headers, and the rows that it hid come back.
-    pub(crate) fn shift_filters(&mut self, shift: StructuralShift) -> OmResult<()> {
+    /// headers. The result is the first and last of the rows that it hid until then.
+    pub(crate) fn shift_filters(&mut self, shift: StructuralShift) -> Option<(u32, u32)> {
         let owners = &mut self.structural_owners;
         owners.sort_state = owners
             .sort_state
@@ -389,9 +471,7 @@ impl WorksheetData {
         for draft in owners.sort_drafts.values_mut() {
             draft.shift(shift);
         }
-        let Some(old) = owners.auto_filter.take() else {
-            return Ok(());
-        };
+        let old = owners.auto_filter.take()?;
         let new = old.shifted(shift);
         let is_active = new.as_ref().is_some_and(AutoFilter::is_active);
         // The XML of a filter that keeps its columns moves with the cells.
@@ -404,17 +484,14 @@ impl WorksheetData {
             owners.filter_mode &= is_active;
             self.layout_changes.filter = true;
         }
-        if old.is_active() && !is_active {
-            let rows = match shift.axis {
-                StructuralAxis::Rows => shift.shift_rect(old.range),
-                StructuralAxis::Columns => Some(old.range),
-            };
-            if let Some(rows) = rows {
-                let first = rows.row_first + u32::from(has_headers);
-                self.show_rows(first, rows.row_last, |_| true)?;
-            }
+        if !old.is_active() || is_active {
+            return None;
         }
-        Ok(())
+        let rows = match shift.axis {
+            StructuralAxis::Rows => shift.shift_rect(old.range)?,
+            StructuralAxis::Columns => old.range,
+        };
+        Some((rows.row_first + u32::from(has_headers), rows.row_last))
     }
 }
 

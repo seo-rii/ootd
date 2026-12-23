@@ -28,6 +28,8 @@ in `excel-runtime/src/dispatch/filters.rs` and `sorting.rs`.
   of the worksheet are never hidden.
 - Leaving out `Criteria1` clears a column. When no criteria are left, all rows of the filter come
   back, including rows that were hidden by hand.
+- Copies, fills, and deletions [leave out](special_cells.md#copies-fills-and-deletions-under-a-filter)
+  the rows that a filter hides.
 - A shift moves a filter with its cells. When the headers go, the filter goes, and its hidden rows
   come back.
 
@@ -78,8 +80,6 @@ in `excel-runtime/src/dispatch/filters.rs` and `sorting.rs`.
 
 ## Remaining Boundaries
 
-- Copying and deleting cells includes the rows that a filter hides. Excel leaves these rows out.
-  `Range.SpecialCells`, which selects visible cells, does not exist here.
 - A filter does not grow when rows are written below it. A program that needs them filters again.
 - Weeks start on Sunday, and lists that the application keeps (`CustomOrder` as a number,
   `OrderCustom`) are not available.

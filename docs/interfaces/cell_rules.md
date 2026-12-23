@@ -110,8 +110,8 @@ and `conditional_formats.rs`; the members are in `excel-runtime/src/dispatch/val
 ## Remaining Boundaries
 
 - Whether Excel joins copied rules as described here has not been observed.
-- `Range.SpecialCells`, which finds validated cells and those with rules, and `Worksheet.CircleInvalid`
-  do not exist here.
+- `Worksheet.CircleInvalid` does not exist here. [`Range.SpecialCells`](special_cells.md) finds
+  validated cells and those with rules.
 - An entry of the stylesheet with a pattern but no colors shows the colors of the cell behind its
   lines. This follows [MS-XLS](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xls/a1141f1d-f607-45ef-b8dd-4a1f2b27b4f9),
   where each part of a fill can be left open.

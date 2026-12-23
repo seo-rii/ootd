@@ -12,7 +12,7 @@ use super::super::arguments::names_worksheet;
 use super::values;
 use excel_model::{
     CellData, CellRule, ColumnLayout, ConditionalFormat, CopyPath, CutCells, DEFAULT_STYLE,
-    DataValidation, Hyperlink, Note, RowLayout, WorkbookState, WorksheetData, add_range,
+    DataValidation, Hyperlink, Note, RowLayout, WorkbookState, WorksheetData, ranges_of_cells,
 };
 use excel_xlsx::{CellFill, CellFormat, NumberFormat, StyleRequest};
 use office_common::r1c1::{convert_formula_a1_to_r1c1, convert_formula_r1c1_to_a1};
@@ -267,6 +267,48 @@ fn transposed_formula(mut formula: FormulaSource, from: Key, to: Key) -> Formula
     formula
 }
 
+/// What `FillDown`, `FillRight`, `FillUp`, or `FillLeft` copies of a range, and to where. The rows
+/// that a filter hides stay as they are.
+fn fill_parts(worksheet: &WorksheetData, rect: Rect, member: &str) -> Vec<(Rect, Rect)> {
+    let mut rows = worksheet.rows_that_filters_show(rect.row_first, rect.row_last);
+    if rows.is_empty() {
+        rows.push((rect.row_first, rect.row_last));
+    }
+    let (top, bottom) = (rows[0].0, rows[rows.len() - 1].1);
+    let parts = rows.into_iter().map(|(row_first, row_last)| {
+        let part = Rect {
+            row_first,
+            row_last,
+            ..rect
+        };
+        let (mut source, mut target) = (part, part);
+        match member {
+            "FillDown" => {
+                (source.row_first, source.row_last) = (top, top);
+                target.row_first = row_first.max(top + 1);
+            }
+            "FillRight" => {
+                source.col_last = rect.col_first;
+                target.col_first += 1;
+            }
+            "FillUp" => {
+                (source.row_first, source.row_last) = (bottom, bottom);
+                target.row_last = row_last.min(bottom - 1);
+            }
+            _ => {
+                source.col_first = rect.col_last;
+                target.col_last -= 1;
+            }
+        }
+        (source, target)
+    });
+    parts
+        .filter(|(_, target)| {
+            target.row_first <= target.row_last && target.col_first <= target.col_last
+        })
+        .collect()
+}
+
 /// The cells that `FillDown`, `FillRight`, `FillUp`, or `FillLeft` copies, and what it makes of
 /// the others.
 pub(crate) fn filled_cells(
@@ -276,20 +318,18 @@ pub(crate) fn filled_cells(
 ) -> (BTreeSet<Key>, BTreeMap<Key, Option<CellData>>) {
     let mut source_keys = BTreeSet::new();
     let mut filled = BTreeMap::<Key, Option<CellData>>::new();
-    for rect in rects {
-        for key in (rect.row_first..=rect.row_last)
-            .flat_map(|row| (rect.col_first..=rect.col_last).map(move |col| (row, col)))
+    let parts = rects
+        .iter()
+        .flat_map(|rect| fill_parts(worksheet, *rect, member));
+    for (from, to) in parts {
+        for key in (to.row_first..=to.row_last)
+            .flat_map(|row| (to.col_first..=to.col_last).map(move |col| (row, col)))
         {
             let source_key = match member {
-                "FillDown" => (rect.row_first, key.1),
-                "FillRight" => (key.0, rect.col_first),
-                "FillUp" => (rect.row_last, key.1),
-                _ => (key.0, rect.col_last),
+                "FillDown" | "FillUp" => (from.row_first, key.1),
+                _ => (key.0, from.col_first),
             };
             source_keys.insert(source_key);
-            if key == source_key {
-                continue;
-            }
             // Another area may have filled the source.
             let source = filled
                 .get(&source_key)
@@ -323,47 +363,12 @@ pub(crate) fn filled_cells(
 pub(crate) fn fill_rules(worksheet: &mut WorksheetData, rects: &[Rect], member: &str) -> bool {
     let mut changed = false;
     for rect in rects {
-        let (mut source, mut target) = (*rect, *rect);
-        match member {
-            "FillDown" => {
-                source.row_last = rect.row_first;
-                target.row_first += 1;
-            }
-            "FillRight" => {
-                source.col_last = rect.col_first;
-                target.col_first += 1;
-            }
-            "FillUp" => {
-                source.row_first = rect.row_last;
-                target.row_last -= 1;
-            }
-            _ => {
-                source.col_first = rect.col_last;
-                target.col_last -= 1;
-            }
-        }
-        if target.row_first <= target.row_last && target.col_first <= target.col_last {
+        for (source, target) in fill_parts(worksheet, *rect, member) {
             changed |= worksheet.fill_validations(source, target);
             changed |= worksheet.fill_conditional_formats(source, target);
         }
     }
     changed
-}
-
-/// The cells as few rectangles.
-fn cell_areas<'k>(keys: impl Iterator<Item = &'k Key>) -> Vec<Rect> {
-    let mut runs = Vec::<Rect>::new();
-    for &(row, col) in keys {
-        match runs.last_mut() {
-            Some(run) if run.row_first == row && run.col_last + 1 == col => run.col_last = col,
-            _ => runs.push(Rect::single_cell(row, col)),
-        }
-    }
-    let mut areas = Vec::new();
-    for run in runs {
-        add_range(&mut areas, run);
-    }
-    areas
 }
 
 fn has_whole_rows(rect: Rect) -> bool {
@@ -525,7 +530,10 @@ impl ExcelRuntime {
         let states_lines = has_formats && !path.is_transposed() && !request.skips_blanks;
         let lines = Lines {
             rows: states_lines && has_whole_rows(from.rect),
-            columns: states_lines && has_whole_columns(from.rect),
+            // Columns that lose the rows a filter hides are no longer whole.
+            columns: states_lines
+                && has_whole_columns(from.rect)
+                && path.block().0 == from.rect.height(),
         };
         let source_state = &self.runtime_workbook(from.workbook)?.loaded.state;
         let source = source_state.worksheet_data_for_sheet(from.sheet_id)?;
@@ -874,7 +882,7 @@ impl ExcelRuntime {
                 .chain(notes.map(|note| Rect::single_cell(note.cell.0, note.cell.1)))
                 .collect()
         } else {
-            cell_areas(contents.keys())
+            ranges_of_cells(contents.keys().copied())
         };
         let or_default = |style: Option<StyleId>| style.unwrap_or(DEFAULT_STYLE);
         // A row that states no style shows those of the columns. Where only one of the two rows

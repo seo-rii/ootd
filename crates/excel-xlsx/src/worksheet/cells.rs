@@ -14,6 +14,7 @@ use super::super::{
 };
 
 use super::cell_metadata::WorkbookCellMetadata;
+use super::cell_moves::CellMoves;
 use super::cell_text::{decode_cell_text, encode_cell_text, text_needs_space_preserved};
 use super::conditional_formats::read_conditional_formats;
 use super::filters::read_worksheet_filters;
@@ -280,19 +281,6 @@ fn rects_overlap(left: &Rect, right: &Rect) -> bool {
         && right.row_first <= left.row_last
         && left.col_first <= right.col_last
         && right.col_first <= left.col_last
-}
-
-fn replay_shifts_on_cell(shifts: &[StructuralShift], key: (u32, u32)) -> Option<(u32, u32)> {
-    shifts
-        .iter()
-        .try_fold(key, |key, shift| shift.shift_cell(key))
-}
-
-fn remap_shifted_cells<T>(shifts: &[StructuralShift], map: &mut BTreeMap<(u32, u32), T>) {
-    *map = std::mem::take(map)
-        .into_iter()
-        .filter_map(|(key, value)| replay_shifts_on_cell(shifts, key).map(|key| (key, value)))
-        .collect();
 }
 
 fn replay_shifts_on_rect(shifts: &[StructuralShift], rect: Rect) -> Option<Rect> {
@@ -2753,26 +2741,35 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
     })?;
     if !worksheet.structural_shifts.is_empty() {
         let shifts = worksheet.structural_shifts.as_slice();
-        remap_shifted_cells(shifts, &mut cell_templates);
-        remap_shifted_cells(shifts, &mut cell_element_names);
-        remap_shifted_cells(shifts, &mut cell_content_segments);
-        remap_shifted_cells(shifts, &mut formula_templates);
+        let moves = CellMoves::of(shifts);
+        // A row that comes to the place of another can have the same cells and yet be a different
+        // row, so a raw row is only for one that stays with all its cells.
+        for &key in cell_templates.keys() {
+            if moves.cell(key) != Some(key) {
+                raw_row_fragments.remove(&key.0);
+            }
+        }
+        moves.remap(&mut cell_templates);
+        moves.remap(&mut cell_element_names);
+        moves.remap(&mut cell_content_segments);
+        moves.remap(&mut formula_templates);
         // A raw fragment carries its source `r`, so a moved cell is always rewritten.
-        raw_cell_fragments.retain(|key, _| replay_shifts_on_cell(shifts, *key) == Some(*key));
+        raw_cell_fragments.retain(|key, _| moves.cell(*key) == Some(*key));
+        let is_whole_rows =
+            |shift: &&StructuralShift| shift.axis == StructuralAxis::Rows && shift.is_whole();
+        let row_shifts = shifts.iter().filter(is_whole_rows).copied();
+        let row_shifts = row_shifts.collect::<Vec<_>>();
+        let row_moves = CellMoves::of(&row_shifts);
+        raw_row_fragments.retain(|row, _| row_moves.cell((*row, 1)) == Some((*row, 1)));
+        let moves_cells_in_rows = row_shifts.len() < shifts.len();
         row_templates = std::mem::take(&mut row_templates)
             .into_iter()
             .filter_map(|(row, mut attributes)| {
-                let mut moved = Some(row);
-                for shift in shifts {
-                    if shift.axis == StructuralAxis::Rows && shift.is_whole() {
-                        moved = moved.and_then(|row| shift.shift_index(row));
-                    } else {
-                        // Rows stay put, but their cells move, so the optional `spans` hint is
-                        // stale.
-                        attributes.retain(|(key, _)| key != "spans");
-                    }
+                if moves_cells_in_rows {
+                    // The optional `spans` hint of a row is stale.
+                    attributes.retain(|(key, _)| key != "spans");
                 }
-                moved.map(|row| (row, attributes))
+                Some((row_moves.cell((row, 1))?.0, attributes))
             })
             .collect();
     }

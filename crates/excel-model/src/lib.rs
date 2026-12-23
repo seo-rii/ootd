@@ -4,10 +4,10 @@ use office_common::r1c1::{convert_formula_a1_to_r1c1, convert_formula_r1c1_to_a1
 use office_common::{
     CellValue, ChartId, DefinedName, DefinedNameId, DrawingId, ExcelLimits, FormulaSource,
     NameScope, NameValidationMode, ObjectPlacement, OmArray, OmError, OmErrorCode, OmResult,
-    OmValue, OpaquePart, RangeRef, RangeSet, Rect, ReferenceTarget, RetargetBlocker, SheetId,
-    SheetKind, SheetMatch, SheetScope, SheetVisibility, StructuralAxis, StructuralShift, StyleId,
-    WorkbookId, WorkbookModel, WorksheetModel, formula_contains_a1_reference,
-    retarget_formula_references, retarget_unqualified_references,
+    OmValue, OpaquePart, RangeRef, RangeSet, Rect, ReferenceShift, ReferenceTarget,
+    RetargetBlocker, SheetId, SheetKind, SheetMatch, SheetScope, SheetVisibility, StructuralAxis,
+    StructuralShift, StyleId, WorkbookId, WorkbookModel, WorksheetModel,
+    formula_contains_a1_reference, retarget_formula_references, retarget_unqualified_references,
 };
 
 mod charts;
@@ -22,6 +22,7 @@ mod names;
 mod notes;
 mod page_setup;
 mod reference_changes;
+mod row_deletions;
 mod rules;
 mod shared_formulas;
 mod sheet_copies;
@@ -64,8 +65,8 @@ pub use page_setup::{
 };
 pub use reference_changes::{CutCells, ReferenceChange};
 pub use rules::{
-    CellRule, add_range, copied_rules, formulas_agree, intersection, rule_anchor, rule_formula_at,
-    set_rule_ranges, within, without,
+    CellRule, add_range, copied_rules, formulas_agree, have_overlaps, intersection, joined_runs,
+    ranges_of_cells, rule_anchor, rule_formula_at, set_rule_ranges, within, without,
 };
 use rules::{retargeted_rule, shifted_rule};
 use shared_formulas::ReplacedCells;
@@ -185,6 +186,12 @@ impl CellShift {
         }
     }
 }
+
+/// The cells whose formulas change, with the new ones.
+type FormulaRewrites = Vec<(SheetId, (u32, u32), String)>;
+
+/// The worksheet of a formula group and the cell that it starts from.
+type GroupKey = (SheetId, (u32, u32));
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct WorksheetData {
@@ -2132,23 +2139,20 @@ impl WorkbookState {
     /// Inserts or deletes cells and moves the ones after them, with everything that refers to
     /// them. A shift that something cannot follow is refused before anything changes.
     pub fn shift_cells(&mut self, sheet_id: SheetId, cells: CellShift) -> OmResult<bool> {
-        let CellShift {
-            rect, direction, ..
-        } = cells;
-        ExcelLimits::validate_rect(rect)?;
-        let (operation, member) = match direction {
-            CellShiftDirection::Up | CellShiftDirection::Left => ("delete", "Delete"),
-            CellShiftDirection::Down | CellShiftDirection::Right => ("insert", "Insert"),
-        };
-        let shift = cells.structural();
-        self.worksheet_data_for_sheet(sheet_id)?
-            .ensure_inserted_format_fits(shift)?;
+        self.shift_cells_or_rest(sheet_id, cells, true)
+    }
+
+    /// How the sheets that references name, or are on, relate to a worksheet that is edited.
+    fn sheet_matcher(
+        &self,
+        sheet_id: SheetId,
+    ) -> impl Fn(Option<SheetId>, Option<&str>) -> SheetMatch + use<> {
         let sheet_names = self
             .worksheets
             .iter()
             .map(|worksheet| (worksheet.name.to_lowercase(), worksheet.id))
             .collect::<BTreeMap<_, _>>();
-        let classify = |owner: Option<SheetId>, qualifier: Option<&str>| match qualifier {
+        move |owner, qualifier| match qualifier {
             None => match owner {
                 Some(owner) if owner == sheet_id => SheetMatch::Edited,
                 Some(_) => SheetMatch::Other,
@@ -2159,13 +2163,20 @@ impl WorkbookState {
                 // A sheet the workbook does not have holds no cell this edit moves.
                 Some(_) | None => SheetMatch::Other,
             },
-        };
-        let mut formula_rewrites = Vec::<(SheetId, (u32, u32), String)>::new();
-        // Shared-formula groups that the shift moves or rewrites become ordinary formulas.
-        let mut unshared_groups = BTreeSet::<(SheetId, (u32, u32))>::new();
-        let mut name_rewrites = Vec::<(DefinedNameId, FormulaSource)>::new();
-        let mut moved_validations = Vec::<(SheetId, MovedRules<DataValidation>)>::new();
-        let mut moved_formats = Vec::<(SheetId, MovedRules<ConditionalFormat>)>::new();
+        }
+    }
+
+    /// The formulas of cells that change with a shift of cells, by the cells before it, and the
+    /// shared-formula groups that become ordinary formulas because of that.
+    fn formula_rewrites(
+        &self,
+        sheet_id: SheetId,
+        shift: &impl ReferenceShift,
+        member: &str,
+    ) -> OmResult<(FormulaRewrites, BTreeSet<GroupKey>)> {
+        let classify = self.sheet_matcher(sheet_id);
+        let mut formula_rewrites = Vec::new();
+        let mut unshared_groups = BTreeSet::new();
         for (&owner_sheet_id, owner) in &self.worksheet_data {
             for (&(row, col), cell) in &owner.cells {
                 let Some(formula) = &cell.formula else {
@@ -2186,7 +2197,7 @@ impl WorkbookState {
                     })
                     .map_err(|_| blocked())?;
                     let (new_row, new_col) = if owner_sheet_id == sheet_id {
-                        shift.shift_cell((row, col)).unwrap_or((row, col))
+                        shift.cell((row, col)).unwrap_or((row, col))
                     } else {
                         (row, col)
                     };
@@ -2213,6 +2224,96 @@ impl WorkbookState {
                     formula_rewrites.push((owner_sheet_id, (row, col), rewritten));
                 }
             }
+        }
+        Ok((formula_rewrites, unshared_groups))
+    }
+
+    /// Takes away shared-formula groups whose members get formulas of their own.
+    fn take_shared_groups(
+        &mut self,
+        groups: &BTreeSet<GroupKey>,
+        member: &str,
+    ) -> OmResult<Vec<(GroupKey, FormulaGroup)>> {
+        // Every member of an unshared group needs its own formula text, which the runtime expands
+        // from the master when a workbook opens.
+        for &(owner_sheet_id, anchor) in groups {
+            let owner = self.worksheet_data_for_sheet(owner_sheet_id)?;
+            let group = &owner.formula_groups[&anchor];
+            if let Some(missing) = std::iter::once(anchor)
+                .chain(group.members.iter().copied())
+                .find(|key| {
+                    owner
+                        .cells
+                        .get(key)
+                        .is_none_or(|cell| cell.formula.is_none())
+                })
+            {
+                return Err(OmError::unsupported(format!(
+                    "Range.{member} structural shared formula retarget requires expanded formula text for worksheet {} cell R{}C{}",
+                    owner_sheet_id.0, missing.0, missing.1,
+                )));
+            }
+        }
+        let mut taken = Vec::new();
+        for &(owner_sheet_id, anchor) in groups {
+            let owner = self.worksheet_data_for_sheet_mut(owner_sheet_id)?;
+            if let Some(group) = owner.formula_groups.remove(&anchor) {
+                taken.push(((owner_sheet_id, anchor), group));
+            }
+        }
+        Ok(taken)
+    }
+
+    /// Marks the former members of shared-formula groups as rewritten, wherever they now are.
+    fn mark_unshared(
+        &mut self,
+        sheet_id: SheetId,
+        groups: Vec<(GroupKey, FormulaGroup)>,
+        shift: &impl ReferenceShift,
+    ) -> OmResult<()> {
+        for ((owner_sheet_id, anchor), group) in groups {
+            let owner = self.worksheet_data_for_sheet_mut(owner_sheet_id)?;
+            for key in std::iter::once(anchor).chain(group.members) {
+                if owner_sheet_id != sheet_id {
+                    owner.dirty_cells.insert(key);
+                } else if let Some(key) = shift.cell(key) {
+                    owner.dirty_cells.insert(key);
+                }
+            }
+            owner.dirty = true;
+        }
+        Ok(())
+    }
+
+    /// `shift_cells`, or all of it but the cells themselves, the formulas in them, and the styles
+    /// and layouts of rows, which [`delete_rows`](Self::delete_rows) moves for many shifts at once.
+    fn shift_cells_or_rest(
+        &mut self,
+        sheet_id: SheetId,
+        cells: CellShift,
+        moves_cells: bool,
+    ) -> OmResult<bool> {
+        let CellShift {
+            rect, direction, ..
+        } = cells;
+        ExcelLimits::validate_rect(rect)?;
+        let (operation, member) = match direction {
+            CellShiftDirection::Up | CellShiftDirection::Left => ("delete", "Delete"),
+            CellShiftDirection::Down | CellShiftDirection::Right => ("insert", "Insert"),
+        };
+        let shift = cells.structural();
+        self.worksheet_data_for_sheet(sheet_id)?
+            .ensure_inserted_format_fits(shift)?;
+        let classify = self.sheet_matcher(sheet_id);
+        let (formula_rewrites, mut unshared_groups) = if moves_cells {
+            self.formula_rewrites(sheet_id, &shift, member)?
+        } else {
+            Default::default()
+        };
+        let mut name_rewrites = Vec::<(DefinedNameId, FormulaSource)>::new();
+        let mut moved_validations = Vec::<(SheetId, MovedRules<DataValidation>)>::new();
+        let mut moved_formats = Vec::<(SheetId, MovedRules<ConditionalFormat>)>::new();
+        for (&owner_sheet_id, owner) in &self.worksheet_data {
             let is_edited = owner_sheet_id == sheet_id;
             let retarget = |formula: &str| {
                 retarget_formula_references(formula, shift, false, |q| {
@@ -2390,9 +2491,10 @@ impl WorkbookState {
         for (&anchor, group) in &worksheet.formula_groups {
             match group.kind {
                 FormulaGroupKind::Shared
-                    if std::iter::once(anchor)
-                        .chain(group.members.iter().copied())
-                        .any(|(row, col)| affected_rect.contains(row, col)) =>
+                    if moves_cells
+                        && std::iter::once(anchor)
+                            .chain(group.members.iter().copied())
+                            .any(|(row, col)| affected_rect.contains(row, col)) =>
                 {
                     unshared_groups.insert((sheet_id, anchor));
                 }
@@ -2410,12 +2512,21 @@ impl WorkbookState {
         protected_keys.sort_unstable();
         worksheet.ensure_spill_topology_is_not_modified(protected_keys, operation)?;
 
-        let source_cells = worksheet
-            .cells
-            .iter()
-            .filter(|((row, col), _)| affected_rect.contains(*row, *col))
-            .map(|(&key, cell)| (key, cell.clone()))
-            .collect::<Vec<_>>();
+        let hidden_rows = if moves_cells {
+            worksheet.hidden_rows_that_move(&shift)
+        } else {
+            BTreeSet::new()
+        };
+        let source_cells = if moves_cells {
+            worksheet
+                .cells
+                .iter()
+                .filter(|((row, col), _)| affected_rect.contains(*row, *col))
+                .map(|(&key, cell)| (key, cell.clone()))
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         let mut replacements = source_cells
             .iter()
             .map(|(key, _)| (*key, None))
@@ -2451,49 +2562,27 @@ impl WorkbookState {
             }
         }
 
-        // Every member of an unshared group needs its own formula text, which the runtime expands
-        // from the master when a workbook opens.
-        for &(owner_sheet_id, anchor) in &unshared_groups {
-            let owner = self.worksheet_data_for_sheet(owner_sheet_id)?;
-            let group = &owner.formula_groups[&anchor];
-            if let Some(missing) = std::iter::once(anchor)
-                .chain(group.members.iter().copied())
-                .find(|key| {
-                    owner
-                        .cells
-                        .get(key)
-                        .is_none_or(|cell| cell.formula.is_none())
-                })
-            {
-                return Err(OmError::unsupported(format!(
-                    "Range.{member} structural shared formula retarget requires expanded formula text for worksheet {} cell R{}C{}",
-                    owner_sheet_id.0, missing.0, missing.1,
-                )));
-            }
-        }
-        let mut removed_groups = Vec::new();
-        for &(owner_sheet_id, anchor) in &unshared_groups {
-            let owner = self.worksheet_data_for_sheet_mut(owner_sheet_id)?;
-            if let Some(group) = owner.formula_groups.remove(&anchor) {
-                removed_groups.push((owner_sheet_id, anchor, group));
-            }
-        }
+        let removed_groups = self.take_shared_groups(&unshared_groups, member)?;
         let detached_arrays = self
             .worksheet_data_for_sheet_mut(sheet_id)?
             .detach_arrays(&moved_arrays);
+        let moved_keys = replacements.keys().copied().collect::<Vec<_>>();
         match self.apply_cell_batch_with_change(
             sheet_id,
             replacements,
             CellBatchMutationKind::Rearrange,
         ) {
             Ok(_) => {
-                self.worksheet_data_for_sheet_mut(sheet_id)?
-                    .attach_arrays(detached_arrays, Some(shift));
+                let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
+                // Also a cell that is like the one before it in its place brings what the source
+                // says about it.
+                worksheet.dirty_cells.extend(moved_keys);
+                worksheet.attach_arrays(detached_arrays, Some(shift));
             }
             Err(error) => {
                 self.worksheet_data_for_sheet_mut(sheet_id)?
                     .attach_arrays(detached_arrays, None);
-                for (owner_sheet_id, anchor, group) in removed_groups {
+                for ((owner_sheet_id, anchor), group) in removed_groups {
                     self.worksheet_data_for_sheet_mut(owner_sheet_id)?
                         .formula_groups
                         .insert(anchor, group);
@@ -2501,19 +2590,11 @@ impl WorkbookState {
                 return Err(error);
             }
         }
-        // Unshared members are rewritten as ordinary formulas wherever they now are.
-        for (owner_sheet_id, anchor, group) in removed_groups {
-            let owner = self.worksheet_data_for_sheet_mut(owner_sheet_id)?;
-            for key in std::iter::once(anchor).chain(group.members) {
-                if owner_sheet_id != sheet_id {
-                    owner.dirty_cells.insert(key);
-                } else if let Some(key) = shift.shift_cell(key) {
-                    owner.dirty_cells.insert(key);
-                }
-            }
-            owner.dirty = true;
+        self.mark_unshared(sheet_id, removed_groups, &shift)?;
+        self.apply_formula_rewrites(sheet_id, &shift, formula_rewrites)?;
+        for (name_id, refers_to) in name_rewrites {
+            self.defined_names.set_refers_to_by_id(name_id, refers_to)?;
         }
-        self.apply_structural_retargets(sheet_id, shift, formula_rewrites, name_rewrites)?;
         self.charts = charts;
         self.drawings = drawings;
         let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
@@ -2535,8 +2616,14 @@ impl WorkbookState {
             .iter()
             .filter_map(|range| shift.shift_rect(*range))
             .collect();
-        worksheet.shift_formats(shift);
-        worksheet.shift_filters(shift)?;
+        if moves_cells {
+            worksheet.shift_formats(shift);
+        }
+        if let Some((first, last)) = worksheet.shift_filters(shift)
+            && moves_cells
+        {
+            worksheet.show_rows(first, last)?;
+        }
         worksheet.shift_annotations(shift);
         let owners = &mut worksheet.structural_owners;
         // A merge that shrinks to one cell is no merge.
@@ -2566,6 +2653,8 @@ impl WorkbookState {
             worksheet.dirty |= moved.must_be_written;
         }
         self.finish_table_shift(sheet_id, tables)?;
+        self.worksheet_data_for_sheet_mut(sheet_id)?
+            .move_hidden_rows(&hidden_rows, &shift)?;
         if let Some(sheet_name) = self
             .worksheets
             .iter()
@@ -2844,18 +2933,15 @@ impl WorkbookState {
 
     /// Writes formula and defined-name texts that a whole-row or whole-column shift retargeted,
     /// placing each cell formula at the position its cell moved to.
-    fn apply_structural_retargets(
+    fn apply_formula_rewrites(
         &mut self,
         sheet_id: SheetId,
-        shift: StructuralShift,
-        formula_rewrites: Vec<(SheetId, (u32, u32), String)>,
-        name_rewrites: Vec<(DefinedNameId, FormulaSource)>,
-    ) -> OmResult<bool> {
-        let moved = |key: (u32, u32)| shift.shift_cell(key);
-        let mut changed = false;
-        for (owner_sheet_id, key, text) in formula_rewrites {
+        shift: &impl ReferenceShift,
+        rewrites: FormulaRewrites,
+    ) -> OmResult<()> {
+        for (owner_sheet_id, key, text) in rewrites {
             let key = if owner_sheet_id == sheet_id {
-                match moved(key) {
+                match shift.cell(key) {
                     Some(key) => key,
                     None => continue,
                 }
@@ -2873,12 +2959,8 @@ impl WorkbookState {
             formula.text = text;
             worksheet.dirty = true;
             worksheet.dirty_cells.insert(key);
-            changed = true;
         }
-        for (name_id, refers_to) in name_rewrites {
-            changed |= self.defined_names.set_refers_to_by_id(name_id, refers_to)?;
-        }
-        Ok(changed)
+        Ok(())
     }
 
     pub fn fill_cells_with_change(

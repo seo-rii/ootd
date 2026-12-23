@@ -11133,6 +11133,12 @@ impl ExcelRuntime {
                     let (sheet_id, rect) = Self::range_set_single_area(&range)?;
                     return self.filter_range(workbook, sheet_id, rect, args);
                 }
+                if member == "Delete" {
+                    return self.delete_range(workbook, &range, args);
+                }
+                if member == "SpecialCells" {
+                    return self.special_cells(workbook, &range, args);
+                }
                 if matches!(member, "Find" | "FindNext" | "FindPrevious") {
                     self.focus_member_supported("Range", member, false)?;
                     let (sheet_id, rects) = Self::range_set_single_sheet_rects(&range)?;
@@ -12269,78 +12275,6 @@ impl ExcelRuntime {
                         ))
                     }
                     "Sort" => self.sort_range(workbook, sheet_id, rect, args),
-                    "Delete" => {
-                        let shift = match args {
-                            [] | [OmValue::Missing] | [OmValue::Empty] | [OmValue::Null] => {
-                                if rect.row_first == 1
-                                    && rect.row_last == EXCEL_MAX_ROW_INDEX
-                                    && (rect.col_first != 1
-                                        || rect.col_last != EXCEL_MAX_COLUMN_INDEX)
-                                {
-                                    XL_SHIFT_TO_LEFT
-                                } else {
-                                    XL_SHIFT_UP
-                                }
-                            }
-                            [OmValue::Number(shift)] => {
-                                if !shift.is_finite()
-                                    || shift.fract() != 0.0
-                                    || *shift < i32::MIN as f64
-                                    || *shift > i32::MAX as f64
-                                {
-                                    return Err(OmError::invalid_argument(
-                                        "Range.Delete Shift expects an integral XlDeleteShiftDirection value",
-                                    ));
-                                }
-                                *shift as i32
-                            }
-                            [_] => {
-                                return Err(OmError::type_mismatch(
-                                    "Range.Delete Shift expects a numeric XlDeleteShiftDirection value when provided",
-                                ));
-                            }
-                            _ => {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Delete accepts at most one Shift argument",
-                                ));
-                            }
-                        };
-                        let changed = {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let direction = match shift {
-                                XL_SHIFT_UP => CellShiftDirection::Up,
-                                XL_SHIFT_TO_LEFT => CellShiftDirection::Left,
-                                other => {
-                                    return Err(OmError::unsupported(format!(
-                                        "Range.Delete Shift {other} is not implemented"
-                                    )));
-                                }
-                            };
-                            runtime.shift_check(sheet_id)?(
-                                CellShift::new(rect, direction).structural(),
-                            )?;
-                            let changed = runtime
-                                .loaded
-                                .state
-                                .shift_cells_with_change(sheet_id, rect, direction)?;
-                            if changed {
-                                runtime.mark_semantic_dirty();
-                            }
-                            changed
-                        };
-                        if changed {
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(OmValue::Empty)
-                    }
                     "Insert" => {
                         let shift = match args {
                             [] | [OmValue::Missing] | [OmValue::Empty] | [OmValue::Null] => {
@@ -23795,38 +23729,16 @@ impl ExcelRuntime {
     }
 
     fn used_range_rect(&self, workbook: WorkbookHandle, sheet_id: SheetId) -> OmResult<Rect> {
-        let worksheet_data = self
-            .runtime_workbook(workbook)?
-            .loaded
-            .state
-            .worksheet_data_for_sheet(sheet_id)?;
-        let mut rows = worksheet_data.cells.keys().map(|(row, _)| *row);
-        let mut cols = worksheet_data.cells.keys().map(|(_, col)| *col);
-        let Some(row_first) = rows.next() else {
-            return Ok(Rect::single_cell(1, 1));
-        };
-        let Some(col_first) = cols.next() else {
-            return Ok(Rect::single_cell(1, 1));
-        };
-        let row_last = worksheet_data
-            .cells
-            .keys()
-            .map(|(row, _)| *row)
-            .max()
-            .unwrap_or(row_first);
-        let col_last = worksheet_data
-            .cells
-            .keys()
-            .map(|(_, col)| *col)
-            .max()
-            .unwrap_or(col_first);
-
-        Ok(Rect {
-            row_first,
-            row_last,
-            col_first,
-            col_last,
-        })
+        let worksheet = self.runtime_workbook(workbook)?.worksheet(sheet_id)?;
+        let cells = worksheet.cells.keys();
+        let used = cells.map(|(row, col)| Rect::single_cell(*row, *col));
+        let used = used.reduce(|used, cell| Rect {
+            row_first: used.row_first.min(cell.row_first),
+            row_last: used.row_last.max(cell.row_last),
+            col_first: used.col_first.min(cell.col_first),
+            col_last: used.col_last.max(cell.col_last),
+        });
+        Ok(used.unwrap_or(Rect::single_cell(1, 1)))
     }
 
     fn resolve_application_range_text(

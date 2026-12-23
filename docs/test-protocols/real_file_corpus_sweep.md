@@ -24,7 +24,7 @@ the run. `--stage NAME` runs one stage alone after `open`, and can be repeated.
 | `calculate` | a full recalculation finishes; its results are counted separately |
 | `insertRow`, `deleteColumn` | a structural edit is applied and saved, or refused before it changes anything |
 | `formatCells` | a fill, a number format, an alignment, borders, a font, a row height, a column width, and a merge on the first worksheet read back before and after a save, and no other format, cell, merge, or unrelated part changes |
-| `copyCells` | the first 60 rows and 20 columns of the first worksheet look the same after a copy into a new workbook and a save; cells in the default format of the source take that of the new workbook |
+| `copyCells` | the first 60 rows and 20 columns of the first worksheet look the same after a copy into a new workbook and a save, without the rows that a filter hides; cells in the default format of the source take that of the new workbook |
 | `editSharedFormulas` | the first cell, a later cell, or both of every shared formula take a number, and all other cells keep their formulas and values after a reopen |
 | `editTables` | every table takes seven changes (rows, columns, names, totals), or a workbook without tables gets one; a refused change leaves everything as it was, and tables and cells read back alike after a reopen |
 | `filterAndSort` | every filter is applied again, cleared, sorted by its first column in both orders, and given a criterion, or a workbook without filters gets one; sorting keeps all values, a refused step leaves everything as it was, and filters, orders, hidden rows, styles, and cells read back alike |
@@ -37,6 +37,7 @@ the run. `--stage NAME` runs one stage alone after `open`, and can be repeated.
 | `copyToNewWorkbook` | the first two worksheets and a chart sheet are copied to a new workbook each, after a recalculation; a copy has all that its source has, its formulas give the same results from what the links to the source remember, and every number of a link in a formula has its link |
 | `moveToNewWorkbook` | the worksheet that the others name most moves to a new workbook; the others give the same results, no name loses what it refers to, and both workbooks read back alike after a reopen |
 | `movePivotTables` | up to three worksheets with pivot tables, and up to three with their sources or with tables, are each copied to a new workbook, moved there, and deleted; in both workbooks every pivot table has its cache with its number, every cache is listed and finds its source or the file of it, and pivot charts have their pivot table; cells read back alike after a reopen |
+| `takeShownCells` | in the used range of every worksheet, constants, formulas, and blanks add up to all cells; what the first four filters show is copied to a new workbook without the hidden rows, and deleted so that only these are left; up to 24 blocks of rows of the first worksheet, deleted in one call and one after another, leave the same file, byte for byte |
 
 Every stage that reopens a file also requires that all defined names refer to what they did when it
 was saved, and that no `#REF!` in the saved XML was taken for a spill range.
