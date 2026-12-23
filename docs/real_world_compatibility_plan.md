@@ -122,10 +122,10 @@ an 18 MB worksheet, needs more than the 40 seconds that this run gave each file;
   quotes (3) or external names once a worksheet is renamed (1), which it does not read in the
   source either when that is renamed by hand, nor a trim operator (1); shows a digit more in a wider
   column (1); or refreshes a pivot table whose source lost a cell to the cut (1).
-- **Links and notes.** The XML of the 2,082 workbooks that the last stage saved has a box for each of
-  6,645 notes and a target for each of 4,556 links. LibreOffice finds the same notes in the 2,080
-  that it opens; the sources of the other two crash it. It leaves out the text of hidden notes, as it
-  does for the sources, and shows that of the visible ones.
+- **Links and notes.** The XML of the 2,082 workbooks that the last stage saved has a box for each
+  note, about 6,650 in all, and every relationship that its links name, about 4,560. LibreOffice
+  finds the same notes in the 2,080 that it opens; the sources of the other two crash it. It leaves
+  out the text of hidden notes, as it does for the sources, and shows that of the visible ones.
 - **Shown text.** `Range.Text` agrees with LibreOffice for 66,522 of 69,945 formatted cells; the rest
   is explained in [Cell text](interfaces/cell_text.md).
 
