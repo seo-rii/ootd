@@ -87,8 +87,8 @@ an 18 MB worksheet, needs more than the 20 seconds that this run gave each file;
 
 ### Saved Files In Other Readers
 
-- **Schemas.** 18,602 saved files, up to nine from each source, have no kind of schema error that their source lacks, except
-  `xml:space="preserve"` on text, which Excel writes too.
+- **Schemas.** 18,602 saved files, up to nine from each source, have no kind of schema error that
+  their source lacks, except `xml:space="preserve"` on text, which Excel writes too.
 - **openpyxl** reads 2,060 of the sources, and every file saved from them except one that ran out of
   time and one whose stylesheet is not where openpyxl expects it. Cells and formulas are the same
   apart from recalculated values. It sees the formats that the sweep set, and the old ones elsewhere.
