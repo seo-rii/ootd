@@ -14,7 +14,7 @@ stay in the contracts under `interfaces/`.
 | 3. Restructure | insert and delete rows, columns, and cells, with everything that refers to them | mostly reached |
 | 4. Format | read and change how cells look: number formats, fonts, fills, borders, sizes, merges | mostly reached |
 | 5. Work with content | use tables, filters, validation, comments, and page setup as objects | mostly reached |
-| 6. Every Excel file | `.xlsb`, `.xls`, encrypted, and signed workbooks | started: encrypted workbooks |
+| 6. Every Excel file | `.xlsb`, `.xls`, encrypted, and signed workbooks | started: encrypted workbooks, `.xlsb` |
 
 Levels 1 to 3 are about files; levels 4 and 5 are about programs that automate Excel.
 
@@ -88,6 +88,14 @@ another workbook (16 files), and for a worksheet with slicers (1).
 Phase 4 has begun with encrypted workbooks. The corpus holds seven, whose passwords the libraries'
 tests give. All seven open, and what they write is encrypted again. With them, 2,092 files (98.2%)
 open, 2,090 can be saved, and all 99,193 formulas are read. The stages above count them too.
+
+Then came `.xlsb`. Of 82 such files from calamine, pandas, POI, and LibreOffice, 76 open. Five of
+the others are damaged on purpose, and nobody knows the password of one. All 76 can be saved as
+`.xlsx`, edited, and recalculated, and 68 pass all twenty-two stages. Of their 2,170 formulas, two
+differ from what Excel stored and three call functions that do not exist. LibreOffice reads 73 of
+the files and of their translations, and shows no difference in 53. In the others it does not read
+names of the source, refreshes pivot tables, or gives shapes other sizes. With `.xlsb`, 2,168 of
+2,212 files (98.0%) open and 2,166 can be saved.
 
 **Filters and orders that the files record.** Applying the 34 active filters again hides exactly the
 rows that the files hide in 33 cases; the other one filters by icon, which is refused. Of 30
@@ -251,7 +259,8 @@ The contracts are [Tables](interfaces/tables.md),
 | Work | Size | Files it opens |
 |---|---|---|
 | Agile and standard decryption with a password, and encryption again when saving (done) | M | protected business files |
-| `.xlsb` reading into the same model | L | 71 files next to the corpus |
+| `.xlsb` reading into the same model (done, but for pivot tables) | L | 76 files next to the corpus |
+| Pivot tables and slicers of `.xlsb` files | M | 3 files next to the corpus |
 | `.xls` (BIFF8) reading | XL | archives before 2007 |
 | Explicit signature removal, so that a signed workbook can be saved | S | 2 files in the corpus |
 
@@ -280,8 +289,9 @@ workbook, and streaming worksheet output. M to L, when a real workload needs it.
 
 ### Long tail, by files affected
 
-Deleting the first cell of a merge, Strict drawings, filters and orders by color or icon, 3D and
-relative-name references in structural edits, the array statistics (`LINEST`,
+Cells of linked worksheets that do not exist (`#REF!` in Excel, 0 here), ranges that are cut with a
+union (`A1:C3 (A1,C3)`), deleting the first cell of a merge, Strict drawings, filters and orders by
+color or icon, 3D and relative-name references in structural edits, the array statistics (`LINEST`,
 `TREND`, `GROWTH`, `LOGEST`) and `GROUPBY`/`PIVOTBY`, and localized number formats.
 
 ## Decision Rules

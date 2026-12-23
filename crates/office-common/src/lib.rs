@@ -195,6 +195,8 @@ pub enum FileFormat {
     Xltx,
     Xltm,
     StrictXlsx,
+    /// The binary format, which can be opened but not saved.
+    Xlsb,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

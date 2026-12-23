@@ -33,6 +33,7 @@
     mod annotations;
     mod array_idioms;
     mod auto_fit;
+    mod binary_workbooks;
     mod cell_format_changes;
     mod cell_formats;
     mod everyday_formulas;

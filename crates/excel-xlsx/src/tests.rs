@@ -8471,7 +8471,7 @@
   <xdr:oneCellAnchor>
     <xdr:from><xdr:col>5</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
     <xdr:ext cx="914400" cy="457200"/>
-    <xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="3" name="Preserved Shape"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr><xdr:style><a:lnRef idx="1"><a:schemeClr val="accent1"/></a:lnRef></xdr:style><xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Keep me</a:t></a:r></a:p></xdr:txBody></xdr:sp>
+    <xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="3" name="Preserved Shape"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="1" y="2"/><a:ext cx="3" cy="4"/></a:xfrm><a:custGeom><a:cxnLst><a:cxn ang="0"><a:pos x="r" y="vc"/></a:cxn></a:cxnLst><a:pathLst/></a:custGeom></xdr:spPr><xdr:style><a:lnRef idx="1"><a:schemeClr val="accent1"/></a:lnRef></xdr:style><xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Keep me</a:t></a:r></a:p></xdr:txBody></xdr:sp>
     <xdr:clientData/>
   </xdr:oneCellAnchor>
 </xdr:wsDr>"#
@@ -8532,6 +8532,11 @@
         assert!(drawing_summary.anchors[1].chart_relationship_ids.is_empty());
         assert!(drawing_summary.anchors[1].relationship_ids.is_empty());
         assert_eq!(drawing_summary.anchors[1].non_visual_id, Some(3));
+        // Neither the size nor the points of the shape itself are those of the anchor.
+        let anchor = &drawing_summary.anchors[1];
+        assert_eq!(anchor.position, None);
+        let size = anchor.extents.as_ref().map(|size| (size.cx, size.cy));
+        assert_eq!(size, Some((Some(914_400), Some(457_200))));
         assert!(drawing_summary.anchors[1].raw_xml.contains("Preserved Shape"));
         assert!(drawing_summary.anchors[1].raw_xml.contains("Keep me"));
         assert_eq!(

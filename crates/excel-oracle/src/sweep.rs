@@ -243,7 +243,11 @@ pub fn probe_workbook(
             None => open(bytes)?,
         };
         on_producer(&producer(&runtime, workbook)?);
-        Ok(Probe::default())
+        // Workbooks in the binary format can have something that is not translated.
+        Ok(Probe {
+            refusals: runtime.left_out_when_opened(workbook)?.to_vec(),
+            ..Probe::default()
+        })
     });
     if !opened {
         return;
@@ -322,6 +326,9 @@ fn open_with_password(bytes: &[u8], password: &str) -> OmResult<(ExcelRuntime, W
         read_only: false,
     };
     let workbook = runtime.open_workbook_with_password(spec, password)?;
+    // What was not read is known from the first stage, and must not keep the others from saving.
+    let application = runtime.root_application();
+    runtime.dispatch_set(application, "DisplayAlerts", OmValue::Bool(false), &[])?;
     Ok((runtime, workbook))
 }
 
@@ -859,7 +866,7 @@ pub fn discover_workbooks(roots: &[PathBuf]) -> std::io::Result<Vec<PathBuf>> {
             }
         } else if metadata.is_file()
             && path.extension().is_some_and(|extension| {
-                ["xlsx", "xlsm", "xltx", "xltm"]
+                ["xlsx", "xlsm", "xltx", "xltm", "xlsb"]
                     .iter()
                     .any(|known| extension.eq_ignore_ascii_case(known))
             })

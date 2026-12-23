@@ -1,6 +1,7 @@
 mod calc;
 mod dispatch;
 mod environment;
+mod other_formats;
 mod passwords;
 mod persistence;
 mod recalculation;
@@ -10,6 +11,7 @@ mod sheet_copies;
 pub use environment::{RuntimeClock, RuntimeDateOrder, RuntimeEnvironment, RuntimeLocale};
 pub use recalculation::{CalculationCell, CalculationCellError, CalculationReport};
 
+use other_formats::OtherFormat;
 use dispatch::{
     AnnotationPart, CellFormatPart, FilterPart,
     PagePart, RulePart, RulePlace, RuntimeSheets, SortPart, TablePart,
@@ -283,6 +285,7 @@ const XL_WBA_TEMPLATE_WORKSHEET: i32 = -4167;
 const XL_WBA_TEMPLATE_CHART: i32 = -4109;
 const XL_WBA_TEMPLATE_EXCEL4_MACRO_SHEET: i32 = 3;
 const XL_WBA_TEMPLATE_EXCEL4_INTL_MACRO_SHEET: i32 = 4;
+const XL_EXCEL_12: i32 = 50;
 const XL_OPEN_XML_WORKBOOK: i32 = 51;
 const XL_OPEN_XML_WORKBOOK_MACRO_ENABLED: i32 = 52;
 const XL_OPEN_XML_TEMPLATE_MACRO_ENABLED: i32 = 53;
@@ -705,6 +708,8 @@ struct RuntimeWorkbook {
     chart_support_part_sources: BTreeMap<ChartId, Vec<RuntimeChartSupportPartSource>>,
     read_only: bool,
     source_path: Option<PathBuf>,
+    /// What the workbook was opened from, if not from one of the XML formats.
+    other_format: Option<OtherFormat>,
     /// What the workbook is encrypted with when it is saved.
     password: Option<passwords::WorkbookPassword>,
     prompt_dirty: bool,
@@ -1688,9 +1693,11 @@ impl ExcelRuntime {
         source_path: Option<PathBuf>,
         external_data_policy: ExternalDataPolicy,
     ) -> OmResult<WorkbookHandle> {
-        let (package, password) = passwords::opened(spec.bytes, password)?;
-        let mut loaded = self.codec.load(
-            &package,
+        let (bytes, password) = passwords::opened(spec.bytes, password)?;
+        let package = OpcPackage::from_bytes(&bytes)?;
+        let (package, other_format) = other_formats::translated(package)?;
+        let mut loaded = self.codec.load_package(
+            package,
             LoadOptions {
                 profile: spec.profile,
                 preserve_unknown_parts: true,
@@ -1708,14 +1715,16 @@ impl ExcelRuntime {
             ));
         }
 
+        let detected_format = other_format
+            .as_ref()
+            .map_or(loaded.detected_format, OtherFormat::format);
         if let Some(format_hint) = spec.format_hint
-            && format_hint != loaded.detected_format
+            && format_hint != detected_format
         {
             return Err(OmError::new(
                 OmErrorCode::InvalidArgument,
                 format!(
-                    "format hint {format_hint:?} does not match detected workbook format {:?}",
-                    loaded.detected_format
+                    "format hint {format_hint:?} does not match detected workbook format {detected_format:?}"
                 ),
             ));
         }
@@ -1746,6 +1755,7 @@ impl ExcelRuntime {
                 chart_support_part_sources: BTreeMap::new(),
                 read_only: spec.read_only,
                 source_path,
+                other_format,
                 password,
                 prompt_dirty: false,
                 semantic_dirty: false,
@@ -1940,6 +1950,7 @@ impl ExcelRuntime {
         workbook: WorkbookHandle,
         spec: &SaveWorkbookSpec,
     ) -> OmResult<LoadedXlsxWorkbook> {
+        self.check_format_for_save(workbook, spec.format)?;
         let runtime = self.runtime_workbook(workbook)?;
         let mut loaded = self.loaded_workbook_for_save_format(runtime, spec.format)?;
         loaded = materialize_state_only_chart_graphs(loaded)?;
@@ -24315,6 +24326,7 @@ impl ExcelRuntime {
     ) -> OmResult<()> {
         let runtime = self.runtime_workbook_mut(workbook)?;
         runtime.loaded = next_loaded;
+        runtime.other_format = None;
         runtime.chart_support_part_sources.clear();
         if let Some(source_path) = source_path {
             runtime.source_path = Some(source_path);
@@ -25358,6 +25370,7 @@ fn file_format_to_excel_value(format: FileFormat) -> i32 {
         FileFormat::Xltx => XL_OPEN_XML_TEMPLATE,
         FileFormat::Xltm => XL_OPEN_XML_TEMPLATE_MACRO_ENABLED,
         FileFormat::StrictXlsx => XL_OPEN_XML_STRICT_WORKBOOK,
+        FileFormat::Xlsb => XL_EXCEL_12,
     }
 }
 
@@ -25375,6 +25388,7 @@ fn file_format_from_path(path: &Path, current_format: FileFormat) -> Option<File
         Some("xlsm") => Some(FileFormat::Xlsm),
         Some("xltx") => Some(FileFormat::Xltx),
         Some("xltm") => Some(FileFormat::Xltm),
+        Some("xlsb") => Some(FileFormat::Xlsb),
         _ => None,
     }
 }
@@ -25387,6 +25401,9 @@ fn workbook_main_content_type(format: FileFormat) -> OmResult<&'static str> {
         FileFormat::Xltm => Ok(WORKBOOK_XLTM_CONTENT_TYPE),
         FileFormat::StrictXlsx => Err(OmError::unsupported(
             "strict OOXML workbook save conversion is not implemented",
+        )),
+        FileFormat::Xlsb => Err(OmError::unsupported(
+            "workbooks cannot be saved in the binary format",
         )),
     }
 }

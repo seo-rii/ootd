@@ -430,6 +430,21 @@ pub struct PendingPackagePart {
 #[derive(Debug, Clone, Default)]
 pub struct XlsxCodec;
 
+fn ensure_supported_load_options(options: &LoadOptions) -> OmResult<()> {
+    ensure_supported_codec_profile(options.profile, "XlsxCodec::load")?;
+    if !options.preserve_unknown_parts {
+        return Err(OmError::unsupported(
+            "XlsxCodec::load requires preserve_unknown_parts=true",
+        ));
+    }
+    if !options.read_calc_chain {
+        return Err(OmError::unsupported(
+            "XlsxCodec::load requires read_calc_chain=true",
+        ));
+    }
+    Ok(())
+}
+
 fn ensure_supported_codec_profile(profile: ExcelProfile, operation: &str) -> OmResult<()> {
     if profile != ExcelProfile::Excel365 {
         return Err(OmError::unsupported(format!(
@@ -1647,23 +1662,22 @@ impl XlsxCodec {
     }
 
     pub fn load(&self, input: &[u8], options: LoadOptions) -> OmResult<LoadedXlsxWorkbook> {
-        ensure_supported_codec_profile(options.profile, "XlsxCodec::load")?;
-        if !options.preserve_unknown_parts {
-            return Err(OmError::unsupported(
-                "XlsxCodec::load requires preserve_unknown_parts=true",
-            ));
-        }
-        if !options.read_calc_chain {
-            return Err(OmError::unsupported(
-                "XlsxCodec::load requires read_calc_chain=true",
-            ));
-        }
+        ensure_supported_load_options(&options)?;
         if office_opc::is_encrypted_package(input) {
             return Err(OmError::encrypted_workbook_unsupported(
                 "encrypted OOXML compound-file containers are not supported",
             ));
         }
-        let mut package = OpcPackage::from_bytes(input)?;
+        self.load_package(OpcPackage::from_bytes(input)?, options)
+    }
+
+    /// Loads a workbook whose package is read already.
+    pub fn load_package(
+        &self,
+        mut package: OpcPackage,
+        options: LoadOptions,
+    ) -> OmResult<LoadedXlsxWorkbook> {
+        ensure_supported_load_options(&options)?;
         if !package.contains("[Content_Types].xml") {
             return Err(OmError::new(
                 OmErrorCode::Unsupported,
@@ -22310,7 +22324,7 @@ fn parse_drawing_part_summary(
                                 );
                             }
                         }
-                        b"pos" => {
+                        b"pos" if active_anchor_depth == 2 => {
                             if let Some(anchor) = active_anchor.as_mut() {
                                 anchor.position = Some(DrawingPointSummary {
                                     x: decode_i64_attr(&element, b"x", &reader)?,
@@ -22324,7 +22338,7 @@ fn parse_drawing_part_summary(
                                 }
                             }
                         }
-                        b"ext" => {
+                        b"ext" if active_anchor_depth == 2 => {
                             if let Some(anchor) = active_anchor.as_mut() {
                                 anchor.extents = Some(DrawingSizeSummary {
                                     cx: decode_i64_attr(&element, b"cx", &reader)?,
@@ -22599,7 +22613,7 @@ fn parse_drawing_part_summary(
                             );
                         }
                     }
-                    b"pos" => {
+                    b"pos" if active_anchor_depth == 1 => {
                         if let Some(anchor) = active_anchor.as_mut() {
                             anchor.position = Some(DrawingPointSummary {
                                 x: decode_i64_attr(&element, b"x", &reader)?,
@@ -22613,7 +22627,7 @@ fn parse_drawing_part_summary(
                             }
                         }
                     }
-                    b"ext" => {
+                    b"ext" if active_anchor_depth == 1 => {
                         if let Some(anchor) = active_anchor.as_mut() {
                             anchor.extents = Some(DrawingSizeSummary {
                                 cx: decode_i64_attr(&element, b"cx", &reader)?,

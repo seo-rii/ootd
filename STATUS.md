@@ -248,6 +248,11 @@ in the [real-world compatibility plan](docs/real_world_compatibility_plan.md).
   work with it. A missing or wrong password is the error `PasswordRequired`, and damage is found by
   the checksum of the file. Legacy and partial compound containers are not misclassified. The
   password to modify, certificates, and rights management remain unsupported.
+- Binary workbooks: a `.xlsb` file is translated into a package of the XML format when it is opened,
+  with its formulas, formats, tables, rules, notes, links, and settings, and drawings, charts, and
+  macros as they are. Pivot tables, slicers, and a few rare features are left out: this is listed,
+  and a save asks for `DisplayAlerts = False` then. The workbook can be saved as `.xlsx` or `.xlsm`,
+  not in the binary format. The contract is `docs/interfaces/binary_workbooks.md`.
 - OPC digital-signature boundary: the codec inventories `_xmlsignatures` paths, signature
   content types, and origin/signature/certificate relationship markers while keeping the workbook
   readable. Any source or current artifact, including a content-type-only orphan, makes clean and

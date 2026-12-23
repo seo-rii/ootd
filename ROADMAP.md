@@ -514,7 +514,9 @@ Active order:
    (`docs/interfaces/copied_worksheets.md`), also when they go to another or a new workbook, where
    links lead back to what stays behind, and with the caches of their pivot tables. Edits leave out
    the rows that a filter hides, and cells can be found by what they hold
-   (`docs/interfaces/special_cells.md`). Rows and columns can be fitted to their text.
+   (`docs/interfaces/special_cells.md`). Rows and columns can be fitted to their text. Workbooks with
+   a password open and are saved with it (`docs/interfaces/encrypted_ooxml.md`), and binary
+   workbooks (`.xlsb`) open as Open XML ones (`docs/interfaces/binary_workbooks.md`).
 
 Every numbered work unit starts with a failing regression and lands as its own reviewable commit.
 The complete `OOTD-001`~`OOTD-086` ordering, regression inventory, and compatibility completion

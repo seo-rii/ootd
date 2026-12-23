@@ -1,5 +1,5 @@
 use super::super::{
-    ExcelRuntime, RuntimeNamesScope, RuntimeSheetTemplate, VBA_PROJECT_PART_NAME,
+    ExcelRuntime, RuntimeNamesScope, RuntimeSheetTemplate, VBA_PROJECT_PART_NAME, XL_EXCEL_12,
     XL_OPEN_XML_STRICT_WORKBOOK, XL_OPEN_XML_TEMPLATE, XL_OPEN_XML_TEMPLATE_MACRO_ENABLED,
     XL_OPEN_XML_WORKBOOK, XL_OPEN_XML_WORKBOOK_MACRO_ENABLED, file_format_from_path,
     file_format_to_excel_value, om_value_is_omitted, unsupported_execution_backend,
@@ -66,7 +66,7 @@ impl ExcelRuntime {
                 ))
             }
             "FileFormat" => Ok(OmValue::Number(f64::from(file_format_to_excel_value(
-                self.workbook_model(workbook)?.format,
+                self.file_format(workbook)?,
             )))),
             "Date1904" => Ok(OmValue::Bool(self.workbook_model(workbook)?.date1904)),
             "IsAddin" => Ok(OmValue::Bool(self.workbook_model(workbook)?.is_addin)),
@@ -175,7 +175,7 @@ impl ExcelRuntime {
                         "Workbook.Save cannot overwrite a read-only workbook; use Workbook.SaveAs or Workbook.SaveCopyAs with a new filename",
                     ));
                 }
-                let format = self.workbook_model(workbook)?.format;
+                let format = self.file_format(workbook)?;
                 let prepared = self.prepare_workbook_save(
                     workbook,
                     SaveWorkbookSpec {
@@ -216,7 +216,7 @@ impl ExcelRuntime {
                 };
                 let format = match args.get(1) {
                     None | Some(OmValue::Missing | OmValue::Empty | OmValue::Null) => {
-                        let current_format = self.workbook_model(workbook)?.format;
+                        let current_format = self.file_format(workbook)?;
                         file_format_from_path(&path, current_format).unwrap_or(current_format)
                     }
                     Some(OmValue::Number(format)) => {
@@ -230,6 +230,7 @@ impl ExcelRuntime {
                             ));
                         }
                         match *format as i32 {
+                            XL_EXCEL_12 => FileFormat::Xlsb,
                             XL_OPEN_XML_WORKBOOK => FileFormat::Xlsx,
                             XL_OPEN_XML_WORKBOOK_MACRO_ENABLED => FileFormat::Xlsm,
                             XL_OPEN_XML_TEMPLATE => FileFormat::Xltx,
@@ -386,7 +387,7 @@ impl ExcelRuntime {
                         ));
                     }
                 };
-                let format = self.workbook_model(workbook)?.format;
+                let format = self.file_format(workbook)?;
                 let read_only = self.runtime_workbook(workbook)?.read_only;
                 let prepared = self.prepare_workbook_save(
                     workbook,
@@ -534,7 +535,7 @@ impl ExcelRuntime {
                             "Workbook.Close with SaveChanges=true requires a Filename or source path",
                         )
                     })?;
-                    let current_format = self.workbook_model(workbook)?.format;
+                    let current_format = self.file_format(workbook)?;
                     let filename_format = file_format_from_path(&save_path, current_format);
                     let format = match filename_format {
                         Some(format) => format,

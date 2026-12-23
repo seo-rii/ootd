@@ -38,7 +38,7 @@ jobs:
         run: >-
           rustup run 1.94.0 cargo clippy
           -p office-idl -p office-common -p office-codegen
-          -p office-capture -p office-opc -p excel-model
+          -p office-capture -p office-opc -p excel-model -p excel-binary
           --all-targets --all-features -- -D warnings
 
   checks:

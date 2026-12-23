@@ -169,6 +169,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "excel-binary"
+version = "0.1.0"
+dependencies = [
+ "office-common",
+ "office-opc",
+ "quick-xml",
+]
+
+[[package]]
 name = "excel-model"
 version = "0.1.0"
 dependencies = [
@@ -193,6 +202,7 @@ dependencies = [
 name = "excel-runtime"
 version = "0.1.0"
 dependencies = [
+ "excel-binary",
  "excel-model",
  "excel-xlsx",
  "office-codegen",
