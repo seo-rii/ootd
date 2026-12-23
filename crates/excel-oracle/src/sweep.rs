@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::sha256_hex;
 
+mod annotations;
 mod conditional_formats;
 mod filters;
 mod formats;
@@ -102,7 +103,7 @@ pub struct SweepFile {
 }
 
 /// The stages in the order a probe runs them.
-pub const SWEEP_STAGES: [&str; 14] = [
+pub const SWEEP_STAGES: [&str; 15] = [
     "open",
     "saveUnchanged",
     "editCells",
@@ -117,6 +118,7 @@ pub const SWEEP_STAGES: [&str; 14] = [
     "validateCells",
     "formatConditionally",
     "moveReferences",
+    "annotateCells",
 ];
 
 struct Failure {
@@ -219,6 +221,7 @@ pub fn probe_workbook(
     run("moveReferences", &mut || {
         moved_references::move_references(bytes)
     });
+    run("annotateCells", &mut || annotations::annotate_cells(bytes));
 }
 
 #[derive(Default)]
