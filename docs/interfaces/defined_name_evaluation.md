@@ -97,7 +97,8 @@ Worksheet structure moves with the cells. Each shift is recorded on the workshee
 Validation and conditional-format rules move with their ranges. The save rewrites the unqualified
 references in `dataValidation` `formula1`/`formula2`, `cfRule` `formula`, and their x14 `xm:f`
 forms, and replays x14 `xm:sqref` range lists, so a relative rule keeps reading the same cells.
-A rule that loses every range is removed, and so are the containers and extension elements it
+When the cell that relative references start from is deleted, they start from the next cell of the
+rule. A rule that loses every range is removed, and so are the containers and extension elements it
 leaves empty (`worksheet/prune.rs`). Colour-scale, data-bar, and icon-set thresholds (`cfvo@val`)
 are rewritten the same way.
 
@@ -172,8 +173,6 @@ The shift is refused atomically, as before, when it would need to rewrite any of
 It is also refused when it would:
 - delete the first cell of a merged range that keeps other cells, while the first cell holds a
   value or formula. What Excel leaves in the merge needs Oracle evidence;
-- delete the first cell that a rule's relative references start from while the rule keeps other
-  cells;
 - remove a comment paired with a threaded comment;
 - move or delete part of an array or of a pivot table, or any cell of a data table;
 - delete a table's header row or all of its data rows, or change only a part of a table;
@@ -191,9 +190,9 @@ row (or column) onward, as Excel shifts cells.
 - Merged cells, validation ranges, comments, notes, and chart series sources inside the band move.
   A band that cuts through a merged range is refused.
 - A conditional format, validation, or selection the band cuts through is split, as Excel splits
-  it: the part inside the band moves and the parts beside it stay. Rules with cell references are
-  refused instead, because each part would need its own formula. A band through part of a hyperlink or
-  auto-filter range is refused, because a single range cannot hold the split.
+  it: the part inside the band moves and the parts beside it stay. Parts whose formulas mean
+  something else become rules of their own. A band through part of a hyperlink or auto-filter range
+  is refused, because a single range cannot hold the split.
 - Row heights and column widths stay, because no whole row or column moves.
 - Tables, chart frames, pictures, and shapes stay put; a band that reaches one, or a picture or
   shape whose anchor cannot be read, is refused.

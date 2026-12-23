@@ -13,7 +13,7 @@ stay in the contracts under `interfaces/`.
 | 2. Calculate | recalculate it and get the values Excel stored | reached for the functions in use |
 | 3. Restructure | insert and delete rows, columns, and cells, with everything that refers to them | mostly reached |
 | 4. Format | read and change how cells look: number formats, fonts, fills, borders, sizes, merges | mostly reached |
-| 5. Work with content | use tables, filters, validation, comments, and page setup as objects | tables, filters, and sorting; the rest is preserved without a typed API |
+| 5. Work with content | use tables, filters, validation, comments, and page setup as objects | tables, filters, sorting, validation, and conditional formats; the rest is preserved without a typed API |
 | 6. Every Excel file | `.xlsb`, `.xls`, encrypted, and signed workbooks | not started |
 
 Levels 1 to 3 are about files; levels 4 and 5 are about programs that automate Excel.
@@ -51,28 +51,38 @@ eight stages:
 | Format cells, a row, a column, and a merged block | 2,082 | two signed workbooks cannot be saved |
 | Copy cells with their formats into a new workbook | 2,048 | the copied range holds array formulas or data tables, which are refused |
 
-Phase 3 has added three stages so far, measured on 2026-12-23 over the same files. 1,919 files
-(90.1%) pass all eleven stages, and 1,896 of them with every formula right:
+Phase 3 has added five stages so far, measured on 2026-12-23 over the same files. 1,916 files
+(90.0%) pass all thirteen stages, and 1,892 of them with every formula right:
 
 | Of 2,084 files | Passed | Reasons |
 |---|---|---|
 | Write numbers into shared formulas | 2,084 | |
 | Change every table, or add one | 2,078 | tables that do not fit in with other content, signatures |
 | Apply, clear, and set every filter, or add one, and sort its rows | 2,081 | a table inside the filtered cells, signatures |
+| Read, restate, replace, and copy validations, or add one | 2,082 | signatures |
+| Read, restate, recolor, copy, and delete conditional formats, and add one of each of twelve kinds | 2,082 | signatures |
 
 These stages make many edits, and some of them are refused without a trace: in 671 files a change to
 a table, mostly because its new column would push a chart or a picture, and in 26 files a sort, over
 notes, links, merged cells, or arrays. Because deleted table columns now leave `#REF!` in
-formulas, 1,960 files pass `deleteColumn`, and 1,916 files (90.0%) pass the stages of phase 1 with
+formulas, 1,961 files pass `deleteColumn`, and 1,918 files (90.0%) pass the stages of phase 1 with
 every formula right. Two files with impossible tables, which were edited blindly before, are refused.
+Five files whose rules name another worksheet no longer copy into a new workbook, because the rules
+now come along. In 132 files, `DisplayFormat` refuses a cell that a table or pivot table may format.
 
 **Filters and orders that the files record.** Applying the 34 active filters again hides exactly the
 rows that the files hide in 33 cases; the other one filters by icon, which is refused. Of 30
 recorded sort orders, 23 leave the rows as they are. In three files the rows are out of order
 themselves, and four orders name a range that does not fit its table or its merged cells any more.
 
+**Conditional formats that the files record.** For 110 files that have some, the fills that
+`DisplayFormat` gives were compared with those that LibreOffice exports. Of 5,334 cells, 1,302 of them
+filled by a rule, 196 differ by more than one step of a color. LibreOffice applies rules in the order
+of the file instead of by priority, applies only the first that holds, drops those of pivot tables,
+mixes a pattern into one color, and rounds tints in its own way.
+
 The median file opens in 10 ms and 99% open within 131 ms, with light optimization. One file, with
-an 18 MB worksheet, needs more than the 20 seconds that this run gave each file; it passes alone.
+an 18 MB worksheet, needs more than the 40 seconds that this run gave each file; it passes alone.
 
 ### How To Read This
 
@@ -87,11 +97,12 @@ an 18 MB worksheet, needs more than the 20 seconds that this run gave each file;
 
 ### Saved Files In Other Readers
 
-- **Schemas.** 18,602 saved files, up to nine from each source, have no kind of schema error that
+- **Schemas.** 22,765 saved files, up to eleven from each source, have no kind of schema error that
   their source lacks, except `xml:space="preserve"` on text, which Excel writes too.
-- **openpyxl** reads 2,060 of the sources, and every file saved from them except one that ran out of
-  time and one whose stylesheet is not where openpyxl expects it. Cells and formulas are the same
-  apart from recalculated values. It sees the formats that the sweep set, and the old ones elsewhere.
+- **openpyxl** reads 2,060 of the sources, and every file saved from them except two that ran out of
+  time and those of two sources whose stylesheet or worksheet is not where openpyxl looks for it.
+  Cells and formulas are the same apart from recalculated values. It sees the formats that the sweep
+  set, and the old ones elsewhere.
 - **LibreOffice** read 976 of a sample of 1,000 sources, and every file saved from them. The text of
   956 of 961 workbooks is the same after a save without edits; the other 5 hold random numbers or
   the time. It shows the new formats in 171 of 174 workbooks that were checked for them; the other
@@ -109,15 +120,15 @@ an 18 MB worksheet, needs more than the 20 seconds that this run gave each file;
 entity bombs. Six are encrypted. The others are single cases, such as a relationship without an ID
 or a sheet name longer than 31 characters.
 
-**Edits refused where Excel would edit** (30 files for the inserted row, 73 for the deleted column):
+**Edits refused where Excel would edit** (28 files for the inserted row, 73 for the deleted column):
 
 | Insert | Delete | Reason |
 |---|---|---|
 | – | 39 | the deleted column holds the first cell of a merged range that keeps other cells |
 | 14 | 14 | drawings in Strict workbooks, which are not decoded |
 | 2 | 5 | tables that do not fit their columns, or that are filled from outside |
-| 8 | 8 | 3D, relative, or unqualified references in formulas, names, and validation |
-| 6 | 7 | spilled arrays, threaded comments, comments without shapes, unresolved chart sources, signatures |
+| 6 | 7 | 3D, relative, or unqualified references in formulas and names |
+| 6 | 8 | spilled arrays, threaded comments, comments without shapes, unresolved chart sources, signatures, and one file that ran out of time |
 
 These fail before anything changes, so no file is damaged.
 
@@ -128,8 +139,13 @@ ones are `MODE` with text arguments, `TRIMRANGE` of an array constant, and the l
 **Two signed workbooks** open but cannot be saved, because saving would break the signature.
 
 **What the sweep cannot show** is the object model: a program can set values, formulas, and formats,
-edit the structure, filter and sort, and work with tables, charts, and names, but validation,
-conditional formats, comments, and page setup have no objects yet.
+edit the structure, filter and sort, validate and format by condition, and work with tables, charts,
+and names, but comments, hyperlinks, and page setup have no objects yet.
+
+**Found beside the sweep, and not fixed yet.** Renaming a worksheet updates names and chart sources,
+but not the formulas of cells and rules that refer to it: they become `#REF!` with the next
+calculation. `Range.Cut` moves cells without redirecting the references to them, and a transposed
+paste keeps the offsets of relative references instead of transposing them.
 
 ## Plan
 
@@ -155,8 +171,9 @@ The contract is [Changing cell formats](interfaces/cell_formats.md).
 
 ### Phase 3 — Work with content (in progress)
 
-The contracts are [Tables](interfaces/tables.md) and
-[Filters and sorting](interfaces/filters_and_sorting.md).
+The contracts are [Tables](interfaces/tables.md),
+[Filters and sorting](interfaces/filters_and_sorting.md), and
+[Validation and conditional formats](interfaces/cell_rules.md).
 
 | Work | Size |
 |---|---|
@@ -166,7 +183,8 @@ The contracts are [Tables](interfaces/tables.md) and
 | `AutoFilter` and `Sort` that hide and order rows (done) | M |
 | Cells that a filter shows: `SpecialCells`, and copying or deleting without the hidden rows | S |
 | Sorting cells with links and notes | S |
-| `Validation`, `FormatConditions` | M |
+| `Validation`, `FormatConditions`, `DisplayFormat` (done) | L |
+| Formulas and rules follow a renamed worksheet and cells that are cut; transposed pastes transpose relative references | M |
 | `Comments`, `Hyperlinks` | M |
 | `PageSetup`, `FreezePanes`, print areas | S |
 | Renaming a sheet updates every reference that only the package holds | S |

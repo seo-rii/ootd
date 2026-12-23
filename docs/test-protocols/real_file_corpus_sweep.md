@@ -28,6 +28,8 @@ the run.
 | `editSharedFormulas` | the first cell, a later cell, or both of every shared formula take a number, and all other cells keep their formulas and values after a reopen |
 | `editTables` | every table takes seven changes (rows, columns, names, totals), or a workbook without tables gets one; a refused change leaves everything as it was, and tables and cells read back alike after a reopen |
 | `filterAndSort` | every filter is applied again, cleared, sorted by its first column in both orders, and given a criterion, or a workbook without filters gets one; sorting keeps all values, a refused step leaves everything as it was, and filters, orders, hidden rows, styles, and cells read back alike |
+| `validateCells` | the first 40 validations of every worksheet are read, stated again without a change, replaced in one of their cells, and copied, or a workbook without validations gets one; validations and cells read back alike after a reopen |
+| `formatConditionally` | the first 40 conditional formats of every worksheet are read, stated again, recolored, and copied, one of each of twelve kinds is added, and one cell loses its rules; rules, cells, and what `DisplayFormat` shows read back alike after a reopen |
 
 A stage is `passed`, `refused` (a deliberate `Unsupported` boundary), `failed`, `crashed`, or
 `timedOut`. The later stages run only for files that open. A stage that makes many edits passes when

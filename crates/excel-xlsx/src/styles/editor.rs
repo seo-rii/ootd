@@ -588,13 +588,17 @@ impl<'a> StylesheetEditor<'a> {
         self.add_format(&format)
     }
 
-    fn add_format(&mut self, format: &Node) -> OmResult<StyleId> {
-        // A format refers to an entry of each, if only to the default one.
+    /// Gives a stylesheet without them the entries that a cell format refers to.
+    fn add_default_parts(&mut self) {
         for container in [&mut self.fonts, &mut self.fills, &mut self.borders] {
             if container.entries.is_empty() {
                 container.fill_to(container.defaults.len(), &self.prefix);
             }
         }
+    }
+
+    fn add_format(&mut self, format: &Node) -> OmResult<StyleId> {
+        self.add_default_parts();
         let id = self.formats.find_or_add(format, &self.prefix)?;
         if id >= MAX_CELL_FORMATS {
             return Err(OmError::unsupported(format!(
@@ -1005,6 +1009,12 @@ impl StylesheetEditor<'_> {
     fn add_differential(&mut self, node: &Node) -> OmResult<Option<u32>> {
         if node.content.is_empty() {
             return Ok(None);
+        }
+        // Some readers pass over a stylesheet without a cell format.
+        if self.formats.entries.is_empty() {
+            self.add_default_parts();
+            self.formats
+                .fill_to(self.formats.defaults.len(), &self.prefix);
         }
         let id = self.differential.find_or_add(node, &self.prefix)?;
         Ok(Some(id as u32))

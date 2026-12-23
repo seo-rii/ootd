@@ -385,3 +385,29 @@ fn a_rule_leaves_the_colors_that_it_does_not_state() {
         assert_eq!(format.fill, expected);
     }
 }
+
+#[test]
+fn a_rule_gives_an_empty_stylesheet_a_cell_format() {
+    let xml = br#"<styleSheet xmlns="urn:main"/>"#;
+    let summary = parse_stylesheet_summary(xml).expect("stylesheet");
+    let mut editor = StylesheetEditor::new(xml, &summary, FirstFree::default()).expect("editor");
+    let bold = |format: &mut DifferentialFormat| format.font.bold = Some(true);
+    assert_eq!(editor.derive_differential(None, &bold).unwrap(), Some(0));
+    assert_eq!(editor.derive_differential(None, &bold).unwrap(), Some(0));
+    let output = editor.finish().expect("stylesheet").expect("a change");
+    let summary = parse_stylesheet_summary(&output).expect("stylesheet");
+    let output = String::from_utf8(output).expect("UTF-8");
+    assert_eq!(output.matches("<xf ").count(), 1, "{output}");
+    assert!(
+        output.contains("<dxfs count=\"1\"><dxf><font><b/></font></dxf></dxfs>"),
+        "{output}"
+    );
+    assert_eq!(
+        summary.cell_format(StyleId(0)),
+        CellFormat {
+            font: summary.cell_format(StyleId(0)).font,
+            ..CellFormat::default()
+        }
+    );
+    assert_eq!(summary.fills.len(), 2);
+}

@@ -24,6 +24,7 @@ Some detailed implementation notes currently remain in Korean because they were 
 - [Cell text and number formats](interfaces/cell_text.md): what `Range.Text` and `NumberFormat` return, and the formats rows and columns give new cells.
 - [Changing cell formats](interfaces/cell_formats.md): number formats, fonts, fills, borders, alignment, sizes, and merges, what a save writes for them, and what copies bring along.
 - [Working with tables](interfaces/tables.md): `ListObjects`, how formulas and pivot caches follow a changed table, and what a save writes.
+- [Validation and conditional formats](interfaces/cell_rules.md): `Range.Validation`, `Range.FormatConditions`, and `Range.DisplayFormat`, how rules move and copy, and what a save writes.
 - [Filters and sorting](interfaces/filters_and_sorting.md): `AutoFilter`, `Range.Sort`, and `Sort` objects, what they select and order, and what a save writes.
 - [Worksheet cell value channel policy](interfaces/worksheet_cell_values.md): blank versus missing cells, typed value lexicals, entity resolution, and formula-cache presence.
 - [Source tolerance and source defects](interfaces/source_tolerance.md): spellings and inconsistencies of real files that load without repair, and what a save may keep.

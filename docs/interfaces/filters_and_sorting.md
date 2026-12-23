@@ -50,6 +50,7 @@ in `excel-runtime/src/dispatch/filters.rs` and `sorting.rs`.
 - Hidden rows stay where they are, so a filtered range sorts only what it shows.
 - Formulas and formats go with their rows. Relative references follow, except those that name a
   worksheet: Excel leaves these alone, even when they name the formula's own worksheet.
+- Validation and conditional formats stay where they are.
 - `xlSortColumns` (1) sorts rows from top to bottom, and is the default; `xlSortRows` (2) sorts
   columns from left to right. The constants name what the keys are in, not what moves.
 - In a table, only data rows move. The headers and totals of a range that includes them stay.

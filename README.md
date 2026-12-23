@@ -30,14 +30,15 @@ Implemented so far:
 - inserting and deleting rows, columns, and cells with everything that refers to them,
 - changing number formats, fonts, fills, borders, alignment, row heights, column widths, and merges, and copying them between workbooks,
 - tables as `ListObjects`, filters that hide rows, and sorting,
+- data validation and conditional formats, and what cells show with them,
 - `corpus-sweep` in `excel-oracle`, which opens, saves, edits, and recalculates a directory of real workbooks and counts what fails,
 - `office-capture` support for Windows capture bundle planning and materialization.
 
 Not implemented yet:
 
 - a complete Excel object model facade,
-- validation, comments, and page setup as objects; they are preserved and move with
-  edits, but have no typed API,
+- comments, hyperlinks, and page setup as objects; they are preserved and move with edits, but have
+  no typed API,
 - typed PivotTable, pivot cache, refresh, and PivotChart integration,
 - `.xlsb` and `.xls` files, and decryption of protected workbooks,
 - full Excel calculation parity, and results observed in desktop Excel: the behavioral runner exists,

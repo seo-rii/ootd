@@ -209,8 +209,9 @@ boundary around it:
 Any failure preserves both workbook states, their dirty domains, and the Find/clipboard session.
 Temporary Range handles used by the default `PasteSpecial` delegation are released on both success
 and failure. Regressions cover spill failures after an earlier normal target, anchor and child
-sources, cross-sheet and cross-workbook rollback, and overlap. Metadata-only column-width, comment,
-and validation variants are not part of this boundary.
+sources, cross-sheet and cross-workbook rollback, and overlap. The rules that come along are part of
+the same commit ([Validation and conditional formats](cell_rules.md#both-kinds)). Column-width and
+comment variants are not part of this boundary.
 
 `WorkbookState::shift_cells_with_change` owns the cell-payload plan for `Range.Insert` and
 `Range.Delete`. Up/down shifts use the selected columns from the first selected row through the

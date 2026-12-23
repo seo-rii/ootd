@@ -502,8 +502,9 @@ Active order:
    (2026-12). Phase 2, changing cell formats, is done (2026-12): typed style allocation lifted the
    preserve-only boundary of styles, and copies carry formats between workbooks
    (`docs/interfaces/cell_formats.md`). Phase 3 has made cells of shared formulas writable and given
-   tables, filters, and sorting their objects (`docs/interfaces/tables.md`,
-   `docs/interfaces/filters_and_sorting.md`); validation, conditional formats, comments, and page
+   tables, filters, sorting, validation, and conditional formats their objects
+   (`docs/interfaces/tables.md`, `docs/interfaces/filters_and_sorting.md`,
+   `docs/interfaces/cell_rules.md`); references that follow a renamed worksheet, comments, and page
    setup are next.
 
 Every numbered work unit starts with a failing regression and lands as its own reviewable commit.

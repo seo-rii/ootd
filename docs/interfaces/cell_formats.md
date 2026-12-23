@@ -1,7 +1,8 @@
 # Changing Cell Formats
 
 How a program changes what cells look like, and what a save writes for it. What a number format
-shows is the contract of [Cell text and number formats](cell_text.md).
+shows is the contract of [Cell text and number formats](cell_text.md). Formats that depend on a
+condition, and `Range.DisplayFormat`, are in [Validation and conditional formats](cell_rules.md).
 
 ## Members
 
@@ -72,6 +73,8 @@ comes from the cell, its row, or its column.
   cuts through a merge is refused.
 - **Whole rows and columns** bring their heights, widths, and visibility.
 - **A cut** leaves cells in the default format and without merges.
+- **Validation and conditional formats** come along as
+  [their contract](cell_rules.md#both-kinds) says.
 - **`PasteSpecial`** carries what its type names: `xlPasteFormats` the format alone,
   `xlPasteAllExceptBorders` everything else, the two number-format types the number format alone,
   and `xlPasteValues` and `xlPasteFormulas` no format. Merges come with every type that carries a
@@ -86,9 +89,9 @@ comes from the cell, its row, or its column.
 - `Range.Style` and the named cell styles, `BorderAround`, gradients, `Font.ThemeFont`, and
   `Range.Width`, `Height`, `Left`, and `Top` are not implemented. Fonts of single characters are
   preserved and not changed.
-- Conditional formats, validation, and comments do not come along with copied cells, and
-  `xlPasteColumnWidths` is refused. The destination of a copy is one cell or as large as the source;
-  a larger one is not filled with repetitions.
+- Comments do not come along with copied cells, and `xlPasteColumnWidths` is refused. The
+  destination of a copy is one cell or as large as the source; a larger one is not filled with
+  repetitions.
 - Protected worksheets do not refuse a change of format.
 
 Regressions: `crates/excel-runtime/src/tests/cell_format_changes.rs` and
