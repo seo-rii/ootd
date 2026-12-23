@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::sha256_hex;
 
 mod formats;
+mod shared_formulas;
 
 const MAX_SAMPLES: usize = 40;
 const SEEDS: [u64; 2] = [1, 2];
@@ -95,7 +96,7 @@ pub struct SweepFile {
 }
 
 /// The stages in the order a probe runs them.
-pub const SWEEP_STAGES: [&str; 8] = [
+pub const SWEEP_STAGES: [&str; 9] = [
     "open",
     "saveUnchanged",
     "editCells",
@@ -104,6 +105,7 @@ pub const SWEEP_STAGES: [&str; 8] = [
     "deleteColumn",
     "formatCells",
     "copyCells",
+    "editSharedFormulas",
 ];
 
 struct Failure {
@@ -190,6 +192,9 @@ pub fn probe_workbook(
     });
     run("formatCells", &mut || formats::format_cells(bytes));
     run("copyCells", &mut || formats::copy_cells(bytes));
+    run("editSharedFormulas", &mut || {
+        shared_formulas::edit_shared_formulas(bytes)
+    });
 }
 
 #[derive(Default)]

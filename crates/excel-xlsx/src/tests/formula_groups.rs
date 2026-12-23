@@ -284,9 +284,6 @@ fn formula_group_matrix_rejects_targeted_member_mutations_without_changing_state
     let formula = OmArray::scalar(OmValue::Text("=1+1".to_string()));
 
     for (row, col, anchor, label) in [
-        (1, 2, "R1C2", "shared formula master"),
-        (2, 2, "R1C2", "shared formula child"),
-        (3, 2, "R1C2", "shared formula child"),
         (2, 6, "R2C6", "data table cell"),
         (3, 6, "R2C6", "data table cell"),
         (1, 3, "R1C3", "legacy array cell"),
@@ -317,22 +314,75 @@ fn formula_group_matrix_rejects_targeted_member_mutations_without_changing_state
         }
     }
 
-    let rows = RangeRef::single_rect(
+    let area = RangeRef::single_rect(
         WorkbookId(0),
         SheetId(1),
         Rect {
             row_first: 1,
             row_last: 3,
             col_first: 2,
-            col_last: 2,
+            col_last: 3,
         },
     );
     let error = loaded
         .state
-        .clear_range_with_change(&rows)
-        .expect_err("clearing a shared group must be rejected");
+        .clear_range_with_change(&area)
+        .expect_err("clearing an array with a shared group must be rejected");
     assert_eq!(error.code, OmErrorCode::InvalidState);
     assert_eq!(loaded.state, before);
+}
+
+/// Without the runtime a shared child has no formula text, and the next cell computes it.
+#[test]
+fn cells_leave_a_shared_formula_without_the_runtime() {
+    let cell = |row, col| RangeRef::single_cell(WorkbookId(0), SheetId(1), row, col);
+    let mut loaded = load_groups();
+    // The value that the child already shows still replaces its formula.
+    loaded
+        .state
+        .set_range_values(&cell(3, 2), &OmArray::scalar(OmValue::Number(6.0)))
+        .expect("overwrite a child");
+    let saved = XlsxCodec
+        .save(&loaded, CommonSaveOptions::default())
+        .expect("save");
+    let sheet = saved_sheet_text(&saved);
+    for expected in [
+        r#"<c r="B1"><f t="shared" ref="B1:B3" si="0">A1*2</f><v>2</v></c>"#,
+        r#"<c r="B2"><f t="shared" si="0"/><v>4</v></c>"#,
+        r#"<c r="B3"><v>6</v></c>"#,
+    ] {
+        assert!(sheet.contains(expected), "missing {expected} in:\n{sheet}");
+    }
+
+    let mut loaded = load_groups();
+    loaded
+        .state
+        .clear_range_contents(&cell(1, 2))
+        .expect("clear the master");
+    let saved = XlsxCodec
+        .save(&loaded, CommonSaveOptions::default())
+        .expect("save");
+    let sheet = saved_sheet_text(&saved);
+    for expected in [
+        r#"<c r="B2"><f t="shared" si="0" ref="B1:B3">A2*2</f><v>4</v></c>"#,
+        r#"<c r="B3"><f t="shared" si="0"/><v>6</v></c>"#,
+    ] {
+        assert!(sheet.contains(expected), "missing {expected} in:\n{sheet}");
+    }
+    let reopened = XlsxCodec
+        .load(&saved, CommonLoadOptions::default())
+        .expect("reopen");
+    let group = &reopened
+        .state
+        .worksheet_data_for_sheet(SheetId(1))
+        .expect("sheet")
+        .formula_groups[&(2, 2)];
+    assert_eq!(group.members, BTreeSet::from([(3, 2)]));
+    let error = reopened
+        .state
+        .validate_cut_source_cells(SheetId(1), &BTreeSet::from([(3, 2)]))
+        .expect_err("a cut would lose the formula");
+    assert_eq!(error.code, OmErrorCode::InvalidState);
 }
 
 type ParseCase = (

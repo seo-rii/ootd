@@ -13,6 +13,7 @@ use office_common::{
 mod charts;
 mod formats;
 mod names;
+mod shared_formulas;
 
 pub use charts::{
     AxisModel, ChartAxisCrosses, ChartAxisDisplayUnit, ChartAxisGroup, ChartAxisKind,
@@ -28,6 +29,7 @@ pub use charts::{
 };
 pub use formats::{ColumnLayout, DEFAULT_STYLE, RowLayout, SheetFormat, WorksheetLayoutChanges};
 pub use names::DefinedNameTable;
+use shared_formulas::ReplacedCells;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CellData {
@@ -337,14 +339,15 @@ impl WorksheetData {
         key: (u32, u32),
         operation: &str,
     ) -> OmResult<()> {
-        let Some((anchor, group)) = self.formula_group_owner_for_key(key) else {
+        let Some((anchor, group)) = self.formula_groups.iter().find(|(anchor, group)| {
+            group.kind != FormulaGroupKind::Shared && group.owns(**anchor, key)
+        }) else {
             return Ok(());
         };
-        let member = match group.kind {
-            FormulaGroupKind::Shared if key == anchor => "shared formula master",
-            FormulaGroupKind::Shared => "shared formula child",
-            FormulaGroupKind::DataTable => "data table cell",
-            FormulaGroupKind::LegacyArray => "legacy array cell",
+        let member = if group.kind == FormulaGroupKind::DataTable {
+            "data table cell"
+        } else {
+            "legacy array cell"
         };
         Err(OmError::new(
             OmErrorCode::InvalidState,
@@ -381,6 +384,15 @@ impl WorksheetData {
     ) -> OmResult<()> {
         for key in keys {
             self.ensure_formula_group_is_not_modified(key, operation)?;
+            if self.lacks_shared_formula_text(key) {
+                return Err(OmError::new(
+                    OmErrorCode::InvalidState,
+                    format!(
+                        "cannot {operation} shared formula cell R{}C{} without its formula text",
+                        key.0, key.1,
+                    ),
+                ));
+            }
             if let Some(anchor) = self.spill_owner_for_key(key) {
                 return Err(OmError::new(
                     OmErrorCode::InvalidState,
@@ -1759,7 +1771,7 @@ impl WorkbookState {
 
         let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
         worksheet.ensure_spill_children_are_not_edited(updates.iter().map(|(key, _)| *key))?;
-        let mut changed = false;
+        let mut changed = worksheet.leave_shared_formulas(ReplacedCells::Areas(&rects));
         for (key, value) in updates {
             let unchanged = worksheet.cells.get(&key).is_some_and(|existing| {
                 existing.value == value
@@ -1948,7 +1960,7 @@ impl WorkbookState {
 
         let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
         worksheet.ensure_spill_children_are_not_edited(updates.iter().map(|(key, _, _)| *key))?;
-        let mut changed = false;
+        let mut changed = worksheet.leave_shared_formulas(ReplacedCells::Areas(&rects));
         for (key, cell_value, formula) in updates {
             let is_dynamic_formula = dynamic_array && formula.is_some();
             let unchanged = worksheet.cells.get(&key).is_some_and(|existing| {
@@ -2870,12 +2882,7 @@ impl WorkbookState {
                 {
                     unshared_groups.insert((sheet_id, anchor));
                 }
-                FormulaGroupKind::Shared => protected_keys.extend(
-                    std::iter::once(anchor)
-                        .chain(group.members.iter().copied())
-                        .filter(|&key| affected_contains(key)),
-                ),
-                FormulaGroupKind::LegacyArray => {}
+                FormulaGroupKind::Shared | FormulaGroupKind::LegacyArray => {}
                 FormulaGroupKind::DataTable => {
                     let range = group.range;
                     if affected_rect.row_first <= range.row_last
@@ -3519,22 +3526,7 @@ impl WorkbookState {
             ExcelLimits::validate_cell(row, col)?;
         }
         let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
-        // A copy reads a cell of a shared formula like any other. The cell has its own text once
-        // the runtime has opened the workbook.
-        let is_only_read = |key: &(u32, u32)| {
-            operation == "copy"
-                && worksheet
-                    .formula_group_owner_for_key(*key)
-                    .is_some_and(|(_, group)| group.kind == FormulaGroupKind::Shared)
-                && worksheet
-                    .cells
-                    .get(key)
-                    .is_some_and(|cell| cell.formula.is_some())
-        };
-        worksheet.ensure_spill_topology_is_not_modified(
-            source_keys.iter().copied().filter(|key| !is_only_read(key)),
-            operation,
-        )
+        worksheet.ensure_spill_topology_is_not_modified(source_keys.iter().copied(), operation)
     }
 
     pub fn copy_cells_with_change(
@@ -3601,6 +3593,10 @@ impl WorkbookState {
         }
 
         let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
+        if !worksheet.formula_groups.is_empty() {
+            let keys = updates.iter().map(|(key, _)| *key).collect();
+            worksheet.leave_shared_formulas(ReplacedCells::Keys(&keys));
+        }
         for (key, replacement) in &updates {
             let preserve_dynamic_formula = mutation_kind == CellBatchMutationKind::Replace
                 && worksheet.dynamic_array_formulas.contains(key)
@@ -3637,7 +3633,7 @@ impl WorkbookState {
             (rect.row_first..=rect.row_last)
                 .flat_map(move |row| (rect.col_first..=rect.col_last).map(move |col| (row, col)))
         }))?;
-        let mut changed_any = false;
+        let mut changed_any = worksheet.leave_shared_formulas(ReplacedCells::Areas(&rects));
         for rect in rects {
             for row in rect.row_first..=rect.row_last {
                 for col in rect.col_first..=rect.col_last {
@@ -3692,7 +3688,7 @@ impl WorkbookState {
         for rect in &rects {
             worksheet.ensure_restyle_fits(*rect)?;
         }
-        let mut changed_any = false;
+        let mut changed_any = worksheet.leave_shared_formulas(ReplacedCells::Areas(&rects));
         for rect in rects {
             for row in rect.row_first..=rect.row_last {
                 for col in rect.col_first..=rect.col_last {
@@ -3978,7 +3974,7 @@ mod tests {
             (
                 "fill source",
                 state.fill_cells_with_change(SheetId(3), BTreeSet::from([(7, 3)]), moved((20, 20))),
-                "cannot fill shared formula child R7C3; formula group anchor is R6C3",
+                "cannot fill shared formula cell R7C3 without its formula text",
             ),
             (
                 "copy target",
@@ -3992,8 +3988,8 @@ mod tests {
             ),
             (
                 "rearrange",
-                state.rearrange_cells_with_change(SheetId(3), moved((6, 3))),
-                "cannot rearrange shared formula master R6C3; formula group anchor is R6C3",
+                state.rearrange_cells_with_change(SheetId(3), moved((7, 3))),
+                "cannot rearrange shared formula cell R7C3 without its formula text",
             ),
         ];
         for (label, result, message) in results {

@@ -179,6 +179,14 @@ const FUTURE_FUNCTIONS: &[&str] = &[
     "XOR",
     "Z.TEST",
 ];
+/// Later functions that Excel nevertheless stores without a prefix. A prefix that another program
+/// wrote on them is still read.
+const UNPREFIXED_FUNCTIONS: &[&str] = &[
+    "ECMA.CEILING",
+    "ISO.CEILING",
+    "NETWORKDAYS.INTL",
+    "WORKDAY.INTL",
+];
 /// Future functions that are additionally stored with the `_xlws.` worksheet-only prefix.
 const WORKSHEET_ONLY_FUNCTIONS: &[&str] = &["FILTER", "SORT"];
 const FUTURE_PREFIX: &str = "_xlfn.";
@@ -471,7 +479,11 @@ fn convert_model_span(text: &str, parameters: &[String]) -> String {
             };
             let prefix = if is_parameter {
                 PARAMETER_PREFIX.to_string()
-            } else if is_future_function(identifier) {
+            } else if is_future_function(identifier)
+                && !UNPREFIXED_FUNCTIONS
+                    .iter()
+                    .any(|name| name.eq_ignore_ascii_case(identifier))
+            {
                 if WORKSHEET_ONLY_FUNCTIONS
                     .iter()
                     .any(|candidate| candidate.eq_ignore_ascii_case(identifier))
@@ -615,6 +627,21 @@ mod tests {
             assert_eq!(file_formula_to_model(file), model, "load {file}");
             assert_eq!(model_formula_to_file(model), file, "save {model}");
         }
+    }
+
+    #[test]
+    fn some_later_functions_have_no_prefix() {
+        for formula in [
+            "ISO.CEILING(C$1,$A3)",
+            "NETWORKDAYS.INTL(A1,A2,11)+WORKDAY.INTL(A1,5)",
+        ] {
+            assert_eq!(file_formula_to_model(formula), formula);
+            assert_eq!(model_formula_to_file(formula), formula);
+        }
+        assert_eq!(
+            file_formula_to_model("_xlfn.NETWORKDAYS.INTL(A1,A2)"),
+            "NETWORKDAYS.INTL(A1,A2)"
+        );
     }
 
     #[test]

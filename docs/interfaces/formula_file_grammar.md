@@ -17,6 +17,8 @@ XLSX codec converts at the package boundary in `crates/excel-xlsx/src/worksheet/
 
 ## Rules
 
+- `ECMA.CEILING`, `ISO.CEILING`, `NETWORKDAYS.INTL`, and `WORKDAY.INTL` are saved without a prefix,
+  as Excel does. A file that has them with `_xlfn.` is still read.
 - Only function names in the codec's future-function list are converted. An unknown
   `_xlfn.NAME(…)` stays byte-for-byte in both directions, so functions newer than the list
   survive a round trip.

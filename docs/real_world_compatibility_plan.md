@@ -103,10 +103,6 @@ ones are `MODE` with text arguments, `TRIMRANGE` of an array constant, and the l
 
 **Two signed workbooks** open but cannot be saved, because saving would break the signature.
 
-**Cells of a shared formula cannot be overwritten.** Excel stores a formula that was filled down as a
-shared formula, so many workbooks have them. Setting a value or a formula in one of their cells, or
-cutting one, is refused; `editCells` picks another cell and does not show it.
-
 **What the sweep cannot show** is the object model: a program can set values, formulas, and formats,
 edit the structure, and work with charts and names, but tables, filters, validation, conditional
 formats, comments, and page setup have no objects yet.
@@ -137,7 +133,7 @@ The contract is [Changing cell formats](interfaces/cell_formats.md).
 
 | Work | Size |
 |---|---|
-| Writing into cells of a shared formula: the group becomes ordinary formulas, as a structural edit already makes it | S |
+| Writing into cells of a shared formula: only the written cell leaves it (done) | S |
 | Copies onto a destination larger than the source, `xlPasteColumnWidths`, `AutoFit` | S |
 | `ListObjects`: read, add, resize, and append rows; calculated columns and totals | L |
 | `AutoFilter` and `Sort` that hide and order rows | M |

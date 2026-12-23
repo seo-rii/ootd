@@ -4,7 +4,7 @@
 //! here read and change what every cell of a range has without storing more cells than the result
 //! needs: a whole column takes a new style through its column, a whole row through its row.
 
-use crate::{CellData, WorksheetData};
+use crate::{CellData, FormulaGroupKind, ReplacedCells, WorksheetData};
 use office_common::{
     CellValue, ExcelLimits, OmError, OmErrorCode, OmResult, Rect, StructuralAxis, StructuralShift,
     StyleId,
@@ -715,6 +715,7 @@ impl WorksheetData {
         let arrays = self
             .formula_groups
             .values()
+            .filter(|group| group.kind != FormulaGroupKind::Shared)
             .map(|group| group.range)
             .chain(self.spill_ranges.values().copied())
             .chain(
@@ -724,10 +725,15 @@ impl WorksheetData {
             );
         for range in arrays {
             if overlap(range, rect) {
-                return refuse(
-                    "cells of an array, a data table, or a shared formula cannot be merged",
-                );
+                return refuse("cells of an array or a data table cannot be merged");
             }
+        }
+        if self
+            .stored_cells(rect)
+            .into_iter()
+            .any(|(key, _)| self.lacks_shared_formula_text(key))
+        {
+            return refuse("the range has shared formula cells without their formula text");
         }
         Ok(())
     }
@@ -746,6 +752,14 @@ impl WorksheetData {
             .filter(|(_, cell)| cell.formula.is_some() || !matches!(cell.value, CellValue::Blank))
             .map(|(key, _)| key)
             .collect::<Vec<_>>();
+        let kept = filled.first().copied().unwrap_or(anchor);
+        self.leave_shared_formulas(ReplacedCells::Keys(
+            &filled
+                .iter()
+                .copied()
+                .filter(|&key| key != anchor || kept != anchor)
+                .collect(),
+        ));
         if let Some(&first) = filled.first()
             && first != anchor
         {

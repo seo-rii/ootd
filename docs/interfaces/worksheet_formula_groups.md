@@ -33,7 +33,7 @@ the child, so relative references move with the child and absolute references st
 therefore treat children as formula cells, and `Calculate` refreshes their cached values. The
 expansion does not mark the workbook dirty. On save the XLSX rewriter ignores a child's
 translated text and re-emits its source `<f t="shared" si="N"/>`, so only the cached `<v>`
-changes. The runtime regressions are in
+changes. A child that takes over the group writes its own text (see below). The runtime regressions are in
 `crates/excel-runtime/src/tests/shared_formula_calculation.rs`.
 
 ## Legacy And Dynamic Arrays
@@ -67,20 +67,42 @@ Load fails closed with the worksheet part and cell reference when:
 - a cell owned by a shared or data-table group also lies inside an array spill range or another
   data table.
 
+## Leaving A Shared Formula
+
+A cell of a shared formula can be changed like any other. Every command that gives it other content
+(values, formulas, `Clear`, `ClearContents`, Replace, sort, fill, paste, cut, and merge) first takes
+it out of the group:
+
+- A child only leaves. The other cells keep their source bytes.
+- When the master leaves, the next cell by row and column becomes the master. It is written with
+  its translated text and the `si` and `ref` of the group. `ref` stays as it is and may then cover
+  cells that left, which is also how Excel saves such a group (a master in `A24` with
+  `ref="A21:A25"`).
+- The last remaining cell becomes an ordinary formula. So do all remaining cells when the
+  translated text does not mean the same to the others, because a relative reference left the grid
+  at the new master.
+
+A copy of such cells holds ordinary formulas. A whole-row or whole-column shift that moves a group
+turns it into ordinary formulas.
+
+Without the runtime a child has no text of its own. It can be overwritten, and a new master
+computes its text, but moving a child (cut, fill, sort) is refused with
+`cannot <operation> shared formula cell R<r>C<c> without its formula text`.
+
 ## Mutation Preflight
 
+Data tables and legacy arrays change only as a whole, as in Excel, and no command does that yet.
 Every public cell-payload command reaches the group check through the same spill preflight, so a
 rejected command changes nothing:
 
 - value, formula, dynamic-array, and R1C1 formula writes;
 - `ClearContents` and `Clear`;
-- Replace, rearrange, sort, fill (sources and destinations), copy/cut destinations and cut
-  sources, array and data-table cells as copy sources, and paste-special materialization. A copy may
-  read cells of a shared formula: each becomes an ordinary formula at its destination;
-- `Range.Insert`/`Delete`, whose shift corridor may not intersect a group-owned cell.
+- Replace, rearrange, sort, fill, copy, and cut (sources and destinations), and paste-special
+  materialization;
+- `Range.Insert`/`Delete`, whose shift corridor may not cut a data table or an array.
 
 The error is `InvalidState` with the message
-`cannot <operation> <shared formula master|shared formula child|data table cell> R<r>C<c>; formula group anchor is R<r>C<c>`.
+`cannot <operation> <data table cell|legacy array cell> R<r>C<c>; formula group anchor is R<r>C<c>`.
 Format-only commands (`ClearFormats`, style changes) are allowed and keep the group intact.
 
 Save preflight rejects in-memory groups whose shared master has no formula cell, whose master or
@@ -104,5 +126,5 @@ covered by `formula_group_members_reject_structural_and_transfer_commands` and
 ## Remaining Boundaries
 
 - Codec-only consumers (without the runtime) see shared children as cached values.
-- No command removes or replaces a whole shared group or data table yet, so group-owned cells stay
+- No command removes or replaces a whole data table or legacy array yet, so their cells stay
   read-only for payload edits.

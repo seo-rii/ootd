@@ -52,11 +52,14 @@ fn value2(runtime: &mut ExcelRuntime, sheet: ObjectHandle, address: &str) -> f64
 
 fn formula(runtime: &mut ExcelRuntime, sheet: ObjectHandle, address: &str) -> String {
     let cell = range(runtime, sheet, address);
-    expect_text(
-        runtime
-            .dispatch_get(cell, "Formula", &[])
-            .unwrap_or_else(|error| panic!("{address} Formula: {error:?}")),
-    )
+    match runtime
+        .dispatch_get(cell, "Formula", &[])
+        .unwrap_or_else(|error| panic!("{address} Formula: {error:?}"))
+    {
+        OmValue::Empty => String::new(),
+        OmValue::Number(number) => number.to_string(),
+        value => expect_text(value),
+    }
 }
 
 #[test]
@@ -137,26 +140,6 @@ fn shared_formula_children_expose_and_calculate_their_translated_formula() {
     let (mut reopened, _, reopened_sheet) = open_shared_formula_workbook(saved);
     assert_eq!(formula(&mut reopened, reopened_sheet, "B3"), "=A3*2");
     assert_eq!(value2(&mut reopened, reopened_sheet, "B3"), 60.0);
-}
-
-#[test]
-fn shared_formula_children_reject_runtime_formula_edits() {
-    let (mut runtime, workbook, sheet) =
-        open_shared_formula_workbook(shared_formula_workbook_bytes());
-    let before = runtime_workbook_persistence_snapshot(&runtime, workbook);
-    let child = range(&mut runtime, sheet, "B2");
-    let error = runtime
-        .dispatch_set(child, "Formula", OmValue::Text("=1".to_string()), &[])
-        .expect_err("shared formula child edit must fail closed");
-    assert_eq!(error.code, OmErrorCode::InvalidState);
-    assert!(
-        error.message.contains("shared formula child R2C2"),
-        "{error:?}"
-    );
-    assert_eq!(
-        runtime_workbook_persistence_snapshot(&runtime, workbook),
-        before
-    );
 }
 
 fn insert_rows(runtime: &mut ExcelRuntime, sheet: ObjectHandle, address: &str) {
@@ -266,10 +249,244 @@ fn copies_of_shared_formula_cells_become_ordinary_formulas() {
         "{xml}"
     );
     assert_eq!(xml.matches(r#"t="shared""#).count(), 6, "{xml}");
+}
 
-    // A cut would take cells out of the group.
-    let error = runtime
-        .dispatch_invoke(source, "Cut", &[OmValue::Object(target)])
-        .expect_err("cut");
-    assert_eq!(error.code, OmErrorCode::InvalidState);
+fn set(runtime: &mut ExcelRuntime, sheet: ObjectHandle, address: &str, member: &str, value: &str) {
+    let cell = range(runtime, sheet, address);
+    let value = value
+        .parse()
+        .map_or_else(|_| OmValue::Text(value.to_string()), OmValue::Number);
+    runtime
+        .dispatch_set(cell, member, value, &[])
+        .unwrap_or_else(|error| panic!("set {address}.{member}: {error:?}"));
+}
+
+/// Checks formulas before and after a save, and parts of the saved worksheet.
+fn assert_formulas(
+    runtime: &mut ExcelRuntime,
+    workbook: WorkbookHandle,
+    sheet: ObjectHandle,
+    formulas: &[(&str, &str)],
+    parts: &[&str],
+) {
+    for (address, expected) in formulas {
+        assert_eq!(formula(runtime, sheet, address), *expected, "{address}");
+    }
+    let xml = saved_sheet(runtime, workbook);
+    for part in parts {
+        assert!(xml.contains(part), "missing {part} in:\n{xml}");
+    }
+    let saved = runtime
+        .save_workbook(
+            workbook,
+            SaveWorkbookSpec {
+                format: FileFormat::Xlsx,
+                profile: ExcelProfile::Excel365,
+                lossless: true,
+            },
+        )
+        .expect("save");
+    let (mut reopened, _, sheet) = open_shared_formula_workbook(saved);
+    for (address, expected) in formulas {
+        assert_eq!(
+            formula(&mut reopened, sheet, address),
+            *expected,
+            "reopened {address}"
+        );
+    }
+}
+
+#[test]
+fn an_overwritten_cell_leaves_its_shared_formula() {
+    let (mut runtime, workbook, sheet) =
+        open_shared_formula_workbook(shared_formula_workbook_bytes());
+    set(&mut runtime, sheet, "B2", "Formula", "=A2*100");
+    set(&mut runtime, sheet, "D1", "Value2", "7");
+    assert_formulas(
+        &mut runtime,
+        workbook,
+        sheet,
+        &[
+            ("B1", "=A1*2"),
+            ("B2", "=A2*100"),
+            ("B3", "=A3*2"),
+            ("C1", "=$A$1+A1"),
+            ("D1", "7"),
+            ("C2", "=$A$1+A2"),
+        ],
+        &[
+            r#"<c r="B1"><f t="shared" ref="B1:B3" si="0">A1*2</f><v>2</v></c>"#,
+            r#"<c r="B2"><f>A2*100</f></c>"#,
+            r#"<c r="B3"><f t="shared" si="0"/><v>6</v></c>"#,
+            r#"<c r="D1"><v>7</v></c>"#,
+        ],
+    );
+    set(&mut runtime, sheet, "A2", "Value2", "5");
+    runtime
+        .calculate_workbook_with_report(workbook)
+        .expect("calculate");
+    assert_eq!(value2(&mut runtime, sheet, "B2"), 500.0);
+    assert_eq!(value2(&mut runtime, sheet, "C2"), 6.0);
+}
+
+#[test]
+fn the_next_cell_takes_over_the_text_of_a_shared_formula() {
+    let (mut runtime, workbook, sheet) =
+        open_shared_formula_workbook(shared_formula_workbook_bytes());
+    set(&mut runtime, sheet, "B1", "Value2", "9");
+    set(&mut runtime, sheet, "C1", "Formula", "=1+1");
+    let formulas = [
+        ("B1", "9"),
+        ("B2", "=A2*2"),
+        ("B3", "=A3*2"),
+        ("C1", "=1+1"),
+        ("D1", "=$A$1+B1"),
+        ("C2", "=$A$1+A2"),
+    ];
+    assert_formulas(
+        &mut runtime,
+        workbook,
+        sheet,
+        &formulas,
+        &[
+            r#"<c r="B1"><v>9</v></c>"#,
+            r#"<c r="B2"><f t="shared" si="0" ref="B1:B3">A2*2</f><v>4</v></c>"#,
+            r#"<c r="B3"><f t="shared" si="0"/><v>6</v></c>"#,
+            r#"<c r="C1"><f>1+1</f></c>"#,
+            r#"<c r="D1"><f t="shared" si="1" ref="C1:D2">$A$1+B1</f><v>3</v></c>"#,
+        ],
+    );
+    // A second change after a save, down to one cell of each group.
+    let saved = saved_sheet(&runtime, workbook);
+    let mut package = OpcPackage::from_bytes(&shared_formula_workbook_bytes()).expect("package");
+    package
+        .replace_part_bytes("xl/worksheets/sheet1.xml", saved.into_bytes())
+        .expect("sheet");
+    let (mut runtime, workbook, sheet) =
+        open_shared_formula_workbook(package.to_bytes().expect("bytes"));
+    let cells = range(&mut runtime, sheet, "B2,D1");
+    runtime
+        .dispatch_invoke(cells, "ClearContents", &[])
+        .expect("clear");
+    assert_formulas(
+        &mut runtime,
+        workbook,
+        sheet,
+        &[("B2", ""), ("B3", "=A3*2"), ("D1", ""), ("C2", "=$A$1+A2")],
+        &[
+            r#"<c r="B3"><f>A3*2</f><v>6</v></c>"#,
+            r#"<c r="C2"><f>$A$1+A2</f><v>3</v></c>"#,
+        ],
+    );
+    let cells = range(&mut runtime, sheet, "A1:D3");
+    runtime
+        .dispatch_invoke(cells, "Clear", &[])
+        .expect("clear all");
+    assert!(!saved_sheet(&runtime, workbook).contains("<f"));
+}
+
+/// A reference two columns to the left has no place in column A, so a formula there cannot stand for
+/// the others.
+#[test]
+fn a_shared_formula_whose_reference_leaves_the_grid_becomes_ordinary_formulas() {
+    let mut package = OpcPackage::from_bytes(&shared_formula_workbook_bytes()).expect("package");
+    package
+        .replace_part_bytes(
+            "xl/worksheets/sheet1.xml",
+            SHARED_FORMULA_SHEET
+                .replace(
+                    r#"<v>6</v></c></row>"#,
+                    concat!(
+                        r#"<v>6</v></c><c r="E3"><f t="shared" ref="A3:E5" si="2">C1</f></c></row>"#,
+                        r#"<row r="4"><c r="A4"><f t="shared" si="2"/></c><c r="E4"><f t="shared" si="2"/></c></row>"#,
+                        r#"<row r="5"><c r="D5"><f t="shared" si="2"/></c></row>"#
+                    ),
+                )
+                .into_bytes(),
+        )
+        .expect("sheet");
+    let (mut runtime, workbook, sheet) =
+        open_shared_formula_workbook(package.to_bytes().expect("bytes"));
+    let outside = formula(&mut runtime, sheet, "A4");
+    set(&mut runtime, sheet, "E3", "Value2", "1");
+    assert_formulas(
+        &mut runtime,
+        workbook,
+        sheet,
+        &[("A4", outside.as_str()), ("E4", "=C2"), ("D5", "=B3")],
+        &[
+            r#"<c r="E4"><f>C2</f></c>"#,
+            r#"<c r="D5"><f>B3</f></c>"#,
+            r#"<f t="shared" si="0"/>"#,
+        ],
+    );
+}
+
+#[test]
+fn cells_of_shared_formulas_can_be_cut_filled_pasted_over_replaced_and_merged() {
+    let run = |member: &str,
+               address: &str,
+               args: &dyn Fn(&mut ExcelRuntime, ObjectHandle) -> Vec<OmValue>,
+               formulas: &[(&str, &str)]| {
+        let (mut runtime, workbook, sheet) =
+            open_shared_formula_workbook(shared_formula_workbook_bytes());
+        let cells = range(&mut runtime, sheet, address);
+        let args = args(&mut runtime, sheet);
+        runtime
+            .dispatch_invoke(cells, member, &args)
+            .unwrap_or_else(|error| panic!("{address}.{member}: {error:?}"));
+        assert_formulas(&mut runtime, workbook, sheet, formulas, &[]);
+    };
+    let to = |address: &'static str| {
+        move |runtime: &mut ExcelRuntime, sheet: ObjectHandle| {
+            vec![OmValue::Object(range(runtime, sheet, address))]
+        }
+    };
+    let none = |_: &mut ExcelRuntime, _: ObjectHandle| Vec::new();
+    run(
+        "Cut",
+        "B1:B2",
+        &to("F5"),
+        &[
+            ("F5", "=A1*2"),
+            ("F6", "=A2*2"),
+            ("B1", ""),
+            ("B2", ""),
+            ("B3", "=A3*2"),
+        ],
+    );
+    run(
+        "Copy",
+        "A1:A2",
+        &to("B2"),
+        &[("B1", "=A1*2"), ("B2", "1"), ("B3", "2")],
+    );
+    run(
+        "FillDown",
+        "C1:C3",
+        &none,
+        &[
+            ("C1", "=$A$1+A1"),
+            ("C2", "=$A$1+A2"),
+            ("C3", "=$A$1+A3"),
+            ("D1", "=$A$1+B1"),
+        ],
+    );
+    run(
+        "Merge",
+        "B1:B3",
+        &none,
+        &[("B1", "=A1*2"), ("B2", ""), ("B3", "")],
+    );
+    run(
+        "Replace",
+        "B1:B3",
+        &|_, _| vec![OmValue::Text("*2".into()), OmValue::Text("*3".into())],
+        &[
+            ("B1", "=A1*3"),
+            ("B2", "=A2*3"),
+            ("B3", "=A3*3"),
+            ("C2", "=$A$1+A2"),
+        ],
+    );
 }

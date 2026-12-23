@@ -3600,10 +3600,23 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                 group.kind == FormulaGroupKind::LegacyArray && *anchor == coordinates
             })
             .map(|(_, group)| rect_reference(&group.range));
+        // The cell that took over the text of a shared formula did not name the range before.
+        let shared_formula = formula_group_owner
+            .filter(|(anchor, group)| {
+                group.kind == FormulaGroupKind::Shared && *anchor == coordinates
+            })
+            .and_then(|(_, group)| {
+                Some([
+                    ("t", "shared".to_string()),
+                    ("ref", rect_reference(&group.range)),
+                    ("si", group.shared_index?.to_string()),
+                ])
+            });
         let write_formula_xml =
             |writer: &mut Writer<Cursor<Vec<u8>>>, formula: &FormulaSource| -> OmResult<()> {
                 let mut formula_tag = BytesStart::new(formula_name.as_str());
-                if let Some(attributes) = formula_templates.get(&coordinates) {
+                let template = formula_templates.get(&coordinates);
+                if let Some(attributes) = template {
                     for (key, value) in attributes {
                         if (is_dynamic_array_formula || legacy_array_reference.is_some())
                             && matches!(key.as_str(), "t" | "ref" | "si")
@@ -3626,6 +3639,11 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                 {
                     formula_tag.push_attribute(("t", "array"));
                     formula_tag.push_attribute(("ref", array_reference));
+                }
+                for (name, value) in shared_formula.iter().flatten() {
+                    if template.is_none_or(|kept| kept.iter().all(|(key, _)| key != name)) {
+                        formula_tag.push_attribute((*name, value.as_str()));
+                    }
                 }
                 writer
                     .write_event(Event::Start(formula_tag))
