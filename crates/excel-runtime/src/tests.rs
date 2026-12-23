@@ -49,6 +49,7 @@
     mod iterative_calculation;
     mod legacy_array_calculation;
     mod linked_books;
+    mod name_collections;
     mod page_setup;
     mod pivot_sheets;
     mod range_copy_spill;
@@ -5341,7 +5342,7 @@
                     .dispatch_get(workbook_names, "Count", &[])
                     .expect("Workbook.Names.Count")
             ),
-            0.0
+            1.0
         );
         assert_eq!(
             expect_number(
@@ -5350,15 +5351,6 @@
                     .expect("Worksheet.Names.Count")
             ),
             1.0
-        );
-        assert!(
-            runtime
-                .dispatch_get(
-                    workbook_names,
-                    "Item",
-                    &[OmValue::Text("LocalTotal".to_string())],
-                )
-                .is_err()
         );
         assert!(
             runtime

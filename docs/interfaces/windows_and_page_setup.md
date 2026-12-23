@@ -69,7 +69,7 @@ without `SplitRow` and `SplitColumn`; and `Zoom = True`.
 ### Print areas and titles
 
 - They are the names `_xlnm.Print_Area` and `_xlnm.Print_Titles` of the worksheet, so they follow
-  its cells and its own name. `Names` shows them as `Print_Area` and `Print_Titles`, and
+  its cells and its own name. `Names` shows them as `Sheet1!Print_Area` and `Sheet1!Print_Titles`, and
   `Names.Add` with one of these makes the built-in name for the worksheet that the reference is on.
 - `PrintArea` can have several areas. Titles are one block of rows and one of columns; part of a row
   or column stands for all of it.

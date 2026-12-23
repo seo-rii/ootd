@@ -4406,6 +4406,13 @@ impl ExcelRuntime {
                         let OmValue::Text(name) = value else {
                             return Err(OmError::type_mismatch("Name.Name expects a string value"));
                         };
+                        let (scope, name) = self.split_name(workbook, &name)?;
+                        let own_scope = self.defined_name(workbook, name_id)?.scope;
+                        if scope.is_some_and(|scope| scope != own_scope) {
+                            return Err(OmError::invalid_argument(
+                                "Name.Name cannot give a name to another sheet",
+                            ));
+                        }
                         let runtime = self.runtime_workbook_mut(workbook)?;
                         if runtime.read_only {
                             return Err(OmError::new(
@@ -24429,7 +24436,10 @@ impl ExcelRuntime {
             .state
             .defined_names
             .iter()
-            .filter(|defined_name| defined_name.scope == name_scope)
+            // A workbook lists those of its worksheets too.
+            .filter(|defined_name| {
+                name_scope == NameScope::Workbook || defined_name.scope == name_scope
+            })
             .map(|defined_name| defined_name.id)
             .collect())
     }

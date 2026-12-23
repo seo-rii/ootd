@@ -259,7 +259,7 @@ fn names_make_and_show_print_areas_without_their_prefix() {
     let names = book.object(book.workbook.0, "Names");
     let name = book.call(names, "Add", &[t("print_area"), t("=Sheet1!$A$1:$B$1")]);
     let name = expect_object_handle(name);
-    assert_eq!(book.get(name, "Name"), t("Print_Area"));
+    assert_eq!(book.get(name, "Name"), t("Sheet1!Print_Area"));
     assert_eq!(book.printed("PrintArea"), t("$A$1:$B$1"));
     let sheet_names = book.object(book.sheet, "Names");
     // Adding it again gives it another place.

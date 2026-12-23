@@ -7,7 +7,7 @@ use super::super::{
 use excel_model::{DrawingObjectModel, WorkbookState, resolve_chart_source_reference_with_names};
 use office_common::{
     DefinedNameId, DefinedNameMetadata, FormulaSource, NameScope, NameValidationMode, OmError,
-    OmErrorCode, OmResult, OmValue, WorkbookHandle,
+    OmErrorCode, OmResult, OmValue, WorkbookHandle, sheet_qualifier_text,
 };
 use std::collections::BTreeMap;
 
@@ -82,6 +82,65 @@ impl ExcelRuntime {
                 "Names.Add makes print areas and titles for references to one worksheet",
             )),
         }
+    }
+
+    /// Splits a name as programs write it: `Total`, or `Sheet1!Total` for the name of a worksheet,
+    /// or `Book1.xlsx!Total` for one of the workbook.
+    pub(crate) fn split_name(
+        &self,
+        workbook: WorkbookHandle,
+        text: &str,
+    ) -> OmResult<(Option<NameScope>, String)> {
+        let Some((qualifier, name)) = text.rsplit_once('!') else {
+            return Ok((None, text.to_string()));
+        };
+        let quoted = qualifier.strip_prefix('\'');
+        let quoted = quoted.and_then(|name| name.strip_suffix('\''));
+        let owner = quoted.map_or_else(|| qualifier.to_string(), |name| name.replace("''", "'"));
+        let state = &self.runtime_workbook(workbook)?.loaded.state;
+        let is_owner = |name: &str| name.to_lowercase() == owner.to_lowercase();
+        let sheet = state
+            .worksheets()
+            .iter()
+            .find(|sheet| is_owner(&sheet.name));
+        let scope = match sheet {
+            Some(sheet) => NameScope::Worksheet(sheet.id),
+            None if is_owner(&state.model().display_name) => NameScope::Workbook,
+            None => {
+                return Err(OmError::invalid_argument(format!(
+                    "'{owner}' in a name is neither a sheet nor the workbook"
+                )));
+            }
+        };
+        Ok((Some(scope), name.to_string()))
+    }
+
+    /// The name that a program means. Without a sheet, a name of the active sheet comes before one
+    /// of the workbook.
+    fn name_as_written(
+        &self,
+        workbook: WorkbookHandle,
+        names: RuntimeNamesScope,
+        text: &str,
+    ) -> OmResult<Option<DefinedNameId>> {
+        let (scope, name) = self.split_name(workbook, text)?;
+        let state = &self.runtime_workbook(workbook)?.loaded.state;
+        let found = match (names, scope) {
+            (RuntimeNamesScope::Workbook, None) => {
+                let active = self.active_sheet_id(workbook).ok();
+                state.defined_names.lookup_formula_name(active, &name)
+            }
+            (_, scope) => {
+                let own = runtime_name_scope(names);
+                let scope = scope.unwrap_or(own);
+                let is_listed = own == NameScope::Workbook || own == scope;
+                let found = state
+                    .defined_names
+                    .lookup_formula_name_in_scope(scope, &name);
+                found.filter(|_| is_listed)
+            }
+        };
+        Ok(found.map(|name| name.id))
     }
 
     /// Gives a built-in name, such as a print area, a formula, or takes it out where that is empty.
@@ -186,40 +245,46 @@ impl ExcelRuntime {
 
         match member {
             "Item" => {
-                let [index] = args else {
-                    return Err(OmError::invalid_argument(
-                        "Names.Item expects a single name or 1-based index",
-                    ));
-                };
-                let name_id = match index {
-                    OmValue::Text(name) => {
-                        let name_scope = runtime_name_scope(scope);
-                        self.runtime_workbook(workbook)?
-                            .loaded
-                            .state
-                            .defined_names
-                            .lookup_formula_name_in_scope(name_scope, name)
-                            .map(|defined_name| defined_name.id)
-                            .ok_or_else(|| {
-                                OmError::new(
-                                    OmErrorCode::NotFound,
-                                    format!("defined name '{name}' was not found"),
-                                )
-                            })?
+                let given = |place: usize| args.get(place).filter(|arg| !om_value_is_omitted(arg));
+                let (index, refers_to) = match (given(0), given(1), given(2)) {
+                    (Some(index), None, None) | (None, Some(index), None) => (Some(index), None),
+                    (None, None, Some(refers_to)) if args.len() == 3 => (None, Some(refers_to)),
+                    _ => {
+                        return Err(OmError::invalid_argument(
+                            "Names.Item expects one of Index, IndexLocal, and RefersTo",
+                        ));
                     }
-                    OmValue::Number(_) => {
+                };
+                let not_found = |what: &str| {
+                    OmError::new(OmErrorCode::NotFound, format!("{what} was not found"))
+                };
+                let name_id = match (index, refers_to) {
+                    (Some(OmValue::Text(name)), _) => self
+                        .name_as_written(workbook, scope, name)?
+                        .ok_or_else(|| not_found(&format!("defined name '{name}'")))?,
+                    (Some(index @ OmValue::Number(_)), _) => {
                         let index = coerce_u32_arg(index, "Names.Item index")? as usize;
-                        if index == 0 {
-                            return Err(OmError::invalid_argument(
-                                "Names.Item index is out of bounds",
-                            ));
+                        let names = self.names_in_scope(workbook, scope)?;
+                        let name = index.checked_sub(1).and_then(|index| names.get(index));
+                        *name.ok_or_else(|| {
+                            OmError::invalid_argument("Names.Item index is out of bounds")
+                        })?
+                    }
+                    (None, Some(OmValue::Text(refers_to))) => {
+                        let mut found = None;
+                        for name_id in self.names_in_scope(workbook, scope)? {
+                            let text =
+                                self.dispatch_get_name(workbook, name_id, "RefersTo", &[])?;
+                            let OmValue::Text(text) = text else {
+                                continue;
+                            };
+                            let wanted = refers_to.trim_start_matches('=');
+                            if text.trim_start_matches('=').eq_ignore_ascii_case(wanted) {
+                                found = Some(name_id);
+                                break;
+                            }
                         }
-                        *self
-                            .names_in_scope(workbook, scope)?
-                            .get(index - 1)
-                            .ok_or_else(|| {
-                                OmError::invalid_argument("Names.Item index is out of bounds")
-                            })?
+                        found.ok_or_else(|| not_found(&format!("a name for '{refers_to}'")))?
                     }
                     _ => {
                         return Err(OmError::type_mismatch(
@@ -437,6 +502,24 @@ impl ExcelRuntime {
                 } else {
                     None
                 };
+                let (name_scope, name) = self.split_name(workbook, &name)?;
+                let scope = match (scope, name_scope) {
+                    (scope, None) => scope,
+                    (RuntimeNamesScope::Workbook, Some(NameScope::Workbook)) => scope,
+                    (RuntimeNamesScope::Workbook, Some(NameScope::Worksheet(sheet_id))) => {
+                        RuntimeNamesScope::Worksheet(sheet_id)
+                    }
+                    (RuntimeNamesScope::Worksheet(own), Some(NameScope::Worksheet(sheet_id)))
+                        if own == sheet_id =>
+                    {
+                        scope
+                    }
+                    _ => {
+                        return Err(OmError::invalid_argument(
+                            "Names.Add of a worksheet expects a name of that worksheet",
+                        ));
+                    }
+                };
                 let stored_refers_to = if is_r1c1 {
                     refers_to
                 } else {
@@ -547,9 +630,18 @@ impl ExcelRuntime {
 
         match member {
             "Name" => {
-                let name = &self.defined_name(workbook, name_id)?.display_name;
+                let name = self.defined_name(workbook, name_id)?;
+                let (scope, name) = (name.scope, &name.display_name);
                 let shown = name.strip_prefix("_xlnm.").unwrap_or(name);
-                Ok(OmValue::Text(shown.to_string()))
+                let qualifier = match scope {
+                    NameScope::Workbook => String::new(),
+                    NameScope::Worksheet(sheet_id) => {
+                        let sheets = self.runtime_workbook(workbook)?.loaded.state.worksheets();
+                        let sheet = sheets.iter().find(|sheet| sheet.id == sheet_id);
+                        sheet.map_or_else(String::new, |sheet| sheet_qualifier_text(&sheet.name))
+                    }
+                };
+                Ok(OmValue::Text(format!("{qualifier}{shown}")))
             }
             "Visible" => Ok(OmValue::Bool(
                 !self.defined_name(workbook, name_id)?.metadata.hidden,

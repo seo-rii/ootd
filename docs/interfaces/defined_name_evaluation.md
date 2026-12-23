@@ -25,6 +25,28 @@ and store it relative to A1, as desktop Excel does: `=Sheet1!B1` added with B2 a
 text back at the active cell, so that name reports `=Sheet1!D4` and `=Sheet1!R[-1]C` with D5
 active. With nothing in the workbook selected, A1 is the active cell.
 
+## The `Names` Collections
+
+`Workbook.Names` lists the names of the workbook and of all its worksheets, and `Worksheet.Names`
+those of the worksheet. Hidden names are among them. They are in the order in which the workbook
+has them, which may not be Excel's.
+
+- `Name.Name` is `Rate` for a name of the workbook, and `Sheet1!Total` or `'My Data'!Total` for one of
+  a worksheet. Built-in names have no `_xlnm.`: `Sheet1!Print_Area`.
+- `Item` and `Add` take the same forms, and `Book1.xlsx!Rate` for a name of the workbook.
+  `Workbook.Names.Add "Sheet1!Total"` gives `Sheet1` a name.
+- `Workbook.Names("Total")` is the name of the active worksheet if that has one, and that of the
+  workbook otherwise. One that only another worksheet has is not found without its worksheet.
+- `Item` finds a name by its `RefersTo` too, compared as text with what the property gives.
+- Setting `Name.Name` keeps the name on its worksheet; another worksheet before the `!` is refused.
+
+[`Workbook.Names`](https://learn.microsoft.com/en-us/office/vba/api/excel.workbook.names) includes the
+names of worksheets by its documentation. That these have their worksheet in `Name.Name`, and that
+the active worksheet comes first, is as people describe it
+([names by scope](https://www.pcreview.co.uk/threads/delete-named-ranges-in-vba-by-scope.4038835/),
+[worksheet and workbook names](https://www.mrexcel.com/board/threads/vba-distinguish-between-worksheet-and-workbook-names.1071114/)).
+Regressions are in `crates/excel-runtime/src/tests/name_collections.rs`.
+
 ## Built-in Names
 
 Excel stores built-in names with an `_xlnm.` prefix (`_xlnm.Print_Area`) and formulas spell them
