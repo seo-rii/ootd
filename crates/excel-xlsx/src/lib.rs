@@ -51,6 +51,7 @@ mod relationships;
 mod shared_strings;
 mod state_validation;
 mod structural_shift;
+mod styles;
 mod support_snapshot;
 mod worksheet;
 mod xml;
@@ -82,7 +83,11 @@ use state_validation::{
     ensure_workbook_grid_coordinates_are_valid, ensure_workbook_style_ids_are_valid,
     record_source_defects,
 };
-pub use worksheet::{WorkbookCellMetadata, WorksheetLayout};
+pub use styles::{
+    BorderLine, CellAlignment, CellBorders, CellFill, CellFont, CellFormat, CellProtection,
+    ColorBase, NumberFormat, StyleColor, StyleRequest, WorkbookColors,
+};
+pub use worksheet::{DEFAULT_ROW_HEIGHT, WorkbookCellMetadata, WorksheetLayout};
 use worksheet::{
     SHEET_METADATA_CONTENT_TYPE, cell_reference, collect_support_part_dimension_coords,
     normalize_worksheet_cell_records,
@@ -90,7 +95,7 @@ use worksheet::{
     model_formula_to_file, parse_dynamic_array_cell_metadata,
     parse_bounded_a1_rect, parse_worksheet_cells_with_cell_metadata,
     resolve_table_structural_owners,
-    replay_shifts_on_ref, rewrite_worksheet_xml_with_cell_metadata,
+    replay_shifts_on_ref, rewrite_worksheet_xml_with_cell_metadata, write_layout_changes,
 };
 #[cfg(test)]
 use worksheet::{parse_worksheet_cells, rewrite_worksheet_xml};
@@ -1819,6 +1824,7 @@ impl XlsxCodec {
                             spill_owners: parsed_cells.spill_owners,
                             formula_groups: parsed_cells.formula_groups,
                             structural_owners: parsed_cells.structural_owners,
+                            layout_changes: Default::default(),
                         },
                     );
                     worksheet_support_parts.insert(
@@ -3290,7 +3296,7 @@ impl XlsxCodec {
                     .spreadsheetml_namespace(),
                 &save_cell_metadata,
             )?;
-            package.replace_part_bytes(part_uri, bytes)?;
+            package.replace_part_bytes(part_uri, write_layout_changes(bytes, sheet_data)?)?;
             structural_shift::shift_table_parts(&mut package, sheet_data)?;
             structural_shift::shift_threaded_comment_parts(
                 &mut package,

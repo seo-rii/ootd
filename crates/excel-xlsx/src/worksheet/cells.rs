@@ -18,8 +18,8 @@ use super::cell_text::{decode_cell_text, encode_cell_text, text_needs_space_pres
 use super::formula_grammar::{file_formula_to_model, model_formula_to_file};
 use super::prune::prune_emptied_containers;
 use excel_model::{
-    CellData, ConditionalFormatOwner, FormulaGroup, FormulaGroupKind, WorksheetData,
-    WorksheetStructuralOwners,
+    CellData, ColumnLayout, ConditionalFormatOwner, FormulaGroup, FormulaGroupKind, RowLayout,
+    SheetFormat, WorksheetData, WorksheetStructuralOwners,
 };
 use office_common::{
     CellError, CellValue, ExcelLimits, FormulaSource, IsoDateTime, OmError, OmErrorCode, OmResult,
@@ -559,7 +559,7 @@ enum StructuralText {
     Sqref,
 }
 
-fn rect_reference(rect: &Rect) -> String {
+pub(super) fn rect_reference(rect: &Rect) -> String {
     let first = cell_reference(rect.row_first, rect.col_first);
     let last = cell_reference(rect.row_last, rect.col_last);
     if first == last {
@@ -1576,10 +1576,11 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
     let parse_row_metadata = |element: &BytesStart<'_>,
                               resolver: &NamespaceResolver,
                               decoder: quick_xml::encoding::Decoder|
-     -> OmResult<(u32, bool, Option<StyleId>)> {
+     -> OmResult<(u32, bool, Option<StyleId>, RowLayout)> {
         let mut row_index = None;
         let mut has_metadata = false;
         let mut style = None;
+        let mut layout = RowLayout::default();
         let mut has_custom_format = false;
         for attr in element.attributes() {
             let attr = attr.map_err(xml_error)?;
@@ -1609,7 +1610,13 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                 if unqualified_attribute_is(resolver, attr.key, b"s") {
                     style = style_attribute(&attr.value);
                 } else if unqualified_attribute_is(resolver, attr.key, b"customFormat") {
-                    has_custom_format = matches!(attr.value.as_ref(), b"1" | b"true");
+                    has_custom_format = is_true(&attr.value);
+                } else if unqualified_attribute_is(resolver, attr.key, b"ht") {
+                    layout.height = number_attribute(&attr.value);
+                } else if unqualified_attribute_is(resolver, attr.key, b"customHeight") {
+                    layout.custom_height = is_true(&attr.value);
+                } else if unqualified_attribute_is(resolver, attr.key, b"hidden") {
+                    layout.hidden = is_true(&attr.value);
                 }
             }
         }
@@ -1618,15 +1625,21 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                 "{worksheet_part_uri}: worksheet row is missing an r attribute"
             ))
         })?;
-        Ok((row_index, has_metadata, style.filter(|_| has_custom_format)))
+        Ok((
+            row_index,
+            has_metadata,
+            style.filter(|_| has_custom_format),
+            layout,
+        ))
     };
     let parse_column_metadata_range = |element: &BytesStart<'_>,
                                        resolver: &NamespaceResolver,
                                        decoder: quick_xml::encoding::Decoder|
-     -> OmResult<(Rect, Option<StyleId>)> {
+     -> OmResult<(Rect, Option<StyleId>, ColumnLayout)> {
         let mut first = None;
         let mut last = None;
         let mut style = None;
+        let mut layout = ColumnLayout::default();
         for attr in element.attributes() {
             let attr = attr.map_err(xml_error)?;
             let target = if unqualified_attribute_is(resolver, attr.key, b"min") {
@@ -1636,6 +1649,12 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
             } else {
                 if unqualified_attribute_is(resolver, attr.key, b"style") {
                     style = style_attribute(&attr.value);
+                } else if unqualified_attribute_is(resolver, attr.key, b"width") {
+                    layout.width = number_attribute(&attr.value);
+                } else if unqualified_attribute_is(resolver, attr.key, b"customWidth") {
+                    layout.custom_width = is_true(&attr.value);
+                } else if unqualified_attribute_is(resolver, attr.key, b"hidden") {
+                    layout.hidden = is_true(&attr.value);
                 }
                 continue;
             };
@@ -1675,7 +1694,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
             col_first: first,
             col_last: last,
         };
-        Ok((range, style))
+        Ok((range, style, layout))
     };
     let mut metadata_reader = NsReader::from_reader(Cursor::new(worksheet_xml));
     metadata_reader.config_mut().trim_text(false);
@@ -1713,6 +1732,9 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
     let mut column_metadata_ranges = Vec::new();
     let mut row_styles = BTreeMap::new();
     let mut column_styles = Vec::new();
+    let mut row_layouts = BTreeMap::new();
+    let mut column_layouts = Vec::new();
+    let mut sheet_format = SheetFormat::default();
     let mut conditional_format_depth = None;
     let mut conditional_format_text_depth = None;
     let mut current_conditional_format: Option<ConditionalFormatOwner> = None;
@@ -1789,6 +1811,9 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     spreadsheet_namespace.as_bytes(),
                     b"cols",
                 );
+                if element_depth == 1 && element.local_name().as_ref() == b"sheetFormatPr" {
+                    sheet_format = parse_sheet_format(&element)?;
+                }
                 if element_depth == 1 && is_sheet_data {
                     sheet_data_depth = Some(element_depth + 1);
                 } else if element_depth == 1 && is_cols {
@@ -1801,12 +1826,15 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         b"row",
                     )
                 {
-                    let (row_index, has_metadata, style) = parse_row_metadata(
+                    let (row_index, has_metadata, style, layout) = parse_row_metadata(
                         &element,
                         metadata_reader.resolver(),
                         metadata_reader.decoder(),
                     )?;
                     row_styles.extend(style.map(|style| (row_index, style)));
+                    if layout != RowLayout::default() || sheet_format.rows_hidden {
+                        row_layouts.insert(row_index, layout);
+                    }
                     if !seen_row_indices.insert(row_index) {
                         return Err(OmError::parse(format!(
                             "{worksheet_part_uri}: duplicate worksheet row index: {row_index}"
@@ -1832,13 +1860,16 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         b"col",
                     )
                 {
-                    let (range, style) = parse_column_metadata_range(
+                    let (range, style, layout) = parse_column_metadata_range(
                         &element,
                         metadata_reader.resolver(),
                         metadata_reader.decoder(),
                     )?;
                     column_metadata_ranges.push(range);
                     column_styles.extend(style.map(|style| (range, style)));
+                    if layout != ColumnLayout::default() {
+                        column_layouts.push((range, layout));
+                    }
                 } else if element_depth == 1 && is_merge_cells {
                     merge_cells_depth = Some(element_depth + 1);
                 } else if element_depth == 1 && is_data_validations {
@@ -2036,6 +2067,9 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         spreadsheet_namespace.as_bytes(),
                         b"cfvo",
                     );
+                if element_depth == 1 && element.local_name().as_ref() == b"sheetFormatPr" {
+                    sheet_format = parse_sheet_format(&element)?;
+                }
                 if sheet_data_depth == Some(element_depth)
                     && resolved_element_is(
                         &namespace,
@@ -2044,12 +2078,15 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         b"row",
                     )
                 {
-                    let (row_index, has_metadata, style) = parse_row_metadata(
+                    let (row_index, has_metadata, style, layout) = parse_row_metadata(
                         &element,
                         metadata_reader.resolver(),
                         metadata_reader.decoder(),
                     )?;
                     row_styles.extend(style.map(|style| (row_index, style)));
+                    if layout != RowLayout::default() || sheet_format.rows_hidden {
+                        row_layouts.insert(row_index, layout);
+                    }
                     if !seen_row_indices.insert(row_index) {
                         return Err(OmError::parse(format!(
                             "{worksheet_part_uri}: duplicate worksheet row index: {row_index}"
@@ -2081,13 +2118,16 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         b"col",
                     )
                 {
-                    let (range, style) = parse_column_metadata_range(
+                    let (range, style, layout) = parse_column_metadata_range(
                         &element,
                         metadata_reader.resolver(),
                         metadata_reader.decoder(),
                     )?;
                     column_metadata_ranges.push(range);
                     column_styles.extend(style.map(|style| (range, style)));
+                    if layout != ColumnLayout::default() {
+                        column_layouts.push((range, layout));
+                    }
                 } else if worksheet_ext_depth == Some(element_depth)
                     && resolved_element_is(
                         &namespace,
@@ -2566,6 +2606,9 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
             column_metadata_ranges,
             row_styles,
             column_styles,
+            row_layouts,
+            column_layouts,
+            sheet_format,
             table_relationship_ids,
             table_owners: Vec::new(),
             conditional_formats,
@@ -2582,6 +2625,45 @@ fn style_attribute(value: &[u8]) -> Option<StyleId> {
         .parse()
         .ok()
         .map(StyleId)
+}
+
+fn number_attribute(value: &[u8]) -> Option<f64> {
+    std::str::from_utf8(value)
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+        .filter(|value: &f64| value.is_finite())
+}
+
+fn is_true(value: &[u8]) -> bool {
+    matches!(value, b"1" | b"true")
+}
+
+/// The padding a stored column width includes, in characters of the default font.
+pub(crate) const COLUMN_PADDING: f64 = 5.0 / 7.0;
+
+/// The width of a column in a sheet that states one for all, padding included.
+pub(super) fn default_column_width(format: &SheetFormat) -> Option<f64> {
+    format.column_width.or(format
+        .base_column_characters
+        .map(|characters| characters + COLUMN_PADDING))
+}
+
+fn parse_sheet_format(element: &BytesStart<'_>) -> OmResult<SheetFormat> {
+    let mut format = SheetFormat::default();
+    for attr in element.attributes() {
+        let attr = attr.map_err(xml_error)?;
+        match attr.key.as_ref() {
+            b"baseColWidth" => format.base_column_characters = number_attribute(&attr.value),
+            b"defaultColWidth" => format.column_width = number_attribute(&attr.value),
+            b"defaultRowHeight" => format.row_height = number_attribute(&attr.value),
+            b"customHeight" => format.custom_height = is_true(&attr.value),
+            b"zeroHeight" => format.rows_hidden = is_true(&attr.value),
+            _ => {}
+        }
+    }
+    Ok(format)
 }
 
 #[derive(Debug)]

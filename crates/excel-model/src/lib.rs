@@ -11,6 +11,7 @@ use office_common::{
 };
 
 mod charts;
+mod formats;
 mod names;
 
 pub use charts::{
@@ -25,6 +26,7 @@ pub use charts::{
     DrawingObjectModel, LegendModel, SeriesModel, resolve_chart_source_reference,
     resolve_chart_source_reference_with_names,
 };
+pub use formats::{ColumnLayout, DEFAULT_STYLE, RowLayout, SheetFormat, WorksheetLayoutChanges};
 pub use names::DefinedNameTable;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -62,6 +64,8 @@ pub struct WorksheetData {
     /// Whole-row and whole-column shifts applied since `source_xml` was read, in order. The
     /// XLSX rewriter replays them onto source-keyed worksheet elements.
     pub structural_shifts: Vec<StructuralShift>,
+    /// The rows, columns, and merges of `structural_owners` that `source_xml` does not have yet.
+    pub layout_changes: WorksheetLayoutChanges,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,7 +101,7 @@ impl FormulaGroup {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct WorksheetStructuralOwners {
     pub merged_ranges: Vec<Rect>,
     pub data_validation_ranges: Vec<Rect>,
@@ -107,6 +111,10 @@ pub struct WorksheetStructuralOwners {
     /// The styles that whole rows and columns give to the cells they do not store.
     pub row_styles: BTreeMap<u32, StyleId>,
     pub column_styles: Vec<(Rect, StyleId)>,
+    /// The heights, widths, and visibility that whole rows and columns state.
+    pub row_layouts: BTreeMap<u32, RowLayout>,
+    pub column_layouts: Vec<(Rect, ColumnLayout)>,
+    pub sheet_format: SheetFormat,
     pub table_relationship_ids: Vec<String>,
     pub table_owners: Vec<TableStructuralOwner>,
     pub conditional_formats: Vec<ConditionalFormatOwner>,
@@ -1356,6 +1364,7 @@ impl WorkbookState {
         worksheet.source_xml = source_xml;
         worksheet.structural_owners = structural_owners;
         worksheet.structural_shifts.clear();
+        worksheet.layout_changes = WorksheetLayoutChanges::default();
         Ok(())
     }
 
@@ -2067,6 +2076,10 @@ impl WorkbookState {
         // Whole rows or columns: cell formulas and defined names are retargeted. Partial
         // corridors still refuse any reference-bearing formula.
         let structural_shift = self.structural_shift_for(rect, direction);
+        if let Some(shift) = structural_shift {
+            self.worksheet_data_for_sheet(sheet_id)?
+                .ensure_inserted_format_fits(shift)?;
+        }
         let sheet_names = self
             .worksheets
             .iter()
@@ -3030,28 +3043,8 @@ impl WorkbookState {
                 .iter()
                 .filter_map(|range| shift.shift_rect(*range))
                 .collect();
-            match shift.axis {
-                StructuralAxis::Rows => {
-                    owners.row_styles = std::mem::take(&mut owners.row_styles)
-                        .into_iter()
-                        .filter_map(|(row, style)| {
-                            let range = shift.shift_rect(Rect {
-                                row_first: row,
-                                col_first: 1,
-                                row_last: row,
-                                col_last: ExcelLimits::MAX_COLUMN_INDEX,
-                            })?;
-                            Some((range.row_first, style))
-                        })
-                        .collect();
-                }
-                StructuralAxis::Columns => {
-                    owners.column_styles = std::mem::take(&mut owners.column_styles)
-                        .into_iter()
-                        .filter_map(|(range, style)| Some((shift.shift_rect(range)?, style)))
-                        .collect();
-                }
-            }
+            worksheet.shift_formats(shift);
+            let owners = &mut worksheet.structural_owners;
             // Inserted table columns get unique names, which their header cells show.
             let mut header_cells = Vec::new();
             for table_owner in &mut owners.table_owners {
@@ -3670,6 +3663,9 @@ impl WorkbookState {
             (rect.row_first..=rect.row_last)
                 .flat_map(move |row| (rect.col_first..=rect.col_last).map(move |col| (row, col)))
         }))?;
+        for rect in &rects {
+            worksheet.ensure_restyle_fits(*rect)?;
+        }
         let mut changed_any = false;
         for rect in rects {
             for row in rect.row_first..=rect.row_last {
@@ -3684,6 +3680,7 @@ impl WorkbookState {
                     }
                 }
             }
+            changed_any |= worksheet.clear_formats(rect)?;
         }
 
         Ok(changed_any)
@@ -3692,33 +3689,13 @@ impl WorkbookState {
     pub fn clear_range_formats_with_change(&mut self, range: &RangeRef) -> OmResult<bool> {
         let (sheet_id, rects) = self.same_sheet_rects(range)?;
         let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
+        for rect in &rects {
+            worksheet.ensure_restyle_fits(*rect)?;
+        }
         let mut changed_any = false;
         for rect in rects {
-            for row in rect.row_first..=rect.row_last {
-                for col in rect.col_first..=rect.col_last {
-                    let key = (row, col);
-                    let preserve_topology_cell = worksheet.spill_owner_for_key(key).is_some()
-                        || worksheet.spill_ranges.contains_key(&key)
-                        || worksheet.dynamic_array_formulas.contains(&key);
-                    let mut remove_cell = false;
-                    if let Some(existing) = worksheet.cells.get_mut(&key)
-                        && existing.style_id.is_some()
-                    {
-                        existing.style_id = None;
-                        remove_cell = !preserve_topology_cell
-                            && matches!(existing.value, CellValue::Blank)
-                            && existing.formula.is_none();
-                        worksheet.dirty = true;
-                        worksheet.dirty_cells.insert(key);
-                        changed_any = true;
-                    }
-                    if remove_cell {
-                        worksheet.cells.remove(&key);
-                    }
-                }
-            }
+            changed_any |= worksheet.clear_formats(rect)?;
         }
-
         Ok(changed_any)
     }
 

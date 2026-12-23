@@ -7,6 +7,7 @@ mod recalculation;
 pub use environment::{RuntimeClock, RuntimeDateOrder, RuntimeEnvironment, RuntimeLocale};
 pub use recalculation::{CalculationCell, CalculationCellError, CalculationReport};
 
+use dispatch::CellFormatPart;
 use calc::{
     FormulaArrayResult, FormulaEvaluator, convert_formula_a1_to_r1c1,
     convert_formula_r1c1_to_a1, expand_shared_formula_children, format_external_address_qualifier,
@@ -787,6 +788,9 @@ enum RangeProjection {
     Cells,
     Rows,
     Columns,
+    /// Cells too, but known to have been asked for as whole rows or columns.
+    EntireRow,
+    EntireColumn,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1164,6 +1168,11 @@ enum RuntimeObjectKind {
     Areas {
         workbook: WorkbookHandle,
         range: RangeSet,
+    },
+    CellFormat {
+        workbook: WorkbookHandle,
+        range: RangeSet,
+        part: CellFormatPart,
     },
     Names {
         workbook: WorkbookHandle,
@@ -2606,7 +2615,17 @@ impl ExcelRuntime {
                 workbook,
                 range,
                 projection,
-            } => self.dispatch_get_range_set(workbook, range, projection, member, args),
+            } => match self
+                .dispatch_get_range_format(workbook, &range, projection, member, args)?
+            {
+                Some(value) => Ok(value),
+                None => self.dispatch_get_range_set(workbook, range, projection, member, args),
+            },
+            RuntimeObjectKind::CellFormat {
+                workbook,
+                range,
+                part,
+            } => self.dispatch_get_cell_format(workbook, &range, part, member, args),
             RuntimeObjectKind::Areas { workbook, range } => {
                 self.dispatch_get_areas(workbook, range, member, args)
             }
@@ -4139,11 +4158,21 @@ impl ExcelRuntime {
                     ))),
                 }
             }
+            RuntimeObjectKind::CellFormat {
+                workbook,
+                range,
+                part,
+            } => self.dispatch_set_cell_format(workbook, &range, part, member, &value, args),
             RuntimeObjectKind::Range {
                 workbook,
                 range,
                 projection,
             } => {
+                if self.dispatch_set_range_format(
+                    workbook, &range, projection, member, &value, args,
+                )? {
+                    return Ok(());
+                }
                 if range.areas().len() == 1 {
                     let (sheet_id, rect) = Self::range_set_single_area(&range)?;
                     self.dispatch_set_range(
@@ -10999,11 +11028,21 @@ impl ExcelRuntime {
             RuntimeObjectKind::Worksheet { workbook, sheet_id } => {
                 self.dispatch_invoke_worksheet(workbook, sheet_id, member, args)
             }
+            RuntimeObjectKind::CellFormat {
+                workbook,
+                range,
+                part,
+            } => self.dispatch_invoke_cell_format(workbook, &range, part, member, args),
             RuntimeObjectKind::Range {
                 workbook,
                 range,
                 projection,
             } => {
+                if let Some(value) =
+                    self.dispatch_invoke_range_format(workbook, &range, projection, member, args)?
+                {
+                    return Ok(value);
+                }
                 if matches!(member, "Find" | "FindNext" | "FindPrevious") {
                     self.focus_member_supported("Range", member, false)?;
                     let (sheet_id, rects) = Self::range_set_single_sheet_rects(&range)?;
@@ -11687,7 +11726,7 @@ impl ExcelRuntime {
                                                 col_last: rect.col_first + index - 1,
                                             }
                                         }
-                                        RangeProjection::Cells => unreachable!(
+                                        _ => unreachable!(
                                             "cells projection is handled by the outer match"
                                         ),
                                     };
@@ -11695,7 +11734,7 @@ impl ExcelRuntime {
                                         self.register_range_handle(workbook, sheet_id, item_rect).0,
                                     ));
                                 }
-                                RangeProjection::Cells => {
+                                _ => {
                                     let mut zero_based = u64::from(index - 1);
                                     for area in range.areas() {
                                         let SheetScope::Single(sheet_id) = area.scope else {
@@ -12104,7 +12143,7 @@ impl ExcelRuntime {
                                             col_last: rect.col_first + index - 1,
                                         }
                                     }
-                                    RangeProjection::Cells => {
+                                    _ => {
                                         let cell_count = rect.checked_cell_count()?;
                                         if u64::from(index) > cell_count {
                                             return Err(OmError::invalid_argument(
@@ -28351,6 +28390,11 @@ impl ExcelRuntime {
                 RuntimeObjectKind::Areas {
                     workbook: object_workbook,
                     range: object_range,
+                }
+                | RuntimeObjectKind::CellFormat {
+                    workbook: object_workbook,
+                    range: object_range,
+                    ..
                 } if *object_workbook == workbook
                     && Self::range_set_targets_sheet(object_range, sheet_id) =>
                 {
@@ -32981,6 +33025,7 @@ fn runtime_object_owner(object: RuntimeObjectKind) -> Option<WorkbookHandle> {
         | RuntimeObjectKind::Worksheet { workbook, .. }
         | RuntimeObjectKind::Range { workbook, .. }
         | RuntimeObjectKind::Areas { workbook, .. }
+        | RuntimeObjectKind::CellFormat { workbook, .. }
         | RuntimeObjectKind::Names { workbook, .. }
         | RuntimeObjectKind::Name { workbook, .. }
         | RuntimeObjectKind::ChartObjects { workbook, .. }

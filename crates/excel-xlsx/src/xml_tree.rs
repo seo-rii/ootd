@@ -1,7 +1,7 @@
 //! Elements of an XML part as spans of its bytes, for edits that keep everything else.
 
 use super::{xml_error, xml_local_name};
-use office_common::OmResult;
+use office_common::{OmError, OmResult};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use std::borrow::Cow;
@@ -103,6 +103,63 @@ pub(crate) fn replace_spans(xml: &[u8], mut edits: Vec<(Range<usize>, Vec<u8>)>)
     output
 }
 
+/// A start or empty tag with some attributes set, or taken out where the new value is `None`. The
+/// others keep their spelling and place.
+pub(crate) fn with_attributes(
+    tag: &[u8],
+    changes: &[(&'static str, Option<String>)],
+) -> OmResult<Vec<u8>> {
+    let mut reader = Reader::from_reader(tag);
+    let event = reader.read_event().map_err(xml_error)?;
+    let (Event::Start(element) | Event::Empty(element)) = &event else {
+        return Err(OmError::parse("an XML start tag was expected"));
+    };
+    let mut changes = changes.iter().map(Some).collect::<Vec<_>>();
+    let mut output = vec![b'<'];
+    output.extend_from_slice(element.name().as_ref());
+    let mut write = |name: &[u8], value: &[u8]| {
+        output.push(b' ');
+        output.extend_from_slice(name);
+        output.extend_from_slice(b"=\"");
+        output.extend_from_slice(value);
+        output.push(b'"');
+    };
+    for attribute in element.attributes() {
+        let attribute = attribute.map_err(xml_error)?;
+        let change = changes.iter_mut().find(|change| {
+            change.is_some_and(|(name, _)| name.as_bytes() == attribute.key.as_ref())
+        });
+        match change.and_then(Option::take) {
+            Some((_, None)) => {}
+            Some((name, Some(value))) => write(
+                name.as_bytes(),
+                quick_xml::escape::escape(value.as_str()).as_bytes(),
+            ),
+            // A value in single quotes may hold double ones.
+            None => write(
+                attribute.key.as_ref(),
+                String::from_utf8_lossy(&attribute.value)
+                    .replace('"', "&quot;")
+                    .as_bytes(),
+            ),
+        }
+    }
+    for (name, value) in changes.into_iter().flatten() {
+        if let Some(value) = value {
+            write(
+                name.as_bytes(),
+                quick_xml::escape::escape(value.as_str()).as_bytes(),
+            );
+        }
+    }
+    output.extend_from_slice(if matches!(event, Event::Empty(_)) {
+        b"/>"
+    } else {
+        b">"
+    });
+    Ok(output)
+}
+
 /// The XML that a reader without any extension sees: each `mc:AlternateContent` gives way to what
 /// is in its `Fallback`, or to nothing.
 pub(crate) fn with_fallback_content(xml: &[u8]) -> OmResult<Cow<'_, [u8]>> {
@@ -142,6 +199,24 @@ fn collect_fallbacks(xml: &[u8], element: &Element, edits: &mut Vec<(Range<usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attributes_change_where_they_are_and_new_ones_come_last() {
+        let changed = with_attributes(
+            br#"<a:col  min='1' x:note='say "hi"' width="3"></a:col>"#,
+            &[
+                ("min", Some("2".to_string())),
+                ("width", None),
+                ("name", Some("<&>".to_string())),
+                ("absent", None),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            String::from_utf8(changed).unwrap(),
+            r#"<a:col min="2" x:note="say &quot;hi&quot;" name="&lt;&amp;&gt;">"#
+        );
+    }
 
     #[test]
     fn alternatives_give_way_to_their_fallback() {

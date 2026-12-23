@@ -3,7 +3,8 @@
 use super::number_format::is_number_format;
 use super::*;
 use excel_model::WorksheetData;
-use excel_xlsx::StylesheetSummary;
+use excel_xlsx::{NumberFormat, StylesheetSummary};
+use office_common::StyleId;
 
 /// The number formats of a workbook's cells.
 pub(crate) struct CellFormats<'a> {
@@ -38,9 +39,39 @@ impl<'a> CellFormats<'a> {
             .map_or_else(|| built_in_number_format(number), String::as_str)
     }
 
-    /// `Range.NumberFormat` of one cell.
-    pub(crate) fn number_format(&self, worksheet: &WorksheetData, key: (u32, u32)) -> &'a str {
-        self.code(self.number(worksheet, key))
+    /// `Range.NumberFormat` of the cells of a style.
+    pub(crate) fn style_number_format(&self, style: StyleId) -> &'a str {
+        self.code(
+            self.styles
+                .and_then(|styles| styles.cell_xf(style))
+                .map_or(0, |format| format.num_fmt_id),
+        )
+    }
+
+    /// The number format that a code asks for, or `None` when it is not one. A code that has a
+    /// number of its own everywhere is that number, as in the files that Excel writes.
+    pub(crate) fn number_format_of(&self, code: &str) -> Option<NumberFormat> {
+        if code.eq_ignore_ascii_case("General") {
+            return Some(NumberFormat::BuiltIn(0));
+        }
+        if code.is_empty() || !is_number_format(code, self.context.locale()) {
+            return None;
+        }
+        let is_free = |number: &u64| {
+            self.styles
+                .is_none_or(|styles| !styles.custom_num_fmts.contains_key(number))
+        };
+        // The numbers of currency formats stand for the currency of the reader.
+        let number = (1..=4)
+            .chain(9..=22)
+            .chain(37..=40)
+            .chain(45..=49)
+            .find(|number| built_in_number_format(*number) == code)
+            .filter(is_free);
+        Some(number.map_or_else(
+            || NumberFormat::Custom(code.to_string()),
+            NumberFormat::BuiltIn,
+        ))
     }
 
     /// `Range.Text` of one cell, as a column wide enough for it shows it.

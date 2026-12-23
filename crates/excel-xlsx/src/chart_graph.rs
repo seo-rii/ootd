@@ -3087,7 +3087,7 @@ fn xml_prefix(name: &[u8]) -> Option<&[u8]> {
         .map(|separator| &name[..separator])
 }
 
-fn invalidate_changed_preservation_snapshots(workbook: &mut LoadedXlsxWorkbook) {
+pub(crate) fn invalidate_changed_preservation_snapshots(workbook: &mut LoadedXlsxWorkbook) {
     let package = &workbook.package;
     let part_changed = |part_uri: &str, source_bytes: &[u8]| {
         package

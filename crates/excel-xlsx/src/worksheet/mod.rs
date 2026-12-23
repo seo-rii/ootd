@@ -4,6 +4,7 @@ mod cells;
 mod formula_grammar;
 mod frame;
 mod layout;
+mod layout_changes;
 mod normalize;
 mod prune;
 mod table;
@@ -22,6 +23,8 @@ pub(super) use cells::{parse_worksheet_cells, rewrite_worksheet_xml};
 pub(super) use formula_grammar::{file_formula_to_model, model_formula_to_file};
 pub(super) use frame::outside_sheet_data;
 pub use layout::WorksheetLayout;
+pub use layout_changes::DEFAULT_ROW_HEIGHT;
+pub(super) use layout_changes::write_layout_changes;
 pub(super) use normalize::normalize_worksheet_cell_records;
 pub(super) use table::resolve_table_structural_owners;
 

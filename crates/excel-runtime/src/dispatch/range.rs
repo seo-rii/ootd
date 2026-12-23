@@ -12,13 +12,11 @@ use office_common::{
 };
 
 impl ExcelRuntime {
-    /// `Range.Text` or `Range.NumberFormat`: what every cell of the areas has, or null when they
-    /// differ.
+    /// `Range.Text`: what every cell of the areas shows, or null when they differ.
     fn shared_cell_text(
         &self,
         workbook: WorkbookHandle,
         areas: impl IntoIterator<Item = (SheetId, Rect)>,
-        member: &str,
     ) -> OmResult<OmValue> {
         let loaded = &self.runtime_workbook(workbook)?.loaded;
         let formats = CellFormats::new(
@@ -28,16 +26,16 @@ impl ExcelRuntime {
         let mut shared = None;
         for (sheet_id, rect) in areas {
             let worksheet = loaded.state.worksheet_data_for_sheet(sheet_id)?;
-            for row in rect.row_first..=rect.row_last {
-                for col in rect.col_first..=rect.col_last {
-                    let text = if member == "Text" {
-                        formats.text(worksheet, (row, col))
-                    } else {
-                        formats.number_format(worksheet, (row, col)).to_string()
-                    };
-                    if *shared.get_or_insert_with(|| text.clone()) != text {
-                        return Ok(OmValue::Null);
-                    }
+            let stored = worksheet.stored_cells(rect);
+            // A cell that is not stored shows nothing.
+            let has_unstored = (stored.len() as u64) < rect.checked_cell_count()?;
+            let texts = stored
+                .iter()
+                .map(|(key, _)| formats.text(worksheet, *key))
+                .chain(has_unstored.then(String::new));
+            for text in texts {
+                if *shared.get_or_insert_with(|| text.clone()) != text {
+                    return Ok(OmValue::Null);
                 }
             }
         }
@@ -122,9 +120,7 @@ impl ExcelRuntime {
                     Ok(OmValue::Array(array))
                 }
             }
-            "Text" | "NumberFormat" | "NumberFormatLocal" => {
-                self.shared_cell_text(workbook, [(sheet_id, rect)], member)
-            }
+            "Text" => self.shared_cell_text(workbook, [(sheet_id, rect)]),
             "HasFormula" => {
                 let worksheet_data = self
                     .runtime_workbook(workbook)?
@@ -298,7 +294,7 @@ impl ExcelRuntime {
                 .0,
             )),
             "EntireRow" => Ok(OmValue::Object(
-                self.register_range_handle(
+                self.register_projected_range_handle(
                     workbook,
                     sheet_id,
                     Rect {
@@ -307,11 +303,12 @@ impl ExcelRuntime {
                         col_first: 1,
                         col_last: EXCEL_MAX_COLUMN_INDEX,
                     },
+                    RangeProjection::EntireRow,
                 )
                 .0,
             )),
             "EntireColumn" => Ok(OmValue::Object(
-                self.register_range_handle(
+                self.register_projected_range_handle(
                     workbook,
                     sheet_id,
                     Rect {
@@ -320,13 +317,14 @@ impl ExcelRuntime {
                         col_first: rect.col_first,
                         col_last: rect.col_last,
                     },
+                    RangeProjection::EntireColumn,
                 )
                 .0,
             )),
             "Count" | "CountLarge" => Ok(OmValue::Number(match projection {
-                RangeProjection::Cells => rect.checked_cell_count()?,
                 RangeProjection::Rows => u64::from(rect.height()),
                 RangeProjection::Columns => u64::from(rect.width()),
+                _ => rect.checked_cell_count()?,
             } as f64)),
             _ => Err(OmError::unsupported(format!(
                 "Range.{member} is not implemented"
@@ -364,7 +362,7 @@ impl ExcelRuntime {
                 Ok(OmValue::Object(self.register_areas_handle(workbook, range)))
             }
             "Address" => self.range_set_address(workbook, &range, args),
-            "Text" | "NumberFormat" | "NumberFormatLocal" => {
+            "Text" => {
                 if !args.is_empty() {
                     return Err(OmError::invalid_argument(format!(
                         "Range.{member} does not accept arguments"
@@ -379,7 +377,7 @@ impl ExcelRuntime {
                     };
                     areas.push((sheet_id, area.rect));
                 }
-                self.shared_cell_text(workbook, areas, member)
+                self.shared_cell_text(workbook, areas)
             }
             "HasFormula" => {
                 if !args.is_empty() {
@@ -476,9 +474,14 @@ impl ExcelRuntime {
                     areas.push(RangeArea::new(area.scope, rect)?);
                 }
                 Ok(OmValue::Object(
-                    self.register_range_set_handle(
+                    self.register_projected_range_set_handle(
                         workbook,
                         RangeSet::new(range.workbook_id(), areas)?,
+                        if member == "EntireRow" {
+                            RangeProjection::EntireRow
+                        } else {
+                            RangeProjection::EntireColumn
+                        },
                     )
                     .0,
                 ))
@@ -486,9 +489,9 @@ impl ExcelRuntime {
             "Count" | "CountLarge" => {
                 let count = range.areas().iter().try_fold(0u64, |total, area| {
                     let area_count = match projection {
-                        RangeProjection::Cells => area.checked_cell_count()?,
                         RangeProjection::Rows => u64::from(area.rect.height()),
                         RangeProjection::Columns => u64::from(area.rect.width()),
+                        _ => area.checked_cell_count()?,
                     };
                     total.checked_add(area_count).ok_or_else(|| {
                         OmError::resource_limit("Range.Count exceeds the supported u64 cell count")
