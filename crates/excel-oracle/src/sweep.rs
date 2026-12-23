@@ -16,6 +16,7 @@ use office_common::{
     OmValue, OpenWorkbookSpec, RangeRef, SaveWorkbookSpec, SetRangeValuesSpec, SheetId, SheetKind,
     WorkbookHandle,
 };
+use office_opc::{DEFAULT_PASSWORD, EncryptedPackage};
 use serde::{Deserialize, Serialize};
 
 use crate::sha256_hex;
@@ -162,6 +163,7 @@ impl From<OmError> for Failure {
         let status = match error.code {
             OmErrorCode::Unsupported
             | OmErrorCode::EncryptedWorkbookUnsupported
+            | OmErrorCode::PasswordRequired
             | OmErrorCode::SignedPackageMutationUnsupported
             | OmErrorCode::ActiveContentConversionUnsupported
             | OmErrorCode::ActiveContentPolicyRefused
@@ -188,9 +190,13 @@ fn failed(message: impl Into<String>) -> Failure {
 /// Saved outputs are written below `output_dir` when it is given, for verification by another
 /// spreadsheet application.
 ///
+/// An encrypted workbook is opened with the first of the passwords that fits. All stages after the
+/// first two work with the package in it.
+///
 /// With names in `only`, the other stages after the first one are left out.
 pub fn probe_workbook(
     bytes: &[u8],
+    passwords: &[String],
     output_dir: Option<&Path>,
     only: &[String],
     mut on_producer: impl FnMut(&str),
@@ -229,15 +235,27 @@ pub fn probe_workbook(
         status == SweepStatus::Passed
     };
 
+    let mut secret = None;
     let opened = run("open", &mut || {
-        let (runtime, workbook) = open(bytes)?;
+        secret = decrypted(bytes, passwords)?;
+        let (runtime, workbook) = match &secret {
+            Some((_, password)) => open_with_password(bytes, password)?,
+            None => open(bytes)?,
+        };
         on_producer(&producer(&runtime, workbook)?);
         Ok(Probe::default())
     });
     if !opened {
         return;
     }
-    run("saveUnchanged", &mut || save_unchanged(bytes));
+    if let Some((_, password)) = &secret {
+        run("saveUnchanged", &mut || {
+            save_encrypted_unchanged(bytes, password)
+        });
+    } else {
+        run("saveUnchanged", &mut || save_unchanged(bytes));
+    }
+    let bytes = secret.as_ref().map_or(bytes, |(package, _)| package);
     run("editCells", &mut || edit_cells(bytes));
     run("calculate", &mut || calculate(bytes));
     run("insertRow", &mut || {
@@ -292,14 +310,34 @@ struct Probe {
 }
 
 fn open(bytes: &[u8]) -> OmResult<(ExcelRuntime, WorkbookHandle)> {
+    open_with_password(bytes, "")
+}
+
+fn open_with_password(bytes: &[u8], password: &str) -> OmResult<(ExcelRuntime, WorkbookHandle)> {
     let mut runtime = ExcelRuntime::new();
-    let workbook = runtime.open_workbook(OpenWorkbookSpec {
+    let spec = OpenWorkbookSpec {
         bytes: bytes.to_vec(),
         format_hint: None,
         profile: ExcelProfile::Excel365,
         read_only: false,
-    })?;
+    };
+    let workbook = runtime.open_workbook_with_password(spec, password)?;
     Ok((runtime, workbook))
+}
+
+/// The package in an encrypted workbook and the password that opens it.
+fn decrypted(bytes: &[u8], passwords: &[String]) -> OmResult<Option<(Vec<u8>, String)>> {
+    let Some(encrypted) = EncryptedPackage::read(bytes)? else {
+        return Ok(None);
+    };
+    let known = std::iter::once(DEFAULT_PASSWORD).chain(passwords.iter().map(String::as_str));
+    for password in known {
+        if let Some(package) = encrypted.decrypt(password)? {
+            return Ok(Some((package, password.to_string())));
+        }
+    }
+    let message = "the workbook is encrypted, and no given password fits";
+    Err(OmError::new(OmErrorCode::PasswordRequired, message))
 }
 
 fn save(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> OmResult<Vec<u8>> {
@@ -492,20 +530,46 @@ fn first_difference(expected: &Cells, actual: &Cells) -> Option<String> {
 fn save_unchanged(bytes: &[u8]) -> Result<Probe, Failure> {
     let (runtime, workbook) = open(bytes)?;
     let output = save(&runtime, workbook)?;
-    let (reopened, reopened_workbook) = reopen(&output, &runtime, workbook)?;
+    require_same_content(&runtime, workbook, &output)?;
+    Ok(Probe {
+        output: Some(output),
+        ..Probe::default()
+    })
+}
+
+/// Requires that a saved package has the cells and parts of the workbook.
+fn require_same_content(
+    runtime: &ExcelRuntime,
+    workbook: WorkbookHandle,
+    saved: &[u8],
+) -> Result<(), Failure> {
+    let (reopened, reopened_workbook) = reopen(saved, runtime, workbook)?;
     if let Some(difference) = first_difference(
-        &cells(&runtime, workbook)?,
+        &cells(runtime, workbook)?,
         &cells(&reopened, reopened_workbook)?,
     ) {
         return Err(failed(format!("cells changed: {difference}")));
     }
     let changed = changed_parts(
-        &parts(&runtime, workbook)?,
+        &parts(runtime, workbook)?,
         &parts(&reopened, reopened_workbook)?,
     );
     if !changed.is_empty() {
         return Err(failed(format!("parts changed: {}", changed.join(", "))));
     }
+    Ok(())
+}
+
+/// Requires that an encrypted workbook stays encrypted with its password, and that what is in it
+/// stays as it is.
+fn save_encrypted_unchanged(bytes: &[u8], password: &str) -> Result<Probe, Failure> {
+    let (runtime, workbook) = open_with_password(bytes, password)?;
+    let output = save(&runtime, workbook)?;
+    let saved = EncryptedPackage::read(&output)?
+        .ok_or_else(|| failed("the workbook is no longer encrypted"))?
+        .decrypt(password)?
+        .ok_or_else(|| failed("the password of the workbook changed"))?;
+    require_same_content(&runtime, workbook, &saved)?;
     Ok(Probe {
         output: Some(output),
         ..Probe::default()

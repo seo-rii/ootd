@@ -47,11 +47,18 @@ fn stage_value(args: &mut dyn Iterator<Item = OsString>) -> String {
         .unwrap_or_else(|| usage(&format!("--stage expects one of {:?}", &SWEEP_STAGES[1..])))
 }
 
+fn password_value(args: &mut dyn Iterator<Item = OsString>) -> String {
+    flag_value(args, "--password")
+        .into_string()
+        .unwrap_or_else(|_| usage("--password expects Unicode text"))
+}
+
 /// Probes one file and prints the producer and every finished stage as JSON lines.
 pub fn corpus_probe(mut args: impl Iterator<Item = OsString>) {
     let mut file = None;
     let mut output = None;
     let mut only = Vec::new();
+    let mut passwords = Vec::new();
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--file") => file = Some(PathBuf::from(flag_value(&mut args, "--file"))),
@@ -59,7 +66,8 @@ pub fn corpus_probe(mut args: impl Iterator<Item = OsString>) {
                 output = Some(PathBuf::from(flag_value(&mut args, "--output-dir")));
             }
             Some("--stage") => only.push(stage_value(&mut args)),
-            _ => usage("corpus-probe accepts --file, --output-dir, and --stage"),
+            Some("--password") => passwords.push(password_value(&mut args)),
+            _ => usage("corpus-probe accepts --file, --output-dir, --stage, and --password"),
         }
     }
     let file = file.unwrap_or_else(|| usage("missing required --file"));
@@ -72,6 +80,7 @@ pub fn corpus_probe(mut args: impl Iterator<Item = OsString>) {
     };
     probe_workbook(
         &bytes,
+        &passwords,
         output.as_deref(),
         &only,
         |producer| emit(serde_json::json!({ "producer": producer })),
@@ -84,6 +93,7 @@ fn probe_in_child(
     path: &Path,
     output: Option<&Path>,
     only: &[String],
+    passwords: &[String],
     limit: Duration,
 ) -> SweepFile {
     let bytes = std::fs::read(path).unwrap_or_default();
@@ -98,6 +108,9 @@ fn probe_in_child(
     command.arg("corpus-probe").arg("--file").arg(path);
     for stage in only {
         command.arg("--stage").arg(stage);
+    }
+    for password in passwords {
+        command.arg("--password").arg(password);
     }
     if let Some(output) = output {
         let directory = output.join(&result.sha256[..16]);
@@ -190,6 +203,7 @@ pub fn corpus_sweep(mut args: impl Iterator<Item = OsString>) {
     let mut jobs = std::thread::available_parallelism().map_or(1, usize::from);
     let mut limit = 60;
     let mut only = Vec::new();
+    let mut passwords = Vec::new();
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--root") => roots.push(PathBuf::from(flag_value(&mut args, "--root"))),
@@ -200,9 +214,10 @@ pub fn corpus_sweep(mut args: impl Iterator<Item = OsString>) {
             Some("--jobs") => jobs = number_value(&mut args, "--jobs"),
             Some("--timeout-seconds") => limit = number_value(&mut args, "--timeout-seconds"),
             Some("--stage") => only.push(stage_value(&mut args)),
+            Some("--password") => passwords.push(password_value(&mut args)),
             _ => usage(
-                "corpus-sweep accepts --root, --details, --output-dir, --jobs, --stage, and \
-                 --timeout-seconds",
+                "corpus-sweep accepts --root, --details, --output-dir, --jobs, --stage, \
+                 --password, and --timeout-seconds",
             ),
         }
     }
@@ -220,7 +235,14 @@ pub fn corpus_sweep(mut args: impl Iterator<Item = OsString>) {
         for _ in 0..jobs.min(files.len().max(1)) {
             scope.spawn(|| {
                 while let Some(path) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let result = probe_in_child(&executable, path, output.as_deref(), &only, limit);
+                    let result = probe_in_child(
+                        &executable,
+                        path,
+                        output.as_deref(),
+                        &only,
+                        &passwords,
+                        limit,
+                    );
                     results.lock().expect("sweep results").push(result);
                 }
             });

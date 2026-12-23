@@ -1,6 +1,6 @@
 mod annotations;
 mod application;
-mod arguments;
+pub(crate) mod arguments;
 mod chart;
 mod conditional_formats;
 mod deletions;

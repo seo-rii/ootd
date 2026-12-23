@@ -74,6 +74,7 @@ fn probe_passes_every_stage_of_a_consistent_workbook() {
     let mut stages = Vec::new();
     probe_workbook(
         &workbook_bytes(false),
+        &[],
         None,
         &[],
         |_| {},
@@ -97,10 +98,37 @@ fn probe_passes_every_stage_of_a_consistent_workbook() {
 }
 
 #[test]
+fn encrypted_workbooks_are_probed_with_a_password_that_fits() {
+    let encrypted = office_opc::encrypt_package(&workbook_bytes(false), "secret").expect("encrypt");
+    let probe = |passwords: &[&str]| {
+        let passwords = passwords.iter().map(ToString::to_string);
+        let mut stages = Vec::new();
+        probe_workbook(
+            &encrypted,
+            &passwords.collect::<Vec<_>>(),
+            None,
+            &[],
+            |_| {},
+            |stage| stages.push(stage),
+        );
+        stages
+    };
+    let refused = probe(&["other"]);
+    assert_eq!(refused.len(), 1);
+    assert_eq!(refused[0].status, SweepStatus::Refused);
+    let stages = probe(&["other", "secret"]);
+    assert_eq!(stages.len(), SWEEP_STAGES.len());
+    for stage in stages {
+        assert_eq!(stage.status, SweepStatus::Passed, "{stage:?}");
+    }
+}
+
+#[test]
 fn probe_reports_a_cached_value_the_runtime_does_not_reproduce() {
     let mut stages = Vec::new();
     probe_workbook(
         &workbook_bytes(true),
+        &[],
         None,
         &[],
         |_| {},
@@ -157,6 +185,7 @@ fn a_probe_can_run_single_stages() {
     let only = ["copyWorksheets".to_string()];
     probe_workbook(
         &workbook_bytes(false),
+        &[],
         None,
         &only,
         |_| {},

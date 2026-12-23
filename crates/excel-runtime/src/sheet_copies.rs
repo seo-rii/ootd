@@ -67,6 +67,7 @@ impl ExcelRuntime {
         target: WorkbookHandle,
     ) -> OmResult<(LoadedXlsxWorkbook, SheetCopies)> {
         let mut prepared = self.runtime_workbook(workbook)?.clone();
+        prepared.password = None;
         let target_state = &self.runtime_workbook(target)?.loaded.state;
         let state = &mut prepared.loaded.state;
         let copies = if workbook == target {

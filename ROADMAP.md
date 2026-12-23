@@ -58,7 +58,8 @@ Active order:
 15. `OOTD-062` stage 1 complete (2026-07-27): bounded CFB v3/v4 FAT/directory discovery
    recognizes only containers with both required encrypted-OOXML streams and returns a dedicated
    `EncryptedWorkbookUnsupported` error before ZIP parsing. Legacy and partial compound files are
-   not misclassified; Password arguments remain fail-closed. Agile Encryption remains open.
+   not misclassified. Stage 2 complete (2026-12-23): agile and standard encryption are read with a
+   password, and saves encrypt again with it.
 16. `OOTD-063` complete (2026-07-27): load exposes a source signature-artifact inventory and
    every codec/runtime/filesystem/host-writer rewrite refuses both linked and orphan OPC signature
    artifacts before output. Manual package replacement cannot bypass the source policy; signature

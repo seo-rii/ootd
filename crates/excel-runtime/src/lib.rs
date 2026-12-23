@@ -1,6 +1,7 @@
 mod calc;
 mod dispatch;
 mod environment;
+mod passwords;
 mod persistence;
 mod recalculation;
 mod selection;
@@ -704,6 +705,8 @@ struct RuntimeWorkbook {
     chart_support_part_sources: BTreeMap<ChartId, Vec<RuntimeChartSupportPartSource>>,
     read_only: bool,
     source_path: Option<PathBuf>,
+    /// What the workbook is encrypted with when it is saved.
+    password: Option<passwords::WorkbookPassword>,
     prompt_dirty: bool,
     semantic_dirty: bool,
     formula_cache_dirty: bool,
@@ -1571,6 +1574,7 @@ impl ExcelRuntime {
             spec,
             None,
             None,
+            None,
             external_data_policy,
         )
     }
@@ -1633,7 +1637,7 @@ impl ExcelRuntime {
 
     fn create_detached_workbook(&mut self, spec: OpenWorkbookSpec) -> OmResult<WorkbookHandle> {
         let workbook_name = self.allocate_created_workbook_name();
-        self.open_workbook_with_display_name(spec, Some(workbook_name), None)
+        self.open_workbook_with_display_name(spec, None, Some(workbook_name), None)
     }
 
     fn open_detached_workbook_from_path(
@@ -1654,6 +1658,7 @@ impl ExcelRuntime {
                 profile: ExcelProfile::Excel365,
                 read_only: false,
             },
+            None,
             display_name,
             None,
         )
@@ -1662,11 +1667,13 @@ impl ExcelRuntime {
     fn open_workbook_with_display_name(
         &mut self,
         spec: OpenWorkbookSpec,
+        password: Option<&str>,
         display_name: Option<String>,
         source_path: Option<PathBuf>,
     ) -> OmResult<WorkbookHandle> {
         self.open_workbook_with_display_name_and_external_data_policy(
             spec,
+            password,
             display_name,
             source_path,
             ExternalDataPolicy::OfflinePreserve,
@@ -1676,12 +1683,14 @@ impl ExcelRuntime {
     fn open_workbook_with_display_name_and_external_data_policy(
         &mut self,
         spec: OpenWorkbookSpec,
+        password: Option<&str>,
         display_name: Option<String>,
         source_path: Option<PathBuf>,
         external_data_policy: ExternalDataPolicy,
     ) -> OmResult<WorkbookHandle> {
+        let (package, password) = passwords::opened(spec.bytes, password)?;
         let mut loaded = self.codec.load(
-            &spec.bytes,
+            &package,
             LoadOptions {
                 profile: spec.profile,
                 preserve_unknown_parts: true,
@@ -1737,6 +1746,7 @@ impl ExcelRuntime {
                 chart_support_part_sources: BTreeMap::new(),
                 read_only: spec.read_only,
                 source_path,
+                password,
                 prompt_dirty: false,
                 semantic_dirty: false,
                 formula_cache_dirty: false,
@@ -1775,6 +1785,22 @@ impl ExcelRuntime {
     /// Serializes a workbook snapshot under an explicit active-content policy without changing
     /// the runtime save baseline. `Strip` returns a deterministic removal audit with the bytes.
     pub fn save_workbook_with_active_content_policy(
+        &self,
+        workbook: WorkbookHandle,
+        spec: SaveWorkbookSpec,
+        active_content_policy: ActiveContentPolicy,
+    ) -> OmResult<ActiveContentSaveOutput> {
+        let mut output = self.package_with_active_content_policy(
+            workbook,
+            spec,
+            active_content_policy,
+        )?;
+        let password = self.runtime_workbook(workbook)?.password.as_ref();
+        output.bytes = passwords::sealed(output.bytes, password)?;
+        Ok(output)
+    }
+
+    fn package_with_active_content_policy(
         &self,
         workbook: WorkbookHandle,
         spec: SaveWorkbookSpec,
@@ -1875,15 +1901,27 @@ impl ExcelRuntime {
         workbook: WorkbookHandle,
         spec: SaveWorkbookSpec,
     ) -> OmResult<PreparedXlsxSave> {
+        let password = self.runtime_workbook(workbook)?.password.as_ref();
+        self.prepare_workbook_save_with_password(workbook, spec, password)
+    }
+
+    fn prepare_workbook_save_with_password(
+        &self,
+        workbook: WorkbookHandle,
+        spec: SaveWorkbookSpec,
+        password: Option<&passwords::WorkbookPassword>,
+    ) -> OmResult<PreparedXlsxSave> {
         let loaded = self.materialized_workbook_for_save(workbook, &spec)?;
-        self.codec.prepare_save(
+        let mut prepared = self.codec.prepare_save(
             &loaded,
             SaveOptions {
                 profile: spec.profile,
                 lossless: spec.lossless,
                 active_content_policy: ActiveContentPolicy::Preserve,
             },
-        )
+        )?;
+        prepared.bytes = passwords::sealed(prepared.bytes, password)?;
+        Ok(prepared)
     }
 
     fn take_persistence_failure_point(&mut self) -> Option<persistence::PersistenceFailurePoint> {

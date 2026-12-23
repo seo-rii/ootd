@@ -14,7 +14,7 @@ contract. Normal load value `xlNormalLoad = 0` follows
 | `UpdateLinks` | Omitted, `0`, or `false`; OOTD performs no external link update | `3`, `true`, or any other nonzero value |
 | `ReadOnly` | Omitted/`false` or `true`; this controls runtime mutation and save policy | Non-boolean values |
 | `Format` | Omitted | Any provided text-import format |
-| `Password` | Omitted or an empty string | Any non-empty password until encrypted OOXML support exists |
+| `Password` | A string, which matters only if the file is [encrypted](encrypted_ooxml.md); omitted, such a file fails with `PasswordRequired` | |
 | `WriteResPassword` | Omitted or an empty string | Any non-empty write-reservation password |
 | `IgnoreReadOnlyRecommended` | Omitted or `false` | `true` |
 | `Origin` | Omitted | Any provided text-file platform |

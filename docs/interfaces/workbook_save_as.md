@@ -17,7 +17,7 @@ contract. `xlNoChange = 1` comes from
 |---|---|---|
 | `Filename` | A string path | Missing filename or a non-string value |
 | `FileFormat` | Omitted, or a supported integral OOXML `XlFileFormat` value | Invalid types/values and unsupported formats |
-| `Password` | Omitted or an empty string | Any non-empty password until OOXML encryption exists |
+| `Password` | Omitted, to keep the password that the workbook has; a string of up to 255 characters, to [encrypt](encrypted_ooxml.md) the file with; an empty string, to take the password away | A longer string |
 | `WriteResPassword` | Omitted or an empty string | Any non-empty write-reservation password |
 | `ReadOnlyRecommended` | Omitted or `false` | `true` |
 | `CreateBackup` | Omitted or `false` | `true` |

@@ -34,3 +34,13 @@ publish = false
 quick-xml = "0.39.2"
 serde = { version = "1", features = ["derive", "rc"] }
 zip = "8.4.0"
+
+# Passwords are hashed a hundred thousand times. Tests would wait for that without these.
+[profile.dev.package.sha1]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.aes]
+opt-level = 3

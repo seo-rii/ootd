@@ -140,8 +140,8 @@ Wave 1 exit gate:
    chain을 입력 sector 수로 제한해 검사하고, root + non-empty `EncryptionInfo` +
    `EncryptedPackage` stream이 모두 있는 container만
    `EncryptedWorkbookUnsupported`로 분류한다. legacy/부분 CFB 오인 방지, direct open,
-   `Workbooks.Open`의 omitted/empty/non-empty Password 경계를 고정했다. Agile Encryption
-   decrypt/encrypt, verifier/integrity와 encrypted SaveAs corpus는 2단계로 열려 있다.
+   `Workbooks.Open`의 omitted/empty/non-empty Password 경계를 고정했다. 2단계 완료
+   (2026-12-23): Agile/Standard 암호화를 암호로 풀어 열고, 저장할 때 같은 암호로 다시 암호화한다.
    세부 계약은 `docs/interfaces/encrypted_ooxml.md`에 있다.
 6. `OOTD-063` — 완료 (2026-07-27): `_xmlsignatures` path, OPC signature content type,
    origin/signature/certificate relationship type을 source/current package에서 inventory한다.
@@ -860,7 +860,7 @@ Wave 작업은 아래 이름을 우선 사용한다. 이름이 이미 존재하�
 - `read_only_save_never_overwrites_source`
 - `close_save_changes_without_target_fails_without_closing`
 - `atomic_save_failure_preserves_original_and_dirty_state`
-- `saveas_nonempty_password_is_rejected_until_encryption_exists`
+- `passwords_are_given_changed_and_taken_away`
 - `open_corruptload_nondefault_is_rejected_until_repair_exists`
 - `calculate_save_reopen_persists_formula_cached_value`
 - `unsupported_formula_is_reported_and_forces_recalc_on_open`

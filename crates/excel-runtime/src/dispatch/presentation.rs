@@ -1,4 +1,5 @@
-//! Where the objects for windows and page setups plug into the members of other objects.
+//! Where the objects for windows and page setups plug into the members of other objects, and the
+//! password of a workbook.
 
 use super::super::{ExcelRuntime, RuntimeObjectKind};
 use super::arguments::no_arguments;
@@ -6,8 +7,8 @@ use super::windows::APPLICATION_VIEW_MEMBERS;
 use office_common::{OmError, OmResult, OmValue};
 
 impl ExcelRuntime {
-    /// A property, or a method where `is_call` is set, that is about how something is shown or
-    /// printed. Other members give nothing.
+    /// A property, or a method where `is_call` is set, that is about how something is shown,
+    /// printed, or opened. Other members give nothing.
     pub(crate) fn presentation_member(
         &mut self,
         object: &RuntimeObjectKind,
@@ -21,6 +22,11 @@ impl ExcelRuntime {
             }
             RuntimeObjectKind::Workbook { workbook } if member == "Windows" => {
                 self.windows_member(Some(workbook), args)
+            }
+            RuntimeObjectKind::Workbook { workbook }
+                if !is_call && matches!(member, "Password" | "HasPassword") =>
+            {
+                self.password_member(workbook, member, args)
             }
             RuntimeObjectKind::Worksheet { workbook, sheet_id } => match member {
                 "PageSetup" => {
@@ -71,6 +77,12 @@ impl ExcelRuntime {
         Some(match *object {
             RuntimeObjectKind::Application if member == "PrintCommunication" => {
                 self.set_print_communication(value)
+            }
+            RuntimeObjectKind::Workbook { workbook } if member == "Password" => {
+                self.set_password(workbook, value, args)
+            }
+            RuntimeObjectKind::Workbook { .. } if member == "HasPassword" => {
+                Err(OmError::unsupported("Workbook.HasPassword is not writable"))
             }
             RuntimeObjectKind::Worksheet { workbook, sheet_id }
                 if member == "DisplayRightToLeft" =>

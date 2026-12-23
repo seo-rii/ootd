@@ -53,6 +53,7 @@ pub enum OmErrorCode {
     Parse,
     ResourceLimit,
     EncryptedWorkbookUnsupported,
+    PasswordRequired,
     SignedPackageMutationUnsupported,
     ActiveContentConversionUnsupported,
     ActiveContentPolicyRefused,

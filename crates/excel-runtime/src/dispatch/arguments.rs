@@ -74,7 +74,7 @@ pub(super) fn text_arg(value: &OmValue, member: &str) -> OmResult<String> {
     }
 }
 
-pub(super) fn no_arguments(label: &str, args: &[OmValue]) -> OmResult<()> {
+pub(crate) fn no_arguments(label: &str, args: &[OmValue]) -> OmResult<()> {
     if args.is_empty() {
         return Ok(());
     }

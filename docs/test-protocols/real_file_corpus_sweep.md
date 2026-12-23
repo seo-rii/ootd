@@ -14,6 +14,10 @@ workbooks so that another reader can open them. Every file is probed in its own 
 limit (`--timeout-seconds`, 60 by default), so a crash or a hang is one record and not the end of
 the run. `--stage NAME` runs one stage alone after `open`, and can be repeated.
 
+`--password TEXT` can be repeated too, and is tried on every encrypted workbook. `open` and
+`saveUnchanged` work with the encrypted file itself, so the saved one is encrypted again; the other
+stages work with the package inside it. An encrypted workbook that no password fits is refused.
+
 ## Stages
 
 | Stage | What it proves |

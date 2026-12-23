@@ -43,7 +43,6 @@ mod chart_source;
 mod chart_graph;
 mod dialect;
 mod digital_signature;
-mod encryption;
 mod external_data;
 mod external_link_cache;
 mod new_workbook;
@@ -66,7 +65,6 @@ mod worksheet;
 mod xml;
 mod xml_tree;
 
-use encryption::is_encrypted_ooxml_compound_file;
 use external_data::collect_external_data_inventory;
 pub use dialect::OoxmlDialect;
 pub use book_links::BookPlace;
@@ -1639,7 +1637,7 @@ fn discover_workbook_main_document(package: &OpcPackage) -> OmResult<WorkbookMai
 
 impl XlsxCodec {
     pub fn sniff(&self, input: &[u8]) -> bool {
-        if is_encrypted_ooxml_compound_file(input) {
+        if office_opc::is_encrypted_package(input) {
             return false;
         }
         let Ok(package) = OpcPackage::from_bytes(input) else {
@@ -1660,7 +1658,7 @@ impl XlsxCodec {
                 "XlsxCodec::load requires read_calc_chain=true",
             ));
         }
-        if is_encrypted_ooxml_compound_file(input) {
+        if office_opc::is_encrypted_package(input) {
             return Err(OmError::encrypted_workbook_unsupported(
                 "encrypted OOXML compound-file containers are not supported",
             ));

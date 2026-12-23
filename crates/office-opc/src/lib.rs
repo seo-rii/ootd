@@ -1,3 +1,11 @@
+mod compound_file;
+mod encryption;
+
+pub use compound_file::{CompoundFile, CompoundItem, write_compound_file};
+pub use encryption::{
+    DEFAULT_PASSWORD, EncryptedPackage, MAX_PASSWORD_LENGTH, encrypt_package, is_encrypted_package,
+};
+
 use office_common::{OmError, OmErrorCode, OmResult};
 use quick_xml::events::Event;
 use quick_xml::name::ResolveResult;

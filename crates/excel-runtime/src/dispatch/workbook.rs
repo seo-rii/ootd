@@ -7,6 +7,7 @@ use super::super::{
     validate_optional_integer_arg, validate_optional_text_arg, validate_print_out_args,
     validate_print_preview_args,
 };
+use crate::passwords::WorkbookPassword;
 use crate::persistence::{AtomicWriteMode, durable_atomic_write};
 use office_common::{
     ExcelProfile, FileFormat, ObjectHandle, OmError, OmErrorCode, OmResult, OmValue,
@@ -257,11 +258,10 @@ impl ExcelRuntime {
                 validate_optional_integer_arg(args, 9, "Workbook.SaveAs TextCodepage")?;
                 validate_optional_integer_arg(args, 10, "Workbook.SaveAs TextVisualLayout")?;
                 validate_optional_bool_arg(args, 11, "Workbook.SaveAs Local")?;
-                if matches!(args.get(2), Some(OmValue::Text(password)) if !password.is_empty()) {
-                    return Err(OmError::unsupported(
-                        "Workbook.SaveAs Password is not implemented for non-empty values",
-                    ));
-                }
+                let password = match args.get(2) {
+                    Some(OmValue::Text(password)) => WorkbookPassword::given(password)?,
+                    _ => self.runtime_workbook(workbook)?.password.clone(),
+                };
                 if matches!(args.get(3), Some(OmValue::Text(password)) if !password.is_empty()) {
                     return Err(OmError::unsupported(
                         "Workbook.SaveAs WriteResPassword is not implemented for non-empty values",
@@ -319,13 +319,14 @@ impl ExcelRuntime {
                     ));
                 }
                 let read_only = self.runtime_workbook(workbook)?.read_only;
-                let prepared = self.prepare_workbook_save(
+                let prepared = self.prepare_workbook_save_with_password(
                     workbook,
                     SaveWorkbookSpec {
                         format,
                         profile: ExcelProfile::Excel365,
                         lossless: true,
                     },
+                    password.as_ref(),
                 )?;
                 let write_mode = if read_only {
                     AtomicWriteMode::CreateNew
@@ -366,9 +367,9 @@ impl ExcelRuntime {
                     Some(path),
                     display_name,
                 )?;
-                if read_only {
-                    self.runtime_workbook_mut(workbook)?.read_only = false;
-                }
+                let runtime = self.runtime_workbook_mut(workbook)?;
+                runtime.read_only = false;
+                runtime.password = password;
                 Ok(OmValue::Empty)
             }
             "SaveCopyAs" => {
@@ -703,11 +704,6 @@ impl ExcelRuntime {
                         "Workbooks.Open Format is not supported when provided",
                     ));
                 }
-                if matches!(args.get(4), Some(OmValue::Text(password)) if !password.is_empty()) {
-                    return Err(OmError::unsupported(
-                        "Workbooks.Open Password is not implemented for non-empty values",
-                    ));
-                }
                 if matches!(args.get(5), Some(OmValue::Text(password)) if !password.is_empty()) {
                     return Err(OmError::unsupported(
                         "Workbooks.Open WriteResPassword is not implemented for non-empty values",
@@ -764,6 +760,10 @@ impl ExcelRuntime {
                         "Workbooks.Open CorruptLoad supports only xlNormalLoad (0)",
                     ));
                 }
+                let password = match args.get(4) {
+                    Some(OmValue::Text(password)) => Some(password.as_str()),
+                    _ => None,
+                };
                 let bytes = fs::read(path).map_err(|error| {
                     OmError::new(
                         OmErrorCode::Io,
@@ -782,6 +782,7 @@ impl ExcelRuntime {
                             profile: ExcelProfile::Excel365,
                             read_only,
                         },
+                        password,
                         display_name,
                         Some(PathBuf::from(path)),
                     )?

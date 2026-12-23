@@ -14,7 +14,7 @@ stay in the contracts under `interfaces/`.
 | 3. Restructure | insert and delete rows, columns, and cells, with everything that refers to them | mostly reached |
 | 4. Format | read and change how cells look: number formats, fonts, fills, borders, sizes, merges | mostly reached |
 | 5. Work with content | use tables, filters, validation, comments, and page setup as objects | mostly reached |
-| 6. Every Excel file | `.xlsb`, `.xls`, encrypted, and signed workbooks | not started |
+| 6. Every Excel file | `.xlsb`, `.xls`, encrypted, and signed workbooks | started: encrypted workbooks |
 
 Levels 1 to 3 are about files; levels 4 and 5 are about programs that automate Excel.
 
@@ -51,32 +51,32 @@ eight stages:
 | Format cells, a row, a column, and a merged block | 2,082 | two signed workbooks cannot be saved |
 | Copy cells with their formats into a new workbook | 2,048 | the copied range holds array formulas or data tables, which are refused |
 
-Phase 3 has added fourteen stages so far, measured on 2026-12-23 over the same files. 1,909 files
-(89.6%) pass all twenty-two stages, and 1,886 of them with every formula right. Without the stage that
-renames worksheets, which 22 Strict workbooks refuse, they are 1,916 and 1,893:
+Phase 3 has added fourteen stages so far, measured on 2026-12-23 over the same files. 1,914 files
+(89.9%) pass all twenty-two stages, and 1,891 of them with every formula right. Without the stage that
+renames worksheets, which 22 Strict workbooks refuse, they are 1,921 and 1,898:
 
-| Of 2,085 files | Passed | Reasons |
+| Of 2,092 files | Passed | Reasons |
 |---|---|---|
-| Write numbers into shared formulas | 2,085 | |
-| Change every table, or add one | 2,078 | tables that do not fit in with other content, signatures |
-| Apply, clear, and set every filter, or add one, and sort its rows | 2,082 | a table inside the filtered cells, signatures |
-| Read, restate, replace, and copy validations, or add one | 2,083 | signatures |
-| Read, restate, recolor, copy, and delete conditional formats, and add one of each of twelve kinds | 2,083 | signatures |
-| Rename worksheets, cut cells that formulas read, and get the same results | 2,061 | worksheets of Strict workbooks cannot be renamed, signatures |
-| Read, change, copy, cut, and delete links and notes, add two of each, and insert a row | 2,083 | signatures |
-| Read, restate, and change the page and the window of every worksheet | 2,082 | signatures, a chart sheet of a Strict workbook |
-| Copy two worksheets and a chart sheet, get the same results, and delete the copies without a trace | 2,082 | signatures, a chart sheet of a Strict workbook |
-| Copy the same sheets to new workbooks, with links to what stays behind, and get the same results | 2,082 | signatures, a chart sheet of a Strict workbook |
-| Move the worksheet that others name most to a new workbook, and get the same results in both | 2,083 | signatures |
-| Copy, move, and delete worksheets with pivot tables, their sources, or other tables | 2,085 | |
-| Find cells by kind, copy and delete what a filter shows, and delete blocks of rows together | 2,083 | signatures |
-| Fit rows and columns to their cells, twice with the same sizes | 2,083 | signatures |
+| Write numbers into shared formulas | 2,092 | |
+| Change every table, or add one | 2,085 | tables that do not fit in with other content, signatures |
+| Apply, clear, and set every filter, or add one, and sort its rows | 2,089 | a table inside the filtered cells, signatures |
+| Read, restate, replace, and copy validations, or add one | 2,090 | signatures |
+| Read, restate, recolor, copy, and delete conditional formats, and add one of each of twelve kinds | 2,090 | signatures |
+| Rename worksheets, cut cells that formulas read, and get the same results | 2,068 | worksheets of Strict workbooks cannot be renamed, signatures |
+| Read, change, copy, cut, and delete links and notes, add two of each, and insert a row | 2,090 | signatures |
+| Read, restate, and change the page and the window of every worksheet | 2,089 | signatures, a chart sheet of a Strict workbook |
+| Copy two worksheets and a chart sheet, get the same results, and delete the copies without a trace | 2,089 | signatures, a chart sheet of a Strict workbook |
+| Copy the same sheets to new workbooks, with links to what stays behind, and get the same results | 2,089 | signatures, a chart sheet of a Strict workbook |
+| Move the worksheet that others name most to a new workbook, and get the same results in both | 2,090 | signatures |
+| Copy, move, and delete worksheets with pivot tables, their sources, or other tables | 2,092 | |
+| Find cells by kind, copy and delete what a filter shows, and delete blocks of rows together | 2,090 | signatures |
+| Fit rows and columns to their cells, twice with the same sizes | 2,090 | signatures |
 
 These stages make many edits, and some of them are refused without a trace: in 671 files a change to
 a table, mostly because its new column would push a chart or a picture, and in 11 files a sort, over
-merged cells or arrays. The stage that deletes blocks of rows meets a refusal in 152 files, mostly because blocks of rows
+merged cells or arrays. The stage that deletes blocks of rows meets a refusal in 156 files, mostly because blocks of rows
 would cut a table or a pivot table. Because deleted table columns now leave `#REF!` in
-formulas, 1,963 files pass `deleteColumn`, and 1,920 files (90.1%) pass the stages of phase 1 with
+formulas, 1,968 files pass `deleteColumn`, and 1,924 files (90.3%) pass the stages of phase 1 with
 every formula right. Two files with impossible tables, which were edited blindly before, are refused.
 Five files whose rules name another worksheet no longer copy into a new workbook, because the rules
 now come along. In 132 files, `DisplayFormat` refuses a cell that a table or pivot table may format.
@@ -84,6 +84,10 @@ The stage that renames worksheets cuts cells in 199 files; in the others it prov
 alone. Links or notes were in 146 files before their stage added its own. Copies and moves are refused
 without a trace in 22 Strict workbooks, for pivot tables of an external data source that would go to
 another workbook (16 files), and for a worksheet with slicers (1).
+
+Phase 4 has begun with encrypted workbooks. The corpus holds seven, whose passwords the libraries'
+tests give. All seven open, and what they write is encrypted again. With them, 2,092 files (98.2%)
+open, 2,090 can be saved, and all 99,193 formulas are read. The stages above count them too.
 
 **Filters and orders that the files record.** Applying the 34 active filters again hides exactly the
 rows that the files hide in 33 cases; the other one filters by icon, which is refused. Of 30
@@ -151,8 +155,8 @@ they were run alone.
 
 ## What Still Fails
 
-**Files that do not open (45).** About 30 are damaged on purpose: broken ZIP archives, broken XML, and
-entity bombs. Six are encrypted. The others are single cases, such as a relationship without an ID
+**Files that do not open (38).** About 30 are damaged on purpose: broken ZIP archives, broken XML, and
+entity bombs. The others are single cases, such as a relationship without an ID
 or a sheet name longer than 31 characters.
 
 **Edits refused where Excel would edit** (28 files for the inserted row, 72 for the deleted column):
@@ -246,7 +250,7 @@ The contracts are [Tables](interfaces/tables.md),
 
 | Work | Size | Files it opens |
 |---|---|---|
-| Agile and standard decryption with a password, read first | M | protected business files |
+| Agile and standard decryption with a password, and encryption again when saving (done) | M | protected business files |
 | `.xlsb` reading into the same model | L | 71 files next to the corpus |
 | `.xls` (BIFF8) reading | XL | archives before 2007 |
 | Explicit signature removal, so that a signed workbook can be saved | S | 2 files in the corpus |

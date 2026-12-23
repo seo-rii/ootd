@@ -469,8 +469,13 @@ dependencies = [
 name = "office-opc"
 version = "0.1.0"
 dependencies = [
+ "aes",
+ "getrandom 0.4.2",
+ "hmac",
  "office-common",
  "quick-xml",
+ "sha1",
+ "sha2",
  "zip",
 ]
 
