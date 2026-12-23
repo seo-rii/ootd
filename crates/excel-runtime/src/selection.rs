@@ -80,6 +80,23 @@ impl ExcelRuntime {
         Ok(())
     }
 
+    /// Selects sheets together, which hidden ones cannot be. The first comes to the front, or the
+    /// one that is there stays when the others that are selected do.
+    pub(crate) fn select_sheets(
+        &mut self,
+        workbook: WorkbookHandle,
+        sheets: &[SheetId],
+        replaces: bool,
+        operation: &str,
+    ) -> OmResult<()> {
+        for &sheet in sheets {
+            self.ensure_worksheet_visible(workbook, sheet, operation)?;
+        }
+        let state = &mut self.runtime_workbook_mut(workbook)?.loaded.state;
+        state.select_sheets(sheets, replaces)?;
+        self.show_workbook(workbook)
+    }
+
     /// Brings a worksheet to the front and selects areas on it.
     pub(crate) fn select_areas(
         &mut self,

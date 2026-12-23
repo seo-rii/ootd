@@ -1,10 +1,9 @@
 use super::super::{
-    ExcelRuntime, RuntimeNamesScope, RuntimeObjectKind, RuntimeSheetCollectionKind,
-    RuntimeSheetTemplate, VBA_PROJECT_PART_NAME, XL_OPEN_XML_STRICT_WORKBOOK, XL_OPEN_XML_TEMPLATE,
-    XL_OPEN_XML_TEMPLATE_MACRO_ENABLED, XL_OPEN_XML_WORKBOOK, XL_OPEN_XML_WORKBOOK_MACRO_ENABLED,
-    file_format_from_path, file_format_to_excel_value, om_value_is_omitted,
-    unsupported_execution_backend, validate_check_spelling_args,
-    validate_export_as_fixed_format_args, validate_optional_bool_arg,
+    ExcelRuntime, RuntimeNamesScope, RuntimeSheetTemplate, VBA_PROJECT_PART_NAME,
+    XL_OPEN_XML_STRICT_WORKBOOK, XL_OPEN_XML_TEMPLATE, XL_OPEN_XML_TEMPLATE_MACRO_ENABLED,
+    XL_OPEN_XML_WORKBOOK, XL_OPEN_XML_WORKBOOK_MACRO_ENABLED, file_format_from_path,
+    file_format_to_excel_value, om_value_is_omitted, unsupported_execution_backend,
+    validate_check_spelling_args, validate_export_as_fixed_format_args, validate_optional_bool_arg,
     validate_optional_integer_arg, validate_optional_text_arg, validate_print_out_args,
     validate_print_preview_args,
 };
@@ -80,22 +79,7 @@ impl ExcelRuntime {
             "Saved" => Ok(OmValue::Bool(
                 self.runtime_workbook(workbook)?.saved_for_prompt(),
             )),
-            "Worksheets" | "Sheets" | "Charts" => {
-                let handle = self.register_object(RuntimeObjectKind::WorksheetsCollection {
-                    workbook,
-                    kind: match member {
-                        "Worksheets" => RuntimeSheetCollectionKind::Worksheets,
-                        "Sheets" => RuntimeSheetCollectionKind::Sheets,
-                        "Charts" => RuntimeSheetCollectionKind::Charts,
-                        _ => unreachable!("sheet collection member"),
-                    },
-                });
-                if args.is_empty() {
-                    Ok(OmValue::Object(handle))
-                } else {
-                    self.dispatch_invoke(handle, "Item", args)
-                }
-            }
+            "Worksheets" | "Sheets" | "Charts" => self.sheets_member(workbook, member, args),
             "Names" => {
                 let handle = self.register_names_handle(workbook, RuntimeNamesScope::Workbook);
                 if args.is_empty() {

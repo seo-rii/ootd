@@ -397,6 +397,18 @@ fn a_move_that_nothing_refers_to_makes_no_link() {
 }
 
 #[test]
+fn a_place_that_is_lost_already_names_its_workbook_too() {
+    let names = r#"<definedName name="Gone">Data!#REF!</definedName>"#;
+    let source = package_of(&formulas("A", &["A2+1"]), DATA, names, &[]);
+    let mut pair = Pair::new(&source, "/a/One.xlsx", &plain_target(), "/a/Sum.xlsx");
+    pair.send("Move", "Data", "Sheet1");
+    let book = pair.source();
+    assert_eq!(book.refers_to("Gone"), "='[1]Data (2)'!#REF!");
+    let link = part_text(&book.save(), LINK);
+    assert_has(&link, r#"<sheetName val="Data (2)"/>"#);
+}
+
+#[test]
 fn a_new_workbook_looks_like_the_one_its_worksheets_come_from() {
     let styles = r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="9"/><name val="Verdana"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>"#;
     let content =

@@ -9,6 +9,7 @@ mod names;
 mod page_setup;
 mod presentation;
 mod range;
+mod sheets;
 mod sorting;
 mod tables;
 mod validation;
@@ -28,5 +29,6 @@ pub(crate) use formats::{
 pub(crate) use names::refresh_chart_sources;
 pub(crate) use page_setup::PagePart;
 pub(crate) use presentation::undecoded_chart_sheet;
+pub(crate) use sheets::RuntimeSheets;
 pub(crate) use sorting::SortPart;
 pub(crate) use tables::TablePart;

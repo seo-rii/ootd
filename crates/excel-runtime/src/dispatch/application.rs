@@ -1,16 +1,15 @@
 use super::super::{
     APPLICATION_NAME, APPLICATION_VERSION, ExcelRuntime, RuntimeNamesScope, RuntimeObjectKind,
-    RuntimeSelection, RuntimeSheetCollectionKind, XL_4_DIGIT_YEARS, XL_24_HOUR_CLOCK,
-    XL_ALTERNATE_ARRAY_SEPARATOR, XL_COLUMN_SEPARATOR, XL_COUNTRY_CODE, XL_COUNTRY_SETTING,
-    XL_CURRENCY_BEFORE, XL_CURRENCY_CODE, XL_CURRENCY_DIGITS, XL_CURRENCY_LEADING_ZEROS,
-    XL_CURRENCY_MINUS_SIGN, XL_CURRENCY_NEGATIVE, XL_CURRENCY_SPACE_BEFORE,
-    XL_CURRENCY_TRAILING_ZEROS, XL_DATE_ORDER, XL_DATE_SEPARATOR, XL_DAY_CODE, XL_DAY_LEADING_ZERO,
-    XL_DECIMAL_SEPARATOR, XL_GENERAL_FORMAT_NAME, XL_HOUR_CODE, XL_LEFT_BRACE, XL_LEFT_BRACKET,
-    XL_LIST_SEPARATOR, XL_LOWER_CASE_COLUMN_LETTER, XL_LOWER_CASE_ROW_LETTER, XL_MDY, XL_METRIC,
-    XL_MINUTE_CODE, XL_MONTH_CODE, XL_MONTH_LEADING_ZERO, XL_MONTH_NAME_CHARS,
-    XL_NON_ENGLISH_FUNCTIONS, XL_NONCURRENCY_DIGITS, XL_RIGHT_BRACE, XL_RIGHT_BRACKET,
-    XL_ROW_SEPARATOR, XL_SECOND_CODE, XL_THOUSANDS_SEPARATOR, XL_TIME_LEADING_ZERO,
-    XL_TIME_SEPARATOR, XL_UPPER_CASE_COLUMN_LETTER, XL_UPPER_CASE_ROW_LETTER,
+    RuntimeSelection, XL_4_DIGIT_YEARS, XL_24_HOUR_CLOCK, XL_ALTERNATE_ARRAY_SEPARATOR,
+    XL_COLUMN_SEPARATOR, XL_COUNTRY_CODE, XL_COUNTRY_SETTING, XL_CURRENCY_BEFORE, XL_CURRENCY_CODE,
+    XL_CURRENCY_DIGITS, XL_CURRENCY_LEADING_ZEROS, XL_CURRENCY_MINUS_SIGN, XL_CURRENCY_NEGATIVE,
+    XL_CURRENCY_SPACE_BEFORE, XL_CURRENCY_TRAILING_ZEROS, XL_DATE_ORDER, XL_DATE_SEPARATOR,
+    XL_DAY_CODE, XL_DAY_LEADING_ZERO, XL_DECIMAL_SEPARATOR, XL_GENERAL_FORMAT_NAME, XL_HOUR_CODE,
+    XL_LEFT_BRACE, XL_LEFT_BRACKET, XL_LIST_SEPARATOR, XL_LOWER_CASE_COLUMN_LETTER,
+    XL_LOWER_CASE_ROW_LETTER, XL_MDY, XL_METRIC, XL_MINUTE_CODE, XL_MONTH_CODE,
+    XL_MONTH_LEADING_ZERO, XL_MONTH_NAME_CHARS, XL_NON_ENGLISH_FUNCTIONS, XL_NONCURRENCY_DIGITS,
+    XL_RIGHT_BRACE, XL_RIGHT_BRACKET, XL_ROW_SEPARATOR, XL_SECOND_CODE, XL_THOUSANDS_SEPARATOR,
+    XL_TIME_LEADING_ZERO, XL_TIME_SEPARATOR, XL_UPPER_CASE_COLUMN_LETTER, XL_UPPER_CASE_ROW_LETTER,
     XL_WEEKDAY_NAME_CHARS, XL_YEAR_CODE, coerce_evaluate_expression_arg,
 };
 use office_common::{
@@ -52,25 +51,10 @@ impl ExcelRuntime {
                     self.dispatch_invoke(handle, "Item", args)
                 }
             }
-            "Worksheets" | "Sheets" | "Charts" => {
-                let Some(active_workbook) = self.active_workbook else {
-                    return Ok(OmValue::Empty);
-                };
-                let handle = self.register_object(RuntimeObjectKind::WorksheetsCollection {
-                    workbook: active_workbook,
-                    kind: match member {
-                        "Worksheets" => RuntimeSheetCollectionKind::Worksheets,
-                        "Sheets" => RuntimeSheetCollectionKind::Sheets,
-                        "Charts" => RuntimeSheetCollectionKind::Charts,
-                        _ => unreachable!("sheet collection member"),
-                    },
-                });
-                if args.is_empty() {
-                    Ok(OmValue::Object(handle))
-                } else {
-                    self.dispatch_invoke(handle, "Item", args)
-                }
-            }
+            "Worksheets" | "Sheets" | "Charts" => match self.active_workbook {
+                Some(workbook) => self.sheets_member(workbook, member, args),
+                None => Ok(OmValue::Empty),
+            },
             "Names" => {
                 let Some(active_workbook) = self.active_workbook else {
                     return Ok(OmValue::Empty);

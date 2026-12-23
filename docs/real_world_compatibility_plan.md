@@ -51,20 +51,24 @@ eight stages:
 | Format cells, a row, a column, and a merged block | 2,082 | two signed workbooks cannot be saved |
 | Copy cells with their formats into a new workbook | 2,048 | the copied range holds array formulas or data tables, which are refused |
 
-Phase 3 has added eight stages so far, measured on 2026-12-23 over the same files. 1,909 files
-(89.6%) pass all sixteen stages, and 1,886 of them with every formula right. Without the stage that
+Phase 3 has added twelve stages so far, measured on 2026-12-23 over the same files. 1,909 files
+(89.6%) pass all twenty stages, and 1,886 of them with every formula right. Without the stage that
 renames worksheets, which 22 Strict workbooks refuse, they are 1,916 and 1,893:
 
-| Of 2,084 files | Passed | Reasons |
+| Of 2,085 files | Passed | Reasons |
 |---|---|---|
-| Write numbers into shared formulas | 2,084 | |
+| Write numbers into shared formulas | 2,085 | |
 | Change every table, or add one | 2,078 | tables that do not fit in with other content, signatures |
-| Apply, clear, and set every filter, or add one, and sort its rows | 2,081 | a table inside the filtered cells, signatures |
-| Read, restate, replace, and copy validations, or add one | 2,082 | signatures |
-| Read, restate, recolor, copy, and delete conditional formats, and add one of each of twelve kinds | 2,082 | signatures |
-| Rename worksheets, cut cells that formulas read, and get the same results | 2,060 | worksheets of Strict workbooks cannot be renamed, signatures |
-| Read, change, copy, cut, and delete links and notes, add two of each, and insert a row | 2,082 | signatures |
-| Read, restate, and change the page and the window of every worksheet | 2,081 | signatures, a chart sheet of a Strict workbook |
+| Apply, clear, and set every filter, or add one, and sort its rows | 2,082 | a table inside the filtered cells, signatures |
+| Read, restate, replace, and copy validations, or add one | 2,083 | signatures |
+| Read, restate, recolor, copy, and delete conditional formats, and add one of each of twelve kinds | 2,083 | signatures |
+| Rename worksheets, cut cells that formulas read, and get the same results | 2,061 | worksheets of Strict workbooks cannot be renamed, signatures |
+| Read, change, copy, cut, and delete links and notes, add two of each, and insert a row | 2,083 | signatures |
+| Read, restate, and change the page and the window of every worksheet | 2,082 | signatures, a chart sheet of a Strict workbook |
+| Copy two worksheets and a chart sheet, get the same results, and delete the copies without a trace | 2,082 | signatures, a chart sheet of a Strict workbook |
+| Copy the same sheets to new workbooks, with links to what stays behind, and get the same results | 2,082 | signatures, a chart sheet of a Strict workbook |
+| Move the worksheet that others name most to a new workbook, and get the same results in both | 2,083 | signatures |
+| Copy, move, and delete worksheets with pivot tables, their sources, or other tables | 2,085 | |
 
 These stages make many edits, and some of them are refused without a trace: in 671 files a change to
 a table, mostly because its new column would push a chart or a picture, and in 11 files a sort, over
@@ -74,7 +78,9 @@ every formula right. Two files with impossible tables, which were edited blindly
 Five files whose rules name another worksheet no longer copy into a new workbook, because the rules
 now come along. In 132 files, `DisplayFormat` refuses a cell that a table or pivot table may format.
 The stage that renames worksheets cuts cells in 199 files; in the others it proves the new names
-alone. Links or notes were in 146 files before the last stage added its own.
+alone. Links or notes were in 146 files before their stage added its own. Copies and moves are refused
+without a trace in 22 Strict workbooks, for pivot tables of an external data source that would go to
+another workbook (16 files), and for a worksheet with slicers (1).
 
 **Filters and orders that the files record.** Applying the 34 active filters again hides exactly the
 rows that the files hide in 33 cases; the other one filters by icon, which is refused. Of 30
@@ -87,8 +93,9 @@ filled by a rule, 196 differ by more than one step of a color. LibreOffice appli
 of the file instead of by priority, applies only the first that holds, drops those of pivot tables,
 mixes a pattern into one color, and rounds tints in its own way.
 
-The median file opens in 10 ms and 99% open within 131 ms, with light optimization. One file, with
-an 18 MB worksheet, needs more than the 40 seconds that this run gave each file; it passes alone.
+The median file opens in 10 ms and 99% open within 131 ms, with light optimization. Two large files,
+one of them with an 18 MB worksheet, need more for twenty stages than the minute that each file got;
+they were run alone.
 
 ### How To Read This
 
@@ -193,8 +200,9 @@ The contract is [Changing cell formats](interfaces/cell_formats.md).
 The contracts are [Tables](interfaces/tables.md),
 [Filters and sorting](interfaces/filters_and_sorting.md),
 [Validation and conditional formats](interfaces/cell_rules.md),
-[Links and notes](interfaces/links_and_notes.md), and
-[Windows and page setup](interfaces/windows_and_page_setup.md).
+[Links and notes](interfaces/links_and_notes.md),
+[Windows and page setup](interfaces/windows_and_page_setup.md), and
+[Copied worksheets](interfaces/copied_worksheets.md).
 
 | Work | Size |
 |---|---|
@@ -209,7 +217,7 @@ The contracts are [Tables](interfaces/tables.md),
 | `Comments`, `Hyperlinks` (done) | M |
 | Threaded comments as objects (`CommentsThreaded`) | M |
 | `PageSetup`, `FreezePanes`, print areas (done) | S |
-| References follow a worksheet that is copied or deleted: a copy's formulas and names mean the copy, and those of a deleted worksheet become `#REF!` (done; references to other worksheets of a workbook that the copy leaves are next) | M |
+| Worksheets are copied, moved, and deleted, one or several at once: references follow, become links to the other workbook, or become `#REF!`, and pivot tables take their caches along (done) | L |
 | Renaming a sheet updates every reference that only the package holds (done) | S |
 | Links and notes come along with cells that are cut or copied (done) | S |
 | Sparklines come along with cells that are cut or copied | S |

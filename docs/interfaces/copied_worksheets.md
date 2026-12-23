@@ -21,6 +21,18 @@ with its unsaved changes, so views, page setup, rules, sparklines, and unknown e
 - Links from a drawing to a place (`#Data!A1`) stay what they are, like the places of
   `Worksheet.Hyperlinks`.
 
+## Several Sheets At Once
+
+`Sheets`, `Worksheets`, and `Charts` take an array of names and numbers and give a group:
+`Sheets(Array("Plan", "Data"))`. It has the members of the whole collection: `Count`, `Item`, `Visible`,
+`Copy`, `Move`, `Delete`, `Select`, and `FillAcrossSheets`.
+
+- `Item` counts in the order of the array. Copies and moves keep the order of the workbook.
+- All of it happens, or nothing: a group with every visible sheet is neither deleted nor hidden.
+- A name that is not there refuses the group, and a group ends when one of its sheets is deleted.
+- `FillAcrossSheets` copies cells of one of the worksheets to the same place on the others, with
+  everything that `Range.Copy` takes along, or as contents or formats alone.
+
 ## Names
 
 A copy is called like its source if that name is free, and `Data (2)`, `Data (3)`, … otherwise. The
@@ -152,6 +164,11 @@ A refused or failed copy leaves both workbooks, all objects, and the selection a
 
 ## Where This Comes From
 
+Groups are as Microsoft documents them
+([several sheets](https://learn.microsoft.com/en-us/office/vba/excel/concepts/workbooks-and-worksheets/refer-to-more-than-one-sheet),
+[`FillAcrossSheets`](https://learn.microsoft.com/en-us/office/vba/api/excel.sheets.fillacrosssheets)),
+and copies come in the order of the workbook as
+[people observe](https://www.mrexcel.com/board/threads/copy-multiple-sheets-to-new-workbook-using-dynamic-array.1234507/).
 Numbered names of worksheets and tables, and the names that a copy gets for itself, are as people
 describe them for Excel:
 [names that propagate](https://chandoo.org/forum/threads/why-do-named-ranges-propagate-when-i-copy-a-sheet-solved.10892/post-63697),
@@ -165,6 +182,7 @@ How sources in other files and sources that are gone are written follows files o
 These follow no documentation or observation:
 
 - that the number of a table's copy is the one that it has in the file;
+- that a name which an array has twice counts once;
 - which of two worksheets that are copied together goes first when both need the same name;
 - that a hidden worksheet becomes visible in a new workbook;
 - that a cache which goes to another workbook with its source refers to the source there, and not to
@@ -177,8 +195,8 @@ That references to worksheets left behind become links, and what `[1]Data!Rate`,
 [workbook links](https://support.microsoft.com/en-au/excel/create-workbook-links)). How links are
 written follows the 25 workbooks of the corpus that have some.
 
-Regressions: `crates/excel-runtime/src/tests/sheet_copies.rs`, with `linked_books.rs` and
-`pivot_sheets.rs` beside it, and
+Regressions: `crates/excel-runtime/src/tests/sheet_copies.rs`, with `linked_books.rs`,
+`pivot_sheets.rs`, and `sheet_groups.rs` beside it, and
 the tests in `crates/excel-model/src/sheet_copies.rs`, `crates/office-common/src/links.rs`, and
 `crates/excel-xlsx/src/{sheet_translation,book_links}.rs`. How real
 files fare is in the [compatibility plan](../real_world_compatibility_plan.md#measured-state).

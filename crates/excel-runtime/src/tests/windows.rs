@@ -11,11 +11,11 @@ const OFF: OmValue = OmValue::Bool(false);
 const ON: OmValue = OmValue::Bool(true);
 
 impl Book {
-    fn application(&self) -> ObjectHandle {
+    pub(super) fn application(&self) -> ObjectHandle {
         self.runtime.root_application()
     }
 
-    fn window(&mut self) -> ObjectHandle {
+    pub(super) fn window(&mut self) -> ObjectHandle {
         self.object(self.application(), "ActiveWindow")
     }
 
@@ -33,12 +33,12 @@ impl Book {
         self.address(self.application(), "Selection")
     }
 
-    fn active_sheet(&mut self) -> String {
+    pub(super) fn active_sheet(&mut self) -> String {
         let sheet = self.object(self.application(), "ActiveSheet");
         expect_text(self.get(sheet, "Name"))
     }
 
-    fn sheet_named(&mut self, name: &str) -> ObjectHandle {
+    pub(super) fn sheet_named(&mut self, name: &str) -> ObjectHandle {
         let sheets = self.object(self.workbook.0, "Worksheets");
         self.item(sheets, "Item", t(name))
     }
@@ -58,7 +58,7 @@ impl Book {
 }
 
 /// Three sheets, of which the second is active with cells selected.
-fn three_sheets() -> Book {
+pub(super) fn three_sheets() -> Book {
     let mut book = Book::new(&["1"]);
     let sheets = book.object(book.workbook.0, "Worksheets");
     for _ in 0..2 {

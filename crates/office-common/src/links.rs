@@ -38,6 +38,8 @@ pub struct Departure {
 pub enum ReadElsewhere {
     Cells(Rect),
     Name(String),
+    /// A place that is no more, as `Data!#REF!` says.
+    LostPlace,
 }
 
 /// The workbook that a number in a formula stands for.
@@ -184,7 +186,7 @@ impl Departure {
                     start = Some((place_of(found.item_text) + found.item_text.len(), cells));
                     ReadElsewhere::Cells(cells)
                 }
-                Item::Name("") => return Ok(None),
+                Item::Name("") => ReadElsewhere::LostPlace,
                 Item::Name(name) => ReadElsewhere::Name(name.to_string()),
             };
             read.extend(sheets.map(|sheet| (sheet, item.clone())));

@@ -12,7 +12,7 @@ selection, frozen panes, and zoom (`Window`), and paper, margins, headers, print
 | `Workbook` | `Windows` |
 | `Worksheet`, `Chart` (chart sheets) | `PageSetup`; `Worksheet.DisplayRightToLeft` |
 | `Windows` | `Count`, `Item` by number or caption |
-| `Window` | `FreezePanes`, `Split`, `SplitRow`, `SplitColumn`, `ScrollRow`, `ScrollColumn`, `SmallScroll`, `Zoom`, `View`, `DisplayGridlines`, `DisplayHeadings`, `DisplayZeros`, `DisplayFormulas`, `DisplayOutline`, `DisplayRightToLeft`, `DisplayWorkbookTabs`, `DisplayHorizontalScrollBar`, `DisplayVerticalScrollBar`, `TabRatio`, `Activate`; `ActiveSheet`, `ActiveCell`, `RangeSelection`, `Caption`, `Index`, `WindowNumber`, `Visible` read |
+| `Window` | `FreezePanes`, `Split`, `SplitRow`, `SplitColumn`, `ScrollRow`, `ScrollColumn`, `SmallScroll`, `Zoom`, `View`, `DisplayGridlines`, `DisplayHeadings`, `DisplayZeros`, `DisplayFormulas`, `DisplayOutline`, `DisplayRightToLeft`, `DisplayWorkbookTabs`, `DisplayHorizontalScrollBar`, `DisplayVerticalScrollBar`, `TabRatio`, `Activate`; `ActiveSheet`, `SelectedSheets`, `ActiveCell`, `RangeSelection`, `Caption`, `Index`, `WindowNumber`, `Visible` read |
 | `PageSetup` | `Orientation`, `PaperSize`, `Zoom`, `FitToPagesWide`, `FitToPagesTall`, `Order`, `FirstPageNumber`, the six margins, `CenterHorizontally`, `CenterVertically`, `PrintGridlines`, `PrintHeadings`, `PrintComments`, `PrintNotes`, `PrintErrors`, `PrintQuality`, `BlackAndWhite`, `Draft`, the three headers and three footers, `OddAndEvenPagesHeaderFooter`, `DifferentFirstPageHeaderFooter`, `ScaleWithDocHeaderFooter`, `AlignMarginsHeaderFooter`, `EvenPage`, `FirstPage`, `PrintArea`, `PrintTitleRows`, `PrintTitleColumns` |
 | `Page`, `HeaderFooter` | the three headers and three footers of the first or the even pages, and their `Text` |
 
@@ -29,6 +29,10 @@ The state is in `excel-model/src/views.rs` and `page_setup.rs`, the members are 
   one where none follows.
 - Selections, scroll positions, and splits are places in the window and not cells. They keep their
   addresses when rows, columns, or cells are inserted and deleted.
+- `Sheets(Array("Plan", "Data")).Select` selects sheets together, and the first that is named comes to
+  the front. `Select` with `Replace:=False` adds a sheet, and the one in front stays there.
+  Activating one of them keeps the others selected, and activating any other sheet does not.
+- What a program writes goes to the sheet that it names, also while several are selected.
 - Activating, selecting, and scrolling do not change `Workbook.Saved`. A save writes them anyway.
 
 ## Panes
@@ -85,8 +89,7 @@ without `SplitRow` and `SplitColumn`; and `Zoom = True`.
 - A setting that is given the value that it has is no change, also where the file has it with more
   digits or in other words.
 - A workbook without a `bookViews` element gets one when its active sheet or window needs it.
-- One sheet is marked as selected. Groups of sheets are kept while their workbook is not touched,
-  and dissolved once another sheet is activated.
+- The sheets that are selected together are marked as such.
 
 ## Refused
 
@@ -104,11 +107,17 @@ These follow no documentation or observation:
   go before them;
 - that printing with a lost print area (`#REF!`) prints the whole sheet;
 - whether `PrintQuality` gives its two values as one row;
-- how large the window is that decides whether the active cell is in it.
+- how large the window is that decides whether the active cell is in it;
+- that a sheet which is selected with `Replace:=False` leaves the one in front where it is.
+
+That the first sheet of an array comes to the front, and that activating one of several selected
+sheets keeps the others selected, is as people describe it:
+[grouping sheets](https://bettersolutions.com/excel/worksheets/vba-activate-select.htm),
+[select and activate](https://www.excelcampus.com/vba/select-vs-activate-method/).
 
 A copied worksheet has the page setup, the view, and the print area and titles of its source
 ([copied_worksheets.md](copied_worksheets.md)).
 
-Regressions: `crates/excel-runtime/src/tests/windows.rs` and `page_setup.rs`, and the tests beside
+Regressions: `crates/excel-runtime/src/tests/windows.rs`, `sheet_groups.rs`, and `page_setup.rs`, and the tests beside
 `crates/excel-xlsx/src/windows.rs`, `worksheet/views.rs`, and `worksheet/page_setup.rs`. How real
 files fare is in the [compatibility plan](../real_world_compatibility_plan.md#measured-state).

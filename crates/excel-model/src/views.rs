@@ -517,7 +517,47 @@ impl WorkbookState {
         })
     }
 
-    /// Brings a sheet to the front. Other sheets that were selected with the last one are no more.
+    /// The sheets that are selected together, in the order of the workbook. The one in front is.
+    pub fn selected_sheets(&self) -> Vec<SheetId> {
+        let active = self.active_sheet();
+        let is_selected = |id: &SheetId| {
+            let data = self.worksheet_data().get(id);
+            Some(*id) == active || data.is_some_and(|data| data.view().is_selected)
+        };
+        let sheets = self.worksheets().iter();
+        let sheets = sheets.filter(|sheet| sheet.visibility == SheetVisibility::Visible);
+        sheets.map(|sheet| sheet.id).filter(is_selected).collect()
+    }
+
+    /// Selects sheets together. The first comes to the front, or where they join those that are
+    /// selected, the one that is there stays.
+    pub fn select_sheets(&mut self, sheets: &[SheetId], replaces: bool) -> OmResult<()> {
+        let mut selected = sheets.to_vec();
+        let mut front = sheets.first().copied();
+        if !replaces {
+            selected.extend(self.selected_sheets());
+            front = self.active_sheet().or(front);
+        }
+        let stays_in_front = front == self.active_sheet();
+        if !stays_in_front {
+            self.window.active_sheet = front;
+        }
+        for id in self.worksheet_data().keys().copied().collect::<Vec<_>>() {
+            let is_selected = selected.contains(&id);
+            // A file need not say that the only sheet which is selected is.
+            if is_selected == self.worksheet_data_for_sheet(id)?.view().is_selected
+                || (is_selected && stays_in_front && selected.len() == 1)
+            {
+                continue;
+            }
+            self.worksheet_data_for_sheet_mut(id)?
+                .change_view(|view| view.is_selected = is_selected);
+        }
+        Ok(())
+    }
+
+    /// Brings a sheet to the front. Other sheets that were selected with the last one still are if
+    /// this one was too.
     pub fn activate_sheet(&mut self, sheet_id: SheetId) -> OmResult<bool> {
         self.worksheet_data_for_sheet(sheet_id)?;
         let is_active = match self.window.active_sheet {
@@ -535,6 +575,9 @@ impl WorkbookState {
             return Ok(false);
         }
         self.window.active_sheet = Some(sheet_id);
+        if self.worksheet_data_for_sheet(sheet_id)?.view().is_selected {
+            return Ok(true);
+        }
         for id in self.worksheet_data().keys().copied().collect::<Vec<_>>() {
             self.worksheet_data_for_sheet_mut(id)?
                 .change_view(|view| view.is_selected = id == sheet_id);

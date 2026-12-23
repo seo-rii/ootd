@@ -11,7 +11,7 @@ pub use recalculation::{CalculationCell, CalculationCellError, CalculationReport
 
 use dispatch::{
     AnnotationPart, CellFormatPart, CellPlace, CopiedFormats, CopiedRules, CopyRequest, FilterPart,
-    PagePart, RulePart, RulePlace, SortPart, TablePart,
+    PagePart, RulePart, RulePlace, RuntimeSheets, SortPart, TablePart,
     RANGE_ANNOTATION_MEMBERS, WORKSHEET_ANNOTATION_MEMBERS, WORKSHEET_LIST_MEMBERS,
     undecoded_chart_sheet,
 };
@@ -807,39 +807,6 @@ enum RuntimeNamesScope {
     Worksheet(SheetId),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RuntimeSheetCollectionKind {
-    Worksheets,
-    Sheets,
-    Charts,
-}
-
-impl RuntimeSheetCollectionKind {
-    fn member_name(self) -> &'static str {
-        match self {
-            Self::Worksheets => "Worksheets",
-            Self::Sheets => "Sheets",
-            Self::Charts => "Charts",
-        }
-    }
-
-    fn focus_surface_name(self) -> &'static str {
-        match self {
-            Self::Worksheets => "Worksheets",
-            Self::Sheets => "Sheets",
-            Self::Charts => "Charts",
-        }
-    }
-
-    fn includes(self, kind: SheetKind) -> bool {
-        match self {
-            Self::Worksheets => kind == SheetKind::Worksheet,
-            Self::Sheets => true,
-            Self::Charts => kind == SheetKind::ChartSheet,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy)]
 enum ChartFormatParent {
     ChartArea {
@@ -1160,9 +1127,9 @@ enum RuntimeObjectKind {
     Workbook {
         workbook: WorkbookHandle,
     },
-    WorksheetsCollection {
+    SheetsCollection {
         workbook: WorkbookHandle,
-        kind: RuntimeSheetCollectionKind,
+        sheets: RuntimeSheets,
     },
     Worksheet {
         workbook: WorkbookHandle,
@@ -2655,8 +2622,8 @@ impl ExcelRuntime {
             RuntimeObjectKind::Workbook { workbook } => {
                 self.dispatch_get_workbook(workbook, member, args)
             }
-            RuntimeObjectKind::WorksheetsCollection { workbook, kind } => {
-                self.dispatch_get_sheet_collection(workbook, kind, member, args)
+            RuntimeObjectKind::SheetsCollection { workbook, sheets } => {
+                self.dispatch_get_sheets(workbook, &sheets, member, args)
             }
             RuntimeObjectKind::Worksheet { workbook, sheet_id }
                 if WORKSHEET_LIST_MEMBERS.contains(&member) =>
@@ -11050,63 +11017,8 @@ impl ExcelRuntime {
             RuntimeObjectKind::WorkbooksCollection => Err(OmError::unsupported(format!(
                 "member {member} is not writable for this object handle"
             ))),
-            RuntimeObjectKind::WorksheetsCollection { workbook, kind } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "{}.{member} does not accept index arguments",
-                        kind.member_name()
-                    )));
-                }
-                match member {
-                    "Visible" => {
-                        let new_visibility = coerce_sheet_visibility(value.clone())?;
-                        let sheet_ids = {
-                            let runtime = self.runtime_workbook(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            if new_visibility != SheetVisibility::Visible {
-                                let mut visible_target_count = 0usize;
-                                let mut visible_outside_count = 0usize;
-                                for worksheet in runtime.loaded.state.worksheets() {
-                                    if worksheet.visibility != SheetVisibility::Visible {
-                                        continue;
-                                    }
-                                    if kind.includes(worksheet.kind) {
-                                        visible_target_count += 1;
-                                    } else {
-                                        visible_outside_count += 1;
-                                    }
-                                }
-                                if visible_target_count > 0 && visible_outside_count == 0 {
-                                    return Err(OmError::new(
-                                        OmErrorCode::InvalidState,
-                                        "cannot hide the last visible worksheet in a workbook",
-                                    ));
-                                }
-                            }
-                            runtime
-                                .loaded
-                                .state
-                                .worksheets()
-                                .iter()
-                                .filter(|worksheet| kind.includes(worksheet.kind))
-                                .map(|worksheet| worksheet.id)
-                                .collect::<Vec<_>>()
-                        };
-                        for sheet_id in sheet_ids {
-                            let sheet = self.register_worksheet_handle(workbook, sheet_id).0;
-                            self.dispatch_set(sheet, "Visible", value.clone(), &[])?;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "member {member} is not writable for this object handle"
-                    ))),
-                }
+            RuntimeObjectKind::SheetsCollection { workbook, sheets } => {
+                self.dispatch_set_sheets(workbook, &sheets, member, &value, args)
             }
         }
     }
@@ -11143,8 +11055,8 @@ impl ExcelRuntime {
             RuntimeObjectKind::Workbook { workbook } => {
                 self.dispatch_invoke_workbook(workbook, member, args)
             }
-            RuntimeObjectKind::WorksheetsCollection { workbook, kind } => {
-                self.dispatch_invoke_sheet_collection(workbook, kind, member, args)
+            RuntimeObjectKind::SheetsCollection { workbook, sheets } => {
+                self.dispatch_invoke_sheets(workbook, &sheets, member, args)
             }
             RuntimeObjectKind::Worksheet { workbook, sheet_id }
                 if WORKSHEET_LIST_MEMBERS.contains(&member) =>
@@ -13415,6 +13327,7 @@ impl ExcelRuntime {
                             "Chart.{member} does not accept arguments"
                         )));
                     }
+                    let mut replaces = true;
                     if member == "Select" {
                         if args.len() > 1 {
                             return Err(OmError::invalid_argument(
@@ -13424,11 +13337,15 @@ impl ExcelRuntime {
                         if let Some(value) = args.first()
                             && !om_value_is_omitted(value)
                         {
-                            coerce_optional_bool_arg(value, true, "Chart.Select Replace")?;
+                            replaces = coerce_optional_bool_arg(value, true, "Chart.Select Replace")?;
                         }
                     }
                     if let Some(sheet_id) = self.chart_sheet_id_for_chart(workbook, chart_id)? {
                         let operation = format!("Chart.{member}");
+                        if member == "Select" {
+                            self.select_sheets(workbook, &[sheet_id], replaces, &operation)?;
+                            return Ok(OmValue::Empty);
+                        }
                         self.ensure_worksheet_visible(workbook, sheet_id, operation.as_str())?;
                         self.show_sheet(workbook, sheet_id)?;
                         return Ok(OmValue::Empty);
@@ -17974,6 +17891,7 @@ impl ExcelRuntime {
             && matches!(
                 (surface, member),
                 ("Application" | "Workbook" | "Worksheet", "Names")
+                    | ("Sheets" | "Worksheets", "FillAcrossSheets")
                     | ("Application", "WorksheetFunction")
                     | ("Workbook", "IconSets")
                     | (
@@ -18907,22 +18825,6 @@ impl ExcelRuntime {
                 ))),
             },
         }
-    }
-
-    fn sheet_collection_ids_in_order(
-        &self,
-        workbook: WorkbookHandle,
-        collection_kind: RuntimeSheetCollectionKind,
-    ) -> OmResult<Vec<SheetId>> {
-        let runtime = self.runtime_workbook(workbook)?;
-        Ok(runtime
-            .loaded
-            .state
-            .worksheets()
-            .iter()
-            .filter(|worksheet| collection_kind.includes(worksheet.kind))
-            .map(|worksheet| worksheet.id)
-            .collect())
     }
 
     fn ensure_sheet_block_can_be_deleted_from_workbook(
@@ -20195,79 +20097,6 @@ impl ExcelRuntime {
         .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "workbook item not found"))?;
 
         Ok(OmValue::Object(workbook.0))
-    }
-
-    fn resolve_sheet_collection_item(
-        &mut self,
-        workbook: WorkbookHandle,
-        collection_kind: RuntimeSheetCollectionKind,
-        args: &[OmValue],
-    ) -> OmResult<OmValue> {
-        let collection_name = collection_kind.member_name();
-        if args.len() != 1 {
-            return Err(OmError::invalid_argument(format!(
-                "{collection_name}.Item expects a single sheet index or name"
-            )));
-        }
-
-        let sheet_id = match &args[0] {
-            OmValue::Number(index) => {
-                let index =
-                    coerce_positive_index(*index, &format!("{collection_name}.Item index"))?;
-                self.runtime_workbook(workbook)?
-                    .loaded
-                    .state
-                    .worksheets()
-                    .iter()
-                    .filter(|worksheet| collection_kind.includes(worksheet.kind))
-                    .nth(index as usize - 1)
-                    .map(|worksheet| worksheet.id)
-            }
-            OmValue::Text(name) => self
-                .runtime_workbook(workbook)?
-                .loaded
-                .state
-                .worksheets()
-                .iter()
-                .filter(|worksheet| collection_kind.includes(worksheet.kind))
-                .find(|worksheet| worksheet.name.eq_ignore_ascii_case(name))
-                .map(|worksheet| worksheet.id),
-            _ => {
-                return Err(OmError::type_mismatch(format!(
-                    "{collection_name}.Item expects a numeric index or sheet name"
-                )));
-            }
-        }
-        .ok_or_else(|| {
-            OmError::new(
-                OmErrorCode::NotFound,
-                format!("{collection_name} item not found"),
-            )
-        })?;
-
-        if collection_kind == RuntimeSheetCollectionKind::Charts {
-            let chart_id = self
-                .runtime_workbook(workbook)?
-                .loaded
-                .state
-                .chart_sheets
-                .get(&sheet_id)
-                .map(|binding| binding.chart_id)
-                .ok_or_else(undecoded_chart_sheet)?;
-            return Ok(OmValue::Object(
-                self.register_chart_handle(workbook, chart_id),
-            ));
-        }
-
-        if collection_kind == RuntimeSheetCollectionKind::Sheets {
-            return Ok(OmValue::Object(
-                self.register_sheet_object_handle(workbook, sheet_id)?,
-            ));
-        }
-
-        Ok(OmValue::Object(
-            self.register_worksheet_handle(workbook, sheet_id).0,
-        ))
     }
 
     fn register_worksheet_handle(
@@ -29581,7 +29410,7 @@ fn runtime_object_owner(object: RuntimeObjectKind) -> Option<WorkbookHandle> {
         | RuntimeObjectKind::WorkbooksCollection => None,
         RuntimeObjectKind::Windows { workbook } => workbook,
         RuntimeObjectKind::Workbook { workbook }
-        | RuntimeObjectKind::WorksheetsCollection { workbook, .. }
+        | RuntimeObjectKind::SheetsCollection { workbook, .. }
         | RuntimeObjectKind::Worksheet { workbook, .. }
         | RuntimeObjectKind::Range { workbook, .. }
         | RuntimeObjectKind::Areas { workbook, .. }

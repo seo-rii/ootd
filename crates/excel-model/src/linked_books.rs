@@ -234,6 +234,8 @@ impl WorkbookState {
                     let columns = ranges.entry((col_first, col_last)).or_default();
                     columns.insert((row_first, row_last));
                 }
+                // The formula names the workbook all the same, but there is no value to keep.
+                ReadElsewhere::LostPlace => {}
                 ReadElsewhere::Name(name) => {
                     let key = (sheet, table_text_key(&name));
                     let scope = NameScope::Worksheet(self.worksheets[sheet].id);

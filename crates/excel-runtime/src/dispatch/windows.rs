@@ -326,6 +326,7 @@ impl ExcelRuntime {
                 number(place.map_or(1, |place| place as u32 + 1))
             }
             "TabRatio" => number(f64::from(window.tab_ratio) / 1000.0),
+            "SelectedSheets" => self.selected_sheets(workbook)?,
             _ => return Err(OmError::unsupported(format!("{label} is not implemented"))),
         })
     }
@@ -421,7 +422,6 @@ impl ExcelRuntime {
                     });
                 Ok(OmValue::Empty)
             }
-            "SelectedSheets" => Err(OmError::unsupported(format!("{label} is not implemented"))),
             _ => self.dispatch_get_window(workbook, member, args),
         }
     }

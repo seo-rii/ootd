@@ -1,10 +1,10 @@
 use super::super::{
     EXCEL_MAX_COLUMN_INDEX, EXCEL_MAX_ROW_INDEX, ExcelRuntime, RangeProjection, RuntimeNamesScope,
-    RuntimeObjectKind, RuntimeSheetCollectionKind, WorkbookCalculationState, XL_CREATOR_CODE,
-    XL_SHEET_TYPE_CHART, XL_SHEET_TYPE_DIALOG_SHEET, XL_SHEET_TYPE_EXCEL4_MACRO_SHEET,
-    XL_SHEET_TYPE_WORKSHEET, coerce_evaluate_expression_arg, coerce_optional_bool_arg,
-    coerce_positive_index, coerce_u32_arg, om_value_is_omitted, parse_cells_args, parse_rect_a1,
-    sheet_visibility_to_excel_value, unsupported_execution_backend, validate_check_spelling_args,
+    RuntimeObjectKind, WorkbookCalculationState, XL_SHEET_TYPE_CHART, XL_SHEET_TYPE_DIALOG_SHEET,
+    XL_SHEET_TYPE_EXCEL4_MACRO_SHEET, XL_SHEET_TYPE_WORKSHEET, coerce_evaluate_expression_arg,
+    coerce_optional_bool_arg, coerce_positive_index, coerce_u32_arg, om_value_is_omitted,
+    parse_cells_args, parse_rect_a1, sheet_visibility_to_excel_value,
+    unsupported_execution_backend, validate_check_spelling_args,
     validate_export_as_fixed_format_args, validate_optional_integer_arg,
     validate_optional_text_arg, validate_print_out_args, validate_print_preview_args,
 };
@@ -13,92 +13,6 @@ use office_common::{
 };
 
 impl ExcelRuntime {
-    pub(crate) fn dispatch_get_sheet_collection(
-        &mut self,
-        workbook: WorkbookHandle,
-        collection_kind: RuntimeSheetCollectionKind,
-        member: &str,
-        args: &[OmValue],
-    ) -> OmResult<OmValue> {
-        let collection_name = collection_kind.member_name();
-        self.focus_member_supported(collection_kind.focus_surface_name(), member, false)?;
-        match member {
-            "Count" => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "{collection_name}.Count does not accept arguments"
-                    )));
-                }
-                Ok(OmValue::Number(
-                    self.runtime_workbook(workbook)?
-                        .loaded
-                        .state
-                        .worksheets()
-                        .iter()
-                        .filter(|worksheet| collection_kind.includes(worksheet.kind))
-                        .count() as f64,
-                ))
-            }
-            "Parent" => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "{collection_name}.Parent does not accept arguments"
-                    )));
-                }
-                Ok(OmValue::Object(workbook.0))
-            }
-            "Application" => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "{collection_name}.Application does not accept arguments"
-                    )));
-                }
-                Ok(OmValue::Object(self.root_application()))
-            }
-            "Creator" => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "{collection_name}.Creator does not accept arguments"
-                    )));
-                }
-                Ok(OmValue::Number(f64::from(XL_CREATOR_CODE)))
-            }
-            "Visible" => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "{collection_name}.Visible does not accept arguments"
-                    )));
-                }
-                let visibilities = self
-                    .runtime_workbook(workbook)?
-                    .loaded
-                    .state
-                    .worksheets()
-                    .iter()
-                    .filter(|worksheet| collection_kind.includes(worksheet.kind))
-                    .map(|worksheet| worksheet.visibility)
-                    .collect::<Vec<_>>();
-                let Some(first_visibility) = visibilities.first().copied() else {
-                    return Ok(OmValue::Empty);
-                };
-                if visibilities
-                    .iter()
-                    .all(|visibility| *visibility == first_visibility)
-                {
-                    Ok(OmValue::Number(f64::from(sheet_visibility_to_excel_value(
-                        first_visibility,
-                    ))))
-                } else {
-                    Ok(OmValue::Null)
-                }
-            }
-            "Item" => self.resolve_sheet_collection_item(workbook, collection_kind, args),
-            _ => Err(OmError::unsupported(format!(
-                "{collection_name}.{member} is not implemented"
-            ))),
-        }
-    }
-
     pub(crate) fn dispatch_get_worksheet(
         &mut self,
         workbook: WorkbookHandle,
@@ -441,241 +355,6 @@ impl ExcelRuntime {
         }
     }
 
-    pub(crate) fn dispatch_invoke_sheet_collection(
-        &mut self,
-        workbook: WorkbookHandle,
-        collection_kind: RuntimeSheetCollectionKind,
-        member: &str,
-        args: &[OmValue],
-    ) -> OmResult<OmValue> {
-        let collection_name = collection_kind.member_name();
-        self.focus_member_supported(collection_kind.focus_surface_name(), member, false)?;
-        match member {
-            "Add" if collection_kind != RuntimeSheetCollectionKind::Charts => {
-                let added_sheet = self.add_worksheet(workbook, args)?;
-                let RuntimeObjectKind::Worksheet { sheet_id, .. } =
-                    self.runtime_object(added_sheet.0)?
-                else {
-                    return Err(OmError::new(
-                        OmErrorCode::InvalidState,
-                        format!("{collection_name}.Add did not create a sheet"),
-                    ));
-                };
-                Ok(OmValue::Object(
-                    self.register_sheet_object_handle(workbook, sheet_id)?,
-                ))
-            }
-            "Add" => {
-                if args.len() > 3 {
-                    return Err(OmError::invalid_argument(
-                        "Charts.Add accepts at most Before, After, and Count arguments",
-                    ));
-                }
-                let add_args = [
-                    args.first().cloned().unwrap_or(OmValue::Missing),
-                    args.get(1).cloned().unwrap_or(OmValue::Missing),
-                    args.get(2).cloned().unwrap_or(OmValue::Missing),
-                    OmValue::Number(f64::from(XL_SHEET_TYPE_CHART)),
-                ];
-                let added_sheet = self.add_worksheet(workbook, &add_args)?;
-                let RuntimeObjectKind::Worksheet { sheet_id, .. } =
-                    self.runtime_object(added_sheet.0)?
-                else {
-                    return Err(OmError::new(
-                        OmErrorCode::InvalidState,
-                        "Charts.Add did not create a chart sheet",
-                    ));
-                };
-                let chart_id = self
-                    .runtime_workbook(workbook)?
-                    .loaded
-                    .state
-                    .chart_sheets
-                    .get(&sheet_id)
-                    .map(|binding| binding.chart_id)
-                    .ok_or_else(|| {
-                        OmError::new(
-                            OmErrorCode::InvalidState,
-                            "Charts.Add created a sheet without a chart binding",
-                        )
-                    })?;
-                Ok(OmValue::Object(
-                    self.register_chart_handle(workbook, chart_id),
-                ))
-            }
-            "Delete" => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "{collection_name}.Delete does not accept arguments"
-                    )));
-                }
-                let sheet_ids = self.sheet_collection_ids_in_order(workbook, collection_kind)?;
-                if sheet_ids.is_empty() {
-                    return Ok(OmValue::Bool(true));
-                }
-                self.ensure_sheet_block_can_be_deleted_from_workbook(
-                    workbook,
-                    sheet_ids.as_slice(),
-                )?;
-                if self.display_alerts {
-                    return Ok(OmValue::Bool(false));
-                }
-                let snapshot = self.begin_runtime_workbook_mutation(workbook)?;
-                let result = (|| {
-                    for sheet_id in sheet_ids {
-                        self.delete_worksheet(workbook, sheet_id, false)?;
-                    }
-                    Ok(OmValue::Bool(true))
-                })();
-                if result.is_err() {
-                    self.rollback_runtime_workbook_mutation(snapshot);
-                }
-                result
-            }
-            "Copy" => {
-                if args.len() > 2 {
-                    return Err(OmError::invalid_argument(format!(
-                        "{collection_name}.Copy accepts at most Before and After arguments"
-                    )));
-                }
-                let sheet_ids = self.sheet_collection_ids_in_order(workbook, collection_kind)?;
-                if sheet_ids.is_empty() {
-                    return Err(OmError::new(
-                        OmErrorCode::NotFound,
-                        format!("{collection_name} collection is empty"),
-                    ));
-                }
-                let operation = format!("{collection_name}.Copy");
-                let placement_target = self.worksheet_placement_target(
-                    workbook,
-                    args.first(),
-                    args.get(1),
-                    operation.as_str(),
-                )?;
-                if let Some((target_workbook, base_insertion_index)) = placement_target {
-                    let copied_sheet_ids = self.copy_sheets(
-                        workbook,
-                        &sheet_ids,
-                        target_workbook,
-                        base_insertion_index,
-                    )?;
-                    if let Some(active_sheet_id) = copied_sheet_ids.first().copied() {
-                        self.show_sheet(target_workbook, active_sheet_id)?;
-                    }
-                    return Ok(OmValue::Empty);
-                }
-
-                self.copy_sheets_to_new_workbook(workbook, &sheet_ids)?;
-                Ok(OmValue::Empty)
-            }
-            "Move" => {
-                if args.len() > 2 {
-                    return Err(OmError::invalid_argument(format!(
-                        "{collection_name}.Move accepts at most Before and After arguments"
-                    )));
-                }
-                let sheet_ids = self.sheet_collection_ids_in_order(workbook, collection_kind)?;
-                if sheet_ids.is_empty() {
-                    return Err(OmError::new(
-                        OmErrorCode::NotFound,
-                        format!("{collection_name} collection is empty"),
-                    ));
-                }
-                let placement_target = self.worksheet_placement_target(
-                    workbook,
-                    args.first(),
-                    args.get(1),
-                    &format!("{collection_name}.Move"),
-                )?;
-                self.move_sheets(workbook, &sheet_ids, placement_target)?;
-                if placement_target.is_some_and(|(target, _)| target == workbook) {
-                    self.show_sheet(workbook, sheet_ids[0])?;
-                }
-                Ok(OmValue::Empty)
-            }
-            "PrintPreview" | "PrintOut" => {
-                match member {
-                    "PrintPreview" => validate_print_preview_args(args, collection_name)?,
-                    "PrintOut" => validate_print_out_args(args, collection_name)?,
-                    _ => unreachable!("sheet collection print method branch"),
-                }
-                if collection_kind == RuntimeSheetCollectionKind::Charts {
-                    let chart_ids = {
-                        let runtime = self.runtime_workbook(workbook)?;
-                        runtime
-                            .loaded
-                            .state
-                            .worksheets()
-                            .iter()
-                            .filter(|worksheet| worksheet.kind == SheetKind::ChartSheet)
-                            .map(|worksheet| {
-                                runtime
-                                    .loaded
-                                    .state
-                                    .chart_sheets
-                                    .get(&worksheet.id)
-                                    .map(|binding| binding.chart_id)
-                                    .ok_or_else(|| {
-                                        OmError::new(
-                                            OmErrorCode::InvalidState,
-                                            "chart sheet is missing a chart binding",
-                                        )
-                                    })
-                            })
-                            .collect::<OmResult<Vec<_>>>()?
-                    };
-                    for chart_id in chart_ids {
-                        self.chart_model(workbook, chart_id)?;
-                    }
-                } else {
-                    self.runtime_workbook(workbook)?;
-                }
-                Err(unsupported_execution_backend(
-                    collection_name,
-                    member,
-                    "print",
-                ))
-            }
-            "Select" => {
-                if args.len() > 1 {
-                    return Err(OmError::invalid_argument(format!(
-                        "{collection_name}.Select accepts at most a Replace argument"
-                    )));
-                }
-                if let Some(value) = args.first()
-                    && !om_value_is_omitted(value)
-                {
-                    coerce_optional_bool_arg(
-                        value,
-                        true,
-                        &format!("{collection_name}.Select Replace"),
-                    )?;
-                }
-                let sheet_id = self
-                    .sheet_collection_ids_in_order(workbook, collection_kind)?
-                    .first()
-                    .copied()
-                    .ok_or_else(|| {
-                        OmError::new(
-                            OmErrorCode::NotFound,
-                            format!("{collection_name} collection is empty"),
-                        )
-                    })?;
-                self.ensure_worksheet_visible(
-                    workbook,
-                    sheet_id,
-                    &format!("{collection_name}.Select"),
-                )?;
-                self.show_sheet(workbook, sheet_id)?;
-                Ok(OmValue::Empty)
-            }
-            "Item" => self.resolve_sheet_collection_item(workbook, collection_kind, args),
-            _ => Err(OmError::unsupported(format!(
-                "{collection_name}.{member} is not implemented as a method"
-            ))),
-        }
-    }
-
     pub(crate) fn dispatch_invoke_worksheet(
         &mut self,
         workbook: WorkbookHandle,
@@ -816,10 +495,9 @@ impl ExcelRuntime {
                 Ok(OmValue::Empty)
             }
             "Select" => {
-                match args {
-                    []
-                    | [OmValue::Missing | OmValue::Empty | OmValue::Null]
-                    | [OmValue::Bool(_)] => {}
+                let replaces = match args {
+                    [] | [OmValue::Missing | OmValue::Empty | OmValue::Null] => true,
+                    [OmValue::Bool(replaces)] => *replaces,
                     [_] => {
                         return Err(OmError::type_mismatch(
                             "Worksheet.Select Replace expects a boolean when provided",
@@ -830,9 +508,8 @@ impl ExcelRuntime {
                             "Worksheet.Select accepts at most one Replace argument",
                         ));
                     }
-                }
-                self.ensure_worksheet_visible(workbook, sheet_id, "Worksheet.Select")?;
-                self.show_sheet(workbook, sheet_id)?;
+                };
+                self.select_sheets(workbook, &[sheet_id], replaces, "Worksheet.Select")?;
                 Ok(OmValue::Empty)
             }
             "PrintPreview" => {

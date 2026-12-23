@@ -61,6 +61,7 @@
     mod runtime_environment;
     mod shared_formula_calculation;
     mod sheet_copies;
+    mod sheet_groups;
     mod sorting;
     mod tables;
     mod typed_operators;
@@ -53818,18 +53819,12 @@
         runtime
             .dispatch_invoke(chart, "Select", &[OmValue::Bool(false)])
             .expect("Chart.Select with Replace");
-        let active_chart = expect_object_handle(
+        // It joins the worksheet that is selected, which stays in front.
+        assert_eq!(
             runtime
                 .dispatch_get(application, "ActiveChart", &[])
-                .expect("ActiveChart after Chart.Select Replace"),
-        );
-        assert_eq!(
-            expect_text(
-                runtime
-                    .dispatch_get(active_chart, "Name", &[])
-                    .expect("ActiveChart.Name after Chart.Select Replace")
-            ),
-            "Chart1"
+                .expect("ActiveChart after Chart.Select without Replace"),
+            OmValue::Empty
         );
         runtime
             .dispatch_invoke(worksheet, "Activate", &[])
