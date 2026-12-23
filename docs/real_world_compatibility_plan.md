@@ -13,7 +13,7 @@ stay in the contracts under `interfaces/`.
 | 2. Calculate | recalculate it and get the values Excel stored | reached for the functions in use |
 | 3. Restructure | insert and delete rows, columns, and cells, with everything that refers to them | mostly reached |
 | 4. Format | read and change how cells look: number formats, fonts, fills, borders, sizes, merges | mostly reached |
-| 5. Work with content | use tables, filters, validation, comments, and page setup as objects | tables, filters, sorting, validation, and conditional formats; the rest is preserved without a typed API |
+| 5. Work with content | use tables, filters, validation, comments, and page setup as objects | all but page setup, which is preserved without a typed API |
 | 6. Every Excel file | `.xlsb`, `.xls`, encrypted, and signed workbooks | not started |
 
 Levels 1 to 3 are about files; levels 4 and 5 are about programs that automate Excel.
@@ -51,9 +51,9 @@ eight stages:
 | Format cells, a row, a column, and a merged block | 2,082 | two signed workbooks cannot be saved |
 | Copy cells with their formats into a new workbook | 2,048 | the copied range holds array formulas or data tables, which are refused |
 
-Phase 3 has added six stages so far, measured on 2026-12-23 over the same files. 1,909 files
-(89.6%) pass all fourteen stages, and 1,885 of them with every formula right. Without the last
-stage, which 22 Strict workbooks refuse, they are 1,916 and 1,892:
+Phase 3 has added seven stages so far, measured on 2026-12-23 over the same files. 1,910 files
+(89.7%) pass all fifteen stages, and 1,886 of them with every formula right. Without the stage that
+renames worksheets, which 22 Strict workbooks refuse, they are 1,917 and 1,893:
 
 | Of 2,084 files | Passed | Reasons |
 |---|---|---|
@@ -63,15 +63,17 @@ stage, which 22 Strict workbooks refuse, they are 1,916 and 1,892:
 | Read, restate, replace, and copy validations, or add one | 2,082 | signatures |
 | Read, restate, recolor, copy, and delete conditional formats, and add one of each of twelve kinds | 2,082 | signatures |
 | Rename worksheets, cut cells that formulas read, and get the same results | 2,060 | worksheets of Strict workbooks cannot be renamed, signatures |
+| Read, change, copy, cut, and delete links and notes, add two of each, and insert a row | 2,082 | signatures |
 
 These stages make many edits, and some of them are refused without a trace: in 671 files a change to
-a table, mostly because its new column would push a chart or a picture, and in 26 files a sort, over
-notes, links, merged cells, or arrays. Because deleted table columns now leave `#REF!` in
-formulas, 1,961 files pass `deleteColumn`, and 1,918 files (90.0%) pass the stages of phase 1 with
+a table, mostly because its new column would push a chart or a picture, and in 11 files a sort, over
+merged cells or arrays. Because deleted table columns now leave `#REF!` in
+formulas, 1,963 files pass `deleteColumn`, and 1,920 files (90.1%) pass the stages of phase 1 with
 every formula right. Two files with impossible tables, which were edited blindly before, are refused.
 Five files whose rules name another worksheet no longer copy into a new workbook, because the rules
 now come along. In 132 files, `DisplayFormat` refuses a cell that a table or pivot table may format.
-The last stage cuts cells in 199 files; in the others it proves the new names alone.
+The stage that renames worksheets cuts cells in 199 files; in the others it proves the new names
+alone. Links or notes were in 146 files before the last stage added its own.
 
 **Filters and orders that the files record.** Applying the 34 active filters again hides exactly the
 rows that the files hide in 33 cases; the other one filters by icon, which is refused. Of 30
@@ -100,9 +102,9 @@ an 18 MB worksheet, needs more than the 40 seconds that this run gave each file;
 
 ### Saved Files In Other Readers
 
-- **Schemas.** 24,826 saved files, up to thirteen from each source, have no kind of schema error that
+- **Schemas.** 26,911 saved files, up to fourteen from each source, have no kind of schema error that
   their source lacks, except `xml:space="preserve"` on text, which Excel writes too.
-- **openpyxl** reads 2,060 of the sources, and every file saved from them except two that ran out of
+- **openpyxl** reads 2,062 of the sources, and every file saved from them except two that ran out of
   time and those of two sources whose stylesheet or worksheet is not where openpyxl looks for it.
   Cells and formulas are the same apart from recalculated values. It sees the formats that the sweep
   set, and the old ones elsewhere.
@@ -120,6 +122,10 @@ an 18 MB worksheet, needs more than the 40 seconds that this run gave each file;
   quotes (3) or external names once a worksheet is renamed (1), which it does not read in the
   source either when that is renamed by hand, nor a trim operator (1); shows a digit more in a wider
   column (1); or refreshes a pivot table whose source lost a cell to the cut (1).
+- **Links and notes.** The XML of the 2,082 workbooks that the last stage saved has a box for each of
+  6,645 notes and a target for each of 4,556 links. LibreOffice finds the same notes in the 2,080
+  that it opens; the sources of the other two crash it. It leaves out the text of hidden notes, as it
+  does for the sources, and shows that of the visible ones.
 - **Shown text.** `Range.Text` agrees with LibreOffice for 66,522 of 69,945 formatted cells; the rest
   is explained in [Cell text](interfaces/cell_text.md).
 
@@ -129,7 +135,7 @@ an 18 MB worksheet, needs more than the 40 seconds that this run gave each file;
 entity bombs. Six are encrypted. The others are single cases, such as a relationship without an ID
 or a sheet name longer than 31 characters.
 
-**Edits refused where Excel would edit** (28 files for the inserted row, 73 for the deleted column):
+**Edits refused where Excel would edit** (28 files for the inserted row, 72 for the deleted column):
 
 | Insert | Delete | Reason |
 |---|---|---|
@@ -137,7 +143,7 @@ or a sheet name longer than 31 characters.
 | 14 | 14 | drawings in Strict workbooks, which are not decoded |
 | 2 | 5 | tables that do not fit their columns, or that are filled from outside |
 | 6 | 7 | 3D, relative, or unqualified references in formulas and names |
-| 6 | 8 | spilled arrays, threaded comments, comments without shapes, unresolved chart sources, signatures, and one file that ran out of time |
+| 6 | 7 | spilled arrays, comments without shapes, unresolved chart sources, signatures, and one file that ran out of time |
 
 These fail before anything changes, so no file is damaged.
 
@@ -149,13 +155,15 @@ ones are `MODE` with text arguments, `TRIMRANGE` of an array constant, and the l
 
 **What the sweep cannot show** is the object model: a program can set values, formulas, and formats,
 edit the structure, filter and sort, validate and format by condition, and work with tables, charts,
-and names, but comments, hyperlinks, and page setup have no objects yet.
+names, links, and notes, but page setup and threaded comments have no objects yet.
 
 **What the sweep did not see.** Opening its own output hides damage that the codec undoes when it
 reads. LibreOffice, recalculating the moved files, showed one such case, which was as old as the
 code: `Sheet1!#REF!` was saved as `ANCHORARRAY(Sheet1!)REF!`. The files that 33 of the sources had
 passed other stages with contained it, mostly in defined names. That is fixed, and the sweep now
-looks for it in the saved XML.
+looks for it in the saved XML. In the same way, the count of notes and boxes in the saved XML
+showed that boxes with round corners, which Excel for Mac has made, were taken for something else
+than notes. The one file with them had passed every stage.
 
 ## Plan
 
@@ -182,8 +190,9 @@ The contract is [Changing cell formats](interfaces/cell_formats.md).
 ### Phase 3 — Work with content (in progress)
 
 The contracts are [Tables](interfaces/tables.md),
-[Filters and sorting](interfaces/filters_and_sorting.md), and
-[Validation and conditional formats](interfaces/cell_rules.md).
+[Filters and sorting](interfaces/filters_and_sorting.md),
+[Validation and conditional formats](interfaces/cell_rules.md), and
+[Links and notes](interfaces/links_and_notes.md).
 
 | Work | Size |
 |---|---|
@@ -192,13 +201,15 @@ The contracts are [Tables](interfaces/tables.md),
 | `ListObjects`: read, add, resize, and append rows; calculated columns and totals (done) | L |
 | `AutoFilter` and `Sort` that hide and order rows (done) | M |
 | Cells that a filter shows: `SpecialCells`, and copying or deleting without the hidden rows | S |
-| Sorting cells with links and notes | S |
+| Sorting cells with links and notes (done) | S |
 | `Validation`, `FormatConditions`, `DisplayFormat` (done) | L |
 | Formulas and rules follow a renamed worksheet and cells that are cut; transposed pastes transpose relative references (done) | M |
-| `Comments`, `Hyperlinks` | M |
+| `Comments`, `Hyperlinks` (done) | M |
+| Threaded comments as objects (`CommentsThreaded`) | M |
 | `PageSetup`, `FreezePanes`, print areas | S |
 | Renaming a sheet updates every reference that only the package holds (done) | S |
-| Links, notes, and sparklines come along with cells that are cut or copied | S |
+| Links and notes come along with cells that are cut or copied (done) | S |
+| Sparklines come along with cells that are cut or copied | S |
 
 ### Phase 4 — The other files
 
@@ -235,7 +246,7 @@ workbook, and streaming worksheet output. M to L, when a real workload needs it.
 ### Long tail, by files affected
 
 Deleting the first cell of a merge, Strict drawings, filters and orders by color or icon, 3D and
-relative-name references in structural edits, threaded comments, the array statistics (`LINEST`,
+relative-name references in structural edits, the array statistics (`LINEST`,
 `TREND`, `GROWTH`, `LOGEST`) and `GROUPBY`/`PIVOTBY`, and localized number formats.
 
 ## Decision Rules

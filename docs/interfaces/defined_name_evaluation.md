@@ -104,9 +104,9 @@ are rewritten the same way.
 
 Comment anchors (`comment@ref` in the comments part) and legacy VML shapes (zero-based
 `x:Row`/`x:Column` and the `x:Anchor` box) move too. The save writes the moved comment and VML
-parts next to the rewritten worksheet. A comment on a deleted cell is removed with its note, the
-last one leaving an empty `commentList`, and
-the `threadedComment@ref` anchors of Excel 365 threaded comments move with their legacy comments.
+parts next to the rewritten worksheet. A comment on a deleted cell is removed with its box, the
+last one leaving an empty `commentList`. The threaded comments of Excel 365 (`threadedComment@ref`)
+move with the note beside them and are removed with it ([Links and notes](links_and_notes.md)).
 
 Tables follow too, with their filters, sort orders, and formulas ([Tables](tables.md)):
 - Rows may be inserted anywhere: a table moves, or grows when the insertion is inside its body.
@@ -176,7 +176,6 @@ The shift is refused atomically, as before, when it would need to rewrite any of
 It is also refused when it would:
 - delete the first cell of a merged range that keeps other cells, while the first cell holds a
   value or formula. What Excel leaves in the merge needs Oracle evidence;
-- remove a comment paired with a threaded comment;
 - move or delete part of an array or of a pivot table, or any cell of a data table;
 - delete a table's header row or all of its data rows, or change only a part of a table;
 - move a chart source that is unresolved or 3D;

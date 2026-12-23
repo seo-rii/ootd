@@ -260,7 +260,8 @@ Active order:
    `xlPasteComments`, `xlPasteValidation`, and `xlPasteColumnWidths` now return a named stable
    `Unsupported` before clipboard or owner-state handling. Copy/Cut and writable/read-only
    destination regressions preserve both workbook snapshots, dirty domains, and the complete
-   Find/CutCopyMode/clipboard session.
+   Find/CutCopyMode/clipboard session. Since 2026-12, `xlPasteValidation` and `xlPasteComments`
+   paste.
 34. `BUG-005` is complete (2026-08-01, synthetic): format/metadata-only `Chart.Paste` selectors
    `xlPasteFormats`, `xlPasteComments`, `xlPasteValidation`, and `xlPasteColumnWidths` return a
    named stable `Unsupported` before clipboard or owner-state handling. Copy/Cut and
@@ -485,14 +486,14 @@ Active order:
    wholly inside the band move, and conditional formats the band cuts are split, while pictures
    and shapes the band does not reach stay put. Whole columns inserted or deleted inside a table
    add or remove table columns. Comments on deleted cells are removed with their notes, and
-   threaded comment anchors move with their legacy comments. R1C1 cell formulas and names
+   threaded comments move and go with their legacy comments. R1C1 cell formulas and names
    retarget through their A1 form, and validation and conditional-format rules retarget with
    their ranges, including their x14 forms. `Names.Add` and `Name.RefersTo` read and report
    relative text at the active cell, and formulas use built-in names such as `Print_Area`
    without their `_xlnm.` prefix. External workbook references in cell and name formulas read
    the cached values and names in `externalLink` parts. 3D and relative-name owners, bands that reach tables,
    drawings, or part of a merge, deletions of table headers or of structurally referenced table
-   columns, and deletions of threaded comments still fail closed. References that only the package
+   columns still fail closed. References that only the package
    holds (sparklines, page breaks, protected ranges, form controls, linked shapes, pivot cache
    sources) move in their own parts, and pivot tables move whole or refuse. The
    contract is `docs/interfaces/defined_name_evaluation.md`.
@@ -505,7 +506,8 @@ Active order:
    tables, filters, sorting, validation, and conditional formats their objects
    (`docs/interfaces/tables.md`, `docs/interfaces/filters_and_sorting.md`,
    `docs/interfaces/cell_rules.md`), and references follow renamed worksheets and cells that are cut
-   (`docs/interfaces/defined_name_evaluation.md`); comments and page setup are next.
+   (`docs/interfaces/defined_name_evaluation.md`). Links and notes have objects and go with their
+   cells (`docs/interfaces/links_and_notes.md`); page setup is next.
 
 Every numbered work unit starts with a failing regression and lands as its own reviewable commit.
 The complete `OOTD-001`~`OOTD-086` ordering, regression inventory, and compatibility completion

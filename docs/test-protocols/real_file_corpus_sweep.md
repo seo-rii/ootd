@@ -31,6 +31,7 @@ the run.
 | `validateCells` | the first 40 validations of every worksheet are read, stated again without a change, replaced in one of their cells, and copied, or a workbook without validations gets one; validations and cells read back alike after a reopen |
 | `formatConditionally` | the first 40 conditional formats of every worksheet are read, stated again, recolored, and copied, one of each of twelve kinds is added, and one cell loses its rules; rules, cells, and what `DisplayFormat` shows read back alike after a reopen |
 | `moveReferences` | up to twelve worksheets get names that need quotes, and in up to three of them the cells that a formula reads are cut, with everything that belongs together with them, and pasted below all content, every other time on another worksheet; after a recalculation every formula gives what it gave before, and the cells read back alike |
+| `annotateCells` | the first 40 links and 40 notes of every worksheet are read, changed, and copied, some notes are shown, cut, or deleted, and two cells get a link and a note, with a row inserted in between; links, notes, and cells read back alike after a reopen |
 
 Every stage that reopens a file also requires that all defined names refer to what they did when it
 was saved, and that no `#REF!` in the saved XML was taken for a spill range.
@@ -70,6 +71,9 @@ also:
   or that depend on the clock differ without a defect;
 - let the reader recalculate source and saved file of `moveReferences`: all cells have the same
   values, if in other places;
+- for `annotateCells`, count in the XML that every note has one box, every box a note, and every
+  link its relationship, and let another reader list the notes. The stage passed for boxes of a kind
+  that the codec did not know, because it knew them neither before nor after;
 - for `Range.Text`, compare with a reader that exports cells as shown.
 
 ## Corpus Rules

@@ -50,7 +50,8 @@ in `excel-runtime/src/dispatch/filters.rs` and `sorting.rs`.
 - Hidden rows stay where they are, so a filtered range sorts only what it shows.
 - Formulas and formats go with their rows. Relative references follow, except those that name a
   worksheet: Excel leaves these alone, even when they name the formula's own worksheet.
-- Validation and conditional formats stay where they are.
+- [Links and notes](links_and_notes.md) go with their rows. Validation and conditional formats stay
+  where they are.
 - `xlSortColumns` (1) sorts rows from top to bottom, and is the default; `xlSortRows` (2) sorts
   columns from left to right. The constants name what the keys are in, not what moves.
 - In a table, only data rows move. The headers and totals of a range that includes them stay.
@@ -69,8 +70,8 @@ in `excel-runtime/src/dispatch/filters.rs` and `sorting.rs`.
 ## Refused
 
 - applying filters by color or by icon, and sorting by them. They are kept, and can be cleared;
-- sorting cells with links or notes, or with merged cells that differ from row to row, when a row
-  with one of them would move;
+- sorting cells with a link over several rows, or with merged cells that differ from row to row, when
+  a row with one of them would move;
 - sorting part of an array or a spill;
 - filtering or sorting a table together with cells around it;
 - `AdvancedFilter`, and `ShowAllData` for one that a file has.

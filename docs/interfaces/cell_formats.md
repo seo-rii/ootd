@@ -91,8 +91,8 @@ comes from the cell, its row, or its column.
 - `Range.Style` and the named cell styles, `BorderAround`, gradients, `Font.ThemeFont`, and
   `Range.Width`, `Height`, `Left`, and `Top` are not implemented. Fonts of single characters are
   preserved and not changed.
-- Comments, hyperlinks, sparklines, and protected or ignored ranges do not come along with cells that
-  are copied or cut, and `xlPasteColumnWidths` is refused. The
+- Sparklines and protected or ignored ranges do not come along with cells that are copied or cut, as
+  [links and notes](links_and_notes.md#where-they-go) do, and `xlPasteColumnWidths` is refused. The
   destination of a copy is one cell or as large as the source; a larger one is not filled with
   repetitions.
 - Protected worksheets do not refuse a change of format.
