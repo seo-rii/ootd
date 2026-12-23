@@ -241,3 +241,35 @@ fn whole_row_shifts_keep_untouched_shared_formulas_shared() {
         "{sheet_xml}"
     );
 }
+
+#[test]
+fn copies_of_shared_formula_cells_become_ordinary_formulas() {
+    let (mut runtime, workbook, sheet) =
+        open_shared_formula_workbook(shared_formula_workbook_bytes());
+    let source = range(&mut runtime, sheet, "B1:C2");
+    let target = range(&mut runtime, sheet, "F5");
+    runtime
+        .dispatch_invoke(source, "Copy", &[OmValue::Object(target)])
+        .expect("copy a master and children");
+    for (address, expected) in [
+        ("F5", "=E5*2"),
+        ("F6", "=E6*2"),
+        ("G5", "=$A$1+E5"),
+        ("G6", "=$A$1+E6"),
+        ("B2", "=A2*2"),
+    ] {
+        assert_eq!(formula(&mut runtime, sheet, address), expected, "{address}");
+    }
+    let xml = saved_sheet(&runtime, workbook);
+    assert!(
+        xml.contains(r#"<f t="shared" ref="B1:B3" si="0">A1*2</f>"#),
+        "{xml}"
+    );
+    assert_eq!(xml.matches(r#"t="shared""#).count(), 6, "{xml}");
+
+    // A cut would take cells out of the group.
+    let error = runtime
+        .dispatch_invoke(source, "Cut", &[OmValue::Object(target)])
+        .expect_err("cut");
+    assert_eq!(error.code, OmErrorCode::InvalidState);
+}

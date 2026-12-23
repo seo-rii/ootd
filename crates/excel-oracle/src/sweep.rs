@@ -20,6 +20,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::sha256_hex;
 
+mod formats;
+
 const MAX_SAMPLES: usize = 40;
 const SEEDS: [u64; 2] = [1, 2];
 
@@ -93,13 +95,15 @@ pub struct SweepFile {
 }
 
 /// The stages in the order a probe runs them.
-pub const SWEEP_STAGES: [&str; 6] = [
+pub const SWEEP_STAGES: [&str; 8] = [
     "open",
     "saveUnchanged",
     "editCells",
     "calculate",
     "insertRow",
     "deleteColumn",
+    "formatCells",
+    "copyCells",
 ];
 
 struct Failure {
@@ -184,6 +188,8 @@ pub fn probe_workbook(
     run("deleteColumn", &mut || {
         structural_edit(bytes, "Columns", "Delete")
     });
+    run("formatCells", &mut || formats::format_cells(bytes));
+    run("copyCells", &mut || formats::copy_cells(bytes));
 }
 
 #[derive(Default)]

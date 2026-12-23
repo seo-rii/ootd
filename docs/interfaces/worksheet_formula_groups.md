@@ -75,7 +75,8 @@ rejected command changes nothing:
 - value, formula, dynamic-array, and R1C1 formula writes;
 - `ClearContents` and `Clear`;
 - Replace, rearrange, sort, fill (sources and destinations), copy/cut destinations and cut
-  sources, and paste-special materialization;
+  sources, array and data-table cells as copy sources, and paste-special materialization. A copy may
+  read cells of a shared formula: each becomes an ordinary formula at its destination;
 - `Range.Insert`/`Delete`, whose shift corridor may not intersect a group-owned cell.
 
 The error is `InvalidState` with the message

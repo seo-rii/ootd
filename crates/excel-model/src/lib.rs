@@ -3518,8 +3518,23 @@ impl WorkbookState {
         for &(row, col) in source_keys {
             ExcelLimits::validate_cell(row, col)?;
         }
-        self.worksheet_data_for_sheet(sheet_id)?
-            .ensure_spill_topology_is_not_modified(source_keys.iter().copied(), operation)
+        let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
+        // A copy reads a cell of a shared formula like any other. The cell has its own text once
+        // the runtime has opened the workbook.
+        let is_only_read = |key: &(u32, u32)| {
+            operation == "copy"
+                && worksheet
+                    .formula_group_owner_for_key(*key)
+                    .is_some_and(|(_, group)| group.kind == FormulaGroupKind::Shared)
+                && worksheet
+                    .cells
+                    .get(key)
+                    .is_some_and(|cell| cell.formula.is_some())
+        };
+        worksheet.ensure_spill_topology_is_not_modified(
+            source_keys.iter().copied().filter(|key| !is_only_read(key)),
+            operation,
+        )
     }
 
     pub fn copy_cells_with_change(

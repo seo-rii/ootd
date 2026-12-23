@@ -321,6 +321,30 @@ impl StylesheetSummary {
     }
 }
 
+/// The styles that changes have led to, so that repeating one does not read the stylesheet again.
+/// A stylesheet only grows, so they stay right.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct DerivedStyles(BTreeMap<StyleId, Vec<(CellFormat, StyleId)>>);
+
+/// What a stylesheet says does not depend on how often it was changed.
+impl PartialEq for DerivedStyles {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for DerivedStyles {}
+
+impl DerivedStyles {
+    fn get(&self, style: StyleId, format: &CellFormat) -> Option<StyleId> {
+        let known = self.0.get(&style)?;
+        known
+            .iter()
+            .find(|known| known.0 == *format)
+            .map(|known| known.1)
+    }
+}
+
 /// Styles to derive formats from, and what to change in each.
 pub struct StyleRequest<'a> {
     pub styles: BTreeSet<StyleId>,
@@ -342,7 +366,34 @@ impl LoadedXlsxWorkbook {
         &mut self,
         requests: &[StyleRequest<'_>],
     ) -> OmResult<Vec<BTreeMap<StyleId, StyleId>>> {
-        self.edit_styles(|editor| {
+        let changed = |styles: &LoadedXlsxWorkbook, style: StyleId, request: &StyleRequest<'_>| {
+            let old = styles.cell_format(style);
+            let mut new = old.clone();
+            (request.change)(&mut new);
+            (new != old).then_some(new)
+        };
+        let derived = self
+            .support_parts
+            .styles_summary
+            .as_ref()
+            .map(|summary| &summary.derived);
+        let known = requests
+            .iter()
+            .map(|request| {
+                request
+                    .styles
+                    .iter()
+                    .map(|&style| match changed(self, style, request) {
+                        Some(format) => Some((style, derived?.get(style, &format)?)),
+                        None => Some((style, style)),
+                    })
+                    .collect::<Option<BTreeMap<_, _>>>()
+            })
+            .collect::<Option<Vec<_>>>();
+        if let Some(known) = known {
+            return Ok(known);
+        }
+        let results = self.edit_styles(|editor| {
             requests
                 .iter()
                 .map(|request| {
@@ -350,10 +401,28 @@ impl LoadedXlsxWorkbook {
                         .styles
                         .iter()
                         .map(|&style| Ok((style, editor.derive(style, request.change)?)))
-                        .collect()
+                        .collect::<OmResult<BTreeMap<_, _>>>()
                 })
-                .collect()
-        })
+                .collect::<OmResult<Vec<_>>>()
+        })?;
+        for (request, result) in requests.iter().zip(&results) {
+            for (&style, &new) in result {
+                let Some(format) = changed(self, style, request) else {
+                    continue;
+                };
+                if let Some(summary) = &mut self.support_parts.styles_summary
+                    && summary.derived.get(style, &format).is_none()
+                {
+                    summary
+                        .derived
+                        .0
+                        .entry(style)
+                        .or_default()
+                        .push((format, new));
+                }
+            }
+        }
+        Ok(results)
     }
 
     /// Styles of this workbook that look like the given ones of another workbook. Theme colors
@@ -410,7 +479,8 @@ impl LoadedXlsxWorkbook {
         let Some(xml) = editor.finish()? else {
             return Ok(result);
         };
-        let summary = parse_stylesheet_summary(&xml)?;
+        let mut new_summary = parse_stylesheet_summary(&xml)?;
+        new_summary.derived = summary.derived.clone();
         match part_uri {
             Some(part_uri) => {
                 let part_uri = part_uri.to_string();
@@ -418,7 +488,7 @@ impl LoadedXlsxWorkbook {
             }
             None => self.add_styles_part(xml)?,
         }
-        self.support_parts.styles_summary = Some(summary);
+        self.support_parts.styles_summary = Some(new_summary);
         Ok(result)
     }
 

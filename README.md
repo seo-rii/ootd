@@ -28,13 +28,13 @@ Implemented so far:
 - `excel-runtime` Formula2 two-dimensional spill support for the current dynamic-array function slice,
 - chart and drawing mutation with lossless-first relationship graph preservation,
 - inserting and deleting rows, columns, and cells with everything that refers to them,
+- changing number formats, fonts, fills, borders, alignment, row heights, column widths, and merges, and copying them between workbooks,
 - `corpus-sweep` in `excel-oracle`, which opens, saves, edits, and recalculates a directory of real workbooks and counts what fails,
 - `office-capture` support for Windows capture bundle planning and materialization.
 
 Not implemented yet:
 
 - a complete Excel object model facade,
-- changing formats (number formats, fonts, fills, borders, row heights, column widths, merges),
 - tables, filters, validation, comments, and page setup as objects; they are preserved and move with
   edits, but have no typed API,
 - typed PivotTable, pivot cache, refresh, and PivotChart integration,

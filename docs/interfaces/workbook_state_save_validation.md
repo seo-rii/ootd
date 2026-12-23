@@ -184,45 +184,33 @@ unchanged protected destination. Four-direction destination and source-only regr
 multi-area earlier-commit regression, and an overlap-order regression fix the workbook,
 dirty-domain, and session contracts.
 
-`WorkbookState::validate_copy_source_cells` and `copy_cells_with_change` form the two-state command
-boundary for single-area `Range.Copy Destination`. Runtime snapshots every source cell and validates
-the complete source range against its owning workbook before preparing any destination mutation.
-It then preserves existing styled blanks, shifts A1 formulas by source-to-target offset, and builds
-one replacement map from an immutable destination view. The destination command validates every
-coordinate and refuses any dynamic spill anchor or materialized/geometric child before diff
-filtering and commit. This split supports same-sheet, cross-sheet, and cross-workbook copies without
-mutating the source. Regressions cover a normal destination before a spill anchor, spill anchor and
-child sources, and cross-workbook destination failure while preserving both workbooks, dirty
-domains, and seeded Find/clipboard session state.
+Single-area `Range.Copy Destination`, `Range.Cut Destination`, and cell-materializing
+`Range.PasteSpecial` share one path in `dispatch/formats/copies.rs`. What they bring along is the
+contract of [Changing cell formats, Copies](cell_formats.md#copies); this document owns the
+boundary around it:
 
-`WorkbookState::validate_cut_source_cells` and `cut_cells_with_change` extend that strict transfer
-boundary to single-area `Range.Cut Destination`. Runtime snapshots source cells once, builds both
-the destination replacement map and style-preserving source-clear map from immutable worksheet
-views, and executes every fallible command against prepared `WorkbookState` clones. A same-workbook
-cut swaps in one prepared state only after destination and source commands succeed; a cross-workbook
-cut prepares both states before either live owner is replaced. Same-sheet overlap excludes target
-coordinates from the clear map so destination values win, while moved formulas keep their exact
-text and cache instead of receiving Copy's A1 offset. Source and destination validation includes
-unchanged coordinates and rejects dynamic spill anchors and materialized/geometric children.
-Regressions cover spill failures after an earlier normal target, anchor/child sources,
-cross-sheet/cross-workbook rollback, exact session preservation through default Cut-mode
-`PasteSpecial`, and memmove-style overlap. Temporary Range handles used by the default PasteSpecial
-delegation are released on both success and failure.
+- **Plan.** `plan_copy` reads both worksheets and changes nothing. It validates every source
+  coordinate against the owning workbook (`validate_copy_source_cells`,
+  `validate_cut_source_cells`), refuses read-only owners, and refuses merges that the destination
+  cuts through. Whole rows and columns are planned as such, so only stored cells and cells whose
+  style their row and column do not give are visited; a copy that has to visit more than 2,097,152
+  cells is refused.
+- **Contents.** The caller derives the values and formulas from the plan. Copy shifts A1 formulas by
+  the source-to-target offset, and Cut keeps their exact text. A `SkipBlanks` cell is omitted, so an
+  untouched spill cell remains valid. Late type and divide-by-zero errors stop here.
+- **Preflight.** `validate_transfer_target_cells` checks every written destination, unchanged ones
+  included, and rejects dynamic spill anchors and materialized or geometric children before any
+  style is added to the destination's stylesheet.
+- **Commit.** Copy publishes one destination command. Cut prepares both the destination and the
+  emptied source on cloned states, one for a single workbook and two for a pair, before replacing
+  either live owner. Same-sheet destination coordinates win over source clearing, so overlapping
+  ranges move like `memmove`.
 
-Cell-materializing custom `Range.PasteSpecial` uses the same transfer boundary. Runtime validates
-the clipboard mode, writable destination and Cut source owners, and every source coordinate before
-it derives values, formulas, styles, transpose offsets, or arithmetic results from immutable
-source and destination views. Every non-skipped destination—including an unchanged cell—is present
-in the replacement map and therefore receives spill-topology preflight; a `SkipBlanks` cell is
-omitted so an untouched spill cell remains valid. Copy publishes one destination command. Cut
-prepares both the destination map and style-preserving source-clear map, then completes
-same-workbook work on one cloned state or cross-workbook work on two cloned states before replacing
-either live owner. Same-sheet target coordinates win over source clearing, Copy alone shifts A1
-formulas, and Cut keeps exact formula text. Late type and divide-by-zero errors, protected
-source/destination spill cells, and any failed prepared command preserve both workbook states, all
-dirty domains, and the Find/clipboard session. Metadata-only column-width, comment, and validation
-variants are not part of this boundary; their legacy no-op success remains a fail-closed
-compatibility gap.
+Any failure preserves both workbook states, their dirty domains, and the Find/clipboard session.
+Temporary Range handles used by the default `PasteSpecial` delegation are released on both success
+and failure. Regressions cover spill failures after an earlier normal target, anchor and child
+sources, cross-sheet and cross-workbook rollback, and overlap. Metadata-only column-width, comment,
+and validation variants are not part of this boundary.
 
 `WorkbookState::shift_cells_with_change` owns the cell-payload plan for `Range.Insert` and
 `Range.Delete`. Up/down shifts use the selected columns from the first selected row through the

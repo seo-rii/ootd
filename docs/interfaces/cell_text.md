@@ -1,8 +1,8 @@
 # Cell Text And Number Formats
 
 `Range.Text` returns what a cell shows: its value under the number format of its style.
-`Range.NumberFormat` and `NumberFormatLocal` return the format code. All three are read-only here;
-changing a format needs typed style allocation, which does not exist yet.
+`Range.NumberFormat` and `NumberFormatLocal` return the format code. Setting them, and every other
+format of a cell, is the contract of [Changing cell formats](cell_formats.md).
 
 ## Which format a cell has
 

@@ -308,7 +308,7 @@ fn columns_xml(
                 .map(|(range, _)| (range.col_first, range.col_last)),
         );
     for (first, last) in ranges {
-        starts.extend([first, last + 1]);
+        starts.extend([first, last.saturating_add(1)]);
     }
     let starts = starts.into_iter().collect::<Vec<_>>();
     // Each span of columns with what the source, the style, and the layout say about it.
@@ -359,7 +359,7 @@ fn columns_xml(
             .width
             .or(default_column_width(&owners.sheet_format))
             .unwrap_or(DEFAULT_COLUMN_WIDTH);
-        output.extend(with_attributes(
+        let mut column = with_attributes(
             source.unwrap_or(new.as_bytes()),
             &[
                 ("min", Some(first.to_string())),
@@ -369,7 +369,12 @@ fn columns_xml(
                 ("hidden", flag(layout.hidden)),
                 ("customWidth", flag(layout.custom_width)),
             ],
-        )?);
+        )?;
+        // The source may close a column with an end tag.
+        if !column.ends_with(b"/>") {
+            column.insert(column.len() - 1, b'/');
+        }
+        output.extend(column);
     }
     output.extend(format!("</{prefix}cols>").bytes());
     Ok(output)
@@ -479,7 +484,7 @@ mod tests {
         worksheet.layout_changes.columns = true;
         assert_eq!(
             write(
-                r#"<worksheet><cols><col min="2" max="4" width="12.5" customWidth="1" outlineLevel="1"/></cols><sheetData/></worksheet>"#,
+                r#"<worksheet><cols><col min="2" max="4" width="12.5" customWidth="1" outlineLevel="1"></col></cols><sheetData/></worksheet>"#,
                 &worksheet
             ),
             concat!(
