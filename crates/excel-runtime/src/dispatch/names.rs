@@ -1,16 +1,124 @@
+use super::super::calc::FormulaEvaluator;
 use super::super::{
     ExcelRuntime, RuntimeNamesScope, XL_CREATOR_CODE, coerce_optional_bool_arg, coerce_u32_arg,
     convert_formula_a1_to_r1c1, convert_formula_r1c1_to_a1, om_value_is_omitted,
     runtime_name_scope, shift_formula_a1_references_wrapping,
 };
-use excel_model::{ChartSourceExpr, DrawingObjectModel, resolve_chart_source_reference_with_names};
+use excel_model::{DrawingObjectModel, WorkbookState, resolve_chart_source_reference_with_names};
 use office_common::{
     DefinedNameId, DefinedNameMetadata, FormulaSource, NameScope, NameValidationMode, OmError,
-    OmErrorCode, OmResult, OmValue, SheetId, WorkbookHandle,
+    OmErrorCode, OmResult, OmValue, WorkbookHandle,
 };
 use std::collections::BTreeMap;
 
+/// Resolves what the charts of a workbook show again after its names changed.
+pub(crate) fn refresh_chart_sources(state: &mut WorkbookState) {
+    let workbook_id = state.model().id;
+    let display_name = state.model().display_name.clone();
+    let worksheets = state.worksheets().to_vec();
+    let mut sheets = state
+        .chart_sheets
+        .iter()
+        .map(|(sheet_id, binding)| (binding.chart_id, *sheet_id))
+        .collect::<BTreeMap<_, _>>();
+    for drawing in state.drawings.values() {
+        for object in &drawing.objects {
+            if let DrawingObjectModel::ChartFrame(chart) = object {
+                sheets.insert(chart.chart_id, drawing.host_sheet_id);
+            }
+        }
+    }
+    for chart in state.charts.values_mut() {
+        let current_sheet = sheets.get(&chart.id).copied();
+        let sources = chart.series.iter_mut().flat_map(|series| {
+            [
+                &mut series.name,
+                &mut series.x_values,
+                &mut series.values,
+                &mut series.bubble_size,
+            ]
+        });
+        for source in sources.flatten() {
+            source.resolved = resolve_chart_source_reference_with_names(
+                source.raw.text.as_str(),
+                workbook_id,
+                Some(&display_name),
+                &worksheets,
+                &state.defined_names,
+                current_sheet,
+            );
+        }
+    }
+}
+
+/// The names that Excel keeps with the prefix `_xlnm.` and shows without it.
+const PRINT_NAMES: [&str; 2] = ["Print_Area", "Print_Titles"];
+
 impl ExcelRuntime {
+    /// The worksheet that a print area or titles are for: that of the names, or the one that the
+    /// references are on.
+    fn printed_scope(
+        &self,
+        workbook: WorkbookHandle,
+        scope: RuntimeNamesScope,
+        formula: &str,
+    ) -> OmResult<NameScope> {
+        if let RuntimeNamesScope::Worksheet(sheet_id) = scope {
+            return Ok(NameScope::Worksheet(sheet_id));
+        }
+        let state = &self.runtime_workbook(workbook)?.loaded.state;
+        let sheet_id = self.active_sheet_id(workbook)?;
+        let context = self.calc_context(workbook)?;
+        let areas =
+            FormulaEvaluator::new(state, &context).evaluate_reference_text(sheet_id, formula);
+        self.commit_calc_context(&context);
+        let mut sheets = areas
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(sheet, _)| sheet);
+        match sheets.next() {
+            Some(first) if sheets.all(|sheet| sheet == first) => Ok(NameScope::Worksheet(first)),
+            _ => Err(OmError::unsupported(
+                "Names.Add makes print areas and titles for references to one worksheet",
+            )),
+        }
+    }
+
+    /// Gives a built-in name, such as a print area, a formula, or takes it out where that is empty.
+    pub(super) fn set_built_in_name(
+        &mut self,
+        workbook: WorkbookHandle,
+        scope: NameScope,
+        name: &str,
+        formula: String,
+    ) -> OmResult<()> {
+        let runtime = self.editable_workbook(workbook)?;
+        let names = &mut runtime.loaded.state.defined_names;
+        let old = names.lookup_in_scope(scope, name).map(|name| name.id);
+        let refers_to = FormulaSource {
+            text: formula,
+            is_r1c1: false,
+        };
+        let changed = match old {
+            None if refers_to.text.is_empty() => false,
+            None => {
+                let mode = NameValidationMode::PreserveLoadedInvalid;
+                names.add(scope, name, refers_to, mode)?;
+                true
+            }
+            Some(old) if refers_to.text.is_empty() => {
+                names.remove_by_id(old)?;
+                true
+            }
+            Some(old) => names.set_refers_to_by_id(old, refers_to)?,
+        };
+        if changed {
+            refresh_chart_sources(&mut runtime.loaded.state);
+            runtime.mark_semantic_dirty();
+        }
+        Ok(())
+    }
+
     pub(crate) fn dispatch_get_names(
         &mut self,
         workbook: WorkbookHandle,
@@ -89,7 +197,8 @@ impl ExcelRuntime {
                         self.runtime_workbook(workbook)?
                             .loaded
                             .state
-                            .lookup_name_in_scope(name_scope, name)
+                            .defined_names
+                            .lookup_formula_name_in_scope(name_scope, name)
                             .map(|defined_name| defined_name.id)
                             .ok_or_else(|| {
                                 OmError::new(
@@ -333,6 +442,29 @@ impl ExcelRuntime {
                 } else {
                     self.name_text_from_active_cell(workbook, refers_to.as_str())
                 };
+                if let Some(built_in) = PRINT_NAMES
+                    .iter()
+                    .find(|built_in| built_in.eq_ignore_ascii_case(&name))
+                {
+                    if is_r1c1 || macro_type != 3 {
+                        return Err(OmError::unsupported(format!(
+                            "Names.Add {built_in} expects references in A1 notation"
+                        )));
+                    }
+                    let built_in = format!("_xlnm.{built_in}");
+                    let scope = self.printed_scope(workbook, scope, &stored_refers_to)?;
+                    self.set_built_in_name(workbook, scope, &built_in, stored_refers_to)?;
+                    let state = &self.runtime_workbook(workbook)?.loaded.state;
+                    let Some(name_id) = state.lookup_name_in_scope(scope, &built_in) else {
+                        return Err(OmError::invalid_argument(format!(
+                            "Names.Add {built_in} expects a reference"
+                        )));
+                    };
+                    let name_id = name_id.id;
+                    return Ok(OmValue::Object(
+                        self.register_name_handle(workbook, name_id),
+                    ));
+                }
                 let name_id = {
                     let runtime = self.runtime_workbook_mut(workbook)?;
                     if runtime.read_only {
@@ -357,47 +489,7 @@ impl ExcelRuntime {
                         metadata,
                         NameValidationMode::StrictExcel,
                     )?;
-                    let workbook_id = runtime.loaded.state.model().id;
-                    let workbook_display_name = runtime.loaded.state.model().display_name.clone();
-                    let worksheets = runtime.loaded.state.worksheets().to_vec();
-                    let defined_names = runtime.loaded.state.defined_names.clone();
-                    let mut chart_source_current_sheets = BTreeMap::new();
-                    for (chart_sheet_id, binding) in &runtime.loaded.state.chart_sheets {
-                        chart_source_current_sheets.insert(binding.chart_id, *chart_sheet_id);
-                    }
-                    for drawing in runtime.loaded.state.drawings.values() {
-                        for object in &drawing.objects {
-                            let DrawingObjectModel::ChartFrame(chart_object) = object else {
-                                continue;
-                            };
-                            chart_source_current_sheets
-                                .insert(chart_object.chart_id, drawing.host_sheet_id);
-                        }
-                    }
-                    let refresh_chart_source =
-                        |source: &mut Option<ChartSourceExpr>, current_sheet: Option<SheetId>| {
-                            let Some(source) = source.as_mut() else {
-                                return;
-                            };
-                            source.resolved = resolve_chart_source_reference_with_names(
-                                source.raw.text.as_str(),
-                                workbook_id,
-                                Some(&workbook_display_name),
-                                &worksheets,
-                                &defined_names,
-                                current_sheet,
-                            );
-                        };
-                    for chart in runtime.loaded.state.charts.values_mut() {
-                        let chart_current_sheet =
-                            chart_source_current_sheets.get(&chart.id).copied();
-                        for series in &mut chart.series {
-                            refresh_chart_source(&mut series.name, chart_current_sheet);
-                            refresh_chart_source(&mut series.x_values, chart_current_sheet);
-                            refresh_chart_source(&mut series.values, chart_current_sheet);
-                            refresh_chart_source(&mut series.bubble_size, chart_current_sheet);
-                        }
-                    }
+                    refresh_chart_sources(&mut runtime.loaded.state);
                     runtime.prompt_dirty = true;
                     self.find_state = None;
                     self.cut_copy_mode = None;
@@ -417,10 +509,8 @@ impl ExcelRuntime {
     /// The cell Excel reads relative name references against: the workbook's active cell, or A1
     /// when nothing in the workbook is selected.
     pub(super) fn name_reference_anchor(&self, workbook: WorkbookHandle) -> (u32, u32) {
-        self.selection
-            .filter(|selection| selection.workbook == workbook)
-            .map(|selection| (selection.rect.row_first, selection.rect.col_first))
-            .unwrap_or((1, 1))
+        self.current_selection(workbook)
+            .map_or((1, 1), |selection| selection.cell)
     }
 
     /// A1 name text typed with the active cell selected, stored relative to A1 as name formulas
@@ -456,9 +546,11 @@ impl ExcelRuntime {
         }
 
         match member {
-            "Name" => Ok(OmValue::Text(
-                self.defined_name(workbook, name_id)?.display_name.clone(),
-            )),
+            "Name" => {
+                let name = &self.defined_name(workbook, name_id)?.display_name;
+                let shown = name.strip_prefix("_xlnm.").unwrap_or(name);
+                Ok(OmValue::Text(shown.to_string()))
+            }
             "Visible" => Ok(OmValue::Bool(
                 !self.defined_name(workbook, name_id)?.metadata.hidden,
             )),
@@ -549,46 +641,7 @@ impl ExcelRuntime {
                     ));
                 }
                 runtime.loaded.state.defined_names.remove_by_id(name_id)?;
-                let workbook_id = runtime.loaded.state.model().id;
-                let workbook_display_name = runtime.loaded.state.model().display_name.clone();
-                let worksheets = runtime.loaded.state.worksheets().to_vec();
-                let defined_names = runtime.loaded.state.defined_names.clone();
-                let mut chart_source_current_sheets = BTreeMap::new();
-                for (chart_sheet_id, binding) in &runtime.loaded.state.chart_sheets {
-                    chart_source_current_sheets.insert(binding.chart_id, *chart_sheet_id);
-                }
-                for drawing in runtime.loaded.state.drawings.values() {
-                    for object in &drawing.objects {
-                        let DrawingObjectModel::ChartFrame(chart_object) = object else {
-                            continue;
-                        };
-                        chart_source_current_sheets
-                            .insert(chart_object.chart_id, drawing.host_sheet_id);
-                    }
-                }
-                let refresh_chart_source =
-                    |source: &mut Option<ChartSourceExpr>, current_sheet: Option<SheetId>| {
-                        let Some(source) = source.as_mut() else {
-                            return;
-                        };
-                        source.resolved = resolve_chart_source_reference_with_names(
-                            source.raw.text.as_str(),
-                            workbook_id,
-                            Some(&workbook_display_name),
-                            &worksheets,
-                            &defined_names,
-                            current_sheet,
-                        );
-                    };
-                for chart in runtime.loaded.state.charts.values_mut() {
-                    let chart_current_sheet = chart_source_current_sheets.get(&chart.id).copied();
-                    for series in &mut chart.series {
-                        refresh_chart_source(&mut series.name, chart_current_sheet);
-                        refresh_chart_source(&mut series.x_values, chart_current_sheet);
-                        refresh_chart_source(&mut series.values, chart_current_sheet);
-                        refresh_chart_source(&mut series.bubble_size, chart_current_sheet);
-                    }
-                }
+                refresh_chart_sources(&mut runtime.loaded.state);
                 runtime.prompt_dirty = true;
                 self.find_state = None;
                 self.cut_copy_mode = None;

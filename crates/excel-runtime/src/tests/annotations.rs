@@ -15,7 +15,7 @@ const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/20
 const MISSING: OmValue = OmValue::Missing;
 
 impl Book {
-    fn of(bytes: Vec<u8>) -> Self {
+    pub(super) fn of(bytes: Vec<u8>) -> Self {
         let (runtime, workbook, sheet) = open(bytes);
         Self {
             runtime,

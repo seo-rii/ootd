@@ -751,14 +751,13 @@ impl ExcelRuntime {
         let mut range = match argument(args, 1) {
             Some(source) => self.table_source(place, source, "ListObjects.Add Source")?,
             None => {
-                let selection = self
-                    .selection
-                    .filter(|selection| {
-                        (selection.workbook, selection.sheet_id) == (place.workbook, place.sheet_id)
-                    })
-                    .ok_or_else(|| {
-                        refused("ListObjects.Add Source", "is needed without a selection")
-                    })?;
+                let selection = self.current_selection(place.workbook)?;
+                if selection.sheet_id != place.sheet_id {
+                    return Err(refused(
+                        "ListObjects.Add Source",
+                        "is needed for a worksheet that is not active",
+                    ));
+                }
                 selection.rect
             }
         };

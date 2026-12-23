@@ -39,10 +39,10 @@ const BEFORE_MERGES: [&[u8]; 9] = [
 /// Spans of the source and what replaces them.
 pub(super) type Edits = Vec<(Range<usize>, Vec<u8>)>;
 
-pub(super) struct Child {
-    pub(super) local_name: Vec<u8>,
-    pub(super) open: Range<usize>,
-    pub(super) span: Range<usize>,
+pub(crate) struct Child {
+    pub(crate) local_name: Vec<u8>,
+    pub(crate) open: Range<usize>,
+    pub(crate) span: Range<usize>,
 }
 
 /// The edit that puts an element in the place of the old one, or after the elements that come
@@ -70,7 +70,7 @@ pub(super) fn child_edit(
 }
 
 /// The children of the root element.
-pub(super) fn worksheet_children(xml: &[u8]) -> OmResult<Vec<Child>> {
+pub(crate) fn worksheet_children(xml: &[u8]) -> OmResult<Vec<Child>> {
     let mut reader = Reader::from_reader(xml);
     let mut children = Vec::new();
     let mut is_inside = false;

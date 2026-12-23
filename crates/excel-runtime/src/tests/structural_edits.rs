@@ -263,8 +263,8 @@ fn a_selection_that_names_no_cell_does_not_stop_an_edit() {
     book.edit("Rows", 1.0, "Insert").expect("insert row");
     assert_contains(
         &book.saved_sheet(),
-        &[r#"activeCell="B3" sqref="B3""#],
-        &["#REF!"],
+        &[r#"activeCell="B2" sqref="B2 #REF!""#],
+        &[],
     );
 }
 

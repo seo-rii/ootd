@@ -549,6 +549,30 @@ impl<'a> FormulaEvaluator<'a> {
         evaluate_typed(self)
     }
 
+    /// The areas that references with commas between them give, as the name of a print area has
+    /// them. What is no reference is `Unsupported`.
+    pub(crate) fn evaluate_reference_text(
+        &mut self,
+        sheet_id: SheetId,
+        formula: &str,
+    ) -> Result<Vec<(SheetId, Rect)>, FormulaEvalError> {
+        let mut parser = FormulaParser::new(formula, self, sheet_id, None);
+        let mut areas = Vec::new();
+        loop {
+            let reference = parser
+                .try_parse_reference_operand(true)?
+                .ok_or(FormulaEvalError::Unsupported)?;
+            areas.extend_from_slice(reference.areas());
+            parser.skip_whitespace();
+            if parser.peek_char().is_none() {
+                return Ok(areas);
+            }
+            if !parser.consume_char(',') {
+                return Err(FormulaEvalError::Unsupported);
+            }
+        }
+    }
+
     pub(super) fn evaluate_formula_value_probe_text(
         &mut self,
         sheet_id: SheetId,

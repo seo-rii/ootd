@@ -18,12 +18,14 @@ mod formats;
 mod hyperlinks;
 mod names;
 mod notes;
+mod page_setup;
 mod reference_changes;
 mod rules;
 mod shared_formulas;
 mod structured_references;
 mod tables;
 mod validations;
+mod views;
 
 pub use charts::{
     AxisModel, ChartAxisCrosses, ChartAxisDisplayUnit, ChartAxisGroup, ChartAxisKind,
@@ -51,6 +53,10 @@ pub use formats::{ColumnLayout, DEFAULT_STYLE, RowLayout, SheetFormat, Worksheet
 pub use hyperlinks::Hyperlink;
 pub use names::DefinedNameTable;
 pub use notes::{Note, NoteRun, NoteRunProperty, text_length, text_part};
+pub use page_setup::{
+    HeadersFooters, PageKind, PageMargins, PageSection, PageSetup, PageTexts, PrintedErrors,
+    PrintedNotes, page_sections, with_page_section,
+};
 pub use reference_changes::{CutCells, ReferenceChange};
 pub use rules::{
     CellRule, add_range, copied_rules, formulas_agree, intersection, rule_anchor, rule_formula_at,
@@ -68,6 +74,9 @@ pub use tables::{
 };
 pub use validations::{
     DataValidation, RangeValidation, RuleOperator, ValidationAlert, ValidationKind, ValidationTexts,
+};
+pub use views::{
+    Pane, PanePosition, PaneSelection, PaneState, SheetView, ViewKind, WorkbookWindow,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -255,6 +264,8 @@ pub struct WorksheetStructuralOwners {
     pub notes: Vec<Note>,
     /// The key of the newest link or note.
     pub last_annotation: u32,
+    pub view: SheetView,
+    pub page_setup: PageSetup,
     /// Where the worksheet's pivot tables are, page fields included.
     pub pivot_table_ranges: Vec<Rect>,
     /// Whether the worksheet has drawings, notes, or controls that were kept without being decoded.
@@ -632,6 +643,8 @@ pub struct WorkbookState {
     /// Tables since the package was read that got another name or became plain cells. The save
     /// replays them onto pivot caches and connections, which name their source table.
     pub table_source_changes: Vec<TableSourceChange>,
+    /// What the window shows of the workbook.
+    pub window: WorkbookWindow,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -670,6 +683,7 @@ impl WorkbookState {
             external_books: Vec::new(),
             reference_changes: Vec::new(),
             table_source_changes: Vec::new(),
+            window: WorkbookWindow::default(),
         };
         state.validate_for_save()?;
         Ok(state)
@@ -688,6 +702,7 @@ impl WorkbookState {
             external_books: _,
             reference_changes: _,
             table_source_changes: _,
+            window: _,
         } = self;
         WorkbookStateParts {
             model,
@@ -780,6 +795,9 @@ impl WorkbookState {
             return Ok(false);
         }
         self.worksheets[worksheet_index].visibility = visibility;
+        if visibility != SheetVisibility::Visible {
+            self.leave_sheet(sheet_id, worksheet_index)?;
+        }
         Ok(true)
     }
 
@@ -936,6 +954,7 @@ impl WorkbookState {
                     .clone()
             })
             .collect::<Vec<_>>();
+        self.name_active_sheet();
         self.worksheets = reordered;
         Ok(true)
     }
@@ -1656,6 +1675,7 @@ impl WorkbookState {
         }
 
         let sheet_id = worksheet.id;
+        self.name_active_sheet();
         self.worksheets.insert(index, worksheet);
         self.worksheet_data.insert(sheet_id, worksheet_data);
         Ok(())
@@ -1693,6 +1713,7 @@ impl WorkbookState {
             .worksheet_data
             .remove(&sheet_id)
             .expect("worksheet data presence was checked before mutation");
+        self.leave_sheet(sheet_id, worksheet_index)?;
         Ok((worksheet_index, worksheet, worksheet_data))
     }
 
@@ -3256,6 +3277,7 @@ mod tests {
                 },
             )]),
             defined_names: DefinedNameTable::default(),
+            window: Default::default(),
             charts: BTreeMap::new(),
             drawings: BTreeMap::new(),
             chart_sheets: BTreeMap::new(),
@@ -5935,7 +5957,9 @@ mod tests {
     #[test]
     fn worksheet_and_data_insert_remove_commands_keep_owner_keys_together() {
         let mut state = sample_state();
-        let original = state.clone();
+        let mut original = state.clone();
+        // The sheet that was in front keeps its place there.
+        original.window.active_sheet = Some(SheetId(3));
         let worksheet = WorksheetModel {
             id: SheetId(4),
             workbook_id: state.model.id,

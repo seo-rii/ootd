@@ -3,14 +3,16 @@ mod dispatch;
 mod environment;
 mod persistence;
 mod recalculation;
+mod selection;
 
 pub use environment::{RuntimeClock, RuntimeDateOrder, RuntimeEnvironment, RuntimeLocale};
 pub use recalculation::{CalculationCell, CalculationCellError, CalculationReport};
 
 use dispatch::{
     AnnotationPart, CellFormatPart, CellPlace, CopiedFormats, CopiedRules, CopyRequest, FilterPart,
-    RulePart, RulePlace, SortPart, TablePart,
+    PagePart, RulePart, RulePlace, SortPart, TablePart,
     RANGE_ANNOTATION_MEMBERS, WORKSHEET_ANNOTATION_MEMBERS, WORKSHEET_LIST_MEMBERS,
+    undecoded_chart_sheet,
 };
 use calc::{
     FormulaArrayResult, FormulaEvaluator, convert_formula_a1_to_r1c1,
@@ -720,8 +722,6 @@ struct RuntimeWorkbookMutationSnapshot {
     next_created_workbook_index: u64,
     active_workbook: Option<WorkbookHandle>,
     active_chart: Option<(WorkbookHandle, ChartId, Option<ChartObjectsParent>)>,
-    selection: Option<RuntimeSelection>,
-    selection_range: Option<RangeSet>,
     last_goto_selection: Option<RuntimeSelection>,
     last_goto_range: Option<(WorkbookHandle, RangeSet)>,
     find_state: Option<RuntimeFindState>,
@@ -764,6 +764,9 @@ struct RuntimeChartSupportPart {
 struct RuntimeSelection {
     workbook: WorkbookHandle,
     sheet_id: SheetId,
+    /// The active cell.
+    cell: (u32, u32),
+    /// The first area.
     rect: Rect,
 }
 
@@ -1220,6 +1223,18 @@ enum RuntimeObjectKind {
         sheet_id: SheetId,
         part: AnnotationPart,
     },
+    PageSetup {
+        workbook: WorkbookHandle,
+        sheet_id: SheetId,
+        part: PagePart,
+    },
+    Window {
+        workbook: WorkbookHandle,
+    },
+    /// The windows of one workbook, or of all.
+    Windows {
+        workbook: Option<WorkbookHandle>,
+    },
     Names {
         workbook: WorkbookHandle,
         scope: RuntimeNamesScope,
@@ -1439,6 +1454,7 @@ pub struct ExcelRuntime {
     calculation_mode_overridden: bool,
     default_chart_type: ChartType,
     screen_updating: bool,
+    print_communication: bool,
     enable_events: bool,
     user_name: String,
     default_file_path: String,
@@ -1463,8 +1479,6 @@ pub struct ExcelRuntime {
     next_created_workbook_index: u64,
     active_workbook: Option<WorkbookHandle>,
     active_chart: Option<(WorkbookHandle, ChartId, Option<ChartObjectsParent>)>,
-    selection: Option<RuntimeSelection>,
-    selection_range: Option<RangeSet>,
     workbooks: BTreeMap<u64, RuntimeWorkbook>,
     objects: BTreeMap<u64, RuntimeObjectKind>,
     stale_objects: BTreeSet<u64>,
@@ -1492,6 +1506,7 @@ impl ExcelRuntime {
             calculation_mode_overridden: false,
             default_chart_type: ChartType::Bar,
             screen_updating: true,
+            print_communication: true,
             enable_events: true,
             user_name: String::new(),
             default_file_path: String::new(),
@@ -1516,8 +1531,6 @@ impl ExcelRuntime {
             next_created_workbook_index: 1,
             active_workbook: None,
             active_chart: None,
-            selection: None,
-            selection_range: None,
             workbooks: BTreeMap::new(),
             objects,
             stale_objects: BTreeSet::new(),
@@ -1744,17 +1757,6 @@ impl ExcelRuntime {
                 xl_calculation_from_workbook_mode(loaded.calculation_properties.mode());
         }
         let workbook_handle = WorkbookHandle(ObjectHandle(handle_value));
-        let default_selection = loaded
-            .state
-            .worksheets()
-            .iter()
-            .find(|worksheet| worksheet.visibility == SheetVisibility::Visible)
-            .map(|worksheet| RuntimeSelection {
-                workbook: workbook_handle,
-                sheet_id: worksheet.id,
-                rect: Rect::single_cell(1, 1),
-            });
-
         self.workbooks.insert(
             handle_value,
             RuntimeWorkbook {
@@ -1779,7 +1781,6 @@ impl ExcelRuntime {
         );
         self.active_workbook = Some(workbook_handle);
         self.active_chart = None;
-        self.selection = default_selection;
 
         Ok(workbook_handle)
     }
@@ -2353,14 +2354,6 @@ impl ExcelRuntime {
             self.active_chart = None;
         }
         if self
-            .selection
-            .is_some_and(|selection| selection.workbook == workbook)
-        {
-            self.selection = self
-                .active_workbook
-                .and_then(|active_workbook| self.default_selection(active_workbook).ok());
-        }
-        if self
             .clipboard
             .as_ref()
             .is_some_and(|clipboard| clipboard.workbook == workbook)
@@ -2635,6 +2628,9 @@ impl ExcelRuntime {
         args: &[OmValue],
     ) -> OmResult<OmValue> {
         let object = self.runtime_object(handle)?;
+        if let Some(value) = self.presentation_member(&object, member, args, false) {
+            return value;
+        }
         let focus_surface = Self::runtime_object_focus_surface(&object);
         if let Some(surface) = focus_surface
             && self.focus_member_declared(surface, member)
@@ -2643,6 +2639,12 @@ impl ExcelRuntime {
         }
 
         match object {
+            // These have no members besides those above.
+            RuntimeObjectKind::PageSetup { .. }
+            | RuntimeObjectKind::Window { .. }
+            | RuntimeObjectKind::Windows { .. } => {
+                Err(OmError::unsupported(format!("{member} is not implemented")))
+            }
             RuntimeObjectKind::Application => self.dispatch_get_application(member, args),
             RuntimeObjectKind::WorksheetFunction => {
                 self.dispatch_get_worksheet_function(member, args)
@@ -3400,6 +3402,9 @@ impl ExcelRuntime {
         args: &[OmValue],
     ) -> OmResult<()> {
         let object = self.runtime_object(handle)?;
+        if let Some(result) = self.set_presentation_member(&object, member, &value, args) {
+            return result;
+        }
         let focus_surface = Self::runtime_object_focus_surface(&object);
         if let Some(surface) = focus_surface
             && self.focus_member_declared(surface, member)
@@ -3408,6 +3413,12 @@ impl ExcelRuntime {
         }
 
         match object {
+            // These have no members besides those above.
+            RuntimeObjectKind::PageSetup { .. }
+            | RuntimeObjectKind::Window { .. }
+            | RuntimeObjectKind::Windows { .. } => {
+                Err(OmError::unsupported(format!("{member} is not implemented")))
+            }
             RuntimeObjectKind::Application => {
                 self.focus_member_supported("Application", member, true)?;
                 if !args.is_empty() {
@@ -4201,9 +4212,6 @@ impl ExcelRuntime {
                     }
                     "Visible" => {
                         let new_visibility = coerce_sheet_visibility(value)?;
-                        let active_sheet_is_target = self.active_workbook == Some(workbook)
-                            && self.active_sheet_id(workbook).ok() == Some(sheet_id);
-                        let mut replacement_selection = None;
                         let mut changed = false;
                         {
                             let runtime = self.runtime_workbook_mut(workbook)?;
@@ -4241,18 +4249,6 @@ impl ExcelRuntime {
                                         "cannot hide the last visible worksheet in a workbook",
                                     ));
                                 }
-                                if active_sheet_is_target {
-                                    replacement_selection = runtime
-                                        .loaded
-                                        .state
-                                        .worksheets()
-                                        .iter()
-                                        .find(|worksheet| {
-                                            worksheet.id != sheet_id
-                                                && worksheet.visibility == SheetVisibility::Visible
-                                        })
-                                        .map(|worksheet| worksheet.id);
-                                }
                             }
                             if runtime
                                 .loaded
@@ -4263,12 +4259,8 @@ impl ExcelRuntime {
                                 changed = true;
                             }
                         }
-                        if let Some(replacement_sheet_id) = replacement_selection {
-                            self.set_selection(
-                                workbook,
-                                replacement_sheet_id,
-                                Rect::single_cell(1, 1),
-                            );
+                        if changed && self.active_workbook == Some(workbook) {
+                            self.show_workbook(workbook)?;
                         }
                         if changed {
                             self.find_state = None;
@@ -4769,54 +4761,7 @@ impl ExcelRuntime {
                                 is_r1c1,
                             },
                         )? {
-                            let workbook_id = runtime.loaded.state.model().id;
-                            let workbook_display_name =
-                                runtime.loaded.state.model().display_name.clone();
-                            let worksheets = runtime.loaded.state.worksheets().to_vec();
-                            let defined_names = runtime.loaded.state.defined_names.clone();
-                            let mut chart_source_current_sheets = BTreeMap::new();
-                            for (chart_sheet_id, binding) in &runtime.loaded.state.chart_sheets {
-                                chart_source_current_sheets
-                                    .insert(binding.chart_id, *chart_sheet_id);
-                            }
-                            for drawing in runtime.loaded.state.drawings.values() {
-                                for object in &drawing.objects {
-                                    let DrawingObjectModel::ChartFrame(chart_object) = object
-                                    else {
-                                        continue;
-                                    };
-                                    chart_source_current_sheets
-                                        .insert(chart_object.chart_id, drawing.host_sheet_id);
-                                }
-                            }
-                            let refresh_chart_source =
-                                |source: &mut Option<ChartSourceExpr>,
-                                 current_sheet: Option<SheetId>| {
-                                    let Some(source) = source.as_mut() else {
-                                        return;
-                                    };
-                                    source.resolved = resolve_chart_source_reference_with_names(
-                                        source.raw.text.as_str(),
-                                        workbook_id,
-                                        Some(&workbook_display_name),
-                                        &worksheets,
-                                        &defined_names,
-                                        current_sheet,
-                                    );
-                                };
-                            for chart in runtime.loaded.state.charts.values_mut() {
-                                let chart_current_sheet =
-                                    chart_source_current_sheets.get(&chart.id).copied();
-                                for series in &mut chart.series {
-                                    refresh_chart_source(&mut series.name, chart_current_sheet);
-                                    refresh_chart_source(&mut series.x_values, chart_current_sheet);
-                                    refresh_chart_source(&mut series.values, chart_current_sheet);
-                                    refresh_chart_source(
-                                        &mut series.bubble_size,
-                                        chart_current_sheet,
-                                    );
-                                }
-                            }
+                            dispatch::refresh_chart_sources(&mut runtime.loaded.state);
                             runtime.mark_semantic_dirty();
                             self.find_state = None;
                             self.cut_copy_mode = None;
@@ -11164,6 +11109,9 @@ impl ExcelRuntime {
         args: &[OmValue],
     ) -> OmResult<OmValue> {
         let object = self.runtime_object(handle)?;
+        if let Some(value) = self.presentation_member(&object, member, args, true) {
+            return value;
+        }
         let focus_surface = Self::runtime_object_focus_surface(&object);
         if let Some(surface) = focus_surface
             && self.focus_member_declared(surface, member)
@@ -11172,6 +11120,12 @@ impl ExcelRuntime {
         }
 
         match object {
+            // These have no members besides those above.
+            RuntimeObjectKind::PageSetup { .. }
+            | RuntimeObjectKind::Window { .. }
+            | RuntimeObjectKind::Windows { .. } => {
+                Err(OmError::unsupported(format!("{member} is not implemented")))
+            }
             RuntimeObjectKind::Application => self.dispatch_invoke_application(member, args),
             RuntimeObjectKind::WorksheetFunction => {
                 self.dispatch_invoke_worksheet_function(member, args)
@@ -11769,7 +11723,7 @@ impl ExcelRuntime {
                                     "Range.Select does not accept arguments",
                                 ));
                             }
-                            self.set_range_selection(workbook, range, "Range.Select")?;
+                            self.set_range_selection(workbook, &range, "Range.Select")?;
                             return Ok(OmValue::Empty);
                         }
                         "CopyPicture" => {
@@ -13154,7 +13108,7 @@ impl ExcelRuntime {
                                 "Range.Select does not accept arguments",
                             ));
                         }
-                        self.set_selection(workbook, sheet_id, rect);
+                        self.select_areas(workbook, sheet_id, vec![rect])?;
                         Ok(OmValue::Empty)
                     }
                     "Calculate" => {
@@ -13429,11 +13383,7 @@ impl ExcelRuntime {
                             chart_object.host_sheet_id,
                             operation.as_str(),
                         )?;
-                        self.set_selection(
-                            workbook,
-                            chart_object.host_sheet_id,
-                            Rect::single_cell(1, 1),
-                        );
+                        self.show_sheet(workbook, chart_object.host_sheet_id)?;
                         self.active_chart = Some((workbook, chart_object.chart_id, parent));
                         Ok(OmValue::Empty)
                     }
@@ -13471,7 +13421,7 @@ impl ExcelRuntime {
                     if let Some(sheet_id) = self.chart_sheet_id_for_chart(workbook, chart_id)? {
                         let operation = format!("Chart.{member}");
                         self.ensure_worksheet_visible(workbook, sheet_id, operation.as_str())?;
-                        self.set_selection(workbook, sheet_id, Rect::single_cell(1, 1));
+                        self.show_sheet(workbook, sheet_id)?;
                         return Ok(OmValue::Empty);
                     };
                     let Some(sheet_id) = self
@@ -13497,7 +13447,7 @@ impl ExcelRuntime {
                     };
                     let operation = format!("Chart.{member}");
                     self.ensure_worksheet_visible(workbook, sheet_id, operation.as_str())?;
-                    self.set_selection(workbook, sheet_id, Rect::single_cell(1, 1));
+                    self.show_sheet(workbook, sheet_id)?;
                     self.active_chart = Some((workbook, chart_id, chart_object_parent));
                     Ok(OmValue::Empty)
                 }
@@ -13732,7 +13682,7 @@ impl ExcelRuntime {
                         self.delete_worksheet(target_workbook, default_sheet_id, false)?;
                     }
                     self.delete_chart_object(workbook, chart_object_id)?;
-                    self.set_selection(target_workbook, added_sheet_id, Rect::single_cell(1, 1));
+                    self.show_sheet(target_workbook, added_sheet_id)?;
                     self.active_chart = Some((target_workbook, target_chart_id, None));
                     Ok(OmValue::Empty)
                 }
@@ -15998,7 +15948,7 @@ impl ExcelRuntime {
                             }
                             self.stale_chart_handles_for_chart(workbook, chart_id);
                             self.stale_series_handles_for_chart(workbook, chart_id);
-                            self.set_selection(workbook, target_sheet_id, Rect::single_cell(1, 1));
+                            self.show_sheet(workbook, target_sheet_id)?;
                             let target_chart = self
                                 .register_chart_handle_with_chart_object_parent_origin(
                                     workbook,
@@ -17887,8 +17837,6 @@ impl ExcelRuntime {
             next_created_workbook_index: self.next_created_workbook_index,
             active_workbook: self.active_workbook,
             active_chart: self.active_chart,
-            selection: self.selection,
-            selection_range: self.selection_range.clone(),
             last_goto_selection: self.last_goto_selection,
             last_goto_range: self.last_goto_range.clone(),
             find_state: self.find_state.clone(),
@@ -17913,8 +17861,6 @@ impl ExcelRuntime {
         self.next_created_workbook_index = snapshot.next_created_workbook_index;
         self.active_workbook = snapshot.active_workbook;
         self.active_chart = snapshot.active_chart;
-        self.selection = snapshot.selection;
-        self.selection_range = snapshot.selection_range;
         self.last_goto_selection = snapshot.last_goto_selection;
         self.last_goto_range = snapshot.last_goto_range;
         self.find_state = snapshot.find_state;
@@ -19110,7 +19056,7 @@ impl ExcelRuntime {
             .first()
             .copied()
             .ok_or_else(|| OmError::new(OmErrorCode::InvalidState, "no sheets copied"))?;
-        self.set_selection(copied_workbook, active_sheet_id, Rect::single_cell(1, 1));
+        self.show_sheet(copied_workbook, active_sheet_id)?;
         Ok((copied_workbook, copied_sheet_ids))
     }
 
@@ -19388,16 +19334,16 @@ impl ExcelRuntime {
         let base_insertion_index = self
             .worksheet_placement_index(workbook, args.first(), args.get(1), "Worksheets.Add")?
             .unwrap_or_else(|| {
-                self.selection
-                    .filter(|selection| selection.workbook == workbook)
-                    .and_then(|selection| {
-                        self.runtime_workbook(workbook)
-                            .ok()?
+                let active_sheet = self.active_sheet_id(workbook).ok();
+                self.runtime_workbook(workbook)
+                    .ok()
+                    .and_then(|runtime| {
+                        runtime
                             .loaded
                             .state
                             .worksheets()
                             .iter()
-                            .position(|worksheet| worksheet.id == selection.sheet_id)
+                            .position(|worksheet| Some(worksheet.id) == active_sheet)
                     })
                     .unwrap_or(0)
             });
@@ -19979,7 +19925,7 @@ impl ExcelRuntime {
         self.find_state = None;
         self.cut_copy_mode = None;
         self.clipboard = None;
-        self.set_selection(workbook, sheet_id, Rect::single_cell(1, 1));
+        self.show_sheet(workbook, sheet_id)?;
         Ok(self.register_worksheet_handle(workbook, sheet_id))
         })();
 
@@ -19994,7 +19940,6 @@ impl ExcelRuntime {
         &mut self,
         workbook: WorkbookHandle,
         sheet_id: SheetId,
-        selection_rect: Rect,
     ) -> OmResult<WorkbookHandle> {
         let (detected_format, source_sheet_ids) = {
             let runtime = self.runtime_workbook(workbook)?;
@@ -20039,7 +19984,7 @@ impl ExcelRuntime {
         }
         self.runtime_workbook_mut(copied_workbook)?
             .mark_semantic_dirty();
-        self.set_selection(copied_workbook, sheet_id, selection_rect);
+        self.show_sheet(copied_workbook, sheet_id)?;
         Ok(copied_workbook)
     }
 
@@ -20424,11 +20369,7 @@ impl ExcelRuntime {
                 self.find_state = None;
                 self.cut_copy_mode = None;
                 self.clipboard = None;
-                self.set_selection(
-                    target_workbook,
-                    copied_sheet_id,
-                    Rect::single_cell(1, 1),
-                );
+                self.show_sheet(target_workbook, copied_sheet_id)?;
                 return Ok(self.register_worksheet_handle(target_workbook, copied_sheet_id));
             }
 
@@ -20925,11 +20866,7 @@ impl ExcelRuntime {
                 ))
             })
             .collect::<OmResult<BTreeMap<_, _>>>()?;
-        let snapshot = self.spawn_single_sheet_workbook_from_source(
-            workbook,
-            sheet_id,
-            Rect::single_cell(1, 1),
-        )?;
+        let snapshot = self.spawn_single_sheet_workbook_from_source(workbook, sheet_id)?;
         let result = (|| {
             let (
                 source_name,
@@ -21720,14 +21657,7 @@ impl ExcelRuntime {
                 self.runtime_workbook(workbook)?,
                 "Worksheet.Move",
             )?;
-            let selection_rect = self
-                .selection
-                .filter(|selection| {
-                    selection.workbook == workbook && selection.sheet_id == sheet_id
-                })
-                .map(|selection| selection.rect)
-                .unwrap_or(Rect::single_cell(1, 1));
-            self.spawn_single_sheet_workbook_from_source(workbook, sheet_id, selection_rect)?;
+            self.spawn_single_sheet_workbook_from_source(workbook, sheet_id)?;
 
             if source_sheet_count > 1 {
                 self.delete_worksheet(workbook, sheet_id, false)?;
@@ -21843,11 +21773,7 @@ impl ExcelRuntime {
         sheet_id: SheetId,
         respect_display_alerts: bool,
     ) -> OmResult<bool> {
-        let deleted_was_active = self.active_workbook == Some(workbook)
-            && self.selection.is_some_and(|selection| {
-                selection.workbook == workbook && selection.sheet_id == sheet_id
-            });
-        let replacement_sheet_id = {
+        {
             let runtime = self.runtime_workbook(workbook)?;
             if runtime.read_only {
                 return Err(OmError::new(
@@ -21887,25 +21813,7 @@ impl ExcelRuntime {
             if respect_display_alerts && self.display_alerts {
                 return Ok(false);
             }
-            runtime
-                .loaded
-                .state
-                .worksheets()
-                .iter()
-                .enumerate()
-                .find(|(index, worksheet)| {
-                    *index != worksheet_index && worksheet.visibility == SheetVisibility::Visible
-                })
-                .map(|(_, worksheet)| worksheet.id)
-                .or_else(|| {
-                    if worksheet_index < runtime.loaded.state.worksheets().len() - 1 {
-                        Some(runtime.loaded.state.worksheets()[worksheet_index + 1].id)
-                    } else {
-                        Some(runtime.loaded.state.worksheets()[worksheet_index - 1].id)
-                    }
-                })
-                .expect("replacement worksheet should exist")
-        };
+        }
         let removed_package_graph_part_uris = {
             let (charts, drawings, mut removed_owner_part_uris) = {
                 let runtime = self.runtime_workbook(workbook)?;
@@ -22208,8 +22116,8 @@ impl ExcelRuntime {
         for chart_id in removed_chart_ids {
             self.stale_chart_handles_for_chart(workbook, chart_id);
         }
-        if deleted_was_active {
-            self.set_selection(workbook, replacement_sheet_id, Rect::single_cell(1, 1));
+        if self.active_workbook == Some(workbook) {
+            self.show_workbook(workbook)?;
         }
         self.find_state = None;
         self.cut_copy_mode = None;
@@ -22326,12 +22234,7 @@ impl ExcelRuntime {
                 .chart_sheets
                 .get(&sheet_id)
                 .map(|binding| binding.chart_id)
-                .ok_or_else(|| {
-                    OmError::new(
-                        OmErrorCode::InvalidState,
-                        "chart sheet is missing a chart binding",
-                    )
-                })?;
+                .ok_or_else(undecoded_chart_sheet)?;
             return Ok(OmValue::Object(
                 self.register_chart_handle(workbook, chart_id),
             ));
@@ -22374,12 +22277,7 @@ impl ExcelRuntime {
                         .chart_sheets
                         .get(&sheet_id)
                         .map(|binding| binding.chart_id)
-                        .ok_or_else(|| {
-                            OmError::new(
-                                OmErrorCode::InvalidState,
-                                "chart sheet is missing a chart binding",
-                            )
-                        })?,
+                        .ok_or_else(undecoded_chart_sheet)?,
                 )
             } else {
                 None
@@ -26685,33 +26583,6 @@ impl ExcelRuntime {
         })
     }
 
-    fn default_selection(&self, workbook: WorkbookHandle) -> OmResult<RuntimeSelection> {
-        let sheet_id = self
-            .runtime_workbook(workbook)?
-            .loaded
-            .state
-            .worksheets()
-            .iter()
-            .find(|worksheet| worksheet.visibility == SheetVisibility::Visible)
-            .map(|worksheet| worksheet.id)
-            .ok_or_else(|| {
-                OmError::new(OmErrorCode::NotFound, "workbook has no visible worksheets")
-            })?;
-        Ok(RuntimeSelection {
-            workbook,
-            sheet_id,
-            rect: Rect::single_cell(1, 1),
-        })
-    }
-
-    fn active_sheet_id(&self, workbook: WorkbookHandle) -> OmResult<SheetId> {
-        Ok(self
-            .selection
-            .filter(|selection| selection.workbook == workbook)
-            .map(|selection| selection.sheet_id)
-            .unwrap_or(self.default_selection(workbook)?.sheet_id))
-    }
-
     fn resolve_application_range_text(
         &self,
         reference: &str,
@@ -27082,38 +26953,6 @@ impl ExcelRuntime {
         Ok(None)
     }
 
-    fn set_selection(&mut self, workbook: WorkbookHandle, sheet_id: SheetId, rect: Rect) {
-        self.active_workbook = Some(workbook);
-        self.selection = Some(RuntimeSelection {
-            workbook,
-            sheet_id,
-            rect,
-        });
-        self.selection_range = None;
-        self.active_chart = self.runtime_workbook(workbook).ok().and_then(|runtime| {
-            runtime
-                .loaded
-                .state
-                .chart_sheets
-                .get(&sheet_id)
-                .map(|binding| (workbook, binding.chart_id, None))
-        });
-    }
-
-    fn set_range_selection(
-        &mut self,
-        workbook: WorkbookHandle,
-        range: RangeSet,
-        operation: &str,
-    ) -> OmResult<()> {
-        self.ensure_range_set_targets_grid_worksheets(workbook, &range, operation)?;
-        let (sheet_id, rects) = Self::range_set_single_sheet_rects(&range)?;
-        let rect = rects[0];
-        self.set_selection(workbook, sheet_id, rect);
-        self.selection_range = Some(range);
-        Ok(())
-    }
-
     fn current_region_rect(
         &self,
         workbook: WorkbookHandle,
@@ -27365,6 +27204,11 @@ impl ExcelRuntime {
                     ..
                 }
                 | RuntimeObjectKind::Sort {
+                    workbook: object_workbook,
+                    sheet_id: object_sheet_id,
+                    ..
+                }
+                | RuntimeObjectKind::PageSetup {
                     workbook: object_workbook,
                     sheet_id: object_sheet_id,
                     ..
@@ -32065,6 +31909,7 @@ fn runtime_object_owner(object: RuntimeObjectKind) -> Option<WorkbookHandle> {
         RuntimeObjectKind::Application
         | RuntimeObjectKind::WorksheetFunction
         | RuntimeObjectKind::WorkbooksCollection => None,
+        RuntimeObjectKind::Windows { workbook } => workbook,
         RuntimeObjectKind::Workbook { workbook }
         | RuntimeObjectKind::WorksheetsCollection { workbook, .. }
         | RuntimeObjectKind::Worksheet { workbook, .. }
@@ -32083,6 +31928,8 @@ fn runtime_object_owner(object: RuntimeObjectKind) -> Option<WorkbookHandle> {
         | RuntimeObjectKind::Filter { workbook, .. }
         | RuntimeObjectKind::Sort { workbook, .. }
         | RuntimeObjectKind::Annotation { workbook, .. }
+        | RuntimeObjectKind::PageSetup { workbook, .. }
+        | RuntimeObjectKind::Window { workbook }
         | RuntimeObjectKind::Names { workbook, .. }
         | RuntimeObjectKind::Name { workbook, .. }
         | RuntimeObjectKind::ChartObjects { workbook, .. }

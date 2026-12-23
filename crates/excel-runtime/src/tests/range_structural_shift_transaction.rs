@@ -1796,7 +1796,7 @@ fn whole_row_and_column_shifts_move_worksheet_structure() {
     shift(&mut runtime, worksheet, "A5:XFD6", "Insert", XL_SHIFT_DOWN);
     let (_, sheet) = saved_sheet_xml(&runtime, workbook);
     for expected in [
-        r#"<selection activeCell="D12" sqref="D12"/>"#,
+        r#"<selection activeCell="D10" sqref="D10"/>"#,
         r#"<col min="3" max="3" width="20" customWidth="1"/>"#,
         r#"<row r="14" ht="30" customHeight="1"><c r="G14"><v>12</v></c></row>"#,
         r#"<mergeCell ref="B1:C1"/><mergeCell ref="D12:E13"/>"#,
@@ -1819,7 +1819,7 @@ fn whole_row_and_column_shifts_move_worksheet_structure() {
     );
     let (saved, sheet) = saved_sheet_xml(&runtime, workbook);
     for expected in [
-        r#"<selection activeCell="E12" sqref="E12"/>"#,
+        r#"<selection activeCell="D10" sqref="D10"/>"#,
         r#"<col min="4" max="4" width="20" customWidth="1"/>"#,
         r#"<c r="C1"><v>2</v></c>"#,
         r#"<mergeCell ref="C1:D1"/><mergeCell ref="E12:F13"/>"#,
@@ -1901,7 +1901,7 @@ fn partial_corridor_shifts_move_worksheet_structure_inside_the_band() {
     shift(&mut runtime, worksheet, "D5:F6", "Insert", XL_SHIFT_DOWN);
     let (saved, sheet) = saved_sheet_xml(&runtime, workbook);
     for expected in [
-        r#"<selection activeCell="D12" sqref="D12"/>"#,
+        r#"<selection activeCell="D10" sqref="D10"/>"#,
         r#"<col min="3" max="3" width="20" customWidth="1"/>"#,
         r#"<row r="12" ht="30" customHeight="1"><c r="D12"><v>10</v></c><c r="G12"><v>12</v></c></row>"#,
         r#"<mergeCell ref="B1:C1"/><mergeCell ref="D12:E13"/>"#,

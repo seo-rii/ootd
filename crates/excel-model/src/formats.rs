@@ -69,9 +69,13 @@ pub struct WorksheetLayoutChanges {
     pub conditional_formats: bool,
     pub hyperlinks: bool,
     pub notes: bool,
+    /// What the window shows of the sheet.
+    pub view: bool,
+    pub page_setup: bool,
 }
 
 impl WorksheetLayoutChanges {
+    /// Whether no change goes with the cells of the sheet.
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
             && !self.columns
@@ -84,6 +88,11 @@ impl WorksheetLayoutChanges {
             && !self.conditional_formats
             && !self.hyperlinks
             && !self.notes
+    }
+
+    /// Whether the way that the sheet is shown or printed changed, which its cells do not need.
+    pub fn has_presentation(&self) -> bool {
+        self.view || self.page_setup
     }
 }
 

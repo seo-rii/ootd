@@ -527,7 +527,7 @@ impl ExcelRuntime {
                 let chart_object = self.chart_object_model(workbook, chart_object_id)?.clone();
                 self.chart_model(workbook, chart_object.chart_id)?;
                 self.ensure_worksheet_visible(workbook, sheet_id, "ChartObjects.Select")?;
-                self.set_selection(workbook, sheet_id, Rect::single_cell(1, 1));
+                self.show_sheet(workbook, sheet_id)?;
                 self.active_chart = Some((workbook, chart_object.chart_id, Some(parent)));
                 Ok(OmValue::Empty)
             }
@@ -902,11 +902,7 @@ impl ExcelRuntime {
                     chart_object.host_sheet_id,
                     "ShapeRange.Select",
                 )?;
-                self.set_selection(
-                    workbook,
-                    chart_object.host_sheet_id,
-                    Rect::single_cell(1, 1),
-                );
+                self.show_sheet(workbook, chart_object.host_sheet_id)?;
                 self.active_chart = Some((workbook, chart_object.chart_id, Some(source.parent())));
                 Ok(OmValue::Empty)
             }

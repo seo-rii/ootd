@@ -92,7 +92,10 @@ Worksheet structure moves with the cells. Each shift is recorded on the workshee
 (`WorksheetData::structural_shifts`), and the XLSX rewriter replays the recorded shifts:
 - onto source-keyed rows and cells (row attributes such as `ht`, and cell attributes);
 - onto `mergeCell@ref`, `dataValidation@sqref`, `conditionalFormatting@sqref`, `hyperlink@ref`,
-  `autoFilter@ref`, `selection@sqref`/`activeCell`, `pane@topLeftCell`, and `col@min`/`max`.
+  `autoFilter@ref`, and `col@min`/`max`.
+
+What is selected and where the window is split or scrolled to are places in the window and not
+cells, so they keep their addresses ([Windows and page setup](windows_and_page_setup.md)).
 
 Validation and conditional-format rules move with their ranges. The save rewrites the unqualified
 references in `dataValidation` `formula1`/`formula2`, `cfRule` `formula`, and their x14 `xm:f`

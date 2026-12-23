@@ -12,9 +12,11 @@ mod layout;
 mod layout_changes;
 mod normalize;
 mod notes;
+mod page_setup;
 mod prune;
 mod table;
 mod validations;
+mod views;
 
 pub use cell_metadata::WorkbookCellMetadata;
 pub(super) use cell_metadata::{
@@ -35,7 +37,7 @@ pub(super) use hyperlink_summaries::{
 };
 pub use layout::WorksheetLayout;
 pub use layout_changes::DEFAULT_ROW_HEIGHT;
-pub(super) use layout_changes::write_layout_changes;
+pub(super) use layout_changes::{worksheet_children, write_layout_changes};
 pub(super) use normalize::normalize_worksheet_cell_records;
 
 use super::dialect::OoxmlDialect;
@@ -43,6 +45,33 @@ use super::package_parts::PartRelationships;
 use excel_model::{WorksheetData, WorksheetStructuralOwners};
 use office_common::OmResult;
 use office_opc::OpcPackage;
+
+/// Reads how a sheet is shown and printed. Every kind of sheet has this.
+pub(super) fn read_presentation(xml: &[u8], owners: &mut WorksheetStructuralOwners) {
+    let xml = outside_sheet_data(xml);
+    let Ok(children) = worksheet_children(&xml) else {
+        return;
+    };
+    owners.view = views::read_view(&xml, &children);
+    owners.page_setup = page_setup::read_page_setup(&xml, &children);
+}
+
+/// The sheet with the model's changes to how it is shown and printed. Nothing else is touched, so
+/// a sheet whose cells did not change keeps the rest of its bytes.
+pub(super) fn write_presentation(xml: &[u8], worksheet: &WorksheetData) -> OmResult<Vec<u8>> {
+    let changes = &worksheet.layout_changes;
+    let owners = &worksheet.structural_owners;
+    let children = worksheet_children(xml)?;
+    let prefix = String::from_utf8_lossy(&super::xml::root_element_prefix(xml)).into_owned();
+    let mut edits = Vec::new();
+    if changes.view {
+        views::write_view(xml, &children, &owners.view, &prefix, &mut edits)?;
+    }
+    if changes.page_setup {
+        page_setup::write_page_setup(xml, &children, &owners.page_setup, &prefix, &mut edits)?;
+    }
+    Ok(super::xml_tree::replace_spans(xml, edits))
+}
 
 /// Reads what a worksheet has in parts of its own, or needs them for: tables, links, and notes.
 pub(super) fn read_owned_parts(

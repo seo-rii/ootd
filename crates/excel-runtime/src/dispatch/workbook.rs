@@ -170,8 +170,7 @@ impl ExcelRuntime {
                         "Workbook.Activate does not accept arguments",
                     ));
                 }
-                let selection = self.default_selection(workbook)?;
-                self.set_selection(workbook, selection.sheet_id, selection.rect);
+                self.show_workbook(workbook)?;
                 Ok(OmValue::Empty)
             }
             "Save" => {

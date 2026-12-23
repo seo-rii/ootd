@@ -142,10 +142,7 @@ impl ExcelRuntime {
                 let Some(active_workbook) = self.active_workbook else {
                     return Ok(OmValue::Empty);
                 };
-                let selection = self
-                    .selection
-                    .filter(|selection| selection.workbook == active_workbook)
-                    .unwrap_or(self.default_selection(active_workbook)?);
+                let selection = self.current_selection(active_workbook)?;
                 self.ensure_grid_worksheet(
                     active_workbook,
                     selection.sheet_id,
@@ -155,7 +152,7 @@ impl ExcelRuntime {
                     self.register_range_handle(
                         active_workbook,
                         selection.sheet_id,
-                        Rect::single_cell(selection.rect.row_first, selection.rect.col_first),
+                        Rect::single_cell(selection.cell.0, selection.cell.1),
                     )
                     .0,
                 ))
@@ -178,10 +175,7 @@ impl ExcelRuntime {
                     }
                     self.active_chart = None;
                 }
-                let selection = self
-                    .selection
-                    .filter(|selection| selection.workbook == active_workbook)
-                    .unwrap_or(self.default_selection(active_workbook)?);
+                let selection = self.current_selection(active_workbook)?;
                 let active_sheet_chart_id = {
                     self.runtime_workbook(active_workbook)?
                         .loaded
@@ -195,20 +189,9 @@ impl ExcelRuntime {
                         self.register_chart_handle(active_workbook, chart_id),
                     ));
                 }
-                if let Some(range) = self.selection_range.clone() {
-                    let active_workbook_id = self.workbook_model(active_workbook)?.id;
-                    if range.workbook_id() == active_workbook_id {
-                        let (range_sheet_id, range_rect) = Self::range_set_first_area(&range)?;
-                        if range_sheet_id == selection.sheet_id && range_rect == selection.rect {
-                            return Ok(OmValue::Object(
-                                self.register_range_set_handle(active_workbook, range).0,
-                            ));
-                        }
-                    }
-                }
+                let range = self.selected_range(active_workbook, selection.sheet_id)?;
                 Ok(OmValue::Object(
-                    self.register_range_handle(active_workbook, selection.sheet_id, selection.rect)
-                        .0,
+                    self.register_range_set_handle(active_workbook, range).0,
                 ))
             }
             "Name" => {
@@ -604,10 +587,11 @@ impl ExcelRuntime {
                     "Application.Goto",
                 )?;
                 let (sheet_id, rect) = Self::range_set_first_area(&range)?;
-                self.set_range_selection(workbook, range.clone(), "Application.Goto")?;
+                self.set_range_selection(workbook, &range, "Application.Goto")?;
                 self.last_goto_selection = Some(RuntimeSelection {
                     workbook,
                     sheet_id,
+                    cell: (rect.row_first, rect.col_first),
                     rect,
                 });
                 self.last_goto_range = Some((workbook, range));

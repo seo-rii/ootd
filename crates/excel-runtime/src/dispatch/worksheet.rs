@@ -579,11 +579,7 @@ impl ExcelRuntime {
                         operation.as_str(),
                     )?;
                     if let Some(active_sheet_id) = copied_sheet_ids.first().copied() {
-                        self.set_selection(
-                            target_workbook,
-                            active_sheet_id,
-                            Rect::single_cell(1, 1),
-                        );
+                        self.show_sheet(target_workbook, active_sheet_id)?;
                     }
                     return Ok(OmValue::Empty);
                 }
@@ -728,7 +724,7 @@ impl ExcelRuntime {
                         self.find_state = None;
                         self.cut_copy_mode = None;
                         self.clipboard = None;
-                        self.set_selection(workbook, active_sheet_id, Rect::single_cell(1, 1));
+                        self.show_sheet(workbook, active_sheet_id)?;
                         return Ok(OmValue::Empty);
                     }
 
@@ -751,11 +747,7 @@ impl ExcelRuntime {
                         self.close_workbook(workbook)?;
                     }
                     if let Some(active_sheet_id) = copied_sheet_ids.first().copied() {
-                        self.set_selection(
-                            target_workbook,
-                            active_sheet_id,
-                            Rect::single_cell(1, 1),
-                        );
+                        self.show_sheet(target_workbook, active_sheet_id)?;
                     }
                     return Ok(OmValue::Empty);
                 }
@@ -777,7 +769,7 @@ impl ExcelRuntime {
                     self.close_workbook(workbook)?;
                 }
                 if let Some(active_sheet_id) = moved_sheet_ids.first().copied() {
-                    self.set_selection(moved_workbook, active_sheet_id, Rect::single_cell(1, 1));
+                    self.show_sheet(moved_workbook, active_sheet_id)?;
                 }
                 Ok(OmValue::Empty)
             }
@@ -854,7 +846,7 @@ impl ExcelRuntime {
                     sheet_id,
                     &format!("{collection_name}.Select"),
                 )?;
-                self.set_selection(workbook, sheet_id, Rect::single_cell(1, 1));
+                self.show_sheet(workbook, sheet_id)?;
                 Ok(OmValue::Empty)
             }
             "Item" => self.resolve_sheet_collection_item(workbook, collection_kind, args),
@@ -1000,14 +992,7 @@ impl ExcelRuntime {
                     ));
                 }
                 self.ensure_worksheet_visible(workbook, sheet_id, "Worksheet.Activate")?;
-                let rect = self
-                    .selection
-                    .filter(|selection| {
-                        selection.workbook == workbook && selection.sheet_id == sheet_id
-                    })
-                    .map(|selection| selection.rect)
-                    .unwrap_or(Rect::single_cell(1, 1));
-                self.set_selection(workbook, sheet_id, rect);
+                self.show_sheet(workbook, sheet_id)?;
                 Ok(OmValue::Empty)
             }
             "Select" => {
@@ -1027,14 +1012,7 @@ impl ExcelRuntime {
                     }
                 }
                 self.ensure_worksheet_visible(workbook, sheet_id, "Worksheet.Select")?;
-                let rect = self
-                    .selection
-                    .filter(|selection| {
-                        selection.workbook == workbook && selection.sheet_id == sheet_id
-                    })
-                    .map(|selection| selection.rect)
-                    .unwrap_or(Rect::single_cell(1, 1));
-                self.set_selection(workbook, sheet_id, rect);
+                self.show_sheet(workbook, sheet_id)?;
                 Ok(OmValue::Empty)
             }
             "PrintPreview" => {
@@ -1124,25 +1102,13 @@ impl ExcelRuntime {
                 let destination = if let Some(destination) = destination {
                     destination
                 } else {
-                    if let Some(selection_range) = self.selection_range.as_ref()
-                        && selection_range.workbook_id() == self.workbook_model(workbook)?.id
-                        && let Ok((selection_sheet_id, _)) =
-                            Self::range_set_single_sheet_rects(selection_range)
-                        && selection_sheet_id == sheet_id
-                        && selection_range.len() != 1
-                    {
+                    let selection = self.selected_range(workbook, sheet_id)?;
+                    if selection.len() != 1 {
                         return Err(OmError::unsupported(
                             "Worksheet.Paste without a Destination requires a single-area selection",
                         ));
                     }
-                    let rect = self
-                        .selection
-                        .filter(|selection| {
-                            selection.workbook == workbook && selection.sheet_id == sheet_id
-                        })
-                        .map(|selection| selection.rect)
-                        .unwrap_or(Rect::single_cell(1, 1));
-                    self.register_range_handle(workbook, sheet_id, rect).0
+                    self.register_range_set_handle(workbook, selection).0
                 };
                 self.dispatch_invoke(destination, "PasteSpecial", &[])
             }
@@ -1272,14 +1238,7 @@ impl ExcelRuntime {
                         insertion_index,
                     )?;
                 } else {
-                    let rect = self
-                        .selection
-                        .filter(|selection| {
-                            selection.workbook == workbook && selection.sheet_id == sheet_id
-                        })
-                        .map(|selection| selection.rect)
-                        .unwrap_or(Rect::single_cell(1, 1));
-                    self.spawn_single_sheet_workbook_from_source(workbook, sheet_id, rect)?;
+                    self.spawn_single_sheet_workbook_from_source(workbook, sheet_id)?;
                 }
                 Ok(OmValue::Empty)
             }

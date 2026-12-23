@@ -20,6 +20,7 @@ use super::filters::read_worksheet_filters;
 use super::formula_grammar::{file_formula_to_model, model_formula_to_file};
 use super::frame::outside_sheet_data;
 use super::prune::prune_emptied_containers;
+use super::read_presentation;
 use super::validations::read_validations;
 use crate::xml_tree::parse_node_without;
 use excel_model::{
@@ -373,8 +374,6 @@ fn shift_worksheet_element(
         | b"ignoredError"
         | b"scenarios" => &[b"sqref"],
         b"inputCells" | b"cellWatch" => &[b"r"],
-        b"selection" => &[b"sqref", b"activeCell"],
-        b"pane" => &[b"topLeftCell"],
         b"col" => &[b"min", b"max"],
         b"cfvo" => &[b"val"],
         _ => return Ok(Some(element.to_owned())),
@@ -426,24 +425,6 @@ fn shift_worksheet_element(
                     retarget_unqualified_references(&formula, *shift)
                 });
                 replacements.push((b"val", moved));
-            }
-        }
-        b"selection" | b"pane" => {
-            for &name in range_attributes {
-                let Some(value) = value_of(name) else {
-                    continue;
-                };
-                // Some writers leave `#REF!` in a selection. A place that is not one is dropped.
-                let places = value
-                    .split_whitespace()
-                    .filter(|place| {
-                        parse_bounded_a1_rect(&place.replace('$', ""), "worksheet", "cell").is_ok()
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let moved = replay_shifts_on_sqref(shifts, &places)?;
-                // A selection or pane origin on deleted cells returns to A1, as Excel does.
-                replacements.push((name, moved.unwrap_or_else(|| "A1".to_string())));
             }
         }
         _ => {
@@ -2097,6 +2078,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
         ..WorksheetStructuralOwners::default()
     };
     read_worksheet_filters(worksheet_xml, &mut structural_owners);
+    read_presentation(worksheet_xml, &mut structural_owners);
     read_worksheet_rules(worksheet_xml, worksheet_part_uri, &mut structural_owners)?;
     Ok(ParsedWorksheetCells {
         cells,

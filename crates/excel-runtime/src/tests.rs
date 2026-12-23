@@ -48,6 +48,7 @@
     mod implicit_intersection;
     mod iterative_calculation;
     mod legacy_array_calculation;
+    mod page_setup;
     mod range_copy_spill;
     mod range_cut_spill;
     mod range_fill_spill;
@@ -61,6 +62,7 @@
     mod typed_operators;
     mod conditional_formats;
     mod validations;
+    mod windows;
 
     mod encrypted_ooxml_fixture {
         include!(concat!(
@@ -126835,7 +126837,6 @@
         active_workbook: Option<WorkbookHandle>,
         active_chart: Option<(WorkbookHandle, ChartId, Option<ChartObjectsParent>)>,
         selection: Option<(WorkbookHandle, SheetId, Rect)>,
-        selection_range: Option<RangeSet>,
         last_goto_selection: Option<(WorkbookHandle, SheetId, Rect)>,
         last_goto_range: Option<(WorkbookHandle, RangeSet)>,
         find_state: Option<(
@@ -126865,9 +126866,9 @@
             active_workbook: runtime.active_workbook,
             active_chart: runtime.active_chart,
             selection: runtime
-                .selection
+                .active_workbook
+                .and_then(|workbook| runtime.current_selection(workbook).ok())
                 .map(|selection| (selection.workbook, selection.sheet_id, selection.rect)),
-            selection_range: runtime.selection_range.clone(),
             last_goto_selection: runtime
                 .last_goto_selection
                 .map(|selection| (selection.workbook, selection.sheet_id, selection.rect)),

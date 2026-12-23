@@ -25,6 +25,7 @@ mod conditional_formats;
 mod filters;
 mod formats;
 mod moved_references;
+mod presentation;
 mod shared_formulas;
 mod tables;
 mod validations;
@@ -103,7 +104,7 @@ pub struct SweepFile {
 }
 
 /// The stages in the order a probe runs them.
-pub const SWEEP_STAGES: [&str; 15] = [
+pub const SWEEP_STAGES: [&str; 16] = [
     "open",
     "saveUnchanged",
     "editCells",
@@ -119,6 +120,7 @@ pub const SWEEP_STAGES: [&str; 15] = [
     "formatConditionally",
     "moveReferences",
     "annotateCells",
+    "presentDifferently",
 ];
 
 struct Failure {
@@ -222,6 +224,9 @@ pub fn probe_workbook(
         moved_references::move_references(bytes)
     });
     run("annotateCells", &mut || annotations::annotate_cells(bytes));
+    run("presentDifferently", &mut || {
+        presentation::present_differently(bytes)
+    });
 }
 
 #[derive(Default)]

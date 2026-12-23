@@ -13,7 +13,7 @@ stay in the contracts under `interfaces/`.
 | 2. Calculate | recalculate it and get the values Excel stored | reached for the functions in use |
 | 3. Restructure | insert and delete rows, columns, and cells, with everything that refers to them | mostly reached |
 | 4. Format | read and change how cells look: number formats, fonts, fills, borders, sizes, merges | mostly reached |
-| 5. Work with content | use tables, filters, validation, comments, and page setup as objects | all but page setup, which is preserved without a typed API |
+| 5. Work with content | use tables, filters, validation, comments, and page setup as objects | mostly reached |
 | 6. Every Excel file | `.xlsb`, `.xls`, encrypted, and signed workbooks | not started |
 
 Levels 1 to 3 are about files; levels 4 and 5 are about programs that automate Excel.
@@ -51,9 +51,9 @@ eight stages:
 | Format cells, a row, a column, and a merged block | 2,082 | two signed workbooks cannot be saved |
 | Copy cells with their formats into a new workbook | 2,048 | the copied range holds array formulas or data tables, which are refused |
 
-Phase 3 has added seven stages so far, measured on 2026-12-23 over the same files. 1,910 files
-(89.7%) pass all fifteen stages, and 1,886 of them with every formula right. Without the stage that
-renames worksheets, which 22 Strict workbooks refuse, they are 1,917 and 1,893:
+Phase 3 has added eight stages so far, measured on 2026-12-23 over the same files. 1,909 files
+(89.6%) pass all sixteen stages, and 1,886 of them with every formula right. Without the stage that
+renames worksheets, which 22 Strict workbooks refuse, they are 1,916 and 1,893:
 
 | Of 2,084 files | Passed | Reasons |
 |---|---|---|
@@ -64,6 +64,7 @@ renames worksheets, which 22 Strict workbooks refuse, they are 1,917 and 1,893:
 | Read, restate, recolor, copy, and delete conditional formats, and add one of each of twelve kinds | 2,082 | signatures |
 | Rename worksheets, cut cells that formulas read, and get the same results | 2,060 | worksheets of Strict workbooks cannot be renamed, signatures |
 | Read, change, copy, cut, and delete links and notes, add two of each, and insert a row | 2,082 | signatures |
+| Read, restate, and change the page and the window of every worksheet | 2,081 | signatures, a chart sheet of a Strict workbook |
 
 These stages make many edits, and some of them are refused without a trace: in 671 files a change to
 a table, mostly because its new column would push a chart or a picture, and in 11 files a sort, over
@@ -154,8 +155,8 @@ ones are `MODE` with text arguments, `TRIMRANGE` of an array constant, and the l
 **Two signed workbooks** open but cannot be saved, because saving would break the signature.
 
 **What the sweep cannot show** is the object model: a program can set values, formulas, and formats,
-edit the structure, filter and sort, validate and format by condition, and work with tables, charts,
-names, links, and notes, but page setup and threaded comments have no objects yet.
+edit the structure, filter and sort, validate and format by condition, set up pages and windows, and
+work with tables, charts, names, links, and notes, but threaded comments have no objects yet.
 
 **What the sweep did not see.** Opening its own output hides damage that the codec undoes when it
 reads. LibreOffice, recalculating the moved files, showed one such case, which was as old as the
@@ -191,8 +192,9 @@ The contract is [Changing cell formats](interfaces/cell_formats.md).
 
 The contracts are [Tables](interfaces/tables.md),
 [Filters and sorting](interfaces/filters_and_sorting.md),
-[Validation and conditional formats](interfaces/cell_rules.md), and
-[Links and notes](interfaces/links_and_notes.md).
+[Validation and conditional formats](interfaces/cell_rules.md),
+[Links and notes](interfaces/links_and_notes.md), and
+[Windows and page setup](interfaces/windows_and_page_setup.md).
 
 | Work | Size |
 |---|---|
@@ -206,7 +208,8 @@ The contracts are [Tables](interfaces/tables.md),
 | Formulas and rules follow a renamed worksheet and cells that are cut; transposed pastes transpose relative references (done) | M |
 | `Comments`, `Hyperlinks` (done) | M |
 | Threaded comments as objects (`CommentsThreaded`) | M |
-| `PageSetup`, `FreezePanes`, print areas | S |
+| `PageSetup`, `FreezePanes`, print areas (done) | S |
+| References follow a worksheet that is copied or deleted: a copy's formulas and names mean the copy, and those of a deleted worksheet become `#REF!` | S |
 | Renaming a sheet updates every reference that only the package holds (done) | S |
 | Links and notes come along with cells that are cut or copied (done) | S |
 | Sparklines come along with cells that are cut or copied | S |

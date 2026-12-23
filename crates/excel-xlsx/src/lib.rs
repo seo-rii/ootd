@@ -55,6 +55,7 @@ mod structural_shift;
 mod styles;
 mod support_snapshot;
 mod vml;
+mod windows;
 mod worksheet;
 mod xml;
 mod xml_tree;
@@ -99,7 +100,7 @@ use worksheet::{
     parse_bounded_a1_rect, parse_worksheet_cells_with_cell_metadata,
     parse_worksheet_hyperlink_reference_relationship_ids, parse_worksheet_hyperlink_refs,
     parse_worksheet_hyperlink_summaries, parse_worksheet_hyperlinks_part_summary,
-    read_owned_parts, save_owned_parts,
+    read_owned_parts, read_presentation, save_owned_parts, write_presentation,
     replay_shifts_on_ref, rewrite_worksheet_xml_with_cell_metadata, write_layout_changes,
 };
 #[cfg(test)]
@@ -1708,6 +1709,7 @@ impl XlsxCodec {
         let calculation_properties = parsed_workbook.calculation_properties;
         let worksheets = parsed_workbook.worksheets;
         let defined_names = parsed_workbook.defined_names;
+        let sheet_positions = parsed_workbook.sheet_positions;
         let mut shared_string_relationships = relationship_entries.iter().filter(|relationship| {
             relationship_type_is(
                 main_document.dialect,
@@ -1772,13 +1774,12 @@ impl XlsxCodec {
                     )
                 })?;
                 if worksheet.kind != SheetKind::Worksheet {
-                    worksheet_data.insert(
-                        worksheet.id,
-                        WorksheetData {
-                            source_xml: sheet_part.bytes.clone(),
-                            ..WorksheetData::default()
-                        },
-                    );
+                    let mut data = WorksheetData {
+                        source_xml: sheet_part.bytes.clone(),
+                        ..WorksheetData::default()
+                    };
+                    read_presentation(&data.source_xml, &mut data.structural_owners);
+                    worksheet_data.insert(worksheet.id, data);
                 } else {
                     validate_xml_root_namespace(
                         sheet_part.bytes.as_slice(),
@@ -1898,6 +1899,7 @@ impl XlsxCodec {
             &relationships,
             &package,
         );
+        state.window = windows::read_window(&workbook_part.bytes, &sheet_positions);
         reference_shift::inventory_pivot_tables(&mut state, &package)?;
         ensure_workbook_grid_coordinates_are_valid(&state)?;
         record_source_defects(&mut package, &state, &support_parts);
@@ -2753,6 +2755,25 @@ impl XlsxCodec {
                 writer.into_inner().into_inner(),
             )?;
         }
+        let workbook_part = package.part(&main_document.part_uri).ok_or_else(|| {
+            OmError::parse(format!(
+                "workbook package is missing discovered main part {}",
+                main_document.part_uri
+            ))
+        })?;
+        let has_changed_view = workbook
+            .state
+            .worksheet_data()
+            .values()
+            .any(|worksheet| worksheet.layout_changes.view);
+        if let Some(bytes) = windows::write_window(
+            &workbook_part.bytes,
+            &saved_workbook.sheet_positions,
+            &workbook.state.window,
+            has_changed_view,
+        )? {
+            package.replace_part_bytes(&main_document.part_uri, bytes)?;
+        }
         let final_workbook_part = package.part(&main_document.part_uri).ok_or_else(|| {
             OmError::new(
                 OmErrorCode::Parse,
@@ -3330,6 +3351,23 @@ impl XlsxCodec {
                         package.replace_part_bytes(&part_uri, bytes)?;
                     }
                 }
+            }
+        }
+
+        // How a sheet is shown and printed changes without its cells, also in sheets that have none.
+        for worksheet in workbook.state.worksheets() {
+            let sheet_data = workbook.state.worksheet_data_for_sheet(worksheet.id)?;
+            if !sheet_data.layout_changes.has_presentation() {
+                continue;
+            }
+            if let Some(part) = worksheet
+                .part_uri
+                .as_deref()
+                .and_then(|part_uri| package.part(part_uri))
+            {
+                let bytes = write_presentation(&part.bytes, sheet_data)?;
+                let part_uri = part.name.clone();
+                package.replace_part_bytes(&part_uri, bytes)?;
             }
         }
 
