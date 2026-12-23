@@ -1,11 +1,12 @@
 //! Members of `Font`, `Interior`, `Border`, and the alignment of a range as values of a cell
 //! format, in Excel's numbers.
 
+use super::super::arguments::{bool_arg, integer_arg, number_arg, refused, text_arg};
 use excel_xlsx::{
     BorderLine, CellAlignment, CellFill, CellFont, CellFormat, ColorBase, StyleColor,
     WorkbookColors,
 };
-use office_common::{OmError, OmErrorCode, OmResult, OmValue};
+use office_common::{OmError, OmResult, OmValue};
 
 pub(super) type ChangeRef<'a> = Box<dyn Fn(&mut CellFormat) + 'a>;
 pub(super) type Change = ChangeRef<'static>;
@@ -110,43 +111,6 @@ fn name_of(names: &[(&'static str, i32)], value: i32, member: &str) -> OmResult<
         .find(|(_, known)| *known == value)
         .map(|(name, _)| *name)
         .ok_or_else(|| refused(member, "does not have that value"))
-}
-
-pub(super) fn refused(member: &str, detail: &str) -> OmError {
-    OmError::new(OmErrorCode::InvalidArgument, format!("{member} {detail}"))
-}
-
-pub(super) fn number_arg(value: &OmValue, member: &str) -> OmResult<f64> {
-    match value {
-        OmValue::Number(number) if number.is_finite() => Ok(*number),
-        OmValue::Bool(value) => Ok(if *value { -1.0 } else { 0.0 }),
-        OmValue::Text(text) => text
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|number| number.is_finite())
-            .ok_or_else(|| OmError::type_mismatch(format!("{member} must be a number"))),
-        _ => Err(OmError::type_mismatch(format!("{member} must be a number"))),
-    }
-}
-
-pub(super) fn integer_arg(value: &OmValue, member: &str) -> OmResult<i32> {
-    let number = number_arg(value, member)?.round_ties_even();
-    if number.abs() > f64::from(i32::MAX) {
-        return Err(refused(member, "is out of range"));
-    }
-    Ok(number as i32)
-}
-
-pub(super) fn bool_arg(value: &OmValue, member: &str) -> OmResult<bool> {
-    Ok(number_arg(value, member)? != 0.0)
-}
-
-fn text_arg(value: &OmValue, member: &str) -> OmResult<String> {
-    match value {
-        OmValue::Text(text) if !text.is_empty() => Ok(text.clone()),
-        _ => Err(OmError::type_mismatch(format!("{member} must be text"))),
-    }
 }
 
 /// Between `0xRRGGBB` and the order in which Excel's object model counts.

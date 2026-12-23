@@ -81,7 +81,7 @@ fn get(
     Ok(runtime.dispatch_get(object, member, &[])?)
 }
 
-fn worksheet_object(
+pub(super) fn worksheet_object(
     runtime: &mut ExcelRuntime,
     workbook: WorkbookHandle,
     index: usize,
@@ -212,7 +212,7 @@ pub(super) fn format_cells(bytes: &[u8]) -> Result<Probe, Failure> {
         .chain(expected_merges.iter().map(|merge| merge[2]))
         .chain(
             data.structural_owners
-                .table_owners
+                .tables
                 .iter()
                 .map(|table| table.range.row_last),
         )

@@ -94,7 +94,7 @@ use worksheet::{
     dynamic_array_cell_metadata_xml, file_formula_to_model, format_cell_error,
     model_formula_to_file, parse_dynamic_array_cell_metadata,
     parse_bounded_a1_rect, parse_worksheet_cells_with_cell_metadata,
-    resolve_table_structural_owners,
+    resolve_table_structural_owners, save_tables,
     replay_shifts_on_ref, rewrite_worksheet_xml_with_cell_metadata, write_layout_changes,
 };
 #[cfg(test)]
@@ -107,7 +107,7 @@ use xml::{
 use worksheet::{
     compute_dimension_ref, compute_dimension_ref_with_preserved,
     extend_dimension_coords_from_reference, parse_cell_error, parse_cell_reference,
-    parse_table_structural_owner,
+    parse_table,
 };
 
 pub use chart_encoder::encode_chart_model_xml;
@@ -3298,7 +3298,12 @@ impl XlsxCodec {
                 &save_cell_metadata,
             )?;
             package.replace_part_bytes(part_uri, write_layout_changes(bytes, sheet_data)?)?;
-            structural_shift::shift_table_parts(&mut package, sheet_data)?;
+            save_tables(
+                &mut package,
+                part_uri,
+                sheet_data,
+                workbook.support_parts.ooxml_dialect,
+            )?;
             structural_shift::shift_threaded_comment_parts(
                 &mut package,
                 part_uri,
@@ -4003,6 +4008,7 @@ impl XlsxCodec {
                 )?;
             }
             next_state.reference_shifts.clear();
+            next_state.table_source_changes.clear();
             next_state.opaque_parts = std::mem::take(&mut next_loaded.state.opaque_parts);
             next_loaded.state = next_state;
         }
@@ -21340,24 +21346,18 @@ fn ensure_worksheet_support_parts_present_for_save(
     for (sheet_id, worksheet_support_parts) in support_parts {
         // The snapshot describes the source worksheet. After the rewrite (`rewritten_state`),
         // the package has also replayed the structural shifts recorded since then.
-        let shifts = rewritten_state
-            .and_then(|state| state.worksheet_data().get(sheet_id))
-            .map(|worksheet| worksheet.structural_shifts.as_slice())
-            .unwrap_or_default();
-        let shifted;
-        let expected = if shifts.is_empty() {
-            worksheet_support_parts
-        } else {
-            let mut parts = worksheet_support_parts.clone();
-            for &shift in shifts {
-                parts.apply_structural_shift(shift)?;
-            }
-            shifted = parts;
-            &shifted
-        };
+        let rewritten = rewritten_state.and_then(|state| state.worksheet_data().get(sheet_id));
+        let mut expected = std::borrow::Cow::Borrowed(worksheet_support_parts);
+        for &shift in rewritten.map_or(&[][..], |worksheet| &worksheet.structural_shifts) {
+            expected.to_mut().apply_structural_shift(shift)?;
+        }
+        // `save_tables` adds and removes the relationships of tables.
+        if rewritten.is_some_and(|worksheet| worksheet.layout_changes.tables) {
+            expected.to_mut().relationships_summary = None;
+        }
         ensure_single_worksheet_support_parts_present_with_options(
             package,
-            expected,
+            &expected,
             worksheet_xml_rewrite_recovery_ids.contains(sheet_id),
             dialect,
         )?;
@@ -21950,6 +21950,7 @@ fn parse_worksheet_hyperlinks_part_summary(
                     if element_depth == 1 && local_name == "hyperlinks" {
                         root_name = Some(qualified_name);
                         root_attr_map = parse_attrs(&element, reader.decoder())?;
+                        break;
                     }
                     buffer.clear();
                     continue;
@@ -22151,9 +22152,7 @@ fn parse_worksheet_hyperlinks_part_summary(
                     continue;
                 }
 
-                if element_depth > 0 {
-                    element_depth -= 1;
-                }
+                break;
             }
             Ok(Event::Eof) => break,
             Ok(_) => {}
@@ -27791,7 +27790,7 @@ fn write_defined_names<W: Write>(
             .map_err(xml_error)?;
         writer
             .write_event(Event::Text(BytesText::from_escaped(partial_escape(
-                model_formula_to_file(&defined_name.refers_to.text).as_str(),
+                model_formula_to_file(&defined_name.refers_to.text, "").as_str(),
             ))))
             .map_err(xml_error)?;
         writer

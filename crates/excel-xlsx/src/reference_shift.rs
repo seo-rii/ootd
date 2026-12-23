@@ -9,7 +9,9 @@ use super::{
     relationships_part_uri_for_part, replay_shifts_on_ref, xml_error, xml_local_name,
 };
 use crate::chart_type_from_summary;
-use excel_model::{ReferenceShift, WorkbookState};
+use crate::worksheet::rect_reference;
+use crate::xml_tree::{parse_node, replace_spans, with_attributes};
+use excel_model::{ReferenceShift, TableSource, WorkbookState, table_text_key};
 use office_common::{OmError, OmResult, Rect, SheetId, SheetMatch, retarget_formula_references};
 use office_opc::OpcPackage;
 use quick_xml::Reader;
@@ -23,6 +25,8 @@ const CHART_CONTENT_TYPES: [&str; 2] = [
 const DRAWING_CONTENT_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawing+xml";
 const PIVOT_CACHE_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml";
+const CONNECTIONS_CONTENT_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml";
 
 /// Rewrites attribute values and element text in place. `attribute` sees the element's local name
 /// and its attributes, and `text` the local name and content of each element of `text_elements`.
@@ -191,9 +195,82 @@ pub(crate) fn shift_opaque_references(
     state: &WorkbookState,
 ) -> OmResult<()> {
     let shifts = Shifts(&state.reference_shifts);
-    if shifts.0.is_empty() {
-        return Ok(());
+    if !shifts.0.is_empty() {
+        shift_opaque_ranges(package, state, &shifts)?;
     }
+    if !state.table_source_changes.is_empty() {
+        edit_parts(package, &[PIVOT_CACHE_CONTENT_TYPE], &[], |xml| {
+            follow_source_tables(xml, state)
+        })?;
+        edit_parts(package, &[CONNECTIONS_CONTENT_TYPE], &[], |xml| {
+            edit_xml(
+                xml,
+                &[],
+                |element, _, key, value| {
+                    // A connection to a table of the workbook, which the data model reads.
+                    Ok((element == b"rangePr" && key == "sourceName")
+                        .then(|| source_of_table(state, value))
+                        .flatten()
+                        .and_then(|(source, _)| match source {
+                            TableSource::Table(name) => Some(name),
+                            TableSource::Cells(..) => None,
+                        }))
+                },
+                no_text,
+            )
+        })?;
+    }
+    Ok(())
+}
+
+/// What became of the table with this name, and how many shifts came before.
+fn source_of_table(state: &WorkbookState, name: &str) -> Option<(TableSource, usize)> {
+    let mut current = None;
+    for change in &state.table_source_changes {
+        let name = match &current {
+            None => name,
+            Some((TableSource::Table(name), _)) => name,
+            Some((TableSource::Cells(..), _)) => break,
+        };
+        if table_text_key(&change.table) == table_text_key(name) {
+            current = Some((change.source.clone(), change.shifts_before));
+        }
+    }
+    current
+}
+
+/// Changes a pivot cache whose source is a table that has another name or is no table any more.
+fn follow_source_tables(xml: &[u8], state: &WorkbookState) -> OmResult<Vec<u8>> {
+    let root = parse_node(xml, None)?;
+    let source = root
+        .child("cacheSource")
+        .and_then(|source| source.child("worksheetSource"));
+    let Some((source, name)) = source.and_then(|source| Some((source, source.attribute("name")?)))
+    else {
+        return Ok(xml.to_vec());
+    };
+    let attributes = match source_of_table(state, name) {
+        None => return Ok(xml.to_vec()),
+        Some((TableSource::Table(name), _)) => vec![("name", Some(name))],
+        Some((TableSource::Cells(sheet_name, range), shifts_before)) => {
+            let later = Shifts(&state.reference_shifts[shifts_before..]);
+            let range = later.range(&sheet_name, &rect_reference(&range))?;
+            vec![
+                ("name", None),
+                ("ref", Some(range)),
+                ("sheet", Some(sheet_name)),
+            ]
+        }
+    };
+    let tag = with_attributes(&xml[source.open.clone()], &attributes)?;
+    Ok(replace_spans(xml, vec![(source.open.clone(), tag)]))
+}
+
+fn shift_opaque_ranges(
+    package: &mut OpcPackage,
+    state: &WorkbookState,
+    shifts: &Shifts<'_>,
+) -> OmResult<()> {
     edit_parts(package, &[DRAWING_CONTENT_TYPE], &[], |xml| {
         edit_xml(
             xml,
@@ -210,7 +287,7 @@ pub(crate) fn shift_opaque_references(
             xml,
             &[],
             |element, attributes, key, value| {
-                move_sheet_range(&shifts, element, attributes, key, value)
+                move_sheet_range(shifts, element, attributes, key, value)
             },
             no_text,
         )
@@ -241,7 +318,7 @@ pub(crate) fn shift_opaque_references(
                 &[b"f"],
                 |element, attributes, key, value| match local(key) {
                     "linkedCell" | "listFillRange" => Ok(Some(shifts.formula(host, value))),
-                    _ => move_sheet_range(&shifts, element, attributes, key, value),
+                    _ => move_sheet_range(shifts, element, attributes, key, value),
                 },
                 |_, formula| Ok(formula.contains('!').then(|| shifts.formula(None, formula))),
             )?;
@@ -272,7 +349,7 @@ pub(crate) fn shift_opaque_references(
                     |_, formula| Ok(Some(shifts.formula(host, formula))),
                 )
                 .unwrap_or_else(|_| part.bytes.clone()),
-                "pivotTable" => {
+                "pivotTable" | "tableSingleCells" => {
                     let own = shifts
                         .0
                         .iter()
@@ -283,7 +360,9 @@ pub(crate) fn shift_opaque_references(
                         &part.bytes,
                         &[],
                         |element, _, key, value| {
-                            if element == b"location" && key == "ref" {
+                            if (element == b"location" && key == "ref")
+                                || (element == b"singleXmlCell" && key == "r")
+                            {
                                 replay_shifts_on_ref(&own, value)
                             } else {
                                 Ok(None)

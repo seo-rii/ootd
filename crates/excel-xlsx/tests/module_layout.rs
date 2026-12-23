@@ -54,6 +54,6 @@ fn worksheet_table_owner_parser_is_isolated_from_library_root() {
 
     assert!(crate_root.join("src/worksheet/table.rs").is_file());
     assert!(worksheet_module.contains("mod table;"));
-    assert!(!library.contains("fn parse_table_structural_owner("));
+    assert!(!library.contains("fn parse_table("));
     assert!(!library.contains("fn resolve_table_structural_owners("));
 }

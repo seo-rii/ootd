@@ -6,6 +6,8 @@
 //! `_xlfn.ANCHORARRAY(A1)`. The model keeps the typed grammar; only names in
 //! [`FUTURE_FUNCTIONS`] are converted, so unknown `_xlfn.` names survive unchanged.
 
+use excel_model::file_structured_references;
+
 /// Functions that the file grammar stores with the `_xlfn.` prefix.
 const FUTURE_FUNCTIONS: &[&str] = &[
     "ACOT",
@@ -410,9 +412,10 @@ pub(crate) fn file_formula_to_model(text: &str) -> String {
     output
 }
 
-/// Converts typed-grammar formula text to the file grammar.
-pub(crate) fn model_formula_to_file(text: &str) -> String {
-    convert_model_span(text, &[])
+/// Converts typed-grammar formula text to the file grammar. `table` is the name of the table
+/// that the formula's cell is in, or nothing.
+pub(crate) fn model_formula_to_file(text: &str, table: &str) -> String {
+    convert_model_span(&file_structured_references(text, table), &[])
 }
 
 fn convert_model_span(text: &str, parameters: &[String]) -> String {
@@ -621,12 +624,20 @@ mod tests {
                 "_xlfn.LET(_xlpm.f,_xlfn.LAMBDA(_xlpm.n,_xlpm.n+1),_xlpm.f(2))",
                 "LET(f,LAMBDA(n,n+1),f(2))",
             ),
-            ("Table1[@Col]+1", "Table1[@Col]+1"),
+            ("Table1[[#This Row],[Col]]+1", "Table1[[#This Row],[Col]]+1"),
             ("\"a@b#c\"&A1", "\"a@b#c\"&A1"),
         ] {
             assert_eq!(file_formula_to_model(file), model, "load {file}");
-            assert_eq!(model_formula_to_file(model), file, "save {model}");
+            assert_eq!(model_formula_to_file(model, ""), file, "save {model}");
         }
+    }
+
+    #[test]
+    fn references_to_the_own_row_are_stored_with_the_table() {
+        assert_eq!(
+            model_formula_to_file("XLOOKUP([@Key],[Key],Prices[Price])", "Sales"),
+            "_xlfn.XLOOKUP(Sales[[#This Row],[Key]],[Key],Prices[Price])",
+        );
     }
 
     #[test]
@@ -636,7 +647,7 @@ mod tests {
             "NETWORKDAYS.INTL(A1,A2,11)+WORKDAY.INTL(A1,5)",
         ] {
             assert_eq!(file_formula_to_model(formula), formula);
-            assert_eq!(model_formula_to_file(formula), formula);
+            assert_eq!(model_formula_to_file(formula, ""), formula);
         }
         assert_eq!(
             file_formula_to_model("_xlfn.NETWORKDAYS.INTL(A1,A2)"),
@@ -647,11 +658,11 @@ mod tests {
     #[test]
     fn typed_parameters_do_not_capture_outer_names() {
         assert_eq!(
-            model_formula_to_file("x+LET(x,1,x)"),
+            model_formula_to_file("x+LET(x,1,x)", ""),
             "x+_xlfn.LET(_xlpm.x,1,_xlpm.x)"
         );
         assert_eq!(
-            model_formula_to_file("LET(a,b,b,2,a+b)"),
+            model_formula_to_file("LET(a,b,b,2,a+b)", ""),
             "_xlfn.LET(_xlpm.a,b,_xlpm.b,2,_xlpm.a+_xlpm.b)"
         );
     }

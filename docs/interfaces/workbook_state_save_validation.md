@@ -231,8 +231,8 @@ This document owns the boundary around it:
     direct worksheet `extLst`/`ext` owner, x14 `dataValidations`/`dataValidation`, xm `sqref` and `f`);
   - direct `tableParts/tablePart@r:id` markers, resolved through the exact-dialect table
     relationship to an internal, existing target whose content type and root QName identify a
-    SpreadsheetML table. The typed owner records the relationship ID, canonical part URI, bounded
-    `table@ref`, and the `calculatedColumnFormula`/`totalsRowFormula` text. Empty or duplicate
+    SpreadsheetML table. The typed owner is the whole table: relationship ID, canonical part URI,
+    bounded `table@ref`, columns, formulas, filter, and sort order. Empty or duplicate
     markers, unmarked relationships, external or wrong-type targets, and malformed roots fail load,
     and marker/owner drift fails save validation;
   - direct `sheetData/row` elements with attributes other than `r` or with non-cell content, and

@@ -7,7 +7,7 @@ mod recalculation;
 pub use environment::{RuntimeClock, RuntimeDateOrder, RuntimeEnvironment, RuntimeLocale};
 pub use recalculation::{CalculationCell, CalculationCellError, CalculationReport};
 
-use dispatch::{CellFormatPart, CellPlace, CopiedFormats, CopyRequest};
+use dispatch::{CellFormatPart, CellPlace, CopiedFormats, CopyRequest, TablePart};
 use calc::{
     FormulaArrayResult, FormulaEvaluator, convert_formula_a1_to_r1c1,
     convert_formula_r1c1_to_a1, expand_shared_formula_children, format_external_address_qualifier,
@@ -29,7 +29,7 @@ use excel_model::{
     ChartMarkerStyle, ChartModel, ChartObjectModel, ChartProtectionModel, ChartSheetBinding,
     ChartSizeRepresents, ChartSourceExpr, ChartSplitType, ChartText, ChartTickLabelPosition,
     ChartTickMark, ChartType, ChartView3DModel, DefinedNameTable, DrawingModel, DrawingObjectModel,
-    CellShiftDirection, LegendModel, SeriesModel, WorkbookState, WorksheetData,
+    CellShift, CellShiftDirection, LegendModel, SeriesModel, WorkbookState, WorksheetData,
     resolve_chart_source_reference_with_names,
 };
 use excel_xlsx::{
@@ -1173,6 +1173,11 @@ enum RuntimeObjectKind {
         workbook: WorkbookHandle,
         range: RangeSet,
         part: CellFormatPart,
+    },
+    Table {
+        workbook: WorkbookHandle,
+        sheet_id: SheetId,
+        part: TablePart,
     },
     Names {
         workbook: WorkbookHandle,
@@ -2608,8 +2613,22 @@ impl ExcelRuntime {
             RuntimeObjectKind::WorksheetsCollection { workbook, kind } => {
                 self.dispatch_get_sheet_collection(workbook, kind, member, args)
             }
+            RuntimeObjectKind::Worksheet { workbook, sheet_id } if member == "ListObjects" => {
+                self.worksheet_tables(workbook, sheet_id, args)
+            }
             RuntimeObjectKind::Worksheet { workbook, sheet_id } => {
                 self.dispatch_get_worksheet(workbook, sheet_id, member, args)
+            }
+            RuntimeObjectKind::Table {
+                workbook,
+                sheet_id,
+                part,
+            } => self.dispatch_get_table(workbook, sheet_id, part, member, args),
+            RuntimeObjectKind::Range {
+                workbook, range, ..
+            } if member == "ListObject" => {
+                let (sheet_id, rects) = Self::range_set_single_sheet_rects(&range)?;
+                self.table_of_range(workbook, sheet_id, rects[0], args)
             }
             RuntimeObjectKind::Range {
                 workbook,
@@ -4163,6 +4182,11 @@ impl ExcelRuntime {
                 range,
                 part,
             } => self.dispatch_set_cell_format(workbook, &range, part, member, &value, args),
+            RuntimeObjectKind::Table {
+                workbook,
+                sheet_id,
+                part,
+            } => self.dispatch_set_table(workbook, sheet_id, part, member, &value, args),
             RuntimeObjectKind::Range {
                 workbook,
                 range,
@@ -11025,9 +11049,17 @@ impl ExcelRuntime {
             RuntimeObjectKind::WorksheetsCollection { workbook, kind } => {
                 self.dispatch_invoke_sheet_collection(workbook, kind, member, args)
             }
+            RuntimeObjectKind::Worksheet { workbook, sheet_id } if member == "ListObjects" => {
+                self.worksheet_tables(workbook, sheet_id, args)
+            }
             RuntimeObjectKind::Worksheet { workbook, sheet_id } => {
                 self.dispatch_invoke_worksheet(workbook, sheet_id, member, args)
             }
+            RuntimeObjectKind::Table {
+                workbook,
+                sheet_id,
+                part,
+            } => self.dispatch_invoke_table(workbook, sheet_id, part, member, args),
             RuntimeObjectKind::CellFormat {
                 workbook,
                 range,
@@ -12770,23 +12802,9 @@ impl ExcelRuntime {
                                     )));
                                 }
                             };
-                            // Refuse, before the model changes, an edit whose recorded shift the
-                            // worksheet snapshot (hyperlinks, comment anchors) cannot follow.
-                            if let (Some(shift), Some(parts)) = (
-                                runtime.loaded.state.structural_shift_for(rect, direction),
-                                runtime.loaded.worksheet_support_parts.get(&sheet_id),
-                            ) {
-                                let mut parts = parts.clone();
-                                for &recorded in &runtime
-                                    .loaded
-                                    .state
-                                    .worksheet_data_for_sheet(sheet_id)?
-                                    .structural_shifts
-                                {
-                                    parts.apply_structural_shift(recorded)?;
-                                }
-                                parts.apply_structural_shift(shift)?;
-                            }
+                            runtime.shift_check(sheet_id)?(
+                                CellShift::new(rect, direction).structural(),
+                            )?;
                             let changed = runtime
                                 .loaded
                                 .state
@@ -12856,23 +12874,9 @@ impl ExcelRuntime {
                                     )));
                                 }
                             };
-                            // Refuse, before the model changes, an edit whose recorded shift the
-                            // worksheet snapshot (hyperlinks, comment anchors) cannot follow.
-                            if let (Some(shift), Some(parts)) = (
-                                runtime.loaded.state.structural_shift_for(rect, direction),
-                                runtime.loaded.worksheet_support_parts.get(&sheet_id),
-                            ) {
-                                let mut parts = parts.clone();
-                                for &recorded in &runtime
-                                    .loaded
-                                    .state
-                                    .worksheet_data_for_sheet(sheet_id)?
-                                    .structural_shifts
-                                {
-                                    parts.apply_structural_shift(recorded)?;
-                                }
-                                parts.apply_structural_shift(shift)?;
-                            }
+                            runtime.shift_check(sheet_id)?(
+                                CellShift::new(rect, direction).structural(),
+                            )?;
                             let changed = runtime
                                 .loaded
                                 .state
@@ -27687,6 +27691,11 @@ impl ExcelRuntime {
                 RuntimeObjectKind::Worksheet {
                     workbook: object_workbook,
                     sheet_id: object_sheet_id,
+                }
+                | RuntimeObjectKind::Table {
+                    workbook: object_workbook,
+                    sheet_id: object_sheet_id,
+                    ..
                 } if *object_workbook == workbook && *object_sheet_id == sheet_id => {
                     Some(object_id)
                 }
@@ -32368,6 +32377,7 @@ fn runtime_object_owner(object: RuntimeObjectKind) -> Option<WorkbookHandle> {
         | RuntimeObjectKind::Range { workbook, .. }
         | RuntimeObjectKind::Areas { workbook, .. }
         | RuntimeObjectKind::CellFormat { workbook, .. }
+        | RuntimeObjectKind::Table { workbook, .. }
         | RuntimeObjectKind::Names { workbook, .. }
         | RuntimeObjectKind::Name { workbook, .. }
         | RuntimeObjectKind::ChartObjects { workbook, .. }

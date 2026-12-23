@@ -3,7 +3,8 @@
 use super::super::super::{
     EXCEL_MAX_COLUMN_INDEX, EXCEL_MAX_ROW_INDEX, ExcelRuntime, RangeProjection,
 };
-use super::{Areas, RuntimeWorkbook, shared, values};
+use super::super::arguments::{bool_arg, number_arg, refused};
+use super::{Areas, RuntimeWorkbook, shared};
 use excel_model::DEFAULT_STYLE;
 use excel_xlsx::DEFAULT_ROW_HEIGHT;
 use office_common::{OmResult, OmValue, Rect, WorkbookHandle};
@@ -78,7 +79,7 @@ fn hides_rows(rect: Rect, projection: RangeProjection) -> OmResult<bool> {
         RangeProjection::Rows | RangeProjection::EntireRow if has_whole_rows => Ok(true),
         RangeProjection::Columns | RangeProjection::EntireColumn if has_whole_columns => Ok(false),
         RangeProjection::Cells if has_whole_rows != has_whole_columns => Ok(has_whole_rows),
-        _ => Err(values::refused(
+        _ => Err(refused(
             "Range.Hidden",
             "is of entire rows or of entire columns",
         )),
@@ -157,12 +158,9 @@ impl ExcelRuntime {
         areas: &Areas,
         value: &OmValue,
     ) -> OmResult<()> {
-        let height = values::number_arg(value, "Range.RowHeight")?;
+        let height = number_arg(value, "Range.RowHeight")?;
         if !(0.0..=MAX_ROW_HEIGHT).contains(&height) {
-            return Err(values::refused(
-                "Range.RowHeight",
-                "must be from 0 to 409.5",
-            ));
+            return Err(refused("Range.RowHeight", "must be from 0 to 409.5"));
         }
         let height = (height / PIXEL_HEIGHT).round() * PIXEL_HEIGHT;
         let runtime = self.editable_workbook(workbook)?;
@@ -180,7 +178,7 @@ impl ExcelRuntime {
                     }
                 })?;
         }
-        self.finish_format_change(workbook, changed)
+        self.finish_edit(workbook, changed)
     }
 
     pub(super) fn set_column_width(
@@ -189,12 +187,9 @@ impl ExcelRuntime {
         areas: &Areas,
         value: &OmValue,
     ) -> OmResult<()> {
-        let characters = values::number_arg(value, "Range.ColumnWidth")?;
+        let characters = number_arg(value, "Range.ColumnWidth")?;
         if !(0.0..=MAX_COLUMN_WIDTH).contains(&characters) {
-            return Err(values::refused(
-                "Range.ColumnWidth",
-                "must be from 0 to 255",
-            ));
+            return Err(refused("Range.ColumnWidth", "must be from 0 to 255"));
         }
         let runtime = self.editable_workbook(workbook)?;
         let width = file_width(characters, runtime.digit_width());
@@ -212,7 +207,7 @@ impl ExcelRuntime {
                     }
                 });
         }
-        self.finish_format_change(workbook, changed)
+        self.finish_edit(workbook, changed)
     }
 
     pub(super) fn set_hidden(
@@ -222,7 +217,7 @@ impl ExcelRuntime {
         projection: RangeProjection,
         value: &OmValue,
     ) -> OmResult<()> {
-        let is_hidden = values::bool_arg(value, "Range.Hidden")?;
+        let is_hidden = bool_arg(value, "Range.Hidden")?;
         let runtime = self.editable_workbook(workbook)?;
         let is_rows = areas
             .iter()
@@ -244,7 +239,7 @@ impl ExcelRuntime {
                 })
             };
         }
-        self.finish_format_change(workbook, changed)
+        self.finish_edit(workbook, changed)
     }
 
     /// Lets rows that were as high as their text needed be fitted to it again.

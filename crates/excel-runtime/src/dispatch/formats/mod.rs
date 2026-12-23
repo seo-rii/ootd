@@ -15,12 +15,13 @@ use super::super::{
     ExcelRuntime, RangeProjection, RuntimeObjectKind, RuntimeWorkbook, XL_CREATOR_CODE,
     coerce_optional_bool_arg,
 };
+use super::arguments::{bool_arg, integer_arg, no_arguments, refused};
 pub(crate) use borders::BorderPlace;
 pub(crate) use copies::{CellPlace, CopiedFormats, CopyRequest, filled_cells};
 use excel_model::WorksheetData;
 use excel_xlsx::{CellFill, CellFormat, StyleRequest, WorkbookColors};
 use office_common::{
-    OmError, OmErrorCode, OmResult, OmValue, RangeSet, Rect, SheetId, SheetScope, WorkbookHandle,
+    OmError, OmResult, OmValue, RangeSet, Rect, SheetId, SheetScope, WorkbookHandle,
 };
 use std::collections::BTreeSet;
 
@@ -72,15 +73,6 @@ fn shared(values: impl IntoIterator<Item = OmResult<OmValue>>) -> OmResult<OmVal
         }
     }
     Ok(shared.unwrap_or(OmValue::Null))
-}
-
-fn no_arguments(label: &str, args: &[OmValue]) -> OmResult<()> {
-    if args.is_empty() {
-        return Ok(());
-    }
-    Err(OmError::invalid_argument(format!(
-        "{label} does not accept arguments"
-    )))
 }
 
 fn is_format_member(member: &str) -> bool {
@@ -207,10 +199,10 @@ impl ExcelRuntime {
             }
             "MergeArea" => {
                 let [(sheet_id, rect)] = areas[..] else {
-                    return Err(values::refused("Range.MergeArea", "is of a single cell"));
+                    return Err(refused("Range.MergeArea", "is of a single cell"));
                 };
                 if rect.checked_cell_count()? != 1 {
-                    return Err(values::refused("Range.MergeArea", "is of a single cell"));
+                    return Err(refused("Range.MergeArea", "is of a single cell"));
                 }
                 let merges = runtime.worksheet(sheet_id)?.merges_in(rect);
                 let area = merges.first().copied().unwrap_or(rect);
@@ -264,9 +256,9 @@ impl ExcelRuntime {
                         .as_ref(),
                     self.calc_context(workbook)?,
                 );
-                let number_format = formats.number_format_of(code).ok_or_else(|| {
-                    values::refused(&format!("Range.{member}"), "is not a number format")
-                })?;
+                let number_format = formats
+                    .number_format_of(code)
+                    .ok_or_else(|| refused(&format!("Range.{member}"), "is not a number format"))?;
                 self.change_formats(workbook, &areas, &|format| {
                     format.number_format = number_format.clone();
                 })?;
@@ -275,7 +267,7 @@ impl ExcelRuntime {
             "ColumnWidth" => self.set_column_width(workbook, &areas, value)?,
             "Hidden" => self.set_hidden(workbook, &areas, projection, value)?,
             "MergeCells" => {
-                if values::bool_arg(value, "Range.MergeCells")? {
+                if bool_arg(value, "Range.MergeCells")? {
                     self.merge_cells(workbook, &areas, false)?;
                 } else {
                     self.unmerge_cells(workbook, &areas)?;
@@ -456,31 +448,9 @@ impl ExcelRuntime {
                 "Borders.Item takes one Index argument",
             ));
         };
-        let place = BorderPlace::from_index(values::integer_arg(index, "Borders.Item Index")?)
-            .ok_or_else(|| values::refused("Borders.Item Index", "does not have that value"))?;
+        let place = BorderPlace::from_index(integer_arg(index, "Borders.Item Index")?)
+            .ok_or_else(|| refused("Borders.Item Index", "does not have that value"))?;
         Ok(self.cell_format_object(workbook, range, CellFormatPart::Border(place)))
-    }
-
-    fn editable_workbook(&mut self, workbook: WorkbookHandle) -> OmResult<&mut RuntimeWorkbook> {
-        let runtime = self.runtime_workbook_mut(workbook)?;
-        if runtime.read_only {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                "cannot modify a read-only workbook",
-            ));
-        }
-        Ok(runtime)
-    }
-
-    /// Ends an edit of a workbook as other edits do.
-    fn finish_format_change(&mut self, workbook: WorkbookHandle, changed: bool) -> OmResult<()> {
-        if changed {
-            self.runtime_workbook_mut(workbook)?.mark_semantic_dirty();
-        }
-        self.find_state = None;
-        self.cut_copy_mode = None;
-        self.clipboard = None;
-        Ok(())
     }
 
     /// Changes the format of every cell of some areas.
@@ -508,7 +478,7 @@ impl ExcelRuntime {
                 .worksheet_data_for_sheet_mut(*sheet_id)?
                 .restyle(*rect, &new_styles[0])?;
         }
-        self.finish_format_change(workbook, changed)
+        self.finish_edit(workbook, changed)
     }
 
     fn merge_cells(
@@ -595,7 +565,7 @@ impl ExcelRuntime {
                 .worksheet_data_for_sheet_mut(sheet_id)?
                 .merge(rect)?;
         }
-        self.finish_format_change(workbook, changed)
+        self.finish_edit(workbook, changed)
     }
 
     fn unmerge_cells(&mut self, workbook: WorkbookHandle, areas: &Areas) -> OmResult<()> {
@@ -608,6 +578,6 @@ impl ExcelRuntime {
                 .worksheet_data_for_sheet_mut(*sheet_id)?
                 .unmerge(*rect);
         }
-        self.finish_format_change(workbook, changed)
+        self.finish_edit(workbook, changed)
     }
 }

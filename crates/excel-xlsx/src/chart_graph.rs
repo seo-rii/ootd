@@ -2398,7 +2398,7 @@ fn relationships_xml(
     xml
 }
 
-fn empty_relationships_xml() -> Vec<u8> {
+pub(crate) fn empty_relationships_xml() -> Vec<u8> {
     br#"<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>"#
         .to_vec()

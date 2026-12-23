@@ -535,6 +535,13 @@ impl ExcelRuntime {
             .loaded
             .state
             .clone();
+        // A table whose cells are all cut goes with them.
+        let tables = source_state.lift_tables(source.sheet_id, source.rect)?;
+        if !tables.is_empty() && !is_one_workbook {
+            return Err(OmError::unsupported(
+                "moving a table to another workbook is not supported",
+            ));
+        }
         let worksheet = source_state.worksheet_data_for_sheet(source.sheet_id)?;
         // The destination may cover a part of the source, and is written once.
         let emptied = known_cells(worksheet, source.rect)
@@ -547,6 +554,14 @@ impl ExcelRuntime {
             .clear_formats(source.rect)?;
         if is_one_workbook {
             source_changed |= placed.write(&mut source_state, target, cuts)?;
+            source_state.put_down_tables(
+                (source.sheet_id, target.sheet_id),
+                tables,
+                (
+                    i64::from(target.rect.row_first) - i64::from(source.rect.row_first),
+                    i64::from(target.rect.col_first) - i64::from(source.rect.col_first),
+                ),
+            )?;
         } else {
             let runtime = self.editable_workbook(target.workbook)?;
             let mut state = runtime.loaded.state.clone();

@@ -1,0 +1,423 @@
+//! Reads and writes `autoFilter` and `sortState`, which worksheets and tables have.
+
+use std::fmt::Write as _;
+
+use excel_model::{
+    AutoFilter, DateGroup, FilterColumn, FilterCondition, FilterCriteria, FilterOperator, SortBy,
+    SortCondition, SortState,
+};
+use office_common::{OmError, OmResult, Rect};
+use quick_xml::escape::escape;
+
+use super::cells::{parse_bounded_a1_rect, rect_reference};
+use crate::xml_tree::{Node, with_attributes};
+
+fn reference(node: &Node, part_uri: &str) -> OmResult<Rect> {
+    let reference = node.attribute("ref").ok_or_else(|| {
+        OmError::parse(format!(
+            "{part_uri}: {} has no ref attribute",
+            String::from_utf8_lossy(&node.local_name)
+        ))
+    })?;
+    parse_bounded_a1_rect(&reference.replace('$', ""), part_uri, "filter or sort")
+}
+
+/// Reads an `autoFilter`, whose bytes are in `xml`.
+pub(crate) fn parse_auto_filter(node: &Node, xml: &[u8], part_uri: &str) -> OmResult<AutoFilter> {
+    let mut filter = AutoFilter::new(reference(node, part_uri)?);
+    for column in node
+        .children
+        .iter()
+        .filter(|child| child.is("filterColumn"))
+    {
+        let index = column.number("colId").ok_or_else(|| {
+            OmError::parse(format!("{part_uri}: filterColumn has no colId attribute"))
+        })?;
+        let criteria = column
+            .children
+            .iter()
+            .find(|child| child.local_name != b"extLst")
+            .map(parse_criteria);
+        filter.columns.insert(
+            index,
+            FilterColumn {
+                criteria,
+                shows_button: !column.flag("hiddenButton", false)
+                    && column.flag("showButton", true),
+                source: Some(xml[column.span.clone()].to_vec()),
+            },
+        );
+    }
+    Ok(filter)
+}
+
+fn parse_criteria(node: &Node) -> FilterCriteria {
+    if !node.is_known {
+        return FilterCriteria::Unknown;
+    }
+    match node.local_name.as_slice() {
+        b"filters" => FilterCriteria::Values {
+            blank: node.flag("blank", false),
+            values: node
+                .children
+                .iter()
+                .filter(|child| child.is("filter"))
+                .filter_map(|child| child.attribute("val").map(str::to_string))
+                .collect(),
+            dates: node
+                .children
+                .iter()
+                .filter(|child| child.is("dateGroupItem"))
+                .filter_map(|child| {
+                    let level = match child.attribute("dateTimeGrouping")? {
+                        "year" => 0,
+                        "month" => 1,
+                        "day" => 2,
+                        "hour" => 3,
+                        "minute" => 4,
+                        _ => 5,
+                    };
+                    let part = |index: usize, name: &str| {
+                        (index <= level).then(|| child.number(name).unwrap_or(0))
+                    };
+                    Some(DateGroup {
+                        year: child.number("year")?,
+                        month: part(1, "month"),
+                        day: part(2, "day"),
+                        hour: part(3, "hour"),
+                        minute: part(4, "minute"),
+                        second: part(5, "second"),
+                    })
+                })
+                .collect(),
+        },
+        b"customFilters" => {
+            let mut conditions = node
+                .children
+                .iter()
+                .filter(|child| child.is("customFilter"))
+                .map(|child| FilterCondition {
+                    operator: match child.attribute("operator") {
+                        Some("notEqual") => FilterOperator::NotEqual,
+                        Some("lessThan") => FilterOperator::Less,
+                        Some("lessThanOrEqual") => FilterOperator::LessOrEqual,
+                        Some("greaterThan") => FilterOperator::Greater,
+                        Some("greaterThanOrEqual") => FilterOperator::GreaterOrEqual,
+                        _ => FilterOperator::Equal,
+                    },
+                    operand: child.attribute("val").unwrap_or_default().to_string(),
+                });
+            match conditions.next() {
+                Some(first) => FilterCriteria::Custom {
+                    first,
+                    second: conditions
+                        .next()
+                        .map(|second| (second, node.flag("and", false))),
+                },
+                None => FilterCriteria::Unknown,
+            }
+        }
+        b"top10" => FilterCriteria::Top {
+            largest: node.flag("top", true),
+            percent: node.flag("percent", false),
+            count: node.number("val").unwrap_or(10.0),
+            limit: node.number("filterVal"),
+        },
+        b"dynamicFilter" => FilterCriteria::Dynamic {
+            kind: node.attribute("type").unwrap_or_default().to_string(),
+            low: node.number("val"),
+            high: node.number("maxVal"),
+        },
+        b"colorFilter" => FilterCriteria::Color {
+            format: node.number("dxfId"),
+            is_font: !node.flag("cellColor", true),
+        },
+        b"iconFilter" => FilterCriteria::Icon {
+            set: node.attribute("iconSet").unwrap_or_default().to_string(),
+            icon: node.number("iconId"),
+        },
+        _ => FilterCriteria::Unknown,
+    }
+}
+
+/// Reads a `sortState`.
+pub(crate) fn parse_sort_state(node: &Node, part_uri: &str) -> OmResult<SortState> {
+    let conditions = node
+        .children
+        .iter()
+        .filter(|child| child.is("sortCondition"))
+        .map(|condition| {
+            let format = || condition.number("dxfId");
+            Ok(SortCondition {
+                range: reference(condition, part_uri)?,
+                descending: condition.flag("descending", false),
+                by: match condition.attribute("sortBy") {
+                    Some("cellColor") => SortBy::CellColor(format()),
+                    Some("fontColor") => SortBy::FontColor(format()),
+                    Some("icon") => SortBy::Icon {
+                        set: condition
+                            .attribute("iconSet")
+                            .unwrap_or_default()
+                            .to_string(),
+                        icon: condition.number("iconId"),
+                    },
+                    _ => SortBy::Value,
+                },
+                custom_list: condition.attribute("customList").map(str::to_string),
+            })
+        })
+        .collect::<OmResult<Vec<_>>>()?;
+    Ok(SortState {
+        range: reference(node, part_uri)?,
+        conditions,
+        case_sensitive: node.flag("caseSensitive", false),
+        sorts_columns: node.flag("columnSort", false),
+        by_stroke: node.attribute("sortMethod") == Some("stroke"),
+    })
+}
+
+/// An element as it is put together.
+struct Tag(String);
+
+impl Tag {
+    fn new(prefix: &str, name: &str) -> Self {
+        Self(format!("<{prefix}{name}"))
+    }
+
+    fn with(mut self, name: &str, value: impl AsRef<str>) -> Self {
+        let _ = write!(self.0, " {name}=\"{}\"", escape(value.as_ref()));
+        self
+    }
+
+    fn with_some(self, name: &str, value: Option<impl ToString>) -> Self {
+        match value {
+            Some(value) => self.with(name, value.to_string()),
+            None => self,
+        }
+    }
+
+    fn with_flag(self, name: &str, value: bool) -> Self {
+        if value { self.with(name, "1") } else { self }
+    }
+
+    fn closed(self) -> String {
+        self.0 + "/>"
+    }
+
+    fn around(self, prefix: &str, name: &str, content: &str) -> String {
+        if content.is_empty() {
+            return self.closed();
+        }
+        format!("{}>{content}</{prefix}{name}>", self.0)
+    }
+}
+
+fn criteria_xml(criteria: &FilterCriteria, prefix: &str) -> OmResult<String> {
+    Ok(match criteria {
+        FilterCriteria::Values {
+            blank,
+            values,
+            dates,
+        } => {
+            let mut content = String::new();
+            for value in values {
+                content += &Tag::new(prefix, "filter").with("val", value).closed();
+            }
+            for date in dates {
+                let parts = [
+                    ("month", date.month),
+                    ("day", date.day),
+                    ("hour", date.hour),
+                    ("minute", date.minute),
+                    ("second", date.second),
+                ];
+                let mut grouping = "year";
+                let mut tag = Tag::new(prefix, "dateGroupItem").with("year", date.year.to_string());
+                for (name, value) in parts {
+                    let Some(value) = value else { break };
+                    tag = tag.with(name, value.to_string());
+                    grouping = name;
+                }
+                content += &tag.with("dateTimeGrouping", grouping).closed();
+            }
+            Tag::new(prefix, "filters")
+                .with_flag("blank", *blank)
+                .around(prefix, "filters", &content)
+        }
+        FilterCriteria::Custom { first, second } => {
+            let condition = |condition: &FilterCondition| {
+                let operator = match condition.operator {
+                    FilterOperator::Equal => None,
+                    FilterOperator::NotEqual => Some("notEqual"),
+                    FilterOperator::Less => Some("lessThan"),
+                    FilterOperator::LessOrEqual => Some("lessThanOrEqual"),
+                    FilterOperator::Greater => Some("greaterThan"),
+                    FilterOperator::GreaterOrEqual => Some("greaterThanOrEqual"),
+                };
+                Tag::new(prefix, "customFilter")
+                    .with_some("operator", operator)
+                    .with("val", &condition.operand)
+                    .closed()
+            };
+            let mut content = condition(first);
+            if let Some((second, _)) = second {
+                content += &condition(second);
+            }
+            Tag::new(prefix, "customFilters")
+                .with_flag("and", second.as_ref().is_some_and(|(_, both)| *both))
+                .around(prefix, "customFilters", &content)
+        }
+        FilterCriteria::Top {
+            largest,
+            percent,
+            count,
+            limit,
+        } => Tag::new(prefix, "top10")
+            .with_some("top", (!largest).then_some("0"))
+            .with_flag("percent", *percent)
+            .with("val", count.to_string())
+            .with_some("filterVal", *limit)
+            .closed(),
+        FilterCriteria::Dynamic { kind, low, high } => Tag::new(prefix, "dynamicFilter")
+            .with("type", kind)
+            .with_some("val", *low)
+            .with_some("maxVal", *high)
+            .closed(),
+        FilterCriteria::Color { format, is_font } => Tag::new(prefix, "colorFilter")
+            .with_some("dxfId", *format)
+            .with_some("cellColor", is_font.then_some("0"))
+            .closed(),
+        FilterCriteria::Icon { set, icon } => Tag::new(prefix, "iconFilter")
+            .with("iconSet", set)
+            .with_some("iconId", *icon)
+            .closed(),
+        FilterCriteria::Unknown => {
+            return Err(OmError::invalid_state(
+                "a filter that was not read cannot be written anew",
+            ));
+        }
+    })
+}
+
+/// The XML of a filter. What the old element has and the model does not know stays.
+pub(crate) fn auto_filter_xml(
+    filter: &AutoFilter,
+    old: Option<(&Node, &[u8])>,
+    prefix: &str,
+) -> OmResult<Vec<u8>> {
+    let mut content = Vec::new();
+    for (index, column) in &filter.columns {
+        let index = index.to_string();
+        if let Some(source) = &column.source {
+            let open = crate::xml_tree::start_tag_end(source)?;
+            content.extend(with_attributes(&source[..open], &[("colId", Some(index))])?);
+            content.extend(&source[open..]);
+            continue;
+        }
+        let criteria = match &column.criteria {
+            Some(criteria) => criteria_xml(criteria, prefix)?,
+            None => String::new(),
+        };
+        content.extend(
+            Tag::new(prefix, "filterColumn")
+                .with("colId", index)
+                .with_flag("hiddenButton", !column.shows_button)
+                .around(prefix, "filterColumn", &criteria)
+                .bytes(),
+        );
+    }
+    let others = old.into_iter().flat_map(|(node, xml)| {
+        let others = node
+            .children
+            .iter()
+            .filter(|child| !child.is("filterColumn") && !child.is("sortState"));
+        others.map(|child| &xml[child.span.clone()])
+    });
+    for other in others {
+        content.extend(other);
+    }
+    element_xml(
+        "autoFilter",
+        old,
+        &[("ref", Some(rect_reference(&filter.range)))],
+        content,
+        prefix,
+    )
+}
+
+/// The XML of a sort order.
+pub(crate) fn sort_state_xml(
+    sort: &SortState,
+    old: Option<(&Node, &[u8])>,
+    prefix: &str,
+) -> OmResult<Vec<u8>> {
+    let flag = |value: bool| value.then(|| "1".to_string());
+    let mut content = String::new();
+    for condition in &sort.conditions {
+        let tag = Tag::new(prefix, "sortCondition").with_flag("descending", condition.descending);
+        let tag = match &condition.by {
+            SortBy::Value => tag,
+            SortBy::CellColor(_) => tag.with("sortBy", "cellColor"),
+            SortBy::FontColor(_) => tag.with("sortBy", "fontColor"),
+            SortBy::Icon { .. } => tag.with("sortBy", "icon"),
+        };
+        let tag = tag
+            .with("ref", rect_reference(&condition.range))
+            .with_some("customList", condition.custom_list.as_ref());
+        content += &match &condition.by {
+            SortBy::Value => tag,
+            SortBy::CellColor(format) | SortBy::FontColor(format) => {
+                tag.with_some("dxfId", *format)
+            }
+            SortBy::Icon { set, icon } => tag.with("iconSet", set).with_some("iconId", *icon),
+        }
+        .closed();
+    }
+    element_xml(
+        "sortState",
+        old,
+        &[
+            ("columnSort", flag(sort.sorts_columns)),
+            ("caseSensitive", flag(sort.case_sensitive)),
+            ("sortMethod", sort.by_stroke.then(|| "stroke".to_string())),
+            ("ref", Some(rect_reference(&sort.range))),
+        ],
+        content.into_bytes(),
+        prefix,
+    )
+}
+
+/// An element with new content and some attributes changed, or a new element.
+pub(crate) fn element_xml(
+    name: &str,
+    old: Option<(&Node, &[u8])>,
+    attributes: &[(&'static str, Option<String>)],
+    content: Vec<u8>,
+    prefix: &str,
+) -> OmResult<Vec<u8>> {
+    let new = format!("<{prefix}{name}>");
+    let open = old.map_or(new.as_bytes(), |(node, xml)| &xml[node.open.clone()]);
+    let mut element = with_attributes(open, attributes)?;
+    let is_closed = element.ends_with(b"/>");
+    if content.is_empty() {
+        if !is_closed {
+            element.pop();
+            element.extend(b"/>");
+        }
+        return Ok(element);
+    }
+    if is_closed {
+        element.truncate(element.len() - 2);
+        element.push(b'>');
+    }
+    element.extend(content);
+    let tag_name = element[1..]
+        .split(|byte| matches!(byte, b' ' | b'>'))
+        .next()
+        .unwrap_or_default()
+        .to_vec();
+    element.extend(b"</");
+    element.extend(tag_name);
+    element.push(b'>');
+    Ok(element)
+}

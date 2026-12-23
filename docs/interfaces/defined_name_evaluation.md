@@ -107,18 +107,17 @@ parts next to the rewritten worksheet. A comment on a deleted cell is removed wi
 last one leaving an empty `commentList`, and
 the `threadedComment@ref` anchors of Excel 365 threaded comments move with their legacy comments.
 
-Tables follow too. Their parts replay the recorded shifts onto `table@ref`, `autoFilter@ref`,
-`sortState@ref`, and `sortCondition@ref`:
+Tables follow too, with their filters, sort orders, and formulas ([Tables](tables.md)):
 - Rows may be inserted anywhere: a table moves, or grows when the insertion is inside its body.
+  Calculated columns fill the new rows.
 - Body rows may be deleted while the header row and one data row survive.
 - Whole columns inserted inside a table become table columns named with the next unused
   `ColumnN`, written into their header cells with the style of the header to their left. Whole
   columns deleted inside a table remove their table columns, along with any filter or sort
-  condition on them; `autoFilter` `filterColumn@colId` indexes follow.
-- Column edits inside a table are refused when it is bound to a query, would lose every column,
-  or would delete a column that a structured reference names.
-- Calculated-column and totals formulas move like the formulas of the table's cells. One that
-  names the edited sheet, or belongs to a table on another sheet, is refused when it would change.
+  condition on them. Formulas that name such a column show `#REF!`.
+- Deleting all cells of a table deletes the table.
+- Column edits inside a table that a query fills are refused.
+- Calculated-column and totals formulas move like the formulas of the table's cells.
 
 Charts follow too:
 - **Series sources:** the `name`, `x-values`, `values`, and `bubble-size` sources on the edited
@@ -173,12 +172,11 @@ The shift is refused atomically, as before, when it would need to rewrite any of
 It is also refused when it would:
 - delete the first cell of a merged range that keeps other cells, while the first cell holds a
   value or formula. What Excel leaves in the merge needs Oracle evidence;
-- delete the first cell that a rule's or table column's relative references start from while the
-  rule keeps other cells;
+- delete the first cell that a rule's relative references start from while the rule keeps other
+  cells;
 - remove a comment paired with a threaded comment;
 - move or delete part of an array or of a pivot table, or any cell of a data table;
-- delete a table's header row or all of its data rows, or edit columns inside a table in one
-  of the ways listed above;
+- delete a table's header row or all of its data rows, or change only a part of a table;
 - move a chart source that is unresolved or 3D;
 - move a sheet that hosts a drawing object whose anchor kind is not two-cell, one-cell, or
   absolute, or a chart frame with a cell-bound absolute anchor.

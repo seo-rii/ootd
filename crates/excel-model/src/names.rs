@@ -312,7 +312,7 @@ impl DefinedNameTable {
     }
 }
 
-fn validate_defined_name(name: &str, mode: NameValidationMode) -> OmResult<()> {
+pub(crate) fn validate_defined_name(name: &str, mode: NameValidationMode) -> OmResult<()> {
     if matches!(mode, NameValidationMode::PreserveLoadedInvalid) {
         return Ok(());
     }

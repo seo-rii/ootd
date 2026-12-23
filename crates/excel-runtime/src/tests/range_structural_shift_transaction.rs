@@ -1107,14 +1107,11 @@ fn range_structural_shifts_use_resolved_table_range_owners() {
         reopened_owners.table_relationship_ids,
         vec!["rIdTable1".to_string()],
     );
-    assert_eq!(reopened_owners.table_owners.len(), 1);
-    assert_eq!(reopened_owners.table_owners[0].relationship_id, "rIdTable1");
+    assert_eq!(reopened_owners.tables.len(), 1);
+    assert_eq!(reopened_owners.tables[0].relationship_id, "rIdTable1");
+    assert_eq!(reopened_owners.tables[0].part_uri, "xl/tables/table1.xml");
     assert_eq!(
-        reopened_owners.table_owners[0].part_uri,
-        "xl/tables/table1.xml"
-    );
-    assert_eq!(
-        reopened_owners.table_owners[0].range,
+        reopened_owners.tables[0].range,
         Rect {
             row_first: 4,
             row_last: 5,
@@ -1122,7 +1119,13 @@ fn range_structural_shifts_use_resolved_table_range_owners() {
             col_last: 5,
         },
     );
-    assert!(reopened_owners.table_owners[0].formulas.is_empty());
+    let columns = &reopened_owners.tables[0].columns;
+    assert!(
+        columns
+            .iter()
+            .all(|column| column.formula.is_none() && column.totals.formula.is_none()),
+        "{columns:?}"
+    );
 
     let mut blocked_runtime = ExcelRuntime::new();
     let blocked_workbook = blocked_runtime
@@ -1145,8 +1148,7 @@ fn range_structural_shifts_use_resolved_table_range_owners() {
         &[
             "structural table range retarget",
             "worksheet 1",
-            "rIdTable1",
-            "xl/tables/table1.xml",
+            "table 'Table1'",
             "R4C4:R5C5",
         ],
         "intersecting delete with resolved table owner",
@@ -1182,21 +1184,28 @@ fn range_structural_shifts_use_resolved_table_range_owners() {
         .expect("open formula table fixture");
     let formula_worksheet = worksheet_handle(&mut formula_runtime, formula_workbook);
     let formula_target = range_handle(&mut formula_runtime, formula_worksheet, "A1");
-    assert_structural_failure_is_atomic(
-        &mut formula_runtime,
-        formula_workbook,
-        formula_target,
-        "Insert",
-        XL_SHIFT_DOWN,
-        OmErrorCode::Unsupported,
-        &[
-            "structural table formula retarget",
-            "worksheet 1",
-            "rIdTable1",
-            "xl/tables/table1.xml",
-            "formula 1",
-        ],
-        "table formula owner",
+    formula_runtime
+        .dispatch_invoke(
+            formula_target,
+            "Insert",
+            &[OmValue::Number(f64::from(XL_SHIFT_DOWN))],
+        )
+        .expect("the formula of a table column moves");
+    let saved = formula_runtime
+        .save_workbook(
+            formula_workbook,
+            SaveWorkbookSpec {
+                format: FileFormat::Xlsx,
+                profile: ExcelProfile::Excel365,
+                lossless: true,
+            },
+        )
+        .expect("save the moved table formula");
+    let saved = OpcPackage::from_bytes(&saved).expect("saved package");
+    let table = String::from_utf8_lossy(&saved.part("xl/tables/table1.xml").expect("table").bytes);
+    assert!(
+        table.contains("Sheet1!$A$2+1</calculatedColumnFormula>"),
+        "{table}"
     );
 }
 
@@ -2661,7 +2670,7 @@ fn whole_row_and_column_shifts_move_tables() {
             .worksheet_data_for_sheet(sheet_id)
             .expect("worksheet")
             .structural_owners
-            .table_owners[0]
+            .tables[0]
             .range,
         Rect {
             row_first: 4,
@@ -2731,8 +2740,11 @@ fn whole_column_edits_inside_tables_add_and_remove_table_columns() {
             .worksheet_data_for_sheet(reopened.state.worksheets()[0].id)
             .expect("worksheet")
             .structural_owners
-            .table_owners[0]
-            .column_names,
+            .tables[0]
+            .columns
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect::<Vec<_>>(),
         ["Left", "Column1", "Mid", "Right"],
     );
 
@@ -2747,25 +2759,14 @@ fn whole_column_edits_inside_tables_add_and_remove_table_columns() {
     let (_, table) = table_xml(&runtime);
     for expected in [
         r#"ref="D4:E6""#,
-        r#"<autoFilter ref="D4:E6"></autoFilter>"#,
+        r#"<autoFilter ref="D4:E6"/>"#,
         r#"<tableColumns count="2"><tableColumn id="1" name="Left"/><tableColumn id="4" name="Column1"/></tableColumns>"#,
     ] {
         assert!(table.contains(expected), "missing {expected} in {table}");
     }
 
-    // Deleting a column that a structured reference names would leave it dangling.
-    set_formula(&mut runtime, worksheet, "J1", "=SUM(Table1[Left])");
-    let target = range_handle(&mut runtime, worksheet, "D1:D1048576");
-    assert_structural_failure_is_atomic(
-        &mut runtime,
-        workbook,
-        target,
-        "Delete",
-        XL_SHIFT_TO_LEFT,
-        OmErrorCode::Unsupported,
-        &["table column removal", "Table1"],
-        "deleting a referenced table column",
-    );
+    // A formula that names a deleted column loses it.
+    set_formula(&mut runtime, worksheet, "J1", "=SUM(Table1[Column1])");
     shift(
         &mut runtime,
         worksheet,
@@ -2775,6 +2776,13 @@ fn whole_column_edits_inside_tables_add_and_remove_table_columns() {
     );
     let (_, table) = table_xml(&runtime);
     assert!(table.contains(r#"ref="D4:D6""#), "{table}");
+    let formula = range_handle(&mut runtime, worksheet, "I1");
+    assert_eq!(
+        runtime
+            .dispatch_get(formula, "Formula", &[])
+            .expect("formula"),
+        OmValue::Text("=SUM(Table1[#REF!])".to_string()),
+    );
 }
 
 #[test]

@@ -1450,6 +1450,18 @@ impl Rect {
         }
     }
 
+    pub fn contains(&self, row: u32, col: u32) -> bool {
+        (self.row_first..=self.row_last).contains(&row)
+            && (self.col_first..=self.col_last).contains(&col)
+    }
+
+    pub fn overlaps(&self, other: &Self) -> bool {
+        self.row_first <= other.row_last
+            && other.row_first <= self.row_last
+            && self.col_first <= other.col_last
+            && other.col_first <= self.col_last
+    }
+
     pub fn width(&self) -> u32 {
         self.col_last
             .saturating_sub(self.col_first)

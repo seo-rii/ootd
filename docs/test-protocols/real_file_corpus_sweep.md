@@ -26,6 +26,7 @@ the run.
 | `formatCells` | a fill, a number format, an alignment, borders, a font, a row height, a column width, and a merge on the first worksheet read back before and after a save, and no other format, cell, merge, or unrelated part changes |
 | `copyCells` | the first 60 rows and 20 columns of the first worksheet look the same after a copy into a new workbook and a save; cells in the default format of the source take that of the new workbook |
 | `editSharedFormulas` | the first cell, a later cell, or both of every shared formula take a number, and all other cells keep their formulas and values after a reopen |
+| `editTables` | every table takes seven changes (rows, columns, names, totals), or a workbook without tables gets one; a refused change leaves everything as it was, and tables and cells read back alike after a reopen |
 
 A stage is `passed`, `refused` (a deliberate `Unsupported` boundary), `failed`, `crashed`, or
 `timedOut`. The later stages run only for files that open.

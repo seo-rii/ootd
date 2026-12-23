@@ -286,7 +286,7 @@ pub(crate) fn replay_shifts_on_sqref(
         for shift in shifts {
             rects = rects
                 .into_iter()
-                .flat_map(|rect| shift.shift_rect_split(rect))
+                .flat_map(|rect| shift.shift_rule_rect_split(rect))
                 .collect();
         }
         kept.extend(rects.iter().map(rect_reference));
@@ -559,7 +559,7 @@ enum StructuralText {
     Sqref,
 }
 
-pub(super) fn rect_reference(rect: &Rect) -> String {
+pub(crate) fn rect_reference(rect: &Rect) -> String {
     let first = cell_reference(rect.row_first, rect.col_first);
     let last = cell_reference(rect.row_last, rect.col_last);
     if first == last {
@@ -2642,7 +2642,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
             column_layouts,
             sheet_format,
             table_relationship_ids,
-            table_owners: Vec::new(),
+            tables: Vec::new(),
             conditional_formats,
             undecoded_drawings: false,
         },
@@ -3650,7 +3650,13 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                     .map_err(xml_error)?;
                 writer
                     .write_event(Event::Text(BytesText::from_escaped(partial_escape(
-                        model_formula_to_file(&formula.text).as_str(),
+                        model_formula_to_file(
+                            &formula.text,
+                            worksheet
+                                .table_over(Rect::single_cell(row_index, col_index))
+                                .map_or("", |table| &table.name),
+                        )
+                        .as_str(),
                     ))))
                     .map_err(xml_error)?;
                 writer

@@ -161,6 +161,52 @@ pub(crate) fn write_layout_changes(xml: Vec<u8>, worksheet: &WorksheetData) -> O
     Ok(replace_spans(&xml, edits))
 }
 
+/// The worksheet XML with these relationships as its list of tables.
+pub(super) fn replace_table_parts(
+    xml: &[u8],
+    ids: &[String],
+    relationships_namespace: &str,
+) -> OmResult<Vec<u8>> {
+    let children = worksheet_children(xml)?;
+    let old = children
+        .iter()
+        .find(|child| child.local_name == b"tableParts");
+    let (Some(first), Some(last)) = (children.first(), children.last()) else {
+        return Err(OmError::invalid_state("worksheet XML has no sheetData"));
+    };
+    let span = match old {
+        Some(old) => old.span.clone(),
+        // Only extensions come after the list of tables.
+        None => {
+            let place = children
+                .iter()
+                .find(|child| child.local_name == b"extLst")
+                .map_or(last.span.end, |extensions| extensions.span.start);
+            place..place
+        }
+    };
+    let mut element = Vec::new();
+    if !ids.is_empty() {
+        let prefix = String::from_utf8_lossy(&crate::xml::root_element_prefix(xml)).into_owned();
+        let declaration = format!(" xmlns:r=\"{relationships_namespace}\"");
+        let is_declared = String::from_utf8_lossy(&xml[..first.span.start]).contains(&declaration);
+        element.extend(
+            format!(
+                "<{prefix}tableParts{} count=\"{}\">",
+                if is_declared { "" } else { &declaration },
+                ids.len()
+            )
+            .bytes(),
+        );
+        for id in ids {
+            let id = quick_xml::escape::escape(id.as_str());
+            element.extend(format!("<{prefix}tablePart r:id=\"{id}\"/>").bytes());
+        }
+        element.extend(format!("</{prefix}tableParts>").bytes());
+    }
+    Ok(replace_spans(xml, vec![(span, element)]))
+}
+
 /// Changes the start tags of changed rows and adds the rows that the sheet does not have.
 fn change_rows(
     xml: &[u8],

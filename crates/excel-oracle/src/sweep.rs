@@ -22,6 +22,7 @@ use crate::sha256_hex;
 
 mod formats;
 mod shared_formulas;
+mod tables;
 
 const MAX_SAMPLES: usize = 40;
 const SEEDS: [u64; 2] = [1, 2];
@@ -96,7 +97,7 @@ pub struct SweepFile {
 }
 
 /// The stages in the order a probe runs them.
-pub const SWEEP_STAGES: [&str; 9] = [
+pub const SWEEP_STAGES: [&str; 10] = [
     "open",
     "saveUnchanged",
     "editCells",
@@ -106,6 +107,7 @@ pub const SWEEP_STAGES: [&str; 9] = [
     "formatCells",
     "copyCells",
     "editSharedFormulas",
+    "editTables",
 ];
 
 struct Failure {
@@ -195,6 +197,7 @@ pub fn probe_workbook(
     run("editSharedFormulas", &mut || {
         shared_formulas::edit_shared_formulas(bytes)
     });
+    run("editTables", &mut || tables::edit_tables(bytes));
 }
 
 #[derive(Default)]
@@ -388,6 +391,16 @@ fn edit_cells(bytes: &[u8]) -> Result<Probe, Failure> {
     if last_row < 1_048_570 {
         edits.push(((last_row + 2, 1), 1234.5));
     }
+    // A table follows its header and totals cells, and a number in a header turns into text.
+    let is_table_edge = |key: (u32, u32)| {
+        let mut tables = sheet.structural_owners.tables.iter();
+        tables.any(|table| {
+            let mut edges = [table.header_range(), table.totals_range()]
+                .into_iter()
+                .flatten();
+            edges.any(|edge| edge.contains(key.0, key.1))
+        })
+    };
     let grouped = |key: (u32, u32)| {
         sheet
             .formula_groups
@@ -403,7 +416,10 @@ fn edit_cells(bytes: &[u8]) -> Result<Probe, Failure> {
             .cells
             .iter()
             .find(|&(&key, cell)| {
-                cell.formula.is_none() && cell.value != CellValue::Blank && !grouped(key)
+                cell.formula.is_none()
+                    && cell.value != CellValue::Blank
+                    && !grouped(key)
+                    && !is_table_edge(key)
             })
             .map(|(&key, _)| (key, 5432.25)),
     );
@@ -613,7 +629,12 @@ fn structural_edit(bytes: &[u8], axis: &str, method: &str) -> Result<Probe, Fail
         return Err(failed(format!("cells changed: {difference}")));
     }
     let deleted = |key: &&(usize, u32, u32)| key.0 == index && method == "Delete" && key.2 == 2;
-    let kept = before.len() - before.keys().filter(deleted).count();
+    // Calculated columns of tables fill the new row.
+    let filled = |key: &&(usize, u32, u32)| {
+        key.0 == index && method == "Insert" && key.1 == 2 && edited[key].1.is_some()
+    };
+    let kept =
+        before.len() - before.keys().filter(deleted).count() + edited.keys().filter(filled).count();
     if edited.len() != kept {
         return Err(failed(format!(
             "expected {kept} cells after {axis}.{method}, found {}",

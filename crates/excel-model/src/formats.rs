@@ -58,12 +58,14 @@ pub struct WorksheetLayoutChanges {
     pub rows: BTreeSet<u32>,
     pub columns: bool,
     pub merges: bool,
+    /// The list of tables.
+    pub tables: bool,
     pub sheet_format: bool,
 }
 
 impl WorksheetLayoutChanges {
     pub fn is_empty(&self) -> bool {
-        self.rows.is_empty() && !self.columns && !self.merges && !self.sheet_format
+        self.rows.is_empty() && !self.columns && !self.merges && !self.tables && !self.sheet_format
     }
 }
 
@@ -699,7 +701,7 @@ impl WorksheetData {
         let refuse = |detail: &str| Err(OmError::new(OmErrorCode::InvalidState, detail));
         if self
             .structural_owners
-            .table_owners
+            .tables
             .iter()
             .any(|table| overlap(table.range, rect))
         {
@@ -819,7 +821,7 @@ impl WorksheetData {
         {
             return refuse("the destination cuts through a merged cell");
         }
-        let tables = &self.structural_owners.table_owners;
+        let tables = &self.structural_owners.tables;
         if merges
             .iter()
             .any(|merge| tables.iter().any(|table| overlap(table.range, *merge)))

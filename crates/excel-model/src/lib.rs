@@ -7,13 +7,16 @@ use office_common::{
     OmValue, OpaquePart, RangeRef, RangeSet, Rect, ReferenceTarget, RetargetBlocker, SheetId,
     SheetKind, SheetMatch, SheetScope, SheetVisibility, StructuralAxis, StructuralShift, StyleId,
     WorkbookId, WorkbookModel, WorksheetModel, formula_contains_a1_reference,
-    new_table_column_names, retarget_formula_references, retarget_unqualified_references,
+    retarget_formula_references, retarget_unqualified_references,
 };
 
 mod charts;
+mod filters;
 mod formats;
 mod names;
 mod shared_formulas;
+mod structured_references;
+mod tables;
 
 pub use charts::{
     AxisModel, ChartAxisCrosses, ChartAxisDisplayUnit, ChartAxisGroup, ChartAxisKind,
@@ -27,9 +30,21 @@ pub use charts::{
     DrawingObjectModel, LegendModel, SeriesModel, resolve_chart_source_reference,
     resolve_chart_source_reference_with_names,
 };
+pub use filters::{
+    AutoFilter, DateGroup, FilterColumn, FilterCondition, FilterCriteria, FilterOperator, SortBy,
+    SortCondition, SortState,
+};
 pub use formats::{ColumnLayout, DEFAULT_STYLE, RowLayout, SheetFormat, WorksheetLayoutChanges};
 pub use names::DefinedNameTable;
 use shared_formulas::ReplacedCells;
+pub use structured_references::{
+    StructuredReference, TableArea, TableSpecifier, file_structured_references,
+    structured_references, table_column_reference, table_text_key,
+};
+pub use tables::{
+    ColumnTotals, ShiftCheck, Table, TableColumn, TableFormula, TableHeaders, TableKind,
+    TableSource, TableSourceChange, TableStyle, TotalsCalculation,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CellData {
@@ -50,6 +65,86 @@ pub enum CellShiftDirection {
     Left,
     Down,
     Right,
+}
+
+/// Cells that move to make room for new ones or to close a gap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CellShift {
+    /// The new cells, or the ones that go.
+    pub rect: Rect,
+    pub direction: CellShiftDirection,
+    /// See [`StructuralShift::until`].
+    pub until: Option<u32>,
+    /// See [`StructuralShift::grows_from`].
+    pub grows_from: Option<u32>,
+    /// The table that takes in new cells that are right after it.
+    pub grown_table: Option<u32>,
+}
+
+impl CellShift {
+    pub fn new(rect: Rect, direction: CellShiftDirection) -> Self {
+        Self {
+            rect,
+            direction,
+            until: None,
+            grows_from: None,
+            grown_table: None,
+        }
+    }
+
+    /// The shift as references and ranges follow it. Cells that do not span whole rows or
+    /// columns move within a band.
+    pub fn structural(self) -> StructuralShift {
+        let rect = self.rect;
+        let is_vertical = matches!(
+            self.direction,
+            CellShiftDirection::Up | CellShiftDirection::Down
+        );
+        let (axis, first, count, band, whole) = if is_vertical {
+            (
+                StructuralAxis::Rows,
+                rect.row_first,
+                rect.height(),
+                (rect.col_first, rect.col_last),
+                (1, ExcelLimits::MAX_COLUMN_INDEX),
+            )
+        } else {
+            (
+                StructuralAxis::Columns,
+                rect.col_first,
+                rect.width(),
+                (rect.row_first, rect.row_last),
+                (1, ExcelLimits::MAX_ROW_INDEX),
+            )
+        };
+        StructuralShift {
+            axis,
+            first,
+            count,
+            insert: matches!(
+                self.direction,
+                CellShiftDirection::Down | CellShiftDirection::Right
+            ),
+            band: (band != whole).then_some(band),
+            until: self.until,
+            grows_from: self.grows_from,
+        }
+    }
+
+    /// All cells that move, are new, or go.
+    fn affected(self) -> Rect {
+        let rect = self.rect;
+        match self.direction {
+            CellShiftDirection::Up | CellShiftDirection::Down => Rect {
+                row_last: self.until.unwrap_or(ExcelLimits::MAX_ROW_INDEX),
+                ..rect
+            },
+            CellShiftDirection::Left | CellShiftDirection::Right => Rect {
+                col_last: self.until.unwrap_or(ExcelLimits::MAX_COLUMN_INDEX),
+                ..rect
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -117,8 +212,9 @@ pub struct WorksheetStructuralOwners {
     pub row_layouts: BTreeMap<u32, RowLayout>,
     pub column_layouts: Vec<(Rect, ColumnLayout)>,
     pub sheet_format: SheetFormat,
+    /// The relationships of the tables that the worksheet's source names.
     pub table_relationship_ids: Vec<String>,
-    pub table_owners: Vec<TableStructuralOwner>,
+    pub tables: Vec<Table>,
     pub conditional_formats: Vec<ConditionalFormatOwner>,
     /// Where the worksheet's pivot tables are, page fields included.
     pub pivot_table_ranges: Vec<Rect>,
@@ -133,55 +229,6 @@ pub struct ConditionalFormatOwner {
     pub ranges: Vec<Rect>,
     pub formulas: Vec<String>,
     pub extension: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TableStructuralOwner {
-    pub relationship_id: String,
-    pub part_uri: String,
-    pub range: Rect,
-    pub formulas: Vec<String>,
-    /// The table's display name, used by structured references.
-    pub name: String,
-    /// The `tableColumn` names, left to right.
-    pub column_names: Vec<String>,
-    /// Whether the table's first row is a header row (`headerRowCount` is not `0`).
-    pub header_row: bool,
-    /// Whether the table's last row is a totals row (`totalsRowCount` is present and not `0`).
-    pub totals_row: bool,
-    /// Whether the table's filter hides rows now (`autoFilter` has a `filterColumn`).
-    pub filtered: bool,
-    /// Whether the table is bound to a query (`tableType="queryTable"`).
-    pub query_table: bool,
-}
-
-impl TableStructuralOwner {
-    /// The table's columns a whole-column shift inserts into (`Some((index, count))`, before the
-    /// zero-based column `index`) or deletes (the zero-based indexes), when the edit falls inside
-    /// the table rather than beside it.
-    fn column_edit(&self, shift: StructuralShift) -> Option<TableColumnEdit> {
-        if shift.axis != StructuralAxis::Columns || !shift.is_whole() {
-            return None;
-        }
-        let range = self.range;
-        if shift.insert {
-            (range.col_first < shift.first && shift.first <= range.col_last)
-                .then(|| TableColumnEdit::Insert(shift.first - range.col_first, shift.count))
-        } else {
-            let last = shift.first + shift.count - 1;
-            let deleted = (range.col_first..=range.col_last)
-                .filter(|col| (shift.first..=last).contains(col))
-                .map(|col| col - range.col_first)
-                .collect::<Vec<_>>();
-            (!deleted.is_empty()).then_some(TableColumnEdit::Delete(deleted))
-        }
-    }
-}
-
-/// Table columns a whole-column shift adds or removes inside a table.
-enum TableColumnEdit {
-    Insert(u32, u32),
-    Delete(Vec<u32>),
 }
 
 /// The cells a raw drawing anchor covers: `Some(None)` for an `absoluteAnchor`, which is not tied
@@ -262,39 +309,6 @@ struct DetachedArray {
     group: Option<FormulaGroup>,
     spill_range: Option<Rect>,
     children: Vec<(u32, u32)>,
-}
-
-/// Whether a table can follow a whole-row or whole-column shift. Rows may be inserted anywhere and
-/// deleted from the body while the header and one data row survive. Columns inserted or deleted
-/// inside a table add or remove table columns, unless a query binding would need rewriting or
-/// every column would go.
-fn table_follows_structural_shift(owner: &TableStructuralOwner, shift: StructuralShift) -> bool {
-    let range = owner.range;
-    // Whole columns inserted or deleted inside a table become table columns added or removed.
-    if owner.column_edit(shift).is_some() {
-        return !owner.query_table && shift.shift_rect(range).is_some();
-    }
-    if !shift.is_whole() {
-        // Shifting part of a table's rows or columns is not modeled.
-        return !shift.reaches(range);
-    }
-    let last = shift.first + shift.count - 1;
-    match shift.axis {
-        StructuralAxis::Rows if shift.insert => shift.shift_rect(range).is_some(),
-        StructuralAxis::Rows => {
-            !(shift.first..=last).contains(&range.row_first)
-                && shift
-                    .shift_rect(range)
-                    .is_some_and(|moved| moved.row_last > moved.row_first)
-        }
-        StructuralAxis::Columns => {
-            range.col_last < shift.first
-                || (shift.insert
-                    && range.col_first >= shift.first
-                    && shift.shift_rect(range).is_some())
-                || (!shift.insert && range.col_first > last)
-        }
-    }
 }
 
 impl WorksheetData {
@@ -549,6 +563,9 @@ pub struct WorkbookState {
     /// Structural shifts since the package was read, in order. The save replays them onto the
     /// references of parts that keep their source text, such as charts and pivot caches.
     pub reference_shifts: Vec<ReferenceShift>,
+    /// Tables since the package was read that got another name or became plain cells. The save
+    /// replays them onto pivot caches and connections, which name their source table.
+    pub table_source_changes: Vec<TableSourceChange>,
 }
 
 /// A structural shift with the sheet it edited, as references named that sheet then.
@@ -594,6 +611,7 @@ impl WorkbookState {
             opaque_parts,
             external_books: Vec::new(),
             reference_shifts: Vec::new(),
+            table_source_changes: Vec::new(),
         };
         state.validate_for_save()?;
         Ok(state)
@@ -611,6 +629,7 @@ impl WorkbookState {
             opaque_parts,
             external_books: _,
             reference_shifts: _,
+            table_source_changes: _,
         } = self;
         WorkbookStateParts {
             model,
@@ -935,48 +954,7 @@ impl WorkbookState {
                     format!("worksheet data references unknown worksheet {}", sheet_id.0),
                 ));
             }
-            let table_relationship_ids = worksheet
-                .structural_owners
-                .table_relationship_ids
-                .iter()
-                .map(String::as_str)
-                .collect::<BTreeSet<_>>();
-            if table_relationship_ids.len()
-                != worksheet.structural_owners.table_relationship_ids.len()
-            {
-                return Err(OmError::invalid_state(format!(
-                    "worksheet {} has duplicate structural table relationship IDs",
-                    sheet_id.0,
-                )));
-            }
-            let table_owner_relationship_ids = worksheet
-                .structural_owners
-                .table_owners
-                .iter()
-                .map(|owner| owner.relationship_id.as_str())
-                .collect::<BTreeSet<_>>();
-            if table_owner_relationship_ids.len() != worksheet.structural_owners.table_owners.len()
-                || table_owner_relationship_ids != table_relationship_ids
-            {
-                return Err(OmError::invalid_state(format!(
-                    "worksheet {} structural table owner bindings do not match table relationships",
-                    sheet_id.0,
-                )));
-            }
-            for table_owner in &worksheet.structural_owners.table_owners {
-                if table_owner.relationship_id.is_empty() || table_owner.part_uri.is_empty() {
-                    return Err(OmError::invalid_state(format!(
-                        "worksheet {} has an incomplete structural table owner binding",
-                        sheet_id.0,
-                    )));
-                }
-                ExcelLimits::validate_rect(table_owner.range).map_err(|_| {
-                    OmError::invalid_state(format!(
-                        "worksheet {} table relationship {} has an out-of-grid range",
-                        sheet_id.0, table_owner.relationship_id,
-                    ))
-                })?;
-            }
+            worksheet.validate_tables(sheet_id)?;
             let mut row_metadata_rows = BTreeSet::new();
             for range in &worksheet.structural_owners.row_metadata_ranges {
                 if ExcelLimits::validate_rect(*range).is_err()
@@ -1815,6 +1793,7 @@ impl WorkbookState {
             }
         }
 
+        self.follow_table_cells(sheet_id, ReplacedCells::Areas(&rects))?;
         Ok(changed)
     }
 
@@ -1959,6 +1938,12 @@ impl WorkbookState {
         }
 
         let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
+        worksheet.ensure_headers_get_no_formula(
+            updates
+                .iter()
+                .filter(|(_, _, formula)| formula.is_some())
+                .map(|(key, _, _)| *key),
+        )?;
         worksheet.ensure_spill_children_are_not_edited(updates.iter().map(|(key, _, _)| *key))?;
         let mut changed = worksheet.leave_shared_formulas(ReplacedCells::Areas(&rects));
         for (key, cell_value, formula) in updates {
@@ -2007,6 +1992,7 @@ impl WorkbookState {
             }
         }
 
+        self.follow_table_cells(sheet_id, ReplacedCells::Areas(&rects))?;
         Ok(changed)
     }
 
@@ -2015,7 +2001,7 @@ impl WorkbookState {
         sheet_id: SheetId,
         replacements: BTreeMap<(u32, u32), Option<CellData>>,
     ) -> OmResult<bool> {
-        self.apply_cell_batch_with_change(sheet_id, replacements, CellBatchMutationKind::Replace)
+        self.write_cells(sheet_id, replacements, CellBatchMutationKind::Replace)
     }
 
     pub fn rearrange_cells_with_change(
@@ -2023,55 +2009,7 @@ impl WorkbookState {
         sheet_id: SheetId,
         replacements: BTreeMap<(u32, u32), Option<CellData>>,
     ) -> OmResult<bool> {
-        self.apply_cell_batch_with_change(sheet_id, replacements, CellBatchMutationKind::Rearrange)
-    }
-
-    /// The whole-row or whole-column shift a structural edit of `rect` performs, or `None` for
-    /// a partial corridor.
-    pub fn structural_shift_for(
-        &self,
-        rect: Rect,
-        direction: CellShiftDirection,
-    ) -> Option<StructuralShift> {
-        match direction {
-            CellShiftDirection::Up | CellShiftDirection::Down
-                if rect.col_first == 1 && rect.col_last == ExcelLimits::MAX_COLUMN_INDEX =>
-            {
-                Some(StructuralShift {
-                    axis: StructuralAxis::Rows,
-                    first: rect.row_first,
-                    count: rect.height(),
-                    insert: direction == CellShiftDirection::Down,
-                    band: None,
-                })
-            }
-            CellShiftDirection::Left | CellShiftDirection::Right
-                if rect.row_first == 1 && rect.row_last == ExcelLimits::MAX_ROW_INDEX =>
-            {
-                Some(StructuralShift {
-                    axis: StructuralAxis::Columns,
-                    first: rect.col_first,
-                    count: rect.width(),
-                    insert: direction == CellShiftDirection::Right,
-                    band: None,
-                })
-            }
-            // A partial corridor shifts the band of cells it spans.
-            CellShiftDirection::Up | CellShiftDirection::Down => Some(StructuralShift {
-                axis: StructuralAxis::Rows,
-                first: rect.row_first,
-                count: rect.height(),
-                insert: direction == CellShiftDirection::Down,
-                band: Some((rect.col_first, rect.col_last)),
-            }),
-            CellShiftDirection::Left | CellShiftDirection::Right => Some(StructuralShift {
-                axis: StructuralAxis::Columns,
-                first: rect.col_first,
-                count: rect.width(),
-                insert: direction == CellShiftDirection::Right,
-                band: Some((rect.row_first, rect.row_last)),
-            }),
-        }
+        self.write_cells(sheet_id, replacements, CellBatchMutationKind::Rearrange)
     }
 
     pub fn shift_cells_with_change(
@@ -2080,18 +2018,23 @@ impl WorkbookState {
         rect: Rect,
         direction: CellShiftDirection,
     ) -> OmResult<bool> {
+        self.shift_cells(sheet_id, CellShift::new(rect, direction))
+    }
+
+    /// Inserts or deletes cells and moves the ones after them, with everything that refers to
+    /// them. A shift that something cannot follow is refused before anything changes.
+    pub fn shift_cells(&mut self, sheet_id: SheetId, cells: CellShift) -> OmResult<bool> {
+        let CellShift {
+            rect, direction, ..
+        } = cells;
         ExcelLimits::validate_rect(rect)?;
         let (operation, member) = match direction {
             CellShiftDirection::Up | CellShiftDirection::Left => ("delete", "Delete"),
             CellShiftDirection::Down | CellShiftDirection::Right => ("insert", "Insert"),
         };
-        // Whole rows or columns: cell formulas and defined names are retargeted. Partial
-        // corridors still refuse any reference-bearing formula.
-        let structural_shift = self.structural_shift_for(rect, direction);
-        if let Some(shift) = structural_shift {
-            self.worksheet_data_for_sheet(sheet_id)?
-                .ensure_inserted_format_fits(shift)?;
-        }
+        let shift = cells.structural();
+        self.worksheet_data_for_sheet(sheet_id)?
+            .ensure_inserted_format_fits(shift)?;
         let sheet_names = self
             .worksheets
             .iter()
@@ -2110,7 +2053,7 @@ impl WorkbookState {
             },
         };
         let mut formula_rewrites = Vec::<(SheetId, (u32, u32), String)>::new();
-        // Shared-formula groups a whole-axis shift moves or rewrites become ordinary formulas.
+        // Shared-formula groups that the shift moves or rewrites become ordinary formulas.
         let mut unshared_groups = BTreeSet::<(SheetId, (u32, u32))>::new();
         let mut name_rewrites = Vec::<(DefinedNameId, FormulaSource)>::new();
         for (&owner_sheet_id, owner) in &self.worksheet_data {
@@ -2123,12 +2066,6 @@ impl WorkbookState {
                         "Range.{member} structural formula retarget is not implemented for worksheet {} cell R{}C{}",
                         owner_sheet_id.0, row, col
                     ))
-                };
-                let Some(shift) = structural_shift else {
-                    if formula.is_r1c1 || formula_contains_a1_reference(&formula.text) {
-                        return Err(blocked());
-                    }
-                    continue;
                 };
                 let rewritten = if formula.is_r1c1 {
                     // R1C1 references are relative to their cell, so the formula is retargeted in
@@ -2184,18 +2121,15 @@ impl WorkbookState {
                         .map(|formula| ("conditional-format", formula)),
                 );
             for (formula_index, (kind, formula)) in owner_formulas.enumerate() {
-                let refused = match structural_shift {
-                    Some(shift) => match retarget_formula_references(formula, shift, false, |q| {
-                        classify(Some(owner_sheet_id), q)
-                    }) {
-                        Err(_) => true,
-                        Ok(rewritten) if rewritten == *formula => false,
-                        Ok(rewritten) => {
-                            owner_sheet_id != sheet_id
-                                || retarget_unqualified_references(formula, shift) != rewritten
-                        }
-                    },
-                    None => formula_contains_a1_reference(formula),
+                let refused = match retarget_formula_references(formula, shift, false, |q| {
+                    classify(Some(owner_sheet_id), q)
+                }) {
+                    Err(_) => true,
+                    Ok(rewritten) if rewritten == *formula => false,
+                    Ok(rewritten) => {
+                        owner_sheet_id != sheet_id
+                            || retarget_unqualified_references(formula, shift) != rewritten
+                    }
                 };
                 if refused {
                     return Err(OmError::unsupported(format!(
@@ -2205,7 +2139,7 @@ impl WorkbookState {
                     )));
                 }
             }
-            if let Some(shift) = structural_shift.filter(|_| owner_sheet_id == sheet_id) {
+            if owner_sheet_id == sheet_id {
                 for format in &owner.structural_owners.conditional_formats {
                     // A band that splits a conditional format would give its parts different
                     // anchors for relative rule references.
@@ -2238,80 +2172,7 @@ impl WorkbookState {
                     }
                 }
             }
-            let table_relationship_ids = owner
-                .structural_owners
-                .table_relationship_ids
-                .iter()
-                .map(String::as_str)
-                .collect::<BTreeSet<_>>();
-            let table_owner_relationship_ids = owner
-                .structural_owners
-                .table_owners
-                .iter()
-                .map(|table_owner| table_owner.relationship_id.as_str())
-                .collect::<BTreeSet<_>>();
-            if table_relationship_ids.len() != owner.structural_owners.table_relationship_ids.len()
-                || table_owner_relationship_ids.len() != owner.structural_owners.table_owners.len()
-                || table_relationship_ids != table_owner_relationship_ids
-            {
-                let relationship_id = owner
-                    .structural_owners
-                    .table_relationship_ids
-                    .first()
-                    .map(String::as_str)
-                    .or_else(|| {
-                        owner
-                            .structural_owners
-                            .table_owners
-                            .first()
-                            .map(|table_owner| table_owner.relationship_id.as_str())
-                    })
-                    .unwrap_or("<unknown>");
-                return Err(OmError::unsupported(format!(
-                    "Range.{member} structural table owner retarget is not implemented for worksheet {} relationship {relationship_id}",
-                    owner_sheet_id.0,
-                )));
-            }
-            for table_owner in &owner.structural_owners.table_owners {
-                for (formula_index, formula) in table_owner.formulas.iter().enumerate() {
-                    // The save rewrites the formulas of the edited sheet's own tables, as it does
-                    // validation formulas.
-                    let needs_retarget = match structural_shift {
-                        Some(shift) => {
-                            let first_data_row = Rect {
-                                row_first: table_owner.range.row_first
-                                    + u32::from(table_owner.header_row),
-                                ..table_owner.range
-                            };
-                            retarget_formula_references(formula, shift, false, |q| {
-                                classify(Some(owner_sheet_id), q)
-                            })
-                            .map_or(true, |rewritten| {
-                                rewritten != *formula
-                                    && (owner_sheet_id != sheet_id
-                                        || retarget_unqualified_references(formula, shift)
-                                            != rewritten
-                                        || shift.axis == StructuralAxis::Rows
-                                            && loses_relative_anchor(
-                                                shift,
-                                                Some(&first_data_row),
-                                                formula,
-                                            ))
-                            })
-                        }
-                        None => formula_contains_a1_reference(formula),
-                    };
-                    if needs_retarget {
-                        return Err(OmError::unsupported(format!(
-                            "Range.{member} structural table formula retarget is not implemented for worksheet {} relationship {} part {} formula {}",
-                            owner_sheet_id.0,
-                            table_owner.relationship_id,
-                            table_owner.part_uri,
-                            formula_index + 1,
-                        )));
-                    }
-                }
-            }
+            owner.ensure_tables_are_read(owner_sheet_id, member)?;
         }
         for defined_name in self.defined_names.iter() {
             let blocked = || {
@@ -2325,12 +2186,6 @@ impl WorkbookState {
                 ))
             };
             let refers_to = &defined_name.refers_to;
-            let Some(shift) = structural_shift else {
-                if refers_to.is_r1c1 || formula_contains_a1_reference(&refers_to.text) {
-                    return Err(blocked());
-                }
-                continue;
-            };
             // Relative parts of a name resolve at each caller, so only absolute references are
             // retargeted, and unqualified references have no sheet to classify. An R1C1 name is
             // retargeted in A1 form relative to A1, where name text is anchored.
@@ -2356,277 +2211,18 @@ impl WorkbookState {
                 ));
             }
         }
-        let affected_rect = match direction {
-            CellShiftDirection::Up | CellShiftDirection::Down => Rect {
-                row_first: rect.row_first,
-                row_last: ExcelLimits::MAX_ROW_INDEX,
-                col_first: rect.col_first,
-                col_last: rect.col_last,
-            },
-            CellShiftDirection::Left | CellShiftDirection::Right => Rect {
-                row_first: rect.row_first,
-                row_last: rect.row_last,
-                col_first: rect.col_first,
-                col_last: ExcelLimits::MAX_COLUMN_INDEX,
-            },
-        };
-        let structural_graphics = match structural_shift {
-            Some(shift) => Some(self.prepare_structural_graphic_retargets(
-                sheet_id,
-                shift,
-                member,
-                &|qualifier| classify(None, qualifier),
-            )?),
-            None => None,
-        };
-        for (&chart_id, chart) in self.charts.iter().filter(|_| structural_shift.is_none()) {
-            for (series_index, series) in chart.series.iter().enumerate() {
-                for (source_name, source) in [
-                    ("name", series.name.as_ref()),
-                    ("x-values", series.x_values.as_ref()),
-                    ("values", series.values.as_ref()),
-                    ("bubble-size", series.bubble_size.as_ref()),
-                ] {
-                    let Some(source) = source else {
-                        continue;
-                    };
-                    for (is_full_reference, reference) in [
-                        (false, Some((&source.raw, source.resolved.as_ref()))),
-                        (
-                            true,
-                            source
-                                .full_reference
-                                .as_ref()
-                                .map(|reference| (&reference.raw, reference.resolved.as_ref())),
-                        ),
-                    ] {
-                        let Some((raw, resolved)) = reference else {
-                            continue;
-                        };
-                        let reference_suffix = if is_full_reference {
-                            " full-reference"
-                        } else {
-                            ""
-                        };
-                        let Some(resolved) = resolved else {
-                            if raw.is_r1c1 || formula_contains_a1_reference(&raw.text) {
-                                return Err(OmError::unsupported(format!(
-                                    "Range.{member} structural chart source retarget is not implemented for chart {} series {} {source_name}{reference_suffix} unresolved reference",
-                                    chart_id.0,
-                                    series_index + 1,
-                                )));
-                            }
-                            continue;
-                        };
-                        let ReferenceTarget::Range(range) = resolved else {
-                            continue;
-                        };
-                        if range.workbook_id() != self.model.id {
-                            return Err(OmError::invalid_state(format!(
-                                "chart {} series {} {source_name}{reference_suffix} range belongs to workbook {}, expected {}",
-                                chart_id.0,
-                                series_index + 1,
-                                range.workbook_id().0,
-                                self.model.id.0,
-                            )));
-                        }
-                        if range.areas().is_empty() {
-                            return Err(OmError::invalid_state(format!(
-                                "chart {} series {} {source_name}{reference_suffix} range has no areas",
-                                chart_id.0,
-                                series_index + 1,
-                            )));
-                        }
-                        for area in range.areas() {
-                            ExcelLimits::validate_rect(area.rect).map_err(|error| {
-                                OmError::invalid_state(format!(
-                                    "chart {} series {} {source_name}{reference_suffix} range is invalid: {}",
-                                    chart_id.0,
-                                    series_index + 1,
-                                    error.message,
-                                ))
-                            })?;
-                            let owner_sheet_id = match area.scope {
-                                SheetScope::Single(owner_sheet_id) => owner_sheet_id,
-                                SheetScope::Multi3D { start, end } => {
-                                    return Err(OmError::unsupported(format!(
-                                        "Range.{member} structural chart source retarget is not implemented for chart {} series {} {source_name}{reference_suffix} 3D range worksheets {}:{}",
-                                        chart_id.0,
-                                        series_index + 1,
-                                        start.0,
-                                        end.0,
-                                    )));
-                                }
-                            };
-                            if owner_sheet_id == sheet_id
-                                && affected_rect.row_first <= area.rect.row_last
-                                && area.rect.row_first <= affected_rect.row_last
-                                && affected_rect.col_first <= area.rect.col_last
-                                && area.rect.col_first <= affected_rect.col_last
-                            {
-                                return Err(OmError::unsupported(format!(
-                                    "Range.{member} structural chart source retarget is not implemented for chart {} series {} {source_name}{reference_suffix} worksheet {} range R{}C{}:R{}C{}",
-                                    chart_id.0,
-                                    series_index + 1,
-                                    owner_sheet_id.0,
-                                    area.rect.row_first,
-                                    area.rect.col_first,
-                                    area.rect.row_last,
-                                    area.rect.col_last,
-                                )));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let drawing_marker_cell = |drawing_id: DrawingId,
-                                   object_id: u64,
-                                   marker_name: &str,
-                                   marker: &office_common::CellMarker|
-         -> OmResult<(u32, u32)> {
-            let row = marker.row_zero_based.checked_add(1).ok_or_else(|| {
-                    OmError::invalid_state(format!(
-                        "drawing {} object {object_id} {marker_name} marker row exceeds the worksheet grid",
-                        drawing_id.0,
-                    ))
-                })?;
-            let col = marker.col_zero_based.checked_add(1).ok_or_else(|| {
-                    OmError::invalid_state(format!(
-                        "drawing {} object {object_id} {marker_name} marker column exceeds the worksheet grid",
-                        drawing_id.0,
-                    ))
-                })?;
-            ExcelLimits::validate_cell(row, col).map_err(|error| {
-                OmError::invalid_state(format!(
-                    "drawing {} object {object_id} {marker_name} marker is invalid: {}",
-                    drawing_id.0, error.message,
-                ))
+        let tables = self.prepare_table_shift(sheet_id, cells, member, |owner, qualifier| {
+            classify(Some(owner), qualifier)
+        })?;
+        let affected_rect = cells.affected();
+        let (charts, drawings) =
+            self.prepare_structural_graphic_retargets(sheet_id, shift, member, &|qualifier| {
+                classify(None, qualifier)
             })?;
-            Ok((row, col))
-        };
-        for (&drawing_id, drawing) in self.drawings.iter().filter(|_| structural_shift.is_none()) {
-            if drawing.workbook_id != self.model.id {
-                return Err(OmError::invalid_state(format!(
-                    "drawing {} belongs to workbook {}, expected {}",
-                    drawing_id.0, drawing.workbook_id.0, self.model.id.0,
-                )));
-            }
-            if drawing.host_sheet_id != sheet_id {
-                continue;
-            }
-            for object in &drawing.objects {
-                let (object_id, anchor_rect) = match object {
-                    DrawingObjectModel::UnsupportedRaw { id, .. } => {
-                        return Err(OmError::unsupported(format!(
-                            "Range.{member} structural drawing anchor retarget is not implemented for drawing {} object {} worksheet {} opaque anchor",
-                            drawing_id.0, id.0, sheet_id.0,
-                        )));
-                    }
-                    DrawingObjectModel::ChartFrame(chart_object) => {
-                        if chart_object.workbook_id != self.model.id {
-                            return Err(OmError::invalid_state(format!(
-                                "drawing {} object {} belongs to workbook {}, expected {}",
-                                drawing_id.0,
-                                chart_object.id.0,
-                                chart_object.workbook_id.0,
-                                self.model.id.0,
-                            )));
-                        }
-                        if chart_object.host_sheet_id != sheet_id {
-                            return Err(OmError::invalid_state(format!(
-                                "drawing {} object {} belongs to worksheet {}, expected {}",
-                                drawing_id.0,
-                                chart_object.id.0,
-                                chart_object.host_sheet_id.0,
-                                sheet_id.0,
-                            )));
-                        }
-                        let anchor_rect = match chart_object.anchor.as_ref() {
-                            Some(office_common::DrawingAnchor::TwoCell(anchor)) => {
-                                let (from_row, from_col) = drawing_marker_cell(
-                                    drawing_id,
-                                    chart_object.id.0,
-                                    "from",
-                                    &anchor.from,
-                                )?;
-                                let (to_row, to_col) = drawing_marker_cell(
-                                    drawing_id,
-                                    chart_object.id.0,
-                                    "to",
-                                    &anchor.to,
-                                )?;
-                                if from_row > to_row || from_col > to_col {
-                                    return Err(OmError::invalid_state(format!(
-                                        "drawing {} object {} two-cell anchor is inverted",
-                                        drawing_id.0, chart_object.id.0,
-                                    )));
-                                }
-                                Some(Rect {
-                                    row_first: from_row,
-                                    row_last: to_row,
-                                    col_first: from_col,
-                                    col_last: to_col,
-                                })
-                            }
-                            Some(office_common::DrawingAnchor::OneCell(anchor)) => {
-                                let (row, col) = drawing_marker_cell(
-                                    drawing_id,
-                                    chart_object.id.0,
-                                    "from",
-                                    &anchor.from,
-                                )?;
-                                Some(Rect::single_cell(row, col))
-                            }
-                            Some(office_common::DrawingAnchor::Absolute(_))
-                                if chart_object.placement == ObjectPlacement::FreeFloating =>
-                            {
-                                None
-                            }
-                            Some(office_common::DrawingAnchor::Absolute(_)) => {
-                                return Err(OmError::unsupported(format!(
-                                    "Range.{member} structural drawing anchor retarget is not implemented for drawing {} object {} worksheet {} cell-bound absolute anchor",
-                                    drawing_id.0, chart_object.id.0, sheet_id.0,
-                                )));
-                            }
-                            Some(office_common::DrawingAnchor::UnsupportedRaw) | None => {
-                                return Err(OmError::unsupported(format!(
-                                    "Range.{member} structural drawing anchor retarget is not implemented for drawing {} object {} worksheet {} unresolved anchor",
-                                    drawing_id.0, chart_object.id.0, sheet_id.0,
-                                )));
-                            }
-                        };
-                        (chart_object.id.0, anchor_rect)
-                    }
-                };
-                if let Some(anchor_rect) = anchor_rect
-                    && affected_rect.row_first <= anchor_rect.row_last
-                    && anchor_rect.row_first <= affected_rect.row_last
-                    && affected_rect.col_first <= anchor_rect.col_last
-                    && anchor_rect.col_first <= affected_rect.col_last
-                {
-                    return Err(OmError::unsupported(format!(
-                        "Range.{member} structural drawing anchor retarget is not implemented for drawing {} object {object_id} worksheet {} range R{}C{}:R{}C{}",
-                        drawing_id.0,
-                        sheet_id.0,
-                        anchor_rect.row_first,
-                        anchor_rect.col_first,
-                        anchor_rect.row_last,
-                        anchor_rect.col_last,
-                    )));
-                }
-            }
-        }
         let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
-        let in_corridor = |range: &&Rect| {
-            affected_rect.row_first <= range.row_last
-                && range.row_first <= affected_rect.row_last
-                && affected_rect.col_first <= range.col_last
-                && range.col_first <= affected_rect.col_last
-        };
-        // Whole-row and whole-column shifts move merged ranges, validation ranges, and row and
-        // column metadata, and drop the ones they delete. They refuse a band that cuts through a
-        // merged range and rules whose relative references would need a new starting cell.
+        // Merged ranges, validation ranges, and row and column metadata move, and the ones on
+        // deleted cells go. A band that cuts through a merged range is refused, and so are rules
+        // whose relative references would need a new starting cell.
         if worksheet.structural_owners.undecoded_drawings {
             return Err(OmError::unsupported(format!(
                 "Range.{member} structural retarget is not implemented for the undecoded drawings of worksheet {}",
@@ -2635,24 +2231,21 @@ impl WorkbookState {
         }
         // A merged range that loses rows or columns shrinks. Whether the value of a deleted
         // top-left cell moves to the new one is not established, so that deletion is refused.
-        let merged_blocks = |range: &&Rect| match structural_shift {
-            Some(shift) => {
-                // Excel unmerges ranges that a partial shift crosses.
-                shift.cuts(**range)
-                    || shift.partially_deletes(**range)
-                        && (!shift.is_whole()
-                            || shift
-                                .shift_cell((range.row_first, range.col_first))
-                                .is_none()
-                                && worksheet
-                                    .cells
-                                    .get(&(range.row_first, range.col_first))
-                                    .is_some_and(|cell| {
-                                        cell.formula.is_some()
-                                            || !matches!(cell.value, CellValue::Blank)
-                                    }))
-            }
-            None => in_corridor(range),
+        let merged_blocks = |range: &&Rect| {
+            // Excel unmerges ranges that a partial shift crosses.
+            shift.cuts(**range)
+                || shift.partially_deletes(**range)
+                    && (!shift.is_whole()
+                        || shift
+                            .shift_cell((range.row_first, range.col_first))
+                            .is_none()
+                            && worksheet
+                                .cells
+                                .get(&(range.row_first, range.col_first))
+                                .is_some_and(|cell| {
+                                    cell.formula.is_some()
+                                        || !matches!(cell.value, CellValue::Blank)
+                                }))
         };
         if let Some(merged_range) = worksheet
             .structural_owners
@@ -2670,12 +2263,11 @@ impl WorkbookState {
             )));
         }
         let validation_formulas = &worksheet.structural_owners.data_validation_formulas;
-        let validation_blocks = |range: &&Rect| match structural_shift {
-            Some(shift) => validation_formulas.iter().any(|formula| {
+        let validation_blocks = |range: &&Rect| {
+            validation_formulas.iter().any(|formula| {
                 (shift.cuts(**range) && formula_contains_a1_reference(formula))
                     || loses_relative_anchor(shift, Some(range), formula)
-            }),
-            None => in_corridor(range),
+            })
         };
         if let Some(validation_range) = worksheet
             .structural_owners
@@ -2693,132 +2285,20 @@ impl WorkbookState {
             )));
         }
         // Excel lets no edit change the size of a pivot table.
-        if let Some(shift) = structural_shift
-            && let Some(range) =
-                worksheet
-                    .structural_owners
-                    .pivot_table_ranges
-                    .iter()
-                    .find(|range| {
-                        shift.cuts(**range)
-                            || shift.shift_rect(**range).is_none_or(|moved| {
-                                moved.row_last - moved.row_first != range.row_last - range.row_first
-                                    || moved.col_last - moved.col_first
-                                        != range.col_last - range.col_first
-                            })
+        if let Some(range) = worksheet
+            .structural_owners
+            .pivot_table_ranges
+            .iter()
+            .find(|range| {
+                shift.cuts(**range)
+                    || shift.shift_rect(**range).is_none_or(|moved| {
+                        moved.width() != range.width() || moved.height() != range.height()
                     })
+            })
         {
             return Err(OmError::unsupported(format!(
                 "Range.{member} cannot change part of the pivot table of worksheet {} at R{}C{}:R{}C{}",
                 sheet_id.0, range.row_first, range.col_first, range.row_last, range.col_last,
-            )));
-        }
-        if let Some(table_owner) =
-            worksheet
-                .structural_owners
-                .table_owners
-                .iter()
-                .find(|table_owner| match structural_shift {
-                    Some(shift) => !table_follows_structural_shift(table_owner, shift),
-                    None => {
-                        affected_rect.row_first <= table_owner.range.row_last
-                            && table_owner.range.row_first <= affected_rect.row_last
-                            && affected_rect.col_first <= table_owner.range.col_last
-                            && table_owner.range.col_first <= affected_rect.col_last
-                    }
-                })
-        {
-            return Err(OmError::unsupported(format!(
-                "Range.{member} structural table range retarget is not implemented for worksheet {} relationship {} part {} range R{}C{}:R{}C{}",
-                sheet_id.0,
-                table_owner.relationship_id,
-                table_owner.part_uri,
-                table_owner.range.row_first,
-                table_owner.range.col_first,
-                table_owner.range.row_last,
-                table_owner.range.col_last,
-            )));
-        }
-        // Deleting table columns would leave structured references to them dangling.
-        if let Some(shift) = structural_shift {
-            for table_owner in &worksheet.structural_owners.table_owners {
-                let Some(TableColumnEdit::Delete(deleted)) = table_owner.column_edit(shift) else {
-                    continue;
-                };
-                // Column names in references escape special characters with an apostrophe.
-                let deleted_names = deleted
-                    .iter()
-                    .filter_map(|&index| table_owner.column_names.get(index as usize))
-                    .map(|name| name.to_lowercase())
-                    .collect::<Vec<_>>();
-                let table_name = table_owner.name.to_lowercase();
-                let refers_to_deleted = |text: &str, own_formula: bool| {
-                    let text = text.to_lowercase();
-                    text.contains('[')
-                        && (own_formula || text.contains(&format!("{table_name}[")))
-                        && {
-                            let unescaped = text.replace('\'', "");
-                            deleted_names.iter().any(|name| {
-                                let name = name.replace('\'', "");
-                                unescaped.contains(&format!("[{name}]"))
-                                    || unescaped.contains(&format!("[@{name}]"))
-                            })
-                        }
-                };
-                let in_table = |key: (u32, u32)| {
-                    let range = table_owner.range;
-                    (range.row_first..=range.row_last).contains(&key.0)
-                        && (range.col_first..=range.col_last).contains(&key.1)
-                };
-                let referenced = table_owner.name.is_empty()
-                    || table_owner
-                        .formulas
-                        .iter()
-                        .any(|formula| refers_to_deleted(formula, true))
-                    || self.worksheet_data.iter().any(|(&owner_id, data)| {
-                        data.cells.iter().any(|(&key, cell)| {
-                            cell.formula.as_ref().is_some_and(|formula| {
-                                refers_to_deleted(
-                                    &formula.text,
-                                    owner_id == sheet_id && in_table(key),
-                                )
-                            })
-                        })
-                    })
-                    || self
-                        .defined_names
-                        .iter()
-                        .any(|name| refers_to_deleted(&name.refers_to.text, false));
-                if referenced {
-                    return Err(OmError::unsupported(format!(
-                        "Range.{member} structural table column removal is not implemented for table '{}' with structured references",
-                        table_owner.name,
-                    )));
-                }
-            }
-        }
-        if let Some(row_metadata_range) = worksheet
-            .structural_owners
-            .row_metadata_ranges
-            .iter()
-            .filter(|_| structural_shift.is_none())
-            .find(in_corridor)
-        {
-            return Err(OmError::unsupported(format!(
-                "Range.{member} structural row metadata retarget is not implemented for worksheet {} row {}",
-                sheet_id.0, row_metadata_range.row_first,
-            )));
-        }
-        if let Some(column_metadata_range) = worksheet
-            .structural_owners
-            .column_metadata_ranges
-            .iter()
-            .filter(|_| structural_shift.is_none())
-            .find(in_corridor)
-        {
-            return Err(OmError::unsupported(format!(
-                "Range.{member} structural column metadata retarget is not implemented for worksheet {} columns C{}:C{}",
-                sheet_id.0, column_metadata_range.col_first, column_metadata_range.col_last,
             )));
         }
         let mut protected_keys = Vec::new();
@@ -2842,16 +2322,12 @@ impl WorkbookState {
             .chain(single_cell_arrays)
             .chain(fixed_arrays)
         {
-            if affected_rect.row_first > range.row_last
-                || range.row_first > affected_rect.row_last
-                || affected_rect.col_first > range.col_last
-                || range.col_first > affected_rect.col_last
-            {
+            if !affected_rect.overlaps(&range) {
                 continue;
             }
-            let moved = structural_shift
-                .filter(|shift| !shift.cuts(range))
-                .map(|shift| shift.shift_rect(range))
+            let moved = Some(range)
+                .filter(|range| !shift.cuts(*range))
+                .map(|range| shift.shift_rect(range))
                 .filter(|moved| {
                     moved.is_none_or(|moved| {
                         moved.width() == range.width() && moved.height() == range.height()
@@ -2868,31 +2344,21 @@ impl WorkbookState {
                 )),
             }
         }
-        let affected_contains = |key: (u32, u32)| {
-            (affected_rect.row_first..=affected_rect.row_last).contains(&key.0)
-                && (affected_rect.col_first..=affected_rect.col_last).contains(&key.1)
-        };
         for (&anchor, group) in &worksheet.formula_groups {
             match group.kind {
                 FormulaGroupKind::Shared
-                    if structural_shift.is_some()
-                        && std::iter::once(anchor)
-                            .chain(group.members.iter().copied())
-                            .any(affected_contains) =>
+                    if std::iter::once(anchor)
+                        .chain(group.members.iter().copied())
+                        .any(|(row, col)| affected_rect.contains(row, col)) =>
                 {
                     unshared_groups.insert((sheet_id, anchor));
                 }
                 FormulaGroupKind::Shared | FormulaGroupKind::LegacyArray => {}
                 FormulaGroupKind::DataTable => {
-                    let range = group.range;
-                    if affected_rect.row_first <= range.row_last
-                        && range.row_first <= affected_rect.row_last
-                        && affected_rect.col_first <= range.col_last
-                        && range.col_first <= affected_rect.col_last
-                    {
+                    if affected_rect.overlaps(&group.range) {
                         protected_keys.push((
-                            affected_rect.row_first.max(range.row_first),
-                            affected_rect.col_first.max(range.col_first),
+                            affected_rect.row_first.max(group.range.row_first),
+                            affected_rect.col_first.max(group.range.col_first),
                         ));
                     }
                 }
@@ -2904,64 +2370,41 @@ impl WorkbookState {
         let source_cells = worksheet
             .cells
             .iter()
-            .filter_map(|(&key, cell)| {
-                ((affected_rect.row_first..=affected_rect.row_last).contains(&key.0)
-                    && (affected_rect.col_first..=affected_rect.col_last).contains(&key.1))
-                .then_some((key, cell.clone()))
-            })
+            .filter(|((row, col), _)| affected_rect.contains(*row, *col))
+            .map(|(&key, cell)| (key, cell.clone()))
             .collect::<Vec<_>>();
-        let mut replacements = BTreeMap::new();
-        for (key, _) in &source_cells {
-            replacements.insert(*key, None);
-        }
-        match direction {
-            CellShiftDirection::Up => {
-                let shift_height = rect.height();
-                for ((row, col), cell) in source_cells {
-                    if row > rect.row_last {
-                        replacements.insert((row - shift_height, col), Some(cell));
-                    }
-                }
+        let mut replacements = source_cells
+            .iter()
+            .map(|(key, _)| (*key, None))
+            .collect::<BTreeMap<_, _>>();
+        for (key, cell) in source_cells {
+            // The empty cells that a table takes in are after the last cell that moves.
+            let is_taken_in = cells.until.is_some_and(|until| {
+                let index = if shift.axis == StructuralAxis::Rows {
+                    key.0
+                } else {
+                    key.1
+                };
+                index.saturating_add(shift.count) > until
+            });
+            if is_taken_in {
+                continue;
             }
-            CellShiftDirection::Left => {
-                let shift_width = rect.width();
-                for ((row, col), cell) in source_cells {
-                    if col > rect.col_last {
-                        replacements.insert((row, col - shift_width), Some(cell));
-                    }
+            match shift.shift_cell(key) {
+                Some(key) => {
+                    replacements.insert(key, Some(cell));
                 }
-            }
-            CellShiftDirection::Down => {
-                let shift_height = rect.height();
-                for ((row, col), cell) in source_cells {
-                    let target_row = row.checked_add(shift_height).ok_or_else(|| {
-                        OmError::invalid_argument(
-                            "Range.Insert would shift cells beyond worksheet rows",
-                        )
-                    })?;
-                    if target_row > ExcelLimits::MAX_ROW_INDEX {
-                        return Err(OmError::invalid_argument(
-                            "Range.Insert would shift cells beyond worksheet rows",
-                        ));
-                    }
-                    replacements.insert((target_row, col), Some(cell));
+                None if shift.insert => {
+                    return Err(OmError::invalid_argument(format!(
+                        "Range.Insert would shift cells beyond worksheet {}",
+                        if shift.axis == StructuralAxis::Rows {
+                            "rows"
+                        } else {
+                            "columns"
+                        }
+                    )));
                 }
-            }
-            CellShiftDirection::Right => {
-                let shift_width = rect.width();
-                for ((row, col), cell) in source_cells {
-                    let target_col = col.checked_add(shift_width).ok_or_else(|| {
-                        OmError::invalid_argument(
-                            "Range.Insert would shift cells beyond worksheet columns",
-                        )
-                    })?;
-                    if target_col > ExcelLimits::MAX_COLUMN_INDEX {
-                        return Err(OmError::invalid_argument(
-                            "Range.Insert would shift cells beyond worksheet columns",
-                        ));
-                    }
-                    replacements.insert((row, target_col), Some(cell));
-                }
+                None => {}
             }
         }
 
@@ -2995,15 +2438,14 @@ impl WorkbookState {
         let detached_arrays = self
             .worksheet_data_for_sheet_mut(sheet_id)?
             .detach_arrays(&moved_arrays);
-        let mut changed = match self.apply_cell_batch_with_change(
+        match self.apply_cell_batch_with_change(
             sheet_id,
             replacements,
             CellBatchMutationKind::Rearrange,
         ) {
-            Ok(changed) => {
+            Ok(_) => {
                 self.worksheet_data_for_sheet_mut(sheet_id)?
-                    .attach_arrays(detached_arrays, structural_shift);
-                changed
+                    .attach_arrays(detached_arrays, Some(shift));
             }
             Err(error) => {
                 self.worksheet_data_for_sheet_mut(sheet_id)?
@@ -3015,142 +2457,81 @@ impl WorkbookState {
                 }
                 return Err(error);
             }
-        };
+        }
         // Unshared members are rewritten as ordinary formulas wherever they now are.
         for (owner_sheet_id, anchor, group) in removed_groups {
             let owner = self.worksheet_data_for_sheet_mut(owner_sheet_id)?;
             for key in std::iter::once(anchor).chain(group.members) {
-                let key = match structural_shift {
-                    Some(shift) if owner_sheet_id == sheet_id => match shift.shift_cell(key) {
-                        Some(key) => key,
-                        None => continue,
-                    },
-                    _ => key,
-                };
-                owner.dirty_cells.insert(key);
+                if owner_sheet_id != sheet_id {
+                    owner.dirty_cells.insert(key);
+                } else if let Some(key) = shift.shift_cell(key) {
+                    owner.dirty_cells.insert(key);
+                }
             }
             owner.dirty = true;
-            changed = true;
         }
-        if let Some(shift) = structural_shift {
-            self.apply_structural_retargets(sheet_id, shift, formula_rewrites, name_rewrites)?;
-            if let Some((charts, drawings)) = structural_graphics {
-                self.charts = charts;
-                self.drawings = drawings;
-            }
-            let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
-            let owners = &mut worksheet.structural_owners;
-            // Row metadata spans every column and column metadata every row, so each moves only
-            // along its own axis.
-            let axis_metadata = match shift.axis {
-                StructuralAxis::Rows => &mut owners.row_metadata_ranges,
-                StructuralAxis::Columns => &mut owners.column_metadata_ranges,
-            };
-            *axis_metadata = axis_metadata
+        self.apply_structural_retargets(sheet_id, shift, formula_rewrites, name_rewrites)?;
+        self.charts = charts;
+        self.drawings = drawings;
+        let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
+        let owners = &mut worksheet.structural_owners;
+        // Row metadata spans every column and column metadata every row, so each moves only along
+        // its own axis.
+        let axis_metadata = match shift.axis {
+            StructuralAxis::Rows => &mut owners.row_metadata_ranges,
+            StructuralAxis::Columns => &mut owners.column_metadata_ranges,
+        };
+        *axis_metadata = axis_metadata
+            .iter()
+            .filter_map(|range| shift.shift_rect(*range))
+            .collect();
+        worksheet.shift_formats(shift);
+        let owners = &mut worksheet.structural_owners;
+        // A merge that shrinks to one cell is no merge.
+        owners.merged_ranges = owners
+            .merged_ranges
+            .iter()
+            .filter_map(|range| shift.shift_rect(*range))
+            .filter(|range| range.width() > 1 || range.height() > 1)
+            .collect();
+        owners.data_validation_ranges = owners
+            .data_validation_ranges
+            .iter()
+            .flat_map(|range| shift.shift_rule_rect_split(*range))
+            .collect();
+        for formula in &mut owners.data_validation_formulas {
+            *formula = retarget_unqualified_references(formula, shift);
+        }
+        owners.conditional_formats.retain_mut(|format| {
+            format.ranges = format
+                .ranges
                 .iter()
-                .filter_map(|range| shift.shift_rect(*range))
+                .flat_map(|range| shift.shift_rule_rect_split(*range))
                 .collect();
-            worksheet.shift_formats(shift);
-            let owners = &mut worksheet.structural_owners;
-            // Inserted table columns get unique names, which their header cells show.
-            let mut header_cells = Vec::new();
-            for table_owner in &mut owners.table_owners {
-                match table_owner.column_edit(shift) {
-                    Some(TableColumnEdit::Insert(index, count)) => {
-                        let names = new_table_column_names(&table_owner.column_names, count);
-                        if table_owner.header_row {
-                            header_cells.extend(names.iter().enumerate().map(|(offset, name)| {
-                                (
-                                    (table_owner.range.row_first, shift.first + offset as u32),
-                                    name.clone(),
-                                )
-                            }));
-                        }
-                        let index = (index as usize).min(table_owner.column_names.len());
-                        table_owner.column_names.splice(index..index, names);
-                    }
-                    Some(TableColumnEdit::Delete(deleted)) => {
-                        table_owner.column_names = std::mem::take(&mut table_owner.column_names)
-                            .into_iter()
-                            .enumerate()
-                            .filter(|(index, _)| !deleted.contains(&(*index as u32)))
-                            .map(|(_, name)| name)
-                            .collect();
-                    }
-                    None => {}
-                }
-                if let Some(range) = shift.shift_rect(table_owner.range) {
-                    table_owner.range = range;
-                }
-            }
-            for (key, name) in header_cells {
-                // The new header takes the style of the header to its left, as Excel's does.
-                let style_id = worksheet
-                    .cells
-                    .get(&(key.0, shift.first - 1))
-                    .and_then(|cell| cell.style_id);
-                worksheet.cells.insert(
-                    key,
-                    CellData {
-                        value: CellValue::Text(name),
-                        formula: None,
-                        style_id,
-                    },
-                );
-                worksheet.dirty_cells.insert(key);
-            }
-            let owners = &mut worksheet.structural_owners;
-            // A merge that shrinks to one cell is no merge.
-            owners.merged_ranges = owners
-                .merged_ranges
-                .iter()
-                .filter_map(|range| shift.shift_rect(*range))
-                .filter(|range| range.width() > 1 || range.height() > 1)
-                .collect();
-            owners.data_validation_ranges = owners
-                .data_validation_ranges
-                .iter()
-                .flat_map(|range| shift.shift_rect_split(*range))
-                .collect();
-            for table_owner in &mut owners.table_owners {
-                for formula in &mut table_owner.formulas {
-                    *formula = retarget_unqualified_references(formula, shift);
-                }
-            }
-            for formula in &mut owners.data_validation_formulas {
+            for formula in &mut format.formulas {
                 *formula = retarget_unqualified_references(formula, shift);
             }
-            owners.conditional_formats.retain_mut(|format| {
-                format.ranges = format
-                    .ranges
-                    .iter()
-                    .flat_map(|range| shift.shift_rect_split(*range))
-                    .collect();
-                for formula in &mut format.formulas {
-                    *formula = retarget_unqualified_references(formula, shift);
-                }
-                !format.ranges.is_empty()
-            });
-            for range in &mut worksheet.structural_owners.pivot_table_ranges {
-                *range = shift.shift_rect(*range).unwrap_or(*range);
-            }
-            worksheet.structural_shifts.push(shift);
-            worksheet.dirty = true;
-            if let Some(sheet_name) = self
-                .worksheets
-                .iter()
-                .find(|worksheet| worksheet.id == sheet_id)
-                .map(|worksheet| worksheet.name.clone())
-            {
-                self.reference_shifts.push(ReferenceShift {
-                    sheet_id,
-                    sheet_name,
-                    shift,
-                });
-            }
-            changed = true;
+            !format.ranges.is_empty()
+        });
+        for range in &mut owners.pivot_table_ranges {
+            *range = shift.shift_rect(*range).unwrap_or(*range);
         }
-        Ok(changed)
+        worksheet.structural_shifts.push(shift);
+        worksheet.dirty = true;
+        self.finish_table_shift(sheet_id, tables)?;
+        if let Some(sheet_name) = self
+            .worksheets
+            .iter()
+            .find(|worksheet| worksheet.id == sheet_id)
+            .map(|worksheet| worksheet.name.clone())
+        {
+            self.reference_shifts.push(ReferenceShift {
+                sheet_id,
+                sheet_name,
+                shift,
+            });
+        }
+        Ok(true)
     }
 
     /// Charts and drawings after a whole-row or whole-column shift of `sheet_id`, prepared on
@@ -3481,7 +2862,7 @@ impl WorkbookState {
                 .chain(replacements.keys().copied()),
             "fill",
         )?;
-        self.apply_cell_batch_with_change(sheet_id, replacements, CellBatchMutationKind::Rearrange)
+        self.write_cells(sheet_id, replacements, CellBatchMutationKind::Rearrange)
     }
 
     pub fn validate_copy_source_cells(
@@ -3559,7 +2940,30 @@ impl WorkbookState {
             return Ok(false);
         }
         worksheet.ensure_spill_topology_is_not_modified(replacements.keys().copied(), operation)?;
-        self.apply_cell_batch_with_change(sheet_id, replacements, CellBatchMutationKind::Rearrange)
+        self.write_cells(sheet_id, replacements, CellBatchMutationKind::Rearrange)
+    }
+
+    /// Writes cells and brings the tables that they are in along.
+    fn write_cells(
+        &mut self,
+        sheet_id: SheetId,
+        replacements: BTreeMap<(u32, u32), Option<CellData>>,
+        mutation_kind: CellBatchMutationKind,
+    ) -> OmResult<bool> {
+        let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
+        if worksheet.structural_owners.tables.is_empty() {
+            return self.apply_cell_batch_with_change(sheet_id, replacements, mutation_kind);
+        }
+        worksheet.ensure_headers_get_no_formula(replacements.iter().filter_map(
+            |(key, cell)| {
+                cell.as_ref()?.formula.as_ref()?;
+                Some(*key)
+            },
+        ))?;
+        let keys = replacements.keys().copied().collect();
+        let changed = self.apply_cell_batch_with_change(sheet_id, replacements, mutation_kind)?;
+        self.follow_table_cells(sheet_id, ReplacedCells::Keys(&keys))?;
+        Ok(changed)
     }
 
     fn apply_cell_batch_with_change(
@@ -3634,7 +3038,7 @@ impl WorkbookState {
                 .flat_map(move |row| (rect.col_first..=rect.col_last).map(move |col| (row, col)))
         }))?;
         let mut changed_any = worksheet.leave_shared_formulas(ReplacedCells::Areas(&rects));
-        for rect in rects {
+        for &rect in &rects {
             for row in rect.row_first..=rect.row_last {
                 for col in rect.col_first..=rect.col_last {
                     let key = (row, col);
@@ -3675,6 +3079,7 @@ impl WorkbookState {
             }
         }
 
+        self.follow_table_cells(sheet_id, ReplacedCells::Areas(&rects))?;
         Ok(changed_any)
     }
 
@@ -3689,7 +3094,7 @@ impl WorkbookState {
             worksheet.ensure_restyle_fits(*rect)?;
         }
         let mut changed_any = worksheet.leave_shared_formulas(ReplacedCells::Areas(&rects));
-        for rect in rects {
+        for &rect in &rects {
             for row in rect.row_first..=rect.row_last {
                 for col in rect.col_first..=rect.col_last {
                     let key = (row, col);
@@ -3705,6 +3110,7 @@ impl WorkbookState {
             changed_any |= worksheet.clear_formats(rect)?;
         }
 
+        self.follow_table_cells(sheet_id, ReplacedCells::Areas(&rects))?;
         Ok(changed_any)
     }
 
@@ -3778,8 +3184,8 @@ mod tests {
     use super::{
         CellData, CellShiftDirection, ChartModel, ChartObjectModel, ChartSheetBinding,
         ChartSourceExpr, ChartType, ConditionalFormatOwner, DefinedNameTable, DrawingModel,
-        DrawingObjectModel, FormulaGroup, FormulaGroupKind, SeriesModel, TableStructuralOwner,
-        WorkbookState, WorkbookStateParts, WorksheetData, WorksheetStructuralOwners,
+        DrawingObjectModel, FormulaGroup, FormulaGroupKind, SeriesModel, WorkbookState,
+        WorkbookStateParts, WorksheetData, WorksheetStructuralOwners,
     };
     use std::collections::{BTreeMap, BTreeSet};
 
@@ -3845,6 +3251,7 @@ mod tests {
             opaque_parts: Vec::new(),
             external_books: Vec::new(),
             reference_shifts: Vec::new(),
+            table_source_changes: Vec::new(),
         }
     }
 
@@ -5133,7 +4540,7 @@ mod tests {
         assert_eq!(error.code, OmErrorCode::Unsupported);
         assert_eq!(
             error.message,
-            "Range.Insert structural table owner retarget is not implemented for worksheet 3 relationship rIdTable1",
+            "Range.Insert is not supported while worksheet 3 has tables that were not read",
         );
         assert_eq!(state, before);
         assert_eq!(
@@ -5143,95 +4550,6 @@ mod tests {
                 .code,
             OmErrorCode::InvalidState,
         );
-    }
-
-    #[test]
-    fn structural_cell_shifts_use_resolved_table_ranges_and_formulas() {
-        let table_range = Rect {
-            row_first: 4,
-            row_last: 5,
-            col_first: 4,
-            col_last: 5,
-        };
-        let owners = |formulas| WorksheetStructuralOwners {
-            table_relationship_ids: vec!["rIdTable1".to_string()],
-            table_owners: vec![TableStructuralOwner {
-                relationship_id: "rIdTable1".to_string(),
-                part_uri: "xl/tables/table1.xml".to_string(),
-                range: table_range,
-                formulas,
-                name: "Table1".to_string(),
-                column_names: vec!["A".to_string(), "B".to_string()],
-                header_row: true,
-                totals_row: false,
-                filtered: false,
-                query_table: false,
-            }],
-            ..WorksheetStructuralOwners::default()
-        };
-
-        let mut blocked = sample_state();
-        blocked
-            .worksheet_data_for_sheet_mut(SheetId(3))
-            .expect("worksheet data")
-            .structural_owners = owners(Vec::new());
-        let before = blocked.clone();
-        let error = blocked
-            .shift_cells_with_change(
-                SheetId(3),
-                Rect {
-                    row_first: 4,
-                    row_last: 4,
-                    col_first: 4,
-                    col_last: 5,
-                },
-                CellShiftDirection::Up,
-            )
-            .expect_err("intersecting resolved table range must fail closed");
-        assert_eq!(error.code, OmErrorCode::Unsupported);
-        assert_eq!(
-            error.message,
-            "Range.Delete structural table range retarget is not implemented for worksheet 3 relationship rIdTable1 part xl/tables/table1.xml range R4C4:R5C5",
-        );
-        assert_eq!(blocked, before);
-
-        let mut allowed = sample_state();
-        allowed
-            .worksheet_data_for_sheet_mut(SheetId(3))
-            .expect("worksheet data")
-            .structural_owners = owners(Vec::new());
-        assert!(
-            allowed
-                .shift_cells_with_change(
-                    SheetId(3),
-                    Rect::single_cell(1, 1),
-                    CellShiftDirection::Down,
-                )
-                .expect("non-intersecting resolved table range must remain eligible"),
-        );
-        allowed
-            .validate_for_save()
-            .expect("resolved table owner must pass save validation");
-
-        let mut formula_blocked = sample_state();
-        formula_blocked
-            .worksheet_data_for_sheet_mut(SheetId(3))
-            .expect("worksheet data")
-            .structural_owners = owners(vec!["=Sheet1!$A$1+1".to_string()]);
-        let formula_before = formula_blocked.clone();
-        let formula_error = formula_blocked
-            .shift_cells_with_change(
-                SheetId(3),
-                Rect::single_cell(1, 1),
-                CellShiftDirection::Down,
-            )
-            .expect_err("table reference formula must fail closed");
-        assert_eq!(formula_error.code, OmErrorCode::Unsupported);
-        assert_eq!(
-            formula_error.message,
-            "Range.Insert structural table formula retarget is not implemented for worksheet 3 relationship rIdTable1 part xl/tables/table1.xml formula 1",
-        );
-        assert_eq!(formula_blocked, formula_before);
     }
 
     #[test]

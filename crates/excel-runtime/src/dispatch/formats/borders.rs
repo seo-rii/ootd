@@ -514,7 +514,7 @@ impl ExcelRuntime {
                 .collect();
             changed |= self.change_sides(workbook, *sheet_id, &parts)?;
         }
-        self.finish_format_change(workbook, changed)
+        self.finish_edit(workbook, changed)
     }
 
     /// Lets cells state the lines that so far only the cells beyond them state.

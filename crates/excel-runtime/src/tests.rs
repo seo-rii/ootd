@@ -53,6 +53,7 @@
     mod real_file_shapes;
     mod runtime_environment;
     mod shared_formula_calculation;
+    mod tables;
     mod typed_operators;
 
     mod encrypted_ooxml_fixture {

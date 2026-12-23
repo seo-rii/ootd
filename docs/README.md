@@ -23,6 +23,7 @@ Some detailed implementation notes currently remain in Korean because they were 
 - [XLSX codec option contract](interfaces/xlsx_codec_options.md): supported profile/preservation modes and fail-closed alternatives.
 - [Cell text and number formats](interfaces/cell_text.md): what `Range.Text` and `NumberFormat` return, and the formats rows and columns give new cells.
 - [Changing cell formats](interfaces/cell_formats.md): number formats, fonts, fills, borders, alignment, sizes, and merges, what a save writes for them, and what copies bring along.
+- [Working with tables](interfaces/tables.md): `ListObjects`, how formulas and pivot caches follow a changed table, and what a save writes.
 - [Worksheet cell value channel policy](interfaces/worksheet_cell_values.md): blank versus missing cells, typed value lexicals, entity resolution, and formula-cache presence.
 - [Source tolerance and source defects](interfaces/source_tolerance.md): spellings and inconsistencies of real files that load without repair, and what a save may keep.
 - [Unsupported execution method contract](interfaces/unsupported_execution_methods.md): refresh, spelling, fixed-format export, and print methods without configured backends.

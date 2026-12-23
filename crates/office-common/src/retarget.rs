@@ -13,6 +13,11 @@ pub enum StructuralAxis {
 /// shift to a strip of the other axis (the columns of a shifted-down range, or the rows of a
 /// shifted-right range); `None` shifts whole rows or columns. Inside a band, only references and
 /// ranges that lie entirely within the band move, as Excel shifts cells.
+///
+/// Two more fields describe how a table takes in new rows or columns. `until` is the last row or
+/// column that an insertion touches: the cells before it move into the `count` empty ones that end
+/// there, and what comes after stays. `grows_from` is the first data row or column of a table that
+/// the insertion adds to at its end: a range from there to just before `first` grows by `count`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StructuralShift {
     pub axis: StructuralAxis,
@@ -20,6 +25,8 @@ pub struct StructuralShift {
     pub count: u32,
     pub insert: bool,
     pub band: Option<(u32, u32)>,
+    pub until: Option<u32>,
+    pub grows_from: Option<u32>,
 }
 
 /// Why a formula's references cannot be retargeted automatically.
@@ -410,20 +417,17 @@ fn retarget_span(
 ) -> Option<(u32, u32)> {
     let (low, high) = (first.min(last), first.max(last));
     if shift.insert {
-        let moved = |value: u32| {
-            if value >= shift.first {
-                value.checked_add(shift.count)
-            } else {
-                Some(value)
-            }
+        if is_range && shift.grows(low, high) {
+            return Some((low, high.saturating_add(shift.count).min(max)));
+        }
+        let new_low = shift.shift_index(low)?;
+        let new_high = match shift.shift_index(high) {
+            Some(value) => value,
+            None if is_range => max,
+            None => return None,
         };
-        let new_low = moved(low).filter(|value| *value <= max)?;
-        let new_high = match moved(high) {
-            Some(value) if value <= max => value,
-            _ if is_range => max,
-            _ => return None,
-        };
-        return Some((new_low, new_high));
+        // An end that stays can be before a start that moved.
+        return Some((new_low, new_high.max(new_low)));
     }
     let deleted_last = shift.first + shift.count - 1;
     if low >= shift.first && high <= deleted_last {
@@ -582,6 +586,35 @@ impl StructuralShift {
             .is_none_or(|(band_first, band_last)| band_first <= first && last <= band_last)
     }
 
+    /// Whether the shift can move the index: it is not before the shifted cells nor after the
+    /// last one that the shift touches.
+    fn can_move(self, index: u32) -> bool {
+        index >= self.first
+            && self
+                .until
+                .is_none_or(|until| index.saturating_add(self.count) <= until)
+    }
+
+    /// Whether a span is all of the data that the insertion adds to at its end.
+    fn grows(self, low: u32, high: u32) -> bool {
+        self.insert && self.grows_from == Some(low) && high.checked_add(1) == Some(self.first)
+    }
+
+    /// A rectangle's span on this shift's axis.
+    fn along_span(self, rect: crate::Rect) -> (u32, u32) {
+        match self.axis {
+            StructuralAxis::Rows => (rect.row_first, rect.row_last),
+            StructuralAxis::Columns => (rect.col_first, rect.col_last),
+        }
+    }
+
+    /// Whether a rectangle has cells from `first` onward, up to the last one that the shift
+    /// touches.
+    fn overlaps_along(self, rect: crate::Rect) -> bool {
+        let (first, last) = self.along_span(rect);
+        last >= self.first && self.until.is_none_or(|until| first <= until)
+    }
+
     /// A rectangle's span on the other axis.
     fn cross_span(self, rect: crate::Rect) -> (u32, u32) {
         match self.axis {
@@ -594,11 +627,7 @@ impl StructuralShift {
     /// rectangle.
     pub fn reaches(self, rect: crate::Rect) -> bool {
         let (cross_first, cross_last) = self.cross_span(rect);
-        let along_last = match self.axis {
-            StructuralAxis::Rows => rect.row_last,
-            StructuralAxis::Columns => rect.col_last,
-        };
-        along_last >= self.first
+        self.overlaps_along(rect)
             && self.band.is_none_or(|(band_first, band_last)| {
                 cross_first <= band_last && band_first <= cross_last
             })
@@ -611,14 +640,10 @@ impl StructuralShift {
             return false;
         };
         let (cross_first, cross_last) = self.cross_span(rect);
-        let along_last = match self.axis {
-            StructuralAxis::Rows => rect.row_last,
-            StructuralAxis::Columns => rect.col_last,
-        };
         cross_first <= band_last
             && band_first <= cross_last
             && !(band_first <= cross_first && cross_last <= band_last)
-            && along_last >= self.first
+            && self.overlaps_along(rect)
     }
 
     /// The last row or column index on this shift's axis.
@@ -634,6 +659,9 @@ impl StructuralShift {
         if value < self.first {
             Some(value)
         } else if self.insert {
+            if !self.can_move(value) {
+                return Some(value);
+            }
             value
                 .checked_add(self.count)
                 .filter(|moved| *moved <= self.axis_max())
@@ -662,6 +690,17 @@ impl StructuralShift {
     /// Moves a rectangle as Excel moves a range: inserted spans expand it, deleted spans shrink
     /// it, and `None` means the whole rectangle was deleted.
     pub fn shift_rect(self, rect: crate::Rect) -> Option<crate::Rect> {
+        let is_cell = rect.row_first == rect.row_last && rect.col_first == rect.col_last;
+        let shift = Self {
+            grows_from: self.grows_from.filter(|_| !is_cell),
+            ..self
+        };
+        shift.shift_rule_rect(rect)
+    }
+
+    /// `shift_rect` for the cells of a validation or conditional format. One that is on the only
+    /// data row of a table is on its new rows too, although it is a single cell.
+    pub fn shift_rule_rect(self, rect: crate::Rect) -> Option<crate::Rect> {
         let (cross_first, cross_last) = self.cross_span(rect);
         if !self.band_contains(cross_first, cross_last) {
             return Some(rect);
@@ -690,8 +729,21 @@ impl StructuralShift {
     /// parts outside the band stay and the part inside it moves. An uncut rectangle moves as
     /// `shift_rect`; an empty result means the whole rectangle was deleted.
     pub fn shift_rect_split(self, rect: crate::Rect) -> Vec<crate::Rect> {
+        self.split_rect(rect, Self::shift_rect)
+    }
+
+    /// `shift_rect_split` for the cells of a validation or conditional format.
+    pub fn shift_rule_rect_split(self, rect: crate::Rect) -> Vec<crate::Rect> {
+        self.split_rect(rect, Self::shift_rule_rect)
+    }
+
+    fn split_rect(
+        self,
+        rect: crate::Rect,
+        shift_rect: impl Fn(Self, crate::Rect) -> Option<crate::Rect>,
+    ) -> Vec<crate::Rect> {
         let Some((band_first, band_last)) = self.band.filter(|_| self.cuts(rect)) else {
-            return self.shift_rect(rect).into_iter().collect();
+            return shift_rect(self, rect).into_iter().collect();
         };
         let (cross_first, cross_last) = self.cross_span(rect);
         let with_cross = |first: u32, last: u32| match self.axis {
@@ -710,10 +762,10 @@ impl StructuralShift {
         if cross_first < band_first {
             parts.push(with_cross(cross_first, band_first - 1));
         }
-        parts.extend(self.shift_rect(with_cross(
-            cross_first.max(band_first),
-            cross_last.min(band_last),
-        )));
+        parts.extend(shift_rect(
+            self,
+            with_cross(cross_first.max(band_first), cross_last.min(band_last)),
+        ));
         if cross_last > band_last {
             parts.push(with_cross(band_last + 1, cross_last));
         }
@@ -748,6 +800,8 @@ mod tests {
             count,
             insert,
             band: None,
+            until: None,
+            grows_from: None,
         }
     }
 
@@ -755,6 +809,8 @@ mod tests {
     fn banded_shifts_move_only_references_inside_the_band() {
         let banded = StructuralShift {
             band: Some((2, 3)),
+            until: None,
+            grows_from: None,
             ..rows(5, 2, true)
         };
         for (before, after) in [
@@ -787,6 +843,50 @@ mod tests {
         );
         assert_eq!(banded.shift_cell((5, 1)), Some((5, 1)));
         assert_eq!(banded.shift_cell((5, 2)), Some((7, 2)));
+    }
+
+    #[test]
+    fn a_table_that_grows_takes_its_ranges_along() {
+        // A row for a table with data in B3:C5 and a totals row, above an empty row and a note.
+        let into_empty_row = StructuralShift {
+            band: Some((2, 3)),
+            until: Some(7),
+            grows_from: Some(3),
+            ..rows(6, 1, true)
+        };
+        for (before, after) in [
+            ("SUM(B3:B5)", "SUM(B3:B6)"),
+            ("SUM($C$3:$C$5)", "SUM($C$3:$C$6)"),
+            ("SUM(B2:B5)", "SUM(B2:B5)"),
+            ("SUM(B4:B5)", "SUM(B4:B5)"),
+            ("SUM(A3:B5)", "SUM(A3:B5)"),
+            ("B5+B6+B7+B8", "B5+B7+B7+B8"),
+            ("SUM(B1:B9)", "SUM(B1:B9)"),
+        ] {
+            assert_eq!(retarget(before, into_empty_row), after, "{before}");
+        }
+        let rect = |row_first, row_last, col_first, col_last| crate::Rect {
+            row_first,
+            row_last,
+            col_first,
+            col_last,
+        };
+        assert!(into_empty_row.reaches(rect(7, 9, 2, 2)));
+        assert!(!into_empty_row.reaches(rect(8, 9, 2, 2)));
+        assert_eq!(into_empty_row.shift_cell((8, 2)), Some((8, 2)));
+        let one_row = StructuralShift {
+            grows_from: Some(5),
+            ..into_empty_row
+        };
+        let cell = rect(5, 5, 2, 2);
+        assert_eq!(one_row.shift_rect(cell), Some(cell), "a cell is a cell");
+        assert_eq!(one_row.shift_rule_rect(cell), Some(rect(5, 6, 2, 2)));
+        assert_eq!(retarget("B5", one_row), "B5");
+        assert_eq!(
+            one_row.shift_rule_rect_split(rect(5, 5, 1, 4)),
+            vec![rect(5, 5, 1, 4)],
+            "a rule that reaches past the table keeps its cells"
+        );
     }
 
     fn on_data(qualifier: Option<&str>) -> SheetMatch {
@@ -847,6 +947,8 @@ mod tests {
             count: 1,
             insert: true,
             band: None,
+            until: None,
+            grows_from: None,
         };
         assert_eq!(
             retarget("A1+B1+SUM(B:C)+SUM(1:2)", insert),

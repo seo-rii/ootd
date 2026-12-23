@@ -15,7 +15,7 @@ pub(super) fn decode_cell_text(text: String) -> String {
     }
 }
 
-fn is_escape_sequence(text: &str) -> bool {
+pub(super) fn is_escape_sequence(text: &str) -> bool {
     let bytes = text.as_bytes();
     bytes.len() >= 7
         && bytes[0] == b'_'

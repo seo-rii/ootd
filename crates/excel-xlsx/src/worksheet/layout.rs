@@ -128,6 +128,8 @@ mod tests {
                 count: 2,
                 insert: true,
                 band: None,
+                until: None,
+                grows_from: None,
             },
             StructuralShift {
                 axis: StructuralAxis::Columns,
@@ -135,6 +137,8 @@ mod tests {
                 count: 1,
                 insert: false,
                 band: None,
+                until: None,
+                grows_from: None,
             },
         ];
         worksheet

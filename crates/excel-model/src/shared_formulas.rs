@@ -128,6 +128,26 @@ impl WorksheetData {
         }
     }
 
+    /// Gives every cell of a shared formula a formula of its own.
+    pub(crate) fn take_shared_formula_apart(&mut self, anchor: CellKey) {
+        let Some(relative) = self
+            .cells
+            .get(&anchor)
+            .and_then(|cell| cell.formula.as_ref())
+            .map(|formula| relative_text(formula, anchor))
+        else {
+            return;
+        };
+        if let Some(group) = self.formula_groups.remove(&anchor) {
+            for &key in &group.members {
+                self.give_formula_text(key, &relative);
+            }
+            self.dirty_cells.insert(anchor);
+            self.dirty_cells.extend(group.members);
+            self.dirty = true;
+        }
+    }
+
     /// The formula of a cell, which is first taken from the shared one if the cell has none.
     fn give_formula_text(&mut self, key: CellKey, relative: &str) -> FormulaSource {
         let cell = self.cells.entry(key).or_insert(CellData {

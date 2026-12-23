@@ -17,7 +17,7 @@
         WorksheetRelationshipBinding, WorksheetSupportParts, XlsxCodec, chart_object_anchor_xml,
         collect_support_part_dimension_coords, compute_dimension_ref,
         compute_dimension_ref_with_preserved, parse_shared_strings, parse_workbook,
-        parse_table_structural_owner, parse_workbook_relationships, parse_worksheet_cells,
+        parse_table, parse_workbook_relationships, parse_worksheet_cells,
         resolve_table_structural_owners, rewrite_worksheet_xml,
     };
     use excel_model::{
@@ -3427,7 +3427,7 @@
 </s:table>"#,
             );
 
-            let owner = parse_table_structural_owner(
+            let owner = parse_table(
                 table_xml.as_bytes(),
                 spreadsheet_namespace,
                 "rIdTable1",
@@ -3446,9 +3446,14 @@
                     col_last: 5,
                 },
             );
+            let formula = |formula: &Option<excel_model::TableFormula>| {
+                formula.as_ref().map(|formula| formula.text.clone())
+            };
+            assert_eq!(owner.columns.len(), 2);
+            assert_eq!(formula(&owner.columns[0].formula).as_deref(), Some("=$A$1+1"));
             assert_eq!(
-                owner.formulas,
-                vec!["=$A$1+1".to_string(), "SUM([Left])".to_string()],
+                formula(&owner.columns[1].totals.formula).as_deref(),
+                Some("SUM([Left])"),
             );
         }
     }
@@ -3465,7 +3470,7 @@
             r#"<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:f="urn:foreign" ref="D4:E5"><tableColumns><tableColumn><calculatedColumnFormula><f:nested/></calculatedColumnFormula></tableColumn></tableColumns></table>"#,
             r#"<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ref="D4:E5">"#,
         ] {
-            let error = parse_table_structural_owner(
+            let error = parse_table(
                 table_xml.as_bytes(),
                 "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
                 "rIdTable1",
@@ -3535,11 +3540,11 @@
             )
             .expect("resolve dialect table relationship");
 
-            assert_eq!(owners.table_owners.len(), 1, "{dialect:?}");
-            assert_eq!(owners.table_owners[0].relationship_id, "rIdTable1");
-            assert_eq!(owners.table_owners[0].part_uri, "xl/tables/table1.xml");
+            assert_eq!(owners.tables.len(), 1, "{dialect:?}");
+            assert_eq!(owners.tables[0].relationship_id, "rIdTable1");
+            assert_eq!(owners.tables[0].part_uri, "xl/tables/table1.xml");
             assert_eq!(
-                owners.table_owners[0].range,
+                owners.tables[0].range,
                 Rect {
                     row_first: 4,
                     row_last: 5,

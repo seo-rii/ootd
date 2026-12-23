@@ -1,9 +1,11 @@
 //! Elements of an XML part as spans of its bytes, for edits that keep everything else.
 
 use super::{xml_error, xml_local_name};
+use crate::xml::decode_general_reference;
 use office_common::{OmError, OmResult};
-use quick_xml::Reader;
-use quick_xml::events::Event;
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::name::ResolveResult;
+use quick_xml::{NsReader, Reader};
 use std::borrow::Cow;
 use std::ops::Range;
 
@@ -86,6 +88,152 @@ pub(crate) fn parse_root(xml: &[u8], wanted: impl Fn(&[u8]) -> bool) -> OmResult
             Event::Eof => return Ok(root),
             _ => {}
         }
+    }
+}
+
+/// An element with its attributes and its text decoded, for elements that are read as a whole.
+pub(crate) struct Node {
+    pub(crate) local_name: Vec<u8>,
+    /// Whether the element is in the namespace that was asked for.
+    pub(crate) is_known: bool,
+    /// The attributes without a prefix.
+    attributes: Vec<(String, String)>,
+    pub(crate) text: String,
+    pub(crate) children: Vec<Node>,
+    pub(crate) span: Range<usize>,
+    /// The start tag.
+    pub(crate) open: Range<usize>,
+}
+
+impl Node {
+    fn new(
+        element: &BytesStart<'_>,
+        namespace: &ResolveResult<'_>,
+        wanted: Option<&str>,
+        open: Range<usize>,
+    ) -> OmResult<Self> {
+        let mut attributes = Vec::new();
+        for attribute in element.attributes() {
+            let attribute = attribute.map_err(xml_error)?;
+            let name = String::from_utf8_lossy(attribute.key.as_ref()).into_owned();
+            if !name.contains(':') {
+                let value = attribute.unescape_value().map_err(xml_error)?;
+                attributes.push((name, value.into_owned()));
+            }
+        }
+        Ok(Self {
+            local_name: element.local_name().as_ref().to_vec(),
+            is_known: wanted.is_none_or(|wanted| {
+                matches!(namespace, ResolveResult::Bound(found) if found.as_ref() == wanted.as_bytes())
+            }),
+            attributes,
+            text: String::new(),
+            children: Vec::new(),
+            span: open.clone(),
+            open,
+        })
+    }
+
+    pub(crate) fn is(&self, local_name: &str) -> bool {
+        self.is_known && self.local_name == local_name.as_bytes()
+    }
+
+    pub(crate) fn child(&self, local_name: &str) -> Option<&Node> {
+        self.children.iter().find(|child| child.is(local_name))
+    }
+
+    pub(crate) fn attribute(&self, name: &str) -> Option<&str> {
+        self.attributes
+            .iter()
+            .find(|(found, _)| found == name)
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// An attribute that is `0`, `1`, `true`, or `false`.
+    pub(crate) fn flag(&self, name: &str, default: bool) -> bool {
+        self.attribute(name)
+            .map_or(default, |value| matches!(value.trim(), "1" | "true" | "on"))
+    }
+
+    pub(crate) fn number<T: std::str::FromStr>(&self, name: &str) -> Option<T> {
+        self.attribute(name)?.trim().parse().ok()
+    }
+}
+
+/// Reads a document or a fragment with one root. Elements are looked up in `namespace`, or in any
+/// when a fragment does not have the declarations of its prefixes.
+pub(crate) fn parse_node(xml: &[u8], namespace: Option<&str>) -> OmResult<Node> {
+    let mut reader = NsReader::from_reader(xml);
+    let mut root = None;
+    let mut open = Vec::<Node>::new();
+    let misplaced = || OmError::parse("an XML part has content outside its root element");
+    loop {
+        let start = usize::try_from(reader.buffer_position()).unwrap_or(xml.len());
+        let (found, event) = reader.read_resolved_event().map_err(xml_error)?;
+        let is_empty = matches!(event, Event::Empty(_));
+        let mut closed = None;
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                if open.is_empty() && root.is_some() {
+                    return Err(misplaced());
+                }
+                let mut node = Node::new(&element, &found, namespace, start..start)?;
+                node.open.end = usize::try_from(reader.buffer_position()).unwrap_or(xml.len());
+                node.span.end = node.open.end;
+                if is_empty {
+                    closed = Some(node);
+                } else {
+                    open.push(node);
+                }
+            }
+            Event::End(_) => {
+                closed = open.pop();
+                if let Some(node) = &mut closed {
+                    node.span.end = usize::try_from(reader.buffer_position()).unwrap_or(xml.len());
+                }
+            }
+            Event::Text(_) | Event::CData(_) | Event::GeneralRef(_) => {
+                let text = match &event {
+                    Event::Text(text) => text.xml_content().map_err(xml_error)?.into_owned(),
+                    Event::CData(text) => text.xml_content().map_err(xml_error)?.into_owned(),
+                    Event::GeneralRef(reference) => decode_general_reference(reference, "XML")?,
+                    _ => String::new(),
+                };
+                match open.last_mut() {
+                    Some(node) => node.text.push_str(&text),
+                    None if text
+                        .trim_matches(['\u{feff}', ' ', '\t', '\r', '\n'])
+                        .is_empty() => {}
+                    None => return Err(misplaced()),
+                }
+            }
+            Event::Eof => {
+                return match root {
+                    Some(root) if open.is_empty() => Ok(root),
+                    _ => Err(OmError::parse(
+                        "an XML part ends before its root element does",
+                    )),
+                };
+            }
+            _ => {}
+        }
+        if let Some(node) = closed {
+            match open.last_mut() {
+                Some(parent) => parent.children.push(node),
+                None => root = Some(node),
+            }
+        }
+    }
+}
+
+/// Where the start tag that a fragment begins with ends.
+pub(crate) fn start_tag_end(xml: &[u8]) -> OmResult<usize> {
+    let mut reader = Reader::from_reader(xml);
+    match reader.read_event().map_err(xml_error)? {
+        Event::Start(_) | Event::Empty(_) => {
+            Ok(usize::try_from(reader.buffer_position()).unwrap_or(xml.len()))
+        }
+        _ => Err(OmError::parse("an XML start tag was expected")),
     }
 }
 

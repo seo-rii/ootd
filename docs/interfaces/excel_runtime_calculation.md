@@ -762,7 +762,7 @@ External data notes:
 - **Structured references** (`Items[Total]`, `Items[[#This Row],[Count]]`, `Items[@Count]`,
   `Items[[#Headers],[A]:[B]]`) are resolved through the workbook's table parts into ordinary
   references before a formula is parsed (`calc/structured.rs`). An unknown table is `#NAME?` and an
-  unknown column is `#REF!`.
+  unknown column is `#REF!`. [Tables](tables.md) says how the references follow a changed table.
 - Defined names, table names, and unquoted sheet names take letters of every script, and compare
   without case (`is_formula_name_char` in `office-common`).
 - `TEXT` renders through a number format engine (`calc/number_format.rs`): sections, conditions,
