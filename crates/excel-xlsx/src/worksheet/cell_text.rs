@@ -8,7 +8,7 @@ use quick_xml::escape::partial_escape;
 use std::borrow::Cow;
 
 /// The text a cell's `<v>` or `<t>` stands for.
-pub(super) fn decode_cell_text(text: String) -> String {
+pub(crate) fn decode_cell_text(text: String) -> String {
     match decode_spreadsheet_text(&text) {
         Cow::Borrowed(_) => text,
         Cow::Owned(decoded) => decoded,
@@ -30,7 +30,7 @@ fn has_no_xml_form(ch: char) -> bool {
 }
 
 /// The XML content that stands for a cell's text.
-pub(super) fn encode_cell_text(text: &str) -> Cow<'_, str> {
+pub(crate) fn encode_cell_text(text: &str) -> Cow<'_, str> {
     if !text.contains(has_no_xml_form) && !text.contains("_x") {
         return partial_escape(text);
     }

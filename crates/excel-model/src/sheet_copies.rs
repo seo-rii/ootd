@@ -3,14 +3,15 @@
 //! A copy starts as a workbook in which the worksheets have already become their copies. What
 //! that workbook says about them, in the model as well as in its parts, holds for the copies.
 
+use super::linked_books::{BookLink, Reads};
 use super::names::validate_defined_name;
 use super::reference_changes::{ReferenceChange, owned, rewritten_source};
-use super::structured_references::TableChange;
+use super::structured_references::{TableChange, table_text_key};
 use super::tables::Table;
-use super::{WorkbookState, WorksheetModel};
+use super::{ExternalBookCache, WorkbookState, WorksheetModel};
 use office_common::{
-    DefinedName, DefinedNameId, NameScope, NameValidationMode, OmError, OmErrorCode, OmResult,
-    SheetId, copy_sheets_in_formula,
+    DefinedName, DefinedNameId, Departure, NameScope, NameValidationMode, OmError, OmErrorCode,
+    OmResult, ReferenceTarget, SheetId, SheetPlace, SheetScope, copy_sheets_in_formula,
 };
 use std::collections::BTreeSet;
 
@@ -21,8 +22,11 @@ const MAX_SHEET_NAME_LENGTH: usize = 31;
 #[derive(Debug, Clone, PartialEq)]
 pub struct SheetCopies {
     pub sheets: Vec<SheetCopy>,
-    /// Whether the copies are for the workbook that the worksheets come from.
-    pub within_workbook: bool,
+    /// The names of their workbook that the copies need in another one.
+    pub names: Vec<DefinedName>,
+    /// The workbook that the worksheets come from, as formulas of another one see it. There is
+    /// none when the copies stay in it.
+    pub link: Option<ExternalBookCache>,
 }
 
 /// The copy of one worksheet.
@@ -70,6 +74,13 @@ fn sheet_names(state: &WorkbookState) -> BTreeSet<String> {
     names.map(|worksheet| name_key(&worksheet.name)).collect()
 }
 
+/// Whether a name is one of the workbook, and not that of a macro.
+fn is_plain_workbook_name(name: &DefinedName) -> bool {
+    let metadata = &name.metadata;
+    name.scope == NameScope::Workbook
+        && !(metadata.function || metadata.vb_procedure || metadata.xlm)
+}
+
 /// Whether a name of the workbook means something on one of its worksheets.
 fn refers_to(name: &DefinedName, sheet: &str, tables: &[Table]) -> bool {
     let elsewhere = [(sheet.to_string(), "*".to_string())];
@@ -88,11 +99,15 @@ impl WorkbookState {
     /// Turns worksheets into the copies of themselves that go into `target`. Everything on them
     /// that refers to one of them refers to its copy then, and their tables have the names and
     /// numbers that are free in `target`. The other worksheets are of no use any more.
+    ///
+    /// When `target` is another workbook, `link` is how it refers to this one. What the copies
+    /// say about other worksheets has the number after those of `external_books` then, and the
+    /// link that is returned is the one that they mean.
     pub fn turn_into_copies(
         &mut self,
         sheets: &[SheetId],
         target: &Self,
-        within_workbook: bool,
+        link: Option<BookLink<'_>>,
     ) -> OmResult<SheetCopies> {
         let mut taken = sheet_names(target);
         let mut copies = Vec::<(String, String)>::new();
@@ -104,50 +119,195 @@ impl WorkbookState {
         }
         let mut names = Vec::<Vec<DefinedNameId>>::new();
         for (&sheet, (source, _)) in sheets.iter().zip(&copies) {
-            names.push(self.names_for_copy(sheet, source)?);
+            names.push(self.names_for_copy(sheet, source, link.is_none()));
         }
+        let mut shared_names = Vec::new();
+        let link = match link {
+            None => {
+                self.follow_copied_worksheets(sheets, &copies)?;
+                None
+            }
+            Some(link) => {
+                let is_copied = |sheet| sheets.contains(&sheet);
+                let mut reads = Reads::of(self, is_copied, link.other_formulas);
+                shared_names = self.names_for_other_workbook(&copies, sheets, &mut reads);
+                let departure = self.departure(&copies)?;
+                let link = self.linked_book(link.target, &departure, &reads);
+                self.leave_worksheets(sheets, &reads, departure)?;
+                Some(link)
+            }
+        };
         self.give_tables_to_copies(sheets, target)?;
-        self.follow_copied_worksheets(sheets, &copies)?;
         self.name_copies(sheets, &copies)?;
+        let names_of = |ids: Vec<DefinedNameId>| {
+            let names = ids.into_iter();
+            let names = names.filter_map(|id| self.defined_names.get(id).cloned());
+            names.collect::<Vec<_>>()
+        };
         let sheets = sheets.iter().zip(copies).zip(names);
         let sheets = sheets
             .map(|((&source, (_, name)), names)| SheetCopy {
                 source,
                 name,
-                names: names
-                    .into_iter()
-                    .filter_map(|id| self.defined_names.get(id).cloned())
-                    .collect(),
+                names: names_of(names),
             })
             .collect();
         Ok(SheetCopies {
             sheets,
-            within_workbook,
+            names: names_of(shared_names),
+            link,
         })
     }
 
-    /// The names of a worksheet, and those of the workbook that refer to it. A copy has them all
-    /// for itself.
-    fn names_for_copy(&self, sheet: SheetId, source: &str) -> OmResult<Vec<DefinedNameId>> {
-        let tables = match self.worksheet_data.get(&sheet) {
-            Some(data) => data.structural_owners.tables.as_slice(),
+    pub(super) fn tables_on(&self, sheet: SheetId) -> &[Table] {
+        match self.worksheet_data.get(&sheet) {
+            Some(data) => &data.structural_owners.tables,
             None => &[],
-        };
+        }
+    }
+
+    /// The names of a worksheet, and those of the workbook that refer to it. A copy in the same
+    /// workbook has them all for itself.
+    fn names_for_copy(
+        &self,
+        sheet: SheetId,
+        source: &str,
+        within_workbook: bool,
+    ) -> Vec<DefinedNameId> {
+        let tables = self.tables_on(sheet);
         let own = self
             .defined_names
             .iter()
             .filter(|name| name.scope == NameScope::Worksheet(sheet));
         let shared = self.defined_names.iter().filter(|name| {
-            let metadata = &name.metadata;
-            name.scope == NameScope::Workbook
-                && !(metadata.function || metadata.vb_procedure || metadata.xlm)
+            within_workbook
+                && is_plain_workbook_name(name)
                 && refers_to(name, source, tables)
                 && self
                     .defined_names
                     .lookup_in_scope(NameScope::Worksheet(sheet), &name.display_name)
                     .is_none()
         });
-        Ok(own.chain(shared).map(|name| name.id).collect())
+        own.chain(shared).map(|name| name.id).collect()
+    }
+
+    /// The names of the workbook that refer to copied worksheets or their tables, or that
+    /// something on them or another one of these names uses. What they and the names of the
+    /// worksheets read is in `reads` afterwards.
+    fn names_for_other_workbook(
+        &self,
+        copies: &[(String, String)],
+        sheets: &[SheetId],
+        reads: &mut Reads,
+    ) -> Vec<DefinedNameId> {
+        let is_own = |name: &&DefinedName| match name.scope {
+            NameScope::Worksheet(sheet) => sheets.contains(&sheet),
+            NameScope::Workbook => false,
+        };
+        for name in self.defined_names.iter().filter(is_own) {
+            reads.add_name(name);
+        }
+        let refers_to_copy = |name: &DefinedName| {
+            let mut copies = copies.iter().zip(sheets);
+            copies.any(|((source, _), &sheet)| refers_to(name, source, self.tables_on(sheet)))
+        };
+        let names = self.defined_names.iter();
+        let names = names.filter(|name| is_plain_workbook_name(name));
+        let mut rest = names
+            .map(|name| (name, refers_to_copy(name)))
+            .collect::<Vec<_>>();
+        let mut found = Vec::new();
+        loop {
+            let (needed, others) = rest.into_iter().partition::<Vec<_>, _>(|(name, refers)| {
+                *refers || reads.words.contains(&table_text_key(&name.display_name))
+            });
+            if needed.is_empty() {
+                return found;
+            }
+            for (name, _) in needed {
+                reads.add_name(name);
+                found.push(name.id);
+            }
+            rest = others;
+        }
+    }
+
+    /// Where the worksheets are when some of them go into another workbook and the other ones
+    /// stay in this one.
+    fn departure(&self, copies: &[(String, String)]) -> OmResult<Departure> {
+        let sheets = self.worksheets.iter().map(|worksheet| {
+            let copy = copies.iter().find(|(source, _)| *source == worksheet.name);
+            SheetPlace {
+                name: worksheet.name.clone(),
+                new_name: copy.map_or(&worksheet.name, |(_, name)| name).clone(),
+                is_elsewhere: copy.is_none(),
+            }
+        });
+        let book = u32::try_from(self.external_books.len() + 1)
+            .map_err(|_| OmError::unsupported("there is no number for another workbook"))?;
+        Ok(Departure {
+            sheets: sheets.collect(),
+            book,
+            other_has_all: true,
+        })
+    }
+
+    /// Makes worksheets refer to the others as to those of another workbook.
+    fn leave_worksheets(
+        &mut self,
+        sheets: &[SheetId],
+        reads: &Reads,
+        departure: Departure,
+    ) -> OmResult<()> {
+        let used_tables = self
+            .tables()
+            .filter(|(sheet, table)| {
+                !sheets.contains(sheet) && reads.words.contains(&table_text_key(&table.name))
+            })
+            .map(|(sheet, table)| (sheet, table.clone()))
+            .collect::<Vec<_>>();
+        for (sheet, table) in used_tables {
+            let name = format!("[{}]!{}", departure.book, table.name);
+            self.change_table_references(sheet, &table, &TableChange::Renamed(&name))?;
+        }
+        self.follow_departure(Some(sheets), departure)
+    }
+
+    /// Makes worksheets, or all of them, follow those that are in another workbook.
+    pub(super) fn follow_departure(
+        &mut self,
+        sheets: Option<&[SheetId]>,
+        departure: Departure,
+    ) -> OmResult<()> {
+        let rewrite = |formula: &str| owned(departure.rewrite(formula));
+        for (sheet, data) in &mut self.worksheet_data {
+            if sheets.is_some_and(|sheets| !sheets.contains(sheet)) {
+                continue;
+            }
+            data.rewrite_formulas(true, |key, formula| {
+                rewritten_source(formula, key, key, rewrite)
+            });
+            data.rewrite_rule_formulas(|_, formula| rewrite(formula));
+            data.rewrite_table_formulas(|_, _, formula| rewrite(formula));
+        }
+        self.rewrite_names(|_, _, formula| rewrite(formula))?;
+        let elsewhere = self.worksheets.iter().zip(&departure.sheets);
+        let elsewhere = elsewhere
+            .filter(|(_, place)| place.is_elsewhere)
+            .map(|(worksheet, _)| SheetScope::Single(worksheet.id))
+            .collect::<Vec<_>>();
+        self.rewrite_chart_sources(rewrite, |target| {
+            // The cells are no longer ones of this workbook.
+            let is_gone = matches!(target, Some(ReferenceTarget::Range(range))
+                if range.areas().iter().any(|area| elsewhere.contains(&area.scope)));
+            if is_gone {
+                *target = None;
+            }
+            Ok(is_gone)
+        })?;
+        self.reference_changes
+            .push(ReferenceChange::Departed(departure));
+        Ok(())
     }
 
     /// Gives the tables of copied worksheets the numbers and names of new ones.

@@ -422,6 +422,12 @@ impl LoadedXlsxWorkbook {
         source: &LoadedXlsxWorkbook,
         styles: &BTreeSet<StyleId>,
     ) -> OmResult<BTreeMap<StyleId, StyleId>> {
+        if let Some(summary) = self.same_stylesheet(source)
+            && let Some(StyleId(last)) = styles.last()
+            && (*last as usize) < summary.cell_xfs.len()
+        {
+            return Ok(styles.iter().map(|&style| (style, style)).collect());
+        }
         self.edit_styles_from(source, |editor, source, colors| {
             styles
                 .iter()
@@ -440,6 +446,13 @@ impl LoadedXlsxWorkbook {
         if formats.is_empty() {
             return Ok(BTreeMap::new());
         }
+        if let Some(summary) = self.same_stylesheet(source)
+            && let Some(last) = formats.last()
+            && (*last as usize) < summary.dxfs.len()
+        {
+            let same = |&format| (format, Some(format));
+            return Ok(formats.iter().map(same).collect());
+        }
         self.edit_styles_from(source, |editor, source, colors| {
             formats
                 .iter()
@@ -449,6 +462,16 @@ impl LoadedXlsxWorkbook {
                 })
                 .collect()
         })
+    }
+
+    /// The stylesheet, if that of another workbook is the same to the letter, as it is after
+    /// [`Self::empty_workbook`]. Its numbers mean the same in both.
+    fn same_stylesheet(&self, other: &Self) -> Option<&StylesheetSummary> {
+        let own = self.support_parts.styles_part_uri.as_deref()?;
+        let others = other.support_parts.styles_part_uri.as_deref()?;
+        let summary = self.support_parts.styles_summary.as_ref()?;
+        let is_same = styles_bytes(self, own).ok()? == styles_bytes(other, others).ok()?;
+        is_same.then_some(summary)
     }
 
     fn edit_styles_from<T>(

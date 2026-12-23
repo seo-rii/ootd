@@ -34,6 +34,8 @@ the run. `--stage NAME` runs one stage alone after `open`, and can be repeated.
 | `annotateCells` | the first 40 links and 40 notes of every worksheet are read, changed, and copied, some notes are shown, cut, or deleted, and two cells get a link and a note, with a row inserted in between; links, notes, and cells read back alike after a reopen |
 | `presentDifferently` | every setting of the pages and the window of every sheet is given the value that it has, which must leave the saved file byte for byte as it was, and then all sheets are turned, get other paper, margins, headers, a print area, and titles, and are frozen, scrolled, and zoomed; settings and cells read back alike after a reopen |
 | `copyWorksheets` | the first two worksheets and a chart sheet are copied to the end; a copy has all that its source has, before and after a reopen, and its formulas give the same results; deleting the copies again leaves the names and every part as they were |
+| `copyToNewWorkbook` | the first two worksheets and a chart sheet are copied to a new workbook each, after a recalculation; a copy has all that its source has, its formulas give the same results from what the links to the source remember, and every number of a link in a formula has its link |
+| `moveToNewWorkbook` | the worksheet that the others name most moves to a new workbook; the others give the same results, no name loses what it refers to, and both workbooks read back alike after a reopen |
 
 Every stage that reopens a file also requires that all defined names refer to what they did when it
 was saved, and that no `#REF!` in the saved XML was taken for a spill range.

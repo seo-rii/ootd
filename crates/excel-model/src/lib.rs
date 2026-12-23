@@ -16,6 +16,7 @@ mod conditional_formats;
 mod filters;
 mod formats;
 mod hyperlinks;
+mod linked_books;
 mod names;
 mod notes;
 mod page_setup;
@@ -52,6 +53,7 @@ pub use filters::{
 };
 pub use formats::{ColumnLayout, DEFAULT_STYLE, RowLayout, SheetFormat, WorksheetLayoutChanges};
 pub use hyperlinks::Hyperlink;
+pub use linked_books::BookLink;
 pub use names::DefinedNameTable;
 pub use notes::{Note, NoteRun, NoteRunProperty, text_length, text_part};
 pub use page_setup::{
@@ -1583,11 +1585,12 @@ impl WorkbookState {
             Ok(index) => index,
             Err(_) => {
                 self.external_books.iter().position(|cache| {
-                    cache
-                        .as_ref()
-                        .and_then(|cache| cache.target.as_deref())
-                        .and_then(|target| target.rsplit(['/', '\\']).next())
-                        .is_some_and(|file| file.eq_ignore_ascii_case(book))
+                    let target = cache.as_ref().and_then(|cache| cache.target.as_deref());
+                    let target = target
+                        .map(office_common::decoded_link_target)
+                        .unwrap_or_default();
+                    let file = target.rsplit(['/', '\\']).next();
+                    file.is_some_and(|file| file.eq_ignore_ascii_case(book))
                 })? + 1
             }
         };
@@ -1598,14 +1601,20 @@ impl WorkbookState {
         Some((book_index, cache))
     }
 
+    /// The one-based index of the external book and the zero-based one of its sheet that a
+    /// sheet id stands for, unless it is that of a sheet of this workbook.
+    pub fn external_sheet(sheet_id: SheetId) -> Option<(usize, usize)> {
+        let book = ((sheet_id.0 & !EXTERNAL_SHEET_ID_BIT) >> 32) as usize;
+        let sheet = (sheet_id.0 & 0xffff_ffff) as usize;
+        (sheet_id.0 & EXTERNAL_SHEET_ID_BIT != 0).then_some((book, sheet))
+    }
+
     /// The cells a formula reads for a sheet id: a worksheet of this workbook, or the cached
     /// values of an external sheet.
     pub fn formula_sheet_data(&self, sheet_id: SheetId) -> Option<&WorksheetData> {
-        if sheet_id.0 & EXTERNAL_SHEET_ID_BIT == 0 {
+        let Some((book, sheet)) = Self::external_sheet(sheet_id) else {
             return self.worksheet_data.get(&sheet_id);
-        }
-        let book = ((sheet_id.0 & !EXTERNAL_SHEET_ID_BIT) >> 32) as usize;
-        let sheet = (sheet_id.0 & 0xffff_ffff) as usize;
+        };
         self.external_books
             .get(book.checked_sub(1)?)?
             .as_ref()?

@@ -45,7 +45,7 @@ use excel_xlsx::{
     PendingDrawingRelationshipGraph, PendingPackagePart, PendingPackageRelationship,
     PreparedXlsxSave, SheetDrawingSupportParts, WorksheetSupportParts, XlsxCodec,
     WorkbookCalculationMode, WorkbookCalculationState, WorkbookIteration, encode_chart_model_xml,
-    materialize_state_only_chart_graphs,
+    materialize_state_only_chart_graphs, relationship_target_is_null,
 };
 use office_codegen::{OmFocusSurfaceRegistry, build_focus_surface_registry_from_json};
 use office_common::{
@@ -18965,53 +18965,6 @@ impl ExcelRuntime {
         Ok(())
     }
 
-    fn create_workbook_from_sheet_block(
-        &mut self,
-        workbook: WorkbookHandle,
-        sheet_ids: &[SheetId],
-    ) -> OmResult<(WorkbookHandle, Vec<SheetId>)> {
-        let source_sheet_names = sheet_ids
-            .iter()
-            .copied()
-            .map(|sheet_id| {
-                self.worksheet_model(workbook, sheet_id)
-                    .map(|worksheet| worksheet.name.clone())
-            })
-            .collect::<OmResult<Vec<_>>>()?;
-        let copied_workbook = self.create_workbook()?;
-        let default_sheet_id = self
-            .runtime_workbook(copied_workbook)?
-            .loaded
-            .state
-            .worksheets()
-            .first()
-            .map(|worksheet| worksheet.id)
-            .ok_or_else(|| OmError::new(OmErrorCode::InvalidState, "workbook has no worksheets"))?;
-        let base_insertion_index = self
-            .runtime_workbook(copied_workbook)?
-            .loaded
-            .state
-            .worksheets()
-            .len();
-        let copied_sheet_ids =
-            self.copy_sheets(workbook, sheet_ids, copied_workbook, base_insertion_index)?;
-        self.delete_worksheet(copied_workbook, default_sheet_id, false)?;
-        for (copied_sheet_id, source_name) in copied_sheet_ids
-            .iter()
-            .copied()
-            .zip(source_sheet_names.into_iter())
-        {
-            let copied_sheet = self.register_worksheet_handle(copied_workbook, copied_sheet_id);
-            self.dispatch_set(copied_sheet.0, "Name", OmValue::Text(source_name), &[])?;
-        }
-        let active_sheet_id = copied_sheet_ids
-            .first()
-            .copied()
-            .ok_or_else(|| OmError::new(OmErrorCode::InvalidState, "no sheets copied"))?;
-        self.show_sheet(copied_workbook, active_sheet_id)?;
-        Ok((copied_workbook, copied_sheet_ids))
-    }
-
     fn worksheet_placement_index(
         &self,
         workbook: WorkbookHandle,
@@ -19801,55 +19754,6 @@ impl ExcelRuntime {
         result
     }
 
-    /// Opens what a workbook would be saved as, so that its parts have all changes.
-    fn open_saved_copy(&mut self, workbook: WorkbookHandle) -> OmResult<WorkbookHandle> {
-        let format = self.runtime_workbook(workbook)?.loaded.detected_format;
-        let bytes = self.save_workbook(
-            workbook,
-            SaveWorkbookSpec {
-                format,
-                profile: ExcelProfile::Excel365,
-                lossless: true,
-            },
-        )?;
-        let workbook_name = format!("Book{}", self.next_created_workbook_index);
-        self.next_created_workbook_index += 1;
-        self.open_workbook_with_display_name(
-            OpenWorkbookSpec {
-                bytes,
-                format_hint: Some(format),
-                profile: ExcelProfile::Excel365,
-                read_only: false,
-            },
-            Some(workbook_name),
-            None,
-        )
-    }
-
-    fn spawn_single_sheet_workbook_from_source(
-        &mut self,
-        workbook: WorkbookHandle,
-        sheet_id: SheetId,
-    ) -> OmResult<WorkbookHandle> {
-        let copied_workbook = self.open_saved_copy(workbook)?;
-        let other_sheet_ids = self
-            .runtime_workbook(copied_workbook)?
-            .loaded
-            .state
-            .worksheets()
-            .iter()
-            .map(|worksheet| worksheet.id)
-            .filter(|other_sheet_id| *other_sheet_id != sheet_id)
-            .collect::<Vec<_>>();
-        for other_sheet_id in other_sheet_ids {
-            self.delete_worksheet(copied_workbook, other_sheet_id, false)?;
-        }
-        self.runtime_workbook_mut(copied_workbook)?
-            .mark_semantic_dirty();
-        self.show_sheet(copied_workbook, sheet_id)?;
-        Ok(copied_workbook)
-    }
-
     fn move_worksheet(
         &mut self,
         workbook: WorkbookHandle,
@@ -19865,125 +19769,7 @@ impl ExcelRuntime {
         let placement_target =
             self.worksheet_placement_target(workbook, args.first(), args.get(1), "Worksheet.Move")?;
 
-        if placement_target.is_none() {
-            let (read_only, source_sheet_count) = {
-                let runtime = self.runtime_workbook(workbook)?;
-                (runtime.read_only, runtime.loaded.state.worksheets().len())
-            };
-            if read_only {
-                return Err(OmError::new(
-                    OmErrorCode::InvalidState,
-                    "cannot modify a read-only workbook",
-                ));
-            }
-            Self::ensure_pivot_sheet_lifecycle_supported(
-                self.runtime_workbook(workbook)?,
-                "Worksheet.Move",
-            )?;
-            self.spawn_single_sheet_workbook_from_source(workbook, sheet_id)?;
-
-            if source_sheet_count > 1 {
-                self.delete_worksheet(workbook, sheet_id, false)?;
-            } else {
-                self.close_workbook(workbook)?;
-            }
-            return Ok(());
-        }
-
-        let (target_workbook, insertion_index) =
-            placement_target.expect("Worksheet.Move placement target");
-        if target_workbook != workbook {
-            let (read_only, source_sheet_count) = {
-                let runtime = self.runtime_workbook(workbook)?;
-                (runtime.read_only, runtime.loaded.state.worksheets().len())
-            };
-            if read_only {
-                return Err(OmError::new(
-                    OmErrorCode::InvalidState,
-                    "cannot modify a read-only workbook",
-                ));
-            }
-            Self::ensure_pivot_sheet_lifecycle_supported(
-                self.runtime_workbook(workbook)?,
-                "Worksheet.Move",
-            )?;
-            Self::ensure_pivot_sheet_lifecycle_supported(
-                self.runtime_workbook(target_workbook)?,
-                "Worksheet.Move",
-            )?;
-            self.copy_sheets(workbook, &[sheet_id], target_workbook, insertion_index)?;
-            if source_sheet_count > 1 {
-                self.delete_worksheet(workbook, sheet_id, false)?;
-            } else {
-                self.close_workbook(workbook)?;
-            }
-            return Ok(());
-        }
-
-        let runtime = self.runtime_workbook_mut(workbook)?;
-        if runtime.read_only {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                "cannot modify a read-only workbook",
-            ));
-        }
-
-        let current_index = runtime
-            .loaded
-            .state
-            .worksheets()
-            .iter()
-            .position(|worksheet| worksheet.id == sheet_id)
-            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "unknown worksheet"))?;
-        let mut target_index = insertion_index.min(runtime.loaded.state.worksheets().len());
-        if target_index > current_index {
-            target_index -= 1;
-        }
-        if target_index == current_index {
-            return Ok(());
-        }
-
-        let mut reordered_worksheets = runtime.loaded.state.worksheets().to_vec();
-        let worksheet = reordered_worksheets.remove(current_index);
-        reordered_worksheets.insert(target_index, worksheet);
-        let ordered_sheet_ids = reordered_worksheets
-            .iter()
-            .map(|worksheet| worksheet.id)
-            .collect::<Vec<_>>();
-        runtime
-            .loaded
-            .state
-            .validate_worksheet_reorder(ordered_sheet_ids.as_slice())?;
-        let workbook_part_name = workbook_part_name_of(&runtime.loaded);
-        let workbook_xml = runtime
-            .loaded
-            .package
-            .part(&workbook_part_name)
-            .ok_or_else(|| {
-                OmError::new(
-                    OmErrorCode::Parse,
-                    format!("workbook package is missing {workbook_part_name}"),
-                )
-            })?
-            .bytes
-            .clone();
-        runtime.loaded.package.replace_part_bytes(
-            &workbook_part_name,
-            reorder_workbook_sheet_entries(
-                workbook_xml.as_slice(),
-                &reordered_worksheets,
-            )?,
-        )?;
-        runtime
-            .loaded
-            .state
-            .reorder_worksheets(ordered_sheet_ids.as_slice())?;
-        runtime.mark_semantic_dirty();
-        self.find_state = None;
-        self.cut_copy_mode = None;
-        self.clipboard = None;
-
-        Ok(())
+        self.move_sheets(workbook, &[sheet_id], placement_target, "Worksheet.Move")
     }
 
     fn delete_worksheet(
@@ -26744,9 +26530,11 @@ fn pending_package_relationship_is_external(relationship: &PendingPackageRelatio
         .is_some_and(|target_mode| target_mode.eq_ignore_ascii_case("External"))
 }
 
-/// Whether a relationship leads to a part and not to a place in the workbook or elsewhere.
+/// Whether a relationship leads to a part and not to a place in the workbook, elsewhere, or nowhere.
 fn pending_package_relationship_has_part(relationship: &PendingPackageRelationship) -> bool {
-    !pending_package_relationship_is_external(relationship) && !relationship.target.starts_with('#')
+    !pending_package_relationship_is_external(relationship)
+        && !relationship.target.starts_with('#')
+        && !relationship_target_is_null(&relationship.target)
 }
 
 fn validate_pending_runtime_relationship(

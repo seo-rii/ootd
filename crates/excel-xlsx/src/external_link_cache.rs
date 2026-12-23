@@ -9,7 +9,7 @@ use super::relationships::{
     RelationshipEntry, parse_relationship_entries_with_options,
     relationship_base_segments_for_part, relationships_part_uri_for_part,
 };
-use super::worksheet::parse_cell_reference;
+use super::worksheet::{decode_cell_text, parse_cell_reference};
 use super::xml::decode_general_reference;
 use excel_model::{CellData, ExternalBookCache, ExternalDefinedName, WorksheetData};
 use office_common::{CellError, CellValue};
@@ -174,7 +174,7 @@ fn parse_external_book_cache(
                             "b" => CellValue::Bool(text.trim() == "1"),
                             "e" => CellValue::Error(CellError::from_lexical(text.trim())),
                             "n" => CellValue::Number(text.trim().parse().ok()?),
-                            _ => CellValue::Text(text),
+                            _ => CellValue::Text(decode_cell_text(text)),
                         };
                         cells.entry(sheet).or_default().insert(
                             coordinates,

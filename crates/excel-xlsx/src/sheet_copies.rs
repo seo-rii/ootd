@@ -4,21 +4,25 @@
 //! [`SheetCopies`]. Their parts are taken over as they are, so that a copy has everything that
 //! its sheet has, and are then read like those of any other sheet.
 
+use super::book_links::{BookPlace, LinkNumbers};
 use super::package_parts::{PartRelationships, add_part, add_part_by_extension, unused_part_uri};
-use super::relationships::{relationship_target_is_location, relationships_part_uri_for_part};
+use super::relationships::{
+    RelationshipEntry, dangling_relationship_key, relationship_target_is_location,
+    relationships_part_uri_for_part, was_dangling_in_source,
+};
 use super::sheet_reading::{SheetReader, workbook_relationships};
 use super::state_validation::record_source_duplicate_objects;
 use super::worksheet::worksheet_children;
-use super::xml_tree::{Node, parse_node, parse_root, replace_spans, with_attributes};
+use super::xml_tree::{Node, appended, parse_node, parse_root, replace_spans, with_attributes};
 use super::{
     LoadedXlsxWorkbook, OoxmlDialect, build_chart_model_overlay, discover_workbook_main_document,
     format_sheet_visibility_state, relationship_target_mode_is_external,
 };
 use crate::chart_graph::relative_relationship_target;
-use excel_model::{DrawingObjectModel, SheetCopies, SheetCopy, WorkbookState};
+use excel_model::{DrawingObjectModel, SheetCopies, WorkbookState};
 use office_common::{
-    ChartId, ChartObjectId, DrawingId, DrawingObjectId, NameScope, NameValidationMode, OmError,
-    OmResult, SheetId, WorksheetModel,
+    ChartId, ChartObjectId, DefinedName, DrawingId, DrawingObjectId, NameScope, NameValidationMode,
+    OmError, OmResult, SheetId, WorksheetModel,
 };
 use office_opc::OpcPackage;
 use quick_xml::escape::escape;
@@ -101,7 +105,13 @@ impl PartCopier<'_> {
         }
         let (stem, extension) = part.name.rsplit_once('.').unwrap_or((&part.name, "bin"));
         let stem = stem.trim_end_matches(|character: char| character.is_ascii_digit());
-        let name = unused_part_uri(self.target, stem, extension);
+        // A workbook has only one of these, and no number in its usual name.
+        let is_single = matches!(kind, "styles" | "theme" | "person");
+        let name = if is_single && !self.target.contains(&part.name) {
+            part.name.clone()
+        } else {
+            unused_part_uri(self.target, stem, extension)
+        };
         if extension.eq_ignore_ascii_case("xml") {
             add_part(self.target, &name, content_type, bytes)?;
         } else {
@@ -131,6 +141,8 @@ impl PartCopier<'_> {
             return Ok(());
         };
         let owner = self.names[part_uri].clone();
+        let name = relationships_part_uri_for_part(&owner)
+            .ok_or_else(|| OmError::invalid_state(format!("invalid part URI: {owner}")))?;
         let mut targets = BTreeMap::<String, Option<String>>::new();
         for entry in PartRelationships::of(self.source, part_uri)?.entries()? {
             if relationship_target_mode_is_external(entry.target_mode.as_deref())
@@ -143,6 +155,16 @@ impl PartCopier<'_> {
             let target = match fate(entry_kind)? {
                 Fate::LeftOut => None,
                 _ if is_mapped => None,
+                // Some templates have a target `NULL` that never was there. It stays, unless
+                // something else is there now.
+                _ if was_dangling_in_source(self.source, part_uri, &entry.id, &entry.target) => {
+                    if !self.target.contains(&entry.target) {
+                        let key = dangling_relationship_key(&name, &entry.id, &entry.target);
+                        self.target.record_source_defect(key);
+                        continue;
+                    }
+                    None
+                }
                 Fate::Shared => Some(entry.target.clone()),
                 Fate::Copied => Some(self.place(&entry.target, entry_kind)?),
             };
@@ -165,14 +187,28 @@ impl PartCopier<'_> {
                 None => (node.span.clone(), Vec::new()),
             });
         }
-        let name = relationships_part_uri_for_part(&owner)
-            .ok_or_else(|| OmError::invalid_state(format!("invalid part URI: {owner}")))?;
         let content_type = relationships
             .content_type
             .as_deref()
             .unwrap_or("application/vnd.openxmlformats-package.relationships+xml");
         add_part_by_extension(self.target, &name, content_type, replace_spans(xml, edits))
     }
+}
+
+/// Copies a part and everything that it needs into another package.
+pub(crate) fn copy_part(
+    source: &OpcPackage,
+    target: &mut OpcPackage,
+    part_uri: &str,
+    kind: &str,
+) -> OmResult<String> {
+    let mut copier = PartCopier {
+        source,
+        target,
+        names: BTreeMap::new(),
+        pending: Vec::new(),
+    };
+    copier.copy(part_uri, kind)
 }
 
 /// Something like `{0F1D3A52-…}` that is different for each part and old value.
@@ -232,6 +268,23 @@ fn give_ids_to_threads(package: &mut OpcPackage, parts: &[String]) -> OmResult<(
         package.replace_part_bytes(part_uri, xml.into_bytes())?;
     }
     Ok(())
+}
+
+fn has_threads(package: &OpcPackage, parts: &[String]) -> bool {
+    parts.iter().any(|part_uri| {
+        let part = package.part(part_uri);
+        let content_type = part.and_then(|part| part.content_type.as_deref());
+        content_type.is_some_and(|content_type| content_type.ends_with("threadedcomments+xml"))
+    })
+}
+
+/// The relationship to the part with the people who wrote threaded comments.
+fn persons_of(package: &OpcPackage) -> OmResult<Option<RelationshipEntry>> {
+    let document = discover_workbook_main_document(package)?;
+    let mut entries = workbook_relationships(package, &document)?.into_iter();
+    Ok(entries.find(|entry| {
+        kind_of(&entry.relationship_type) == "person" && package.contains(&entry.target)
+    }))
 }
 
 /// A table without the XML map that fills it, which has one place in the workbook.
@@ -299,7 +352,7 @@ fn with_sheet_record(
     let is_next = |node: &&Node| node.number::<u64>("sheetId").map(SheetId) == next;
     let edit = match sheets.children.iter().find(is_next) {
         Some(node) if next.is_some() => (node.span.start..node.span.start, record.into_bytes()),
-        _ => super::xml_tree::appended(fragment, &sheets, record.into_bytes())?,
+        _ => appended(fragment, &sheets, record.into_bytes())?,
     };
     let list_xml = replace_spans(fragment, vec![edit]);
     Ok(replace_spans(xml, vec![(list.span.clone(), list_xml)]))
@@ -340,12 +393,14 @@ impl LastIds {
 
 impl LoadedXlsxWorkbook {
     /// Takes copies of sheets in, the first of them to the place `index`, and returns what they
-    /// are now. `source` is what a workbook was read as after the sheets became their copies.
+    /// are now. `source` is what a workbook was read as after the sheets became their copies, and
+    /// `places` where the files of `source` and of this workbook are.
     pub fn adopt_sheets(
         &mut self,
         source: &Self,
         copies: &SheetCopies,
         index: usize,
+        places: (&BookPlace, &BookPlace),
     ) -> OmResult<Vec<SheetId>> {
         let is_strict =
             |workbook: &Self| workbook.support_parts.ooxml_dialect == OoxmlDialect::Strict;
@@ -356,6 +411,8 @@ impl LoadedXlsxWorkbook {
         }
         let source_document = discover_workbook_main_document(&source.package)?;
         let source_entries = workbook_relationships(&source.package, &source_document)?;
+        let mut links = LinkNumbers::new(source, copies, places.0, places.1);
+        let is_foreign = copies.link.is_some();
         let mut adopted = Vec::with_capacity(copies.sheets.len());
         for (offset, copy) in copies.sheets.iter().enumerate() {
             let sheet = source
@@ -383,11 +440,19 @@ impl LoadedXlsxWorkbook {
             let changes_before = self.state.reference_changes.len();
             let parts = copier.names.into_values().collect::<Vec<_>>();
             give_ids_to_threads(&mut self.package, &parts)?;
-            let sheet_parts = parts_with_numbers(&self.package, &parts);
+            let mut names = copy.names.clone();
+            if is_foreign {
+                let sheet_parts = parts_with_numbers(&self.package, &parts);
+                self.translate_numbers(source, &sheet_parts)?;
+                self.translate_links(&parts, &mut links)?;
+                if has_threads(&self.package, &parts) {
+                    self.adopt_persons(source)?;
+                }
+                names = self.translated_names(&names, &mut links)?;
+            }
             for name in parts {
                 self.state.later_parts.insert(name, changes_before);
             }
-            self.translate_numbers(source, copies, &sheet_parts)?;
 
             let place = (index + offset).min(self.state.worksheets().len());
             let mut new_sheet = WorksheetModel {
@@ -402,9 +467,73 @@ impl LoadedXlsxWorkbook {
             let relationship_id = self.list_sheet(&new_sheet, relationship_type, place)?;
             new_sheet.relationship_id = Some(relationship_id);
             adopted.push(new_sheet.id);
-            self.read_adopted_sheet(copy, new_sheet, place)?;
+            self.read_adopted_sheet(names, new_sheet, place)?;
+        }
+        for name in self.translated_names(&copies.names, &mut links)? {
+            let table = &mut self.state.defined_names;
+            // One that is there already goes for the copies as well.
+            if table
+                .lookup_in_scope(NameScope::Workbook, &name.display_name)
+                .is_none()
+            {
+                table.add_with_metadata(
+                    NameScope::Workbook,
+                    name.display_name,
+                    name.refers_to,
+                    name.metadata,
+                    NameValidationMode::PreserveLoadedInvalid,
+                )?;
+            }
         }
         Ok(adopted)
+    }
+
+    /// Adds the people whom copied threaded comments name to those that this workbook knows.
+    fn adopt_persons(&mut self, source: &Self) -> OmResult<()> {
+        let Some(persons) = persons_of(&source.package)? else {
+            return Ok(());
+        };
+        let Some(own) = persons_of(&self.package)? else {
+            let part_uri = copy_part(
+                &source.package,
+                &mut self.package,
+                &persons.target,
+                "person",
+            )?;
+            let document = discover_workbook_main_document(&self.package)?;
+            let mut relationships = PartRelationships::of(&self.package, &document.part_uri)?;
+            relationships.add_part(&persons.relationship_type, &part_uri);
+            return relationships.save(&mut self.package);
+        };
+        let bytes_of = |package: &OpcPackage, part_uri: &str| {
+            let part = package.part(part_uri);
+            part.map(|part| part.bytes.clone()).unwrap_or_default()
+        };
+        let (new_xml, xml) = (
+            bytes_of(&source.package, &persons.target),
+            bytes_of(&self.package, &own.target),
+        );
+        let (new_root, root) = (parse_node(&new_xml, None)?, parse_node(&xml, None)?);
+        let known = root.children.iter();
+        let known = known
+            .filter_map(|person| person.attribute("id"))
+            .collect::<Vec<_>>();
+        let missing = new_root.children.iter().filter(|person| {
+            let id = person.attribute("id");
+            person.is("person") && id.is_some_and(|id| !known.contains(&id))
+        });
+        let prefix = super::xml::root_element_prefix(&xml);
+        let prefix = String::from_utf8_lossy(&prefix);
+        let missing = missing.map(|person| {
+            let attributes = person.own_attributes();
+            let attributes =
+                attributes.map(|(name, value)| format!(" {name}=\"{}\"", escape(value.as_str())));
+            format!("<{prefix}person{}/>", attributes.collect::<String>())
+        });
+        let missing = missing.collect::<String>().into_bytes();
+        let edit = appended(&xml, &root, missing)?;
+        let xml = replace_spans(&xml, vec![edit]);
+        self.package.replace_part_bytes(&own.target, xml)
     }
 
     /// Enters a new sheet into the workbook's list, at the place `index`, and returns its
@@ -446,7 +575,7 @@ impl LoadedXlsxWorkbook {
     /// Reads the parts of a new sheet into the model.
     fn read_adopted_sheet(
         &mut self,
-        copy: &SheetCopy,
+        names: Vec<DefinedName>,
         sheet: WorksheetModel,
         place: usize,
     ) -> OmResult<()> {
@@ -462,12 +591,12 @@ impl LoadedXlsxWorkbook {
         if let Some(parts) = content.support_parts {
             self.worksheet_support_parts.insert(sheet_id, parts);
         }
-        for name in &copy.names {
+        for name in names {
             self.state.defined_names.add_with_metadata(
                 NameScope::Worksheet(sheet_id),
-                name.display_name.clone(),
-                name.refers_to.clone(),
-                name.metadata.clone(),
+                name.display_name,
+                name.refers_to,
+                name.metadata,
                 NameValidationMode::PreserveLoadedInvalid,
             )?;
         }

@@ -143,7 +143,8 @@ in the [real-world compatibility plan](docs/real_world_compatibility_plan.md).
   model and dirty domains. Formulas of cells, rules, and tables, and the references that only the
   package holds, follow a renamed worksheet and cells that are cut
   ([contract](docs/interfaces/defined_name_evaluation.md#renamed-worksheets-and-cells-that-are-cut)). Copied
-  worksheets have all parts of their source and refer to themselves
+  worksheets have all parts of their source and refer to themselves, and between workbooks a copy or
+  a move leaves links with the values that the formulas read
   ([contract](docs/interfaces/copied_worksheets.md)). Placement-target sheet-block Copy adds the
   entire batch or restores workbook/package/support, dirty, object/handle, and selection state. Worksheet Add uses the same snapshot for Count/template/native graph/calc-chain/session
   mutations, and individual Delete keeps owner/package/support/calc-chain/handle/session changes

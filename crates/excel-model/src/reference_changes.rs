@@ -8,8 +8,8 @@ use super::{
 };
 use office_common::r1c1::{convert_formula_a1_to_r1c1, convert_formula_r1c1_to_a1};
 use office_common::{
-    BuiltinName, CellMove, FormulaMove, FormulaReader, FormulaSource, MoveSide, MovedRange,
-    NameScope, OmError, OmResult, RangeSet, Rect, ReferenceTarget, SheetId, SheetScope,
+    BuiltinName, CellMove, Departure, FormulaMove, FormulaReader, FormulaSource, MoveSide,
+    MovedRange, NameScope, OmError, OmResult, RangeSet, Rect, ReferenceTarget, SheetId, SheetScope,
     StructuralShift, remove_sheet_from_formula, rename_sheet_in_formula,
 };
 use std::borrow::Cow;
@@ -42,6 +42,8 @@ pub enum ReferenceChange {
     Copied {
         copies: Vec<(String, String)>,
     },
+    /// Some worksheets are in another workbook than what refers to them.
+    Departed(Departure),
 }
 
 /// Cells that are cut and pasted in their workbook.

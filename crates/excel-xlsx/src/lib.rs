@@ -37,6 +37,7 @@ use quick_xml::name::{NamespaceResolver, ResolveResult};
 use quick_xml::{NsReader, Reader, Writer};
 
 mod active_content;
+mod book_links;
 mod chart_encoder;
 mod chart_source;
 mod chart_graph;
@@ -45,6 +46,7 @@ mod digital_signature;
 mod encryption;
 mod external_data;
 mod external_link_cache;
+mod new_workbook;
 mod package_parts;
 mod pivot;
 mod reference_shift;
@@ -66,6 +68,7 @@ mod xml_tree;
 use encryption::is_encrypted_ooxml_compound_file;
 use external_data::collect_external_data_inventory;
 pub use dialect::OoxmlDialect;
+pub use book_links::BookPlace;
 pub use package_parts::parts_owned_by;
 use dialect::{
     OoxmlRelationshipKind, classify_relationship_type, relationship_type,
@@ -76,6 +79,7 @@ pub use active_content::ActiveContentInventory;
 use active_content::{collect_active_content_inventory, strip_active_content_from_package};
 pub use digital_signature::DigitalSignatureInventory;
 use digital_signature::collect_digital_signature_inventory;
+pub use relationships::relationship_target_is_null;
 use relationships::{
     RelationshipEntry, ensure_package_relationship_closure, normalize_relationship_target,
     parse_relationship_entries, parse_relationship_entries_for_part,
@@ -4298,10 +4302,10 @@ fn parse_workbook_with_mode(
             })?);
         let scope = match record.local_sheet_id {
             None => NameScope::Workbook,
-            // The worksheet may be deleted, and the name with it.
+            // The worksheet may be deleted, and the name with it or not yet renumbered.
             Some(local_sheet_id)
                 if mode == WorkbookParseMode::PendingSaveRewrite
-                    && local_sheet_id as usize >= sheet_positions.len() =>
+                    && !matches!(sheet_positions.get(local_sheet_id as usize), Some(Some(_))) =>
             {
                 continue;
             }

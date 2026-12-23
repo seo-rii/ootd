@@ -47,15 +47,6 @@ struct Reading {
     depends_on_place: bool,
 }
 
-fn union(left: &Rect, right: &Rect) -> Rect {
-    Rect {
-        row_first: left.row_first.min(right.row_first),
-        row_last: left.row_last.max(right.row_last),
-        col_first: left.col_first.min(right.col_first),
-        col_last: left.col_last.max(right.col_last),
-    }
-}
-
 /// One side of a reference as spans of rows and columns.
 fn side_of(word: &str) -> Option<Rect> {
     let plain = word.replace('$', "").to_ascii_uppercase();
@@ -127,7 +118,7 @@ impl Reading {
             if next(1) == ":" {
                 match (side, side_of(next(2)), next(3)) {
                     (Some(left), Some(right), after) if after != "(" => {
-                        self.areas.push(union(&left, &right));
+                        self.areas.push(left.bounding(&right));
                         index += 3;
                         continue;
                     }
@@ -230,7 +221,7 @@ fn block_to_cut(
         let grown = together
             .iter()
             .filter(|area| area.overlaps(&block))
-            .fold(block, |block, area| union(&block, area));
+            .fold(block, |block, area| block.bounding(&area));
         if grown == block {
             break;
         }

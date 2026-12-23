@@ -7,6 +7,7 @@ use quick_xml::events::{BytesEnd, BytesStart, Event};
 use quick_xml::{NsReader, Writer};
 use serde::{Deserialize, Serialize};
 
+mod links;
 mod moves;
 mod name;
 pub mod r1c1;
@@ -14,6 +15,10 @@ mod reference;
 mod retarget;
 mod translate;
 
+pub use links::{
+    Departure, LinkedBook, ReadElsewhere, SheetPlace, decoded_link_target, renumber_books,
+    words_of_formula,
+};
 pub use moves::{
     CellMove, FormulaMove, FormulaReader, MoveSide, MovedRange, copy_sheets_in_formula,
     remove_sheet_from_formula, rename_sheet_in_formula, sheet_name_needs_quotes,
@@ -1470,6 +1475,16 @@ impl Rect {
             && other.row_first <= self.row_last
             && self.col_first <= other.col_last
             && other.col_first <= self.col_last
+    }
+
+    /// The smallest rectangle with all cells of both.
+    pub fn bounding(&self, other: &Self) -> Self {
+        Self {
+            row_first: self.row_first.min(other.row_first),
+            row_last: self.row_last.max(other.row_last),
+            col_first: self.col_first.min(other.col_first),
+            col_last: self.col_last.max(other.col_last),
+        }
     }
 
     pub fn width(&self) -> u32 {

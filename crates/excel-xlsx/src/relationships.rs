@@ -412,6 +412,35 @@ pub(super) fn ensure_package_relationship_closure(package: &OpcPackage) -> OmRes
     Ok(())
 }
 
+/// The defect that a relationship without a target part is remembered as.
+pub(super) fn dangling_relationship_key(
+    relationships_part_uri: &str,
+    id: &str,
+    target: &str,
+) -> String {
+    format!(
+        "dangling-relationship:{}:{id}:{target}",
+        relationships_part_uri.to_ascii_lowercase()
+    )
+}
+
+/// Whether a target is the `NULL` that Excel writes for a picture that it does not have.
+pub fn relationship_target_is_null(target: &str) -> bool {
+    target.rsplit('/').next() == Some("NULL")
+}
+
+/// Whether a relationship of a part had no target part when the package was read.
+pub(super) fn was_dangling_in_source(
+    package: &OpcPackage,
+    owner_part_uri: &str,
+    id: &str,
+    target: &str,
+) -> bool {
+    relationships_part_uri_for_part(owner_part_uri).is_some_and(|name| {
+        package.has_source_defect(&dangling_relationship_key(&name, id, target))
+    })
+}
+
 /// Every internal relationship without a target part, as a defect key and a message.
 fn dangling_relationships(package: &OpcPackage) -> OmResult<Vec<(String, String)>> {
     let part_identities = package
@@ -472,12 +501,7 @@ fn dangling_relationships(package: &OpcPackage) -> OmResult<Vec<(String, String)
                 continue;
             }
             dangling.push((
-                format!(
-                    "dangling-relationship:{}:{}:{}",
-                    relationship_part.name.to_ascii_lowercase(),
-                    entry.id,
-                    entry.target
-                ),
+                dangling_relationship_key(&relationship_part.name, &entry.id, &entry.target),
                 format!(
                     "package relationship {} in {} targets missing internal part {}",
                     entry.id, relationship_part.name, entry.target

@@ -48,6 +48,7 @@
     mod implicit_intersection;
     mod iterative_calculation;
     mod legacy_array_calculation;
+    mod linked_books;
     mod page_setup;
     mod range_copy_spill;
     mod range_cut_spill;

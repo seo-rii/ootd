@@ -62,7 +62,7 @@ pub(super) fn parse_formula_reference_area_text(
         }
     } else if let Some((sheet_name, reference_text)) = input.split_once('!') {
         if let Some(book) = external_book_qualifier(sheet_name.trim()) {
-            return external_name_reference(state, book, reference_text.trim());
+            return external_name_reference(state, book, None, reference_text.trim());
         }
         let sheet_ids = resolve_formula_sheet_name_or_span(state, sheet_name.trim())?;
         (sheet_ids, reference_text)
@@ -109,23 +109,27 @@ pub(super) fn external_book_qualifier(qualifier: &str) -> Option<&str> {
     qualifier.strip_prefix('[')?.strip_suffix(']')
 }
 
-/// The reference a workbook-level name of an external workbook (`[1]!Name`) holds, read from the
-/// name's cached formula against the book's cached sheets. A name the cache does not hold, or one
+/// The reference that a name of an external workbook holds, `[1]!Name` or, on the cached sheet
+/// with this index, `[1]Sheet1!Name`. It is read from the name's cached formula against the
+/// book's cached sheets. A name the cache does not hold, or one
 /// that is not a reference, stays unsupported so the cell keeps the value Excel saved.
 pub(super) fn external_name_reference(
     state: &WorkbookState,
     book: &str,
+    sheet: Option<usize>,
     name: &str,
 ) -> Result<FormulaReference, FormulaEvalError> {
     let (book_index, cache) = state
         .external_book(book)
         .ok_or(FormulaEvalError::Unsupported)?;
-    let refers_to = cache
-        .defined_names
-        .iter()
-        .find(|defined_name| {
-            defined_name.sheet.is_none() && defined_name.name.eq_ignore_ascii_case(name)
+    let find = |sheet: Option<usize>| {
+        let mut names = cache.defined_names.iter();
+        names.find(|defined_name| {
+            defined_name.sheet == sheet && defined_name.name.eq_ignore_ascii_case(name)
         })
+    };
+    let refers_to = find(sheet)
+        .or_else(|| find(None))
         .and_then(|defined_name| defined_name.refers_to.as_deref())
         .ok_or(FormulaEvalError::Unsupported)?;
     let refers_to = refers_to.trim().trim_start_matches('=');

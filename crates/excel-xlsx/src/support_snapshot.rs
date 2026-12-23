@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use office_common::{OmError, OmResult, SheetId, SheetKind, WorksheetModel};
 
-use super::relationships::{relationship_target_is_location, relationships_part_uri_for_part};
+use super::relationships::{
+    relationship_target_is_location, relationship_target_is_null, relationships_part_uri_for_part,
+};
 use super::{LoadedXlsxWorkbook, SheetDrawingSupportParts, WorksheetSupportParts};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -547,9 +549,10 @@ fn validate_relationship_part_owners(
     Ok(())
 }
 
-/// Whether a relationship target needs no package part: an external target, or an internal one that
-/// names a workbook location such as `#Sheet2!A1`.
+/// Whether a relationship target needs no package part: an external target, an internal one that
+/// names a workbook location such as `#Sheet2!A1`, or none at all.
 fn has_no_target_part(target: &str, target_mode: Option<&str>) -> bool {
     target_mode.is_some_and(|mode| mode.eq_ignore_ascii_case("External"))
         || relationship_target_is_location(target)
+        || relationship_target_is_null(target)
 }

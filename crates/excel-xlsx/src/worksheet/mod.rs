@@ -22,6 +22,7 @@ pub use cell_metadata::WorkbookCellMetadata;
 pub(super) use cell_metadata::{
     SHEET_METADATA_CONTENT_TYPE, dynamic_array_cell_metadata_xml, parse_dynamic_array_cell_metadata,
 };
+pub(super) use cell_text::{decode_cell_text, encode_cell_text};
 pub(super) use cells::{
     cell_reference, collect_support_part_dimension_coords, format_cell_error,
     parse_bounded_a1_rect, parse_cell_reference, parse_worksheet_cells_with_cell_metadata,

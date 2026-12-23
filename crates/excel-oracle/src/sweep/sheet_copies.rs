@@ -38,7 +38,7 @@ const FRONT: [&str; 6] = [
 ];
 
 /// What is on a sheet besides its cells.
-fn belongings(
+pub(super) fn belongings(
     runtime: &ExcelRuntime,
     workbook: WorkbookHandle,
     id: SheetId,
@@ -46,6 +46,10 @@ fn belongings(
     let state = runtime.workbook_state(workbook)?;
     let data = state.worksheet_data_for_sheet(id)?;
     let owners = &data.structural_owners;
+    // A calculation forgets that a single cell spilled to itself.
+    let spills = data.spill_ranges.values();
+    let spills = spills
+        .filter(|cells| (cells.row_first, cells.col_first) != (cells.row_last, cells.col_last));
     let mut belongings = vec![
         format!("merges {:?}", owners.merged_ranges),
         format!("validations {}", owners.validations.len()),
@@ -53,7 +57,7 @@ fn belongings(
         format!("hyperlinks {}", owners.hyperlinks.len()),
         format!("notes {}", owners.notes.len()),
         format!("page setup {:?}", owners.page_setup),
-        format!("spills {:?}", data.spill_ranges),
+        format!("spills {:?}", spills.collect::<Vec<_>>()),
     ];
     belongings.extend(owners.tables.iter().map(|table| {
         let columns = table.columns.iter().map(|column| &column.name);
@@ -99,7 +103,7 @@ fn contents(
         .collect())
 }
 
-fn sheet_object(
+pub(super) fn sheet_object(
     runtime: &mut ExcelRuntime,
     workbook: WorkbookHandle,
     index: usize,
@@ -114,7 +118,7 @@ fn sheet_object(
 }
 
 /// Whether an operation went well, and not whether it was refused.
-fn took_place<T>(result: OmResult<T>, probe: &mut Probe) -> Result<bool, Failure> {
+pub(super) fn took_place<T>(result: OmResult<T>, probe: &mut Probe) -> Result<bool, Failure> {
     match result {
         Ok(_) => Ok(true),
         Err(error) if error.code == OmErrorCode::Unsupported => {
@@ -125,13 +129,29 @@ fn took_place<T>(result: OmResult<T>, probe: &mut Probe) -> Result<bool, Failure
     }
 }
 
-/// Copies worksheets to the end of their workbook and deletes the copies again.
-pub(super) fn copy_worksheets(bytes: &[u8]) -> Result<Probe, Failure> {
-    let (mut runtime, workbook) = open(bytes)?;
-    let before = calculated(&mut runtime, workbook, 1)?;
-    let (mut runtime, workbook) = open(bytes)?;
-    let original = contents(&runtime, workbook)?;
-    let original_names = super::names(&runtime, workbook)?;
+/// A copy must have what the sheet at a place has.
+pub(super) fn require_same_belongings(
+    index: usize,
+    expected: &[String],
+    found: &[String],
+) -> Result<(), Failure> {
+    if expected == found {
+        return Ok(());
+    }
+    let other = expected.iter().zip(found).find(|(old, new)| old != new);
+    Err(failed(format!(
+        "sheet {} has {} things and its copy {}: {other:?}",
+        index + 1,
+        expected.len(),
+        found.len(),
+    )))
+}
+
+/// The first sheets of a workbook that are to be copied: their places, ids, and kinds.
+pub(super) fn sheets_to_copy(
+    runtime: &ExcelRuntime,
+    workbook: WorkbookHandle,
+) -> OmResult<Vec<(usize, SheetId, SheetKind)>> {
     let mut sheets = Vec::new();
     for (index, sheet) in runtime.worksheets(workbook)?.iter().enumerate() {
         let limit = match sheet.kind {
@@ -144,7 +164,17 @@ pub(super) fn copy_worksheets(bytes: &[u8]) -> Result<Probe, Failure> {
             sheets.push((index, sheet.id, sheet.kind));
         }
     }
+    Ok(sheets)
+}
 
+/// Copies worksheets to the end of their workbook and deletes the copies again.
+pub(super) fn copy_worksheets(bytes: &[u8]) -> Result<Probe, Failure> {
+    let (mut runtime, workbook) = open(bytes)?;
+    let before = calculated(&mut runtime, workbook, 1)?;
+    let (mut runtime, workbook) = open(bytes)?;
+    let original = contents(&runtime, workbook)?;
+    let original_names = super::names(&runtime, workbook)?;
+    let sheets = sheets_to_copy(&runtime, workbook)?;
     let mut probe = Probe::default();
     let mut copies = Vec::new();
     for &(index, id, kind) in &sheets {
@@ -158,19 +188,11 @@ pub(super) fn copy_worksheets(bytes: &[u8]) -> Result<Probe, Failure> {
             continue;
         }
         let copy = runtime.worksheets(workbook)?[count].id;
-        let (expected, found) = (
-            belongings(&runtime, workbook, id)?,
-            belongings(&runtime, workbook, copy)?,
-        );
-        if expected != found {
-            let other = expected.iter().zip(&found).find(|(old, new)| old != new);
-            return Err(failed(format!(
-                "sheet {} has {} things and its copy {}: {other:?}",
-                index + 1,
-                expected.len(),
-                found.len(),
-            )));
-        }
+        require_same_belongings(
+            index,
+            &belongings(&runtime, workbook, id)?,
+            &belongings(&runtime, workbook, copy)?,
+        )?;
         copies.push((index, count));
     }
     let output = save(&runtime, workbook)?;
@@ -183,7 +205,10 @@ pub(super) fn copy_worksheets(bytes: &[u8]) -> Result<Probe, Failure> {
         return Err(failed(format!("cells changed: {difference}")));
     }
     let after = calculated(&mut runtime, workbook, 1)?;
-    compare_results(bytes, &before, &after, &copies)?;
+    let count = runtime.worksheets(workbook)?.len() - copies.len();
+    let places = (0..count).map(|sheet| (sheet, sheet));
+    let places = places.chain(copies.iter().copied()).collect::<Vec<_>>();
+    compare_results(bytes, &before, &after, &places)?;
 
     // Without the copies, everything is as it was.
     if !copies.is_empty() {
@@ -239,12 +264,13 @@ fn first_other_text(old: Option<&String>, new: Option<&String>) -> String {
     format!("{:?} is {:?}", excerpt(old), excerpt(new))
 }
 
-/// The worksheets must give what they gave, and the copies the same.
-fn compare_results(
+/// Sheets must give what they gave at the first of two places, a copy the same as its source.
+/// A sheet that stays at its place keeps its formulas too.
+pub(super) fn compare_results(
     bytes: &[u8],
     before: &Cells,
     after: &Cells,
-    copies: &[(usize, usize)],
+    places: &[(usize, usize)],
 ) -> Result<(), Failure> {
     let depends_on_sheets = before
         .values()
@@ -259,29 +285,23 @@ fn compare_results(
     };
     let blank = (CellValue::Blank, None);
     let mut differences = Vec::new();
+    let mut expected = 0;
     for (&key, (old, formula)) in before {
-        let (new, new_formula) = after.get(&key).unwrap_or(&blank);
-        let is_same = values_match(old, new) || depends_on_sheets;
-        if !is_same || formula != new_formula {
-            differences.push((key, key, old, new));
-        }
-        for &(_, copy) in copies.iter().filter(|(sheet, _)| *sheet == key.0) {
-            let place = (copy, key.1, key.2);
+        for &(from, to) in places.iter().filter(|(from, _)| *from == key.0) {
+            expected += 1;
+            let place = (to, key.1, key.2);
             let (new, new_formula) = after.get(&place).unwrap_or(&blank);
-            let is_same = values_match(old, new) || depends_on_sheets;
-            if !is_same
-                || has_lost(new_formula) != has_lost(formula)
-                || new_formula.is_some() != formula.is_some()
-            {
+            let keeps_formula = if from == to {
+                formula == new_formula
+            } else {
+                has_lost(new_formula) == has_lost(formula)
+                    && new_formula.is_some() == formula.is_some()
+            };
+            if !keeps_formula || !(values_match(old, new) || depends_on_sheets) {
                 differences.push((key, place, old, new));
             }
         }
     }
-    let expected = before.len()
-        + copies
-            .iter()
-            .map(|(sheet, _)| before.keys().filter(|key| key.0 == *sheet).count())
-            .sum::<usize>();
     if after.len() != expected {
         return Err(failed(format!(
             "expected {expected} cells, found {}",

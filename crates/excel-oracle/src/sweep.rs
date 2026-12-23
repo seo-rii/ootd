@@ -22,6 +22,7 @@ use crate::sha256_hex;
 
 mod annotations;
 mod conditional_formats;
+mod departed_sheets;
 mod filters;
 mod formats;
 mod moved_references;
@@ -105,7 +106,7 @@ pub struct SweepFile {
 }
 
 /// The stages in the order a probe runs them.
-pub const SWEEP_STAGES: [&str; 17] = [
+pub const SWEEP_STAGES: [&str; 19] = [
     "open",
     "saveUnchanged",
     "editCells",
@@ -123,6 +124,8 @@ pub const SWEEP_STAGES: [&str; 17] = [
     "annotateCells",
     "presentDifferently",
     "copyWorksheets",
+    "copyToNewWorkbook",
+    "moveToNewWorkbook",
 ];
 
 struct Failure {
@@ -237,6 +240,12 @@ pub fn probe_workbook(
     });
     run("copyWorksheets", &mut || {
         sheet_copies::copy_worksheets(bytes)
+    });
+    run("copyToNewWorkbook", &mut || {
+        departed_sheets::copy_to_new_workbook(bytes)
+    });
+    run("moveToNewWorkbook", &mut || {
+        departed_sheets::move_to_new_workbook(bytes)
     });
 }
 

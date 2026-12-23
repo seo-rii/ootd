@@ -95,12 +95,7 @@ impl PartRelationships {
         if package.contains(&self.part_uri) {
             return package.replace_part_bytes(&self.part_uri, xml);
         }
-        package.add_part(OpcPart {
-            name: self.part_uri,
-            content_type: Some(RELATIONSHIPS_CONTENT_TYPE.to_string()),
-            compression: CompressionMethod::Deflated,
-            bytes: xml,
-        })
+        add_part_by_extension(package, &self.part_uri, RELATIONSHIPS_CONTENT_TYPE, xml)
     }
 }
 

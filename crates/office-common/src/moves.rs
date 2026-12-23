@@ -35,7 +35,7 @@ pub fn sheet_qualifier_text(name: &str) -> String {
     }
 }
 
-fn is_same_sheet(left: &str, right: &str) -> bool {
+pub(crate) fn is_same_sheet(left: &str, right: &str) -> bool {
     left == right || left.to_lowercase() == right.to_lowercase()
 }
 
@@ -82,7 +82,7 @@ fn changed(formula: &str, result: Result<String, Infallible>) -> Cow<'_, str> {
 
 /// The first and the last sheet of a 3D reference as they stand before it. One that is both is
 /// a sheet like any other.
-fn span_qualifier_text(first: &str, last: &str) -> String {
+pub(crate) fn span_qualifier_text(first: &str, last: &str) -> String {
     if is_same_sheet(first, last) {
         sheet_qualifier_text(first)
     } else if sheet_name_needs_quotes(first) || sheet_name_needs_quotes(last) {

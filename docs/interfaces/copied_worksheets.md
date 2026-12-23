@@ -51,15 +51,64 @@ linked shapes, sparklines). Everything else stays:
 
 ## Another Workbook
 
-Cells and rules are written in the formats of the other workbook, whose styles get what they lack, and
-their texts go to its shared strings. Custom views of the source stay there. The theme and the styles
-of tables do not come along.
+Cells and rules are written in the formats of the other workbook, whose styles get what they lack,
+and their texts go to its shared strings. The people whom threaded comments name are added to those
+of the other workbook. Custom views stay with the source. The theme and the styles of tables do not
+come along.
+
+Without a place, `Copy` and `Move` make a new workbook that has the styles, the theme, the date
+system, and the iteration settings of the source, and nothing but the copies. The first of them is
+visible there even if its source is hidden.
+
+### What The Copies Leave Behind
+
+What a copy says about worksheets that stay in the source refers to the source through a link, as in
+Excel: `Data!A1` becomes `[1]Data!A1`.
+
+| In the source | In the copy |
+|---|---|
+| a cell or a name of another worksheet, `Data!A1`, `Data!Rate` | the same in the source, `[1]Data!A1`, `[1]Data!Rate` |
+| a 3D reference to worksheets that are not all copied | the same in the source |
+| a table that is not copied, `Sales[Total]` | the same in the source, `[1]!Sales[Total]` |
+| a name of the workbook | a name of the other workbook with the same meaning, unless that has one with this name, which then counts |
+| `[2]Data!A1` in a third workbook | the same, with the number that this one has in the other workbook |
+| `[2]Data!A1` in the other workbook itself | its own `Data!A1`, or `#REF!` if it has no such worksheet |
+| a macro of the source that a shape runs, `[0]!Report` | the same in the source, `[1]!Report` |
+
+The other workbook has one link for each file. A link that exists is used again and learns the values
+that are new; one that nothing would use is not made. A link remembers the values of the cells that
+the formulas, rules, names, charts, sparklines, and controls of the copies read, as they were when
+the copy was made, so that the copies calculate without the source. It does not know what only a
+calculation finds, such as the cell of an `OFFSET` or an `INDIRECT`.
+
+A link names the file by its name alone when both workbooks are in the same folder, and by its whole
+path otherwise. A workbook that was never saved has only its name.
+
+### What A Move Leaves Behind
+
+The source keeps its results: what it said about a worksheet that moved refers to where that is now,
+under the name it has there, through a link to the other workbook. That goes for names and tables
+as well. Only a 3D reference loses the worksheet from between its ends. A source without other
+worksheets is closed.
+
+## Relationships That Lead Nowhere
+
+Excel writes the target `NULL` for a picture that it does not have, in themes as well as in drawings.
+Such a relationship stays as it is in copies, and does not keep a workbook from being saved. A
+worksheet whose drawing names another part that is missing is refused.
 
 ## Refusals
 
 - workbooks with pivot tables, slicers, or timelines, whose caches a copy would have to share;
 - Strict workbooks, whose list of worksheets cannot be changed yet;
 - a worksheet that refers to parts that are not in its package.
+
+## Limits
+
+- `Range.Formula` shows a link by its number, `[1]Data!A1`, and not by the name of the file.
+- There are no `LinkSources`, `ChangeLink`, `UpdateLink`, or `BreakLink`. A link keeps the file that
+  it was made for when that is saved under another name later, and a link by name alone is right only
+  as long as both files stay together.
 
 A refused or failed copy leaves both workbooks, all objects, and the selection as they were
 ([workbook_state_save_validation.md](workbook_state_save_validation.md)).
@@ -74,8 +123,16 @@ describe them for Excel:
 These follow no documentation or observation:
 
 - that the number of a table's copy is the one that it has in the file;
-- which of two worksheets that are copied together goes first when both need the same name.
+- which of two worksheets that are copied together goes first when both need the same name;
+- that a hidden worksheet becomes visible in a new workbook.
 
-Regressions: `crates/excel-runtime/src/tests/sheet_copies.rs`, and the tests beside
-`crates/excel-model/src/sheet_copies.rs` and `crates/excel-xlsx/src/sheet_translation.rs`. How real
+That references to worksheets left behind become links, and what `[1]Data!Rate`, `[1]!Total`, and
+`[1]!Sales[Total]` mean, is what Excel does
+([copying a sheet to another workbook](https://learn.microsoft.com/en-us/answers/questions/5386641/how-to-copy-a-sheet-from-one-workbook-to-another-w),
+[workbook links](https://support.microsoft.com/en-au/excel/create-workbook-links)). How links are
+written follows the 25 workbooks of the corpus that have some.
+
+Regressions: `crates/excel-runtime/src/tests/sheet_copies.rs` and `linked_books.rs` beside it, and
+the tests in `crates/excel-model/src/sheet_copies.rs`, `crates/office-common/src/links.rs`, and
+`crates/excel-xlsx/src/{sheet_translation,book_links}.rs`. How real
 files fare is in the [compatibility plan](../real_world_compatibility_plan.md#measured-state).

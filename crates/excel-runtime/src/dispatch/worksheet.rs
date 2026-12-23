@@ -1,10 +1,9 @@
 use super::super::{
     EXCEL_MAX_COLUMN_INDEX, EXCEL_MAX_ROW_INDEX, ExcelRuntime, RangeProjection, RuntimeNamesScope,
-    RuntimeObjectKind, RuntimeSheetCollectionKind, WORKBOOK_PART_NAME, WorkbookCalculationState,
-    XL_CREATOR_CODE, XL_SHEET_TYPE_CHART, XL_SHEET_TYPE_DIALOG_SHEET,
-    XL_SHEET_TYPE_EXCEL4_MACRO_SHEET, XL_SHEET_TYPE_WORKSHEET, coerce_evaluate_expression_arg,
-    coerce_optional_bool_arg, coerce_positive_index, coerce_u32_arg, om_value_is_omitted,
-    parse_cells_args, parse_rect_a1, reorder_workbook_sheet_entries,
+    RuntimeObjectKind, RuntimeSheetCollectionKind, WorkbookCalculationState, XL_CREATOR_CODE,
+    XL_SHEET_TYPE_CHART, XL_SHEET_TYPE_DIALOG_SHEET, XL_SHEET_TYPE_EXCEL4_MACRO_SHEET,
+    XL_SHEET_TYPE_WORKSHEET, coerce_evaluate_expression_arg, coerce_optional_bool_arg,
+    coerce_positive_index, coerce_u32_arg, om_value_is_omitted, parse_cells_args, parse_rect_a1,
     sheet_visibility_to_excel_value, unsupported_execution_backend, validate_check_spelling_args,
     validate_export_as_fixed_format_args, validate_optional_integer_arg,
     validate_optional_text_arg, validate_print_out_args, validate_print_preview_args,
@@ -12,7 +11,6 @@ use super::super::{
 use office_common::{
     OmError, OmErrorCode, OmResult, OmValue, Rect, SheetId, SheetKind, WorkbookHandle,
 };
-use std::collections::BTreeSet;
 
 impl ExcelRuntime {
     pub(crate) fn dispatch_get_sheet_collection(
@@ -583,14 +581,8 @@ impl ExcelRuntime {
                     return Ok(OmValue::Empty);
                 }
 
-                let snapshot = self.begin_runtime_workbook_mutation(workbook)?;
-                let result = self
-                    .create_workbook_from_sheet_block(workbook, &sheet_ids)
-                    .map(|_| OmValue::Empty);
-                if result.is_err() {
-                    self.rollback_runtime_workbook_mutation(snapshot);
-                }
-                result
+                self.copy_sheets_to_new_workbook(workbook, &sheet_ids)?;
+                Ok(OmValue::Empty)
             }
             "Move" => {
                 if args.len() > 2 {
@@ -611,156 +603,10 @@ impl ExcelRuntime {
                     args.get(1),
                     &format!("{collection_name}.Move"),
                 )?;
-                let (source_read_only, source_sheet_count) = {
-                    let runtime = self.runtime_workbook(workbook)?;
-                    (runtime.read_only, runtime.loaded.state.worksheets().len())
-                };
-                if source_read_only {
-                    return Err(OmError::new(
-                        OmErrorCode::InvalidState,
-                        "cannot modify a read-only workbook",
-                    ));
-                }
-
-                if placement_target
-                    .as_ref()
-                    .is_none_or(|(target_workbook, _)| *target_workbook != workbook)
-                {
-                    let operation = format!("{collection_name}.Move");
-                    Self::ensure_pivot_sheet_lifecycle_supported(
-                        self.runtime_workbook(workbook)?,
-                        operation.as_str(),
-                    )?;
-                    if let Some((target_workbook, _)) = placement_target {
-                        Self::ensure_pivot_sheet_lifecycle_supported(
-                            self.runtime_workbook(target_workbook)?,
-                            operation.as_str(),
-                        )?;
-                    }
-                }
-
-                if let Some((target_workbook, base_insertion_index)) = placement_target {
-                    if target_workbook == workbook {
-                        let moving_sheet_ids = sheet_ids.iter().copied().collect::<BTreeSet<_>>();
-                        let active_sheet_id = sheet_ids[0];
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            let target_index =
-                                base_insertion_index.min(runtime.loaded.state.worksheets().len());
-                            let removed_before = runtime
-                                .loaded
-                                .state
-                                .worksheets()
-                                .iter()
-                                .take(target_index)
-                                .filter(|worksheet| moving_sheet_ids.contains(&worksheet.id))
-                                .count();
-                            let mut moving_sheets = Vec::with_capacity(sheet_ids.len());
-                            let mut remaining_sheets = Vec::with_capacity(
-                                runtime
-                                    .loaded
-                                    .state
-                                    .worksheets()
-                                    .len()
-                                    .saturating_sub(sheet_ids.len()),
-                            );
-                            for worksheet in runtime.loaded.state.worksheets().iter().cloned() {
-                                if moving_sheet_ids.contains(&worksheet.id) {
-                                    moving_sheets.push(worksheet);
-                                } else {
-                                    remaining_sheets.push(worksheet);
-                                }
-                            }
-                            if moving_sheets.is_empty() {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    format!("{collection_name}.Move found no sheets to move"),
-                                ));
-                            }
-                            let adjusted_index = target_index
-                                .saturating_sub(removed_before)
-                                .min(remaining_sheets.len());
-                            for (offset, worksheet) in moving_sheets.into_iter().enumerate() {
-                                remaining_sheets.insert(adjusted_index + offset, worksheet);
-                            }
-                            let ordered_sheet_ids = remaining_sheets
-                                .iter()
-                                .map(|worksheet| worksheet.id)
-                                .collect::<Vec<_>>();
-                            runtime
-                                .loaded
-                                .state
-                                .validate_worksheet_reorder(ordered_sheet_ids.as_slice())?;
-                            let workbook_xml = runtime
-                                .loaded
-                                .package
-                                .part(WORKBOOK_PART_NAME)
-                                .ok_or_else(|| {
-                                    OmError::new(
-                                        OmErrorCode::Parse,
-                                        format!("workbook package is missing {WORKBOOK_PART_NAME}"),
-                                    )
-                                })?
-                                .bytes
-                                .clone();
-                            runtime.loaded.package.replace_part_bytes(
-                                WORKBOOK_PART_NAME,
-                                reorder_workbook_sheet_entries(
-                                    workbook_xml.as_slice(),
-                                    &remaining_sheets,
-                                )?,
-                            )?;
-                            runtime
-                                .loaded
-                                .state
-                                .reorder_worksheets(ordered_sheet_ids.as_slice())?;
-                            runtime.prompt_dirty = true;
-                        }
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        self.show_sheet(workbook, active_sheet_id)?;
-                        return Ok(OmValue::Empty);
-                    }
-
-                    let copied_sheet_ids = self.copy_sheets(
-                        workbook,
-                        &sheet_ids,
-                        target_workbook,
-                        base_insertion_index,
-                    )?;
-                    if source_sheet_count > sheet_ids.len() {
-                        self.ensure_sheet_block_can_be_deleted_from_workbook(
-                            workbook,
-                            sheet_ids.as_slice(),
-                        )?;
-                        for sheet_id in sheet_ids {
-                            self.delete_worksheet(workbook, sheet_id, false)?;
-                        }
-                    } else {
-                        self.close_workbook(workbook)?;
-                    }
-                    if let Some(active_sheet_id) = copied_sheet_ids.first().copied() {
-                        self.show_sheet(target_workbook, active_sheet_id)?;
-                    }
-                    return Ok(OmValue::Empty);
-                }
-
-                let (moved_workbook, moved_sheet_ids) =
-                    self.create_workbook_from_sheet_block(workbook, &sheet_ids)?;
-                if source_sheet_count > sheet_ids.len() {
-                    self.ensure_sheet_block_can_be_deleted_from_workbook(
-                        workbook,
-                        sheet_ids.as_slice(),
-                    )?;
-                    for sheet_id in sheet_ids {
-                        self.delete_worksheet(workbook, sheet_id, false)?;
-                    }
-                } else {
-                    self.close_workbook(workbook)?;
-                }
-                if let Some(active_sheet_id) = moved_sheet_ids.first().copied() {
-                    self.show_sheet(moved_workbook, active_sheet_id)?;
+                let operation = format!("{collection_name}.Move");
+                self.move_sheets(workbook, &sheet_ids, placement_target, &operation)?;
+                if placement_target.is_some_and(|(target, _)| target == workbook) {
+                    self.show_sheet(workbook, sheet_ids[0])?;
                 }
                 Ok(OmValue::Empty)
             }
@@ -1224,7 +1070,7 @@ impl ExcelRuntime {
                 if let Some((target_workbook, insertion_index)) = placement_target {
                     self.copy_sheets(workbook, &[sheet_id], target_workbook, insertion_index)?;
                 } else {
-                    self.spawn_single_sheet_workbook_from_source(workbook, sheet_id)?;
+                    self.copy_sheets_to_new_workbook(workbook, &[sheet_id])?;
                 }
                 Ok(OmValue::Empty)
             }

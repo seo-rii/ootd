@@ -594,7 +594,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if !next_is_boundary {
             return Ok(None);
         }
-        let reference = external_name_reference(self.evaluator.state, book, name.as_str())?;
+        let reference = external_name_reference(self.evaluator.state, book, None, name.as_str())?;
         Ok(Some((reference, cursor)))
     }
 
@@ -612,6 +612,16 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             .is_none_or(|ch| !is_formula_name_char(ch));
         if !next_is_boundary {
             return Ok(None);
+        }
+
+        // `[1]Sheet1!Name` is a name of a sheet of an external workbook.
+        if let Some((book, sheet)) = WorkbookState::external_sheet(qualified_sheet_id)
+            && qualified
+        {
+            let state = self.evaluator.state;
+            let book = book.to_string();
+            let reference = external_name_reference(state, &book, Some(sheet), &name)?;
+            return Ok(Some((reference, cursor)));
         }
 
         let defined_name = if qualified {

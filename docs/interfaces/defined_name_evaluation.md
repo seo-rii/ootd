@@ -43,8 +43,10 @@ external reference has no cache (a missing link, a DDE or OLE link, or an unknow
 its saved value and is reported as external.
 
 `[1]!Name` reads a workbook-level name of the linked workbook: the link caches the name's formula
-(`=Sheet1!$A$1`), which resolves against the book's cached sheets. A name that is not a reference,
-a sheet-scoped external name, or a name the cache does not hold keeps its saved value the same way.
+(`=Sheet1!$A$1`), which resolves against the book's cached sheets, and `[1]Sheet1!Name` one that
+belongs to its worksheet. A formula with a name that is not a reference, or that the cache does not
+hold, keeps its saved value the same way. How links come about when worksheets are copied or moved to
+another workbook is in [copied_worksheets.md](copied_worksheets.md#another-workbook).
 
 ## Name Formulas
 
@@ -290,5 +292,4 @@ relative references of a rule that is cut keep their distance.
 
 - Built-in `_xlnm.` names evaluate as ordinary names; their print and filter meaning outside
   formulas is not derived from them.
-- Sheet-scoped external names (`[1]Sheet1!Name`), constant external names, and 3D spans into
-  external workbooks are not read from the link cache.
+- Constant external names and 3D spans into external workbooks are not read from the link cache.

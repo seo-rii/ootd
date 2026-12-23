@@ -10,7 +10,6 @@ use super::{
     LoadedXlsxWorkbook, OoxmlRelationshipKind, discover_workbook_main_document,
     ensure_dynamic_array_cell_metadata, relationship_type, xml_error,
 };
-use excel_model::SheetCopies;
 use office_common::{OmError, OmResult, StyleId};
 use office_opc::OpcPackage;
 use quick_xml::Reader;
@@ -325,15 +324,7 @@ fn without_custom_views(xml: &[u8]) -> OmResult<Vec<u8>> {
 
 impl LoadedXlsxWorkbook {
     /// Gives parts that came from a worksheet of `source` the numbers of this workbook.
-    pub(super) fn translate_numbers(
-        &mut self,
-        source: &Self,
-        copies: &SheetCopies,
-        parts: &[String],
-    ) -> OmResult<()> {
-        if copies.within_workbook {
-            return Ok(());
-        }
+    pub(super) fn translate_numbers(&mut self, source: &Self, parts: &[String]) -> OmResult<()> {
         let mut used = BTreeMap::<NumberKind, BTreeMap<u32, usize>>::new();
         let mut contents = Vec::new();
         for part_uri in parts {
