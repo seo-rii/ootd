@@ -7,7 +7,7 @@ use crate::rules::{
     rules_within, set_rule_ranges, without,
 };
 use crate::validations::RuleOperator;
-use crate::{WorksheetData, WorksheetStructuralOwners};
+use crate::{CopyPath, WorksheetData, WorksheetStructuralOwners};
 use office_common::Rect;
 
 /// What a threshold is measured by.
@@ -593,14 +593,9 @@ impl WorksheetData {
         self.conditional_formats_changed(changed)
     }
 
-    /// The conditional formats that the cells of `source` have after a copy to `target`.
-    pub fn copied_conditional_formats(
-        &self,
-        source: Rect,
-        target: Rect,
-        transpose: bool,
-    ) -> Vec<ConditionalFormat> {
-        copied_rules(self.conditional_formats(), source, target, transpose)
+    /// The conditional formats of the cells that are copied as they are for the cells that get them.
+    pub fn copied_conditional_formats(&self, path: &CopyPath) -> Vec<ConditionalFormat> {
+        copied_rules(self.conditional_formats(), path)
     }
 
     /// Gives the cells of `target` the conditional formats of the row or column `source` next to
@@ -733,7 +728,11 @@ mod tests {
             ]
         );
         // The rules come back to the cells that they were taken from.
-        let copied = sheet.copied_conditional_formats(rect(4, 1, 6, 2), rect(1, 1, 3, 2), false);
+        let copied = sheet.copied_conditional_formats(&CopyPath::between(
+            rect(4, 1, 6, 2),
+            rect(1, 1, 3, 2),
+            false,
+        ));
         assert!(sheet.put_conditional_formats(&[rect(1, 1, 3, 2)], copied));
         assert_eq!(
             told(&sheet),
@@ -743,7 +742,11 @@ mod tests {
             ]
         );
         // Cells that have a rule already keep it.
-        let copied = sheet.copied_conditional_formats(rect(2, 1, 2, 2), rect(5, 1, 5, 2), false);
+        let copied = sheet.copied_conditional_formats(&CopyPath::between(
+            rect(2, 1, 2, 2),
+            rect(5, 1, 5, 2),
+            false,
+        ));
         assert!(!sheet.put_conditional_formats(&[rect(5, 1, 5, 2)], copied));
         assert_eq!(sheet.conditional_formats().len(), 2);
         assert!(sheet.fill_conditional_formats(rect(1, 1, 9, 1), rect(1, 3, 9, 3)));

@@ -4,6 +4,7 @@
 //! That cell is the top left one of the rectangle around all the ranges, even where the rule does
 //! not apply to it.
 
+use super::CopyPath;
 use office_common::{
     Rect, RetargetBlocker, StructuralShift, shift_formula_a1_references_wrapping,
     transpose_formula_references,
@@ -191,52 +192,29 @@ pub(crate) fn clear_rules<R: CellRule>(rules: &mut Vec<R>, areas: &[Rect]) -> bo
     changed
 }
 
-/// The rules of the cells in `source` as they are after a copy to `target`, which is as large, or
-/// as large as the source turned over.
-pub fn copied_rules<R: CellRule>(
-    rules: &[R],
-    source: Rect,
-    target: Rect,
-    transpose: bool,
-) -> Vec<R> {
-    let copied = |range: Rect| {
-        let offsets = (
-            range.row_first - source.row_first,
-            range.col_first - source.col_first,
-            range.height() - 1,
-            range.width() - 1,
-        );
-        let (row, col, height, width) = if transpose {
-            (offsets.1, offsets.0, offsets.3, offsets.2)
-        } else {
-            offsets
-        };
-        Rect {
-            row_first: target.row_first + row,
-            row_last: target.row_first + row + height,
-            col_first: target.col_first + col,
-            col_last: target.col_first + col + width,
-        }
-    };
-    let mut rules = rules_within(rules, &[source]);
-    for rule in &mut rules {
-        let ranges = rule
-            .ranges()
-            .iter()
-            .copied()
-            .map(copied)
+/// The rules of the cells that are copied as they are for the cells that get them.
+pub fn copied_rules<R: CellRule>(rules: &[R], path: &CopyPath) -> Vec<R> {
+    let copied = |rule: &R| {
+        let ranges = rule.ranges().iter();
+        let ranges = ranges
+            .flat_map(|range| path.target_ranges(*range))
             .collect::<Vec<_>>();
-        if transpose {
+        if ranges.is_empty() {
+            return None;
+        }
+        let mut rule = rule.clone();
+        if path.is_transposed() {
             let (from, to) = (rule_anchor(rule.ranges()), rule_anchor(&ranges));
             for formula in rule.formulas_mut() {
                 *formula = transpose_formula_references(formula, from, to);
             }
             rule.set_ranges(ranges);
         } else {
-            set_rule_ranges(rule, ranges);
+            set_rule_ranges(&mut rule, ranges);
         }
-    }
-    rules
+        Some(rule)
+    };
+    rules.iter().filter_map(copied).collect()
 }
 
 /// The rules of the row or column `source` as they are for the cells that are filled from it,
@@ -530,11 +508,17 @@ mod tests {
             rule(&[rect(20, 1, 21, 1)], "1"),
         ];
         assert_eq!(
-            copied_rules(&rules, rect(3, 1, 4, 3), rect(13, 5, 14, 7), false),
+            copied_rules(
+                &rules,
+                &CopyPath::between(rect(3, 1, 4, 3), rect(13, 5, 14, 7), false)
+            ),
             [rule(&[rect(13, 6, 14, 6)], "E13>$D$1")]
         );
         assert_eq!(
-            copied_rules(&rules, rect(3, 1, 4, 3), rect(13, 5, 15, 6), true),
+            copied_rules(
+                &rules,
+                &CopyPath::between(rect(3, 1, 4, 3), rect(13, 5, 15, 6), true)
+            ),
             [rule(&[rect(14, 5, 14, 6)], "E13>$D$1")]
         );
     }

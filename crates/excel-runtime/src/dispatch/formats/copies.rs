@@ -11,8 +11,8 @@ use super::super::super::{
 use super::super::arguments::names_worksheet;
 use super::values;
 use excel_model::{
-    CellData, CellRule, ColumnLayout, ConditionalFormat, CutCells, DEFAULT_STYLE, DataValidation,
-    Hyperlink, Note, RowLayout, WorkbookState, WorksheetData, add_range,
+    CellData, CellRule, ColumnLayout, ConditionalFormat, CopyPath, CutCells, DEFAULT_STYLE,
+    DataValidation, Hyperlink, Note, RowLayout, WorkbookState, WorksheetData, add_range,
 };
 use excel_xlsx::{CellFill, CellFormat, NumberFormat, StyleRequest};
 use office_common::r1c1::{convert_formula_a1_to_r1c1, convert_formula_r1c1_to_a1};
@@ -77,12 +77,12 @@ pub(crate) struct CellPlace {
     pub(crate) rect: Rect,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct CopyRequest {
+    /// The range that holds all cells that are copied. Those that are cut fill it.
     pub(crate) source: CellPlace,
-    /// As large as the source, or as the source turned over with `transpose`.
     pub(crate) target: CellPlace,
-    pub(crate) transpose: bool,
+    pub(crate) path: CopyPath,
     pub(crate) skips_blanks: bool,
     pub(crate) formats: CopiedFormats,
     pub(crate) rules: CopiedRules,
@@ -130,9 +130,9 @@ impl CopiedCell {
 
     /// What the source cell holds, with the relative references of its formula moved along, and
     /// turned over with the cells if they are.
-    pub(crate) fn moved_content(&self, transpose: bool) -> Content {
+    pub(crate) fn moved_content(&self, is_transposed: bool) -> Content {
         let (value, formula) = self.content();
-        let moved = if transpose {
+        let moved = if is_transposed {
             transposed_formula
         } else {
             moved_formula
@@ -388,47 +388,6 @@ fn known_cells(worksheet: &WorksheetData, rect: Rect) -> impl Iterator<Item = Ke
         })
 }
 
-/// The way from the source of a copy to its destination.
-#[derive(Clone, Copy)]
-struct Way {
-    source: Rect,
-    target: Rect,
-    transpose: bool,
-}
-
-impl Way {
-    fn target_key(self, (row, col): Key) -> Key {
-        let (row, col) = (row - self.source.row_first, col - self.source.col_first);
-        let (row, col) = if self.transpose {
-            (col, row)
-        } else {
-            (row, col)
-        };
-        (self.target.row_first + row, self.target.col_first + col)
-    }
-
-    fn source_key(self, (row, col): Key) -> Key {
-        let (row, col) = (row - self.target.row_first, col - self.target.col_first);
-        let (row, col) = if self.transpose {
-            (col, row)
-        } else {
-            (row, col)
-        };
-        (self.source.row_first + row, self.source.col_first + col)
-    }
-
-    fn target_rect(self, rect: Rect) -> Rect {
-        let (row_first, col_first) = self.target_key((rect.row_first, rect.col_first));
-        let (row_last, col_last) = self.target_key((rect.row_last, rect.col_last));
-        Rect {
-            row_first,
-            row_last,
-            col_first,
-            col_last,
-        }
-    }
-}
-
 /// Whether whole rows, or whole columns, of a copy state their style themselves.
 #[derive(Clone, Copy)]
 struct Lines {
@@ -439,45 +398,56 @@ struct Lines {
 /// The rows of the destination whose cells must be looked at one by one, because their styles do
 /// not follow from the rows and columns that are copied as such.
 fn uneven_rows(
-    way: Way,
+    request: &CopyRequest,
     lines: Lines,
-    formats: CopiedFormats,
     (source, target): (&WorksheetData, &WorksheetData),
-    is_same_workbook: bool,
 ) -> Vec<u32> {
+    let (from, to) = (request.source.rect, request.target.rect);
     let source_rows = &source.structural_owners.row_styles;
     let target_rows = &target.structural_owners.row_styles;
     let source_columns = &source.structural_owners.column_styles;
     let target_columns = &target.structural_owners.column_styles;
+    let is_one_workbook = request.source.workbook == request.target.workbook;
     let columns_agree = lines.columns
         || (source_columns.is_empty() && target_columns.is_empty())
-        || (is_same_workbook && source_columns == target_columns);
-    let row_offset = |row: u32| row - way.target.row_first + way.source.row_first;
+        || (is_one_workbook && source_columns == target_columns);
+    let source_row = |row: u32| request.path.source_key((row, to.col_first)).0;
     let is_even = |row: &u32| {
-        let has_source = source_rows.contains_key(&row_offset(*row));
+        let has_source = source_rows.contains_key(&source_row(*row));
         let has_target = target_rows.contains_key(row);
         match (has_source, has_target) {
             (false, false) => columns_agree,
             _ if !lines.rows => false,
-            _ if formats == CopiedFormats::All => has_source || columns_agree,
+            _ if request.formats == CopiedFormats::All => has_source || columns_agree,
             _ => has_source && has_target,
         }
     };
     if !columns_agree {
-        return (way.target.row_first..=way.target.row_last)
+        return (to.row_first..=to.row_last)
             .filter(|row| !is_even(row))
             .collect();
     }
     let styled = source_rows
-        .range(way.source.row_first..=way.source.row_last)
-        .map(|(row, _)| row - way.source.row_first + way.target.row_first)
+        .range(from.row_first..=from.row_last)
+        .flat_map(|(row, _)| target_rows_of(&request.path, from, *row))
         .chain(
             target_rows
-                .range(way.target.row_first..=way.target.row_last)
+                .range(to.row_first..=to.row_last)
                 .map(|(row, _)| *row),
         )
         .collect::<BTreeSet<_>>();
     styled.into_iter().filter(|row| !is_even(row)).collect()
+}
+
+/// The rows of the destination that get a row of the source, which is not turned over.
+fn target_rows_of(path: &CopyPath, source: Rect, row: u32) -> impl Iterator<Item = u32> {
+    let row = Rect {
+        row_first: row,
+        row_last: row,
+        ..source
+    };
+    let spans = path.target_ranges(row).into_iter();
+    spans.flat_map(|span| span.row_first..=span.row_last)
 }
 
 /// Refuses to take a rule to another workbook when its formulas name a worksheet.
@@ -500,46 +470,48 @@ fn too_large() -> OmError {
 
 /// The destination keys that a copy has to look at.
 fn copied_keys(
-    way: Way,
-    lines: Lines,
     request: &CopyRequest,
+    lines: Lines,
     (source, target): (&WorksheetData, &WorksheetData),
 ) -> OmResult<BTreeSet<Key>> {
+    let (from, to) = (request.source.rect, request.target.rect);
+    let path = &request.path;
     let mut keys = BTreeSet::new();
-    let is_large = way.target.checked_cell_count()? > MAX_COPIED_CELLS;
-    let has_lines =
-        !request.transpose && (has_whole_rows(way.source) || has_whole_columns(way.source));
+    let has_lines = !path.is_transposed() && (has_whole_rows(from) || has_whole_columns(from));
     if !has_lines {
-        if is_large {
+        if to.checked_cell_count()? > MAX_COPIED_CELLS {
             return Err(too_large());
         }
         keys.extend(
-            (way.target.row_first..=way.target.row_last).flat_map(|row| {
-                (way.target.col_first..=way.target.col_last).map(move |col| (row, col))
-            }),
+            (to.row_first..=to.row_last)
+                .flat_map(|row| (to.col_first..=to.col_last).map(move |col| (row, col))),
         );
         return Ok(keys);
     }
-    keys.extend(known_cells(source, way.source).map(|key| way.target_key(key)));
+    let known = known_cells(source, from).filter(|key| path.has(*key));
+    let known = known.collect::<BTreeSet<_>>();
+    let repeats = to.checked_cell_count()? / {
+        let (height, width) = path.block();
+        u64::from(height) * u64::from(width)
+    };
+    if known.len() as u64 * repeats > MAX_COPIED_CELLS {
+        return Err(too_large());
+    }
+    keys.extend(known.into_iter().flat_map(|key| path.target_keys(key)));
     if request.skips_blanks {
         // Every other cell of the source is blank.
         return Ok(keys);
     }
-    keys.extend(known_cells(target, way.target));
+    keys.extend(known_cells(target, to));
     if request.formats != CopiedFormats::Nothing {
-        let rows = uneven_rows(
-            way,
-            lines,
-            request.formats,
-            (source, target),
-            request.source.workbook == request.target.workbook,
-        );
-        if rows.len() as u64 * u64::from(way.target.width()) > MAX_COPIED_CELLS {
+        let rows = uneven_rows(request, lines, (source, target));
+        if rows.len() as u64 * u64::from(to.width()) > MAX_COPIED_CELLS {
             return Err(too_large());
         }
-        keys.extend(rows.into_iter().flat_map(|row| {
-            (way.target.col_first..=way.target.col_last).map(move |col| (row, col))
-        }));
+        keys.extend(
+            rows.into_iter()
+                .flat_map(|row| (to.col_first..=to.col_last).map(move |col| (row, col))),
+        );
     }
     Ok(keys)
 }
@@ -547,45 +519,36 @@ fn copied_keys(
 impl ExcelRuntime {
     /// Checks a copy and gathers its cells.
     pub(crate) fn plan_copy(&self, request: CopyRequest) -> OmResult<CellCopy> {
-        let CopyRequest {
-            source: from,
-            target: to,
-            formats,
-            ..
-        } = request;
-        let way = Way {
-            source: from.rect,
-            target: to.rect,
-            transpose: request.transpose,
-        };
+        let (from, to, formats) = (request.source, request.target, request.formats);
+        let path = &request.path;
         let has_formats = formats != CopiedFormats::Nothing;
-        let states_lines = has_formats && !request.transpose && !request.skips_blanks;
+        let states_lines = has_formats && !path.is_transposed() && !request.skips_blanks;
         let lines = Lines {
-            rows: states_lines && has_whole_rows(way.source),
-            columns: states_lines && has_whole_columns(way.source),
+            rows: states_lines && has_whole_rows(from.rect),
+            columns: states_lines && has_whole_columns(from.rect),
         };
         let source_state = &self.runtime_workbook(from.workbook)?.loaded.state;
         let source = source_state.worksheet_data_for_sheet(from.sheet_id)?;
         let runtime = self.runtime_workbook(to.workbook)?;
         let target = runtime.worksheet(to.sheet_id)?;
-        let keys = copied_keys(way, lines, &request, (source, target))?;
+        let keys = copied_keys(&request, lines, (source, target))?;
 
         let source_keys = keys
             .iter()
-            .map(|key| way.source_key(*key))
-            .chain([(way.source.row_first, way.source.col_first)])
+            .map(|key| path.source_key(*key))
+            .chain([path.source_key((to.rect.row_first, to.rect.col_first))])
             .collect();
         if request.cuts {
             source_state.validate_cut_source_cells(from.sheet_id, &source_keys)?;
-            source.ensure_restyle_fits(way.source)?;
+            source.ensure_restyle_fits(from.rect)?;
             let pivots = &source.structural_owners.pivot_table_ranges;
-            if pivots.iter().any(|pivot| pivot.overlaps(&way.source)) {
+            if pivots.iter().any(|pivot| pivot.overlaps(&from.rect)) {
                 return Err(OmError::unsupported(
                     "cutting cells of a pivot table is not supported",
                 ));
             }
             let is_one_sheet = (from.workbook, from.sheet_id) == (to.workbook, to.sheet_id);
-            if !(request.follows && is_one_sheet) && source.has_threads_in(way.source) {
+            if !(request.follows && is_one_sheet) && source.has_threads_in(from.rect) {
                 return Err(OmError::unsupported(
                     "cutting threaded comments is only supported within a worksheet",
                 ));
@@ -598,40 +561,42 @@ impl ExcelRuntime {
         }
 
         let merges = has_formats.then(|| {
-            source
-                .merges_in(way.source)
-                .into_iter()
-                .filter(|merge| {
-                    merge.row_first >= way.source.row_first
-                        && merge.row_last <= way.source.row_last
-                        && merge.col_first >= way.source.col_first
-                        && merge.col_last <= way.source.col_last
+            // The part of a merge that is copied, unless that is a single cell or cut through.
+            let inside = |merge: &Rect| {
+                let corners = [
+                    (merge.row_first, merge.col_first),
+                    (merge.row_last, merge.col_last),
+                ];
+                corners.into_iter().all(|corner| {
+                    (from.rect.row_first..=from.rect.row_last).contains(&corner.0)
+                        && (from.rect.col_first..=from.rect.col_last).contains(&corner.1)
                 })
-                .map(|merge| way.target_rect(merge))
+            };
+            let merges = source.merges_in(from.rect).into_iter().filter(inside);
+            merges
+                .flat_map(|merge| path.target_copies(merge))
+                .filter(|merge| merge.height() > 1 || merge.width() > 1)
                 .collect::<Vec<_>>()
         });
         if let Some(merges) = &merges {
             let is_one_sheet = (from.workbook, from.sheet_id) == (to.workbook, to.sheet_id);
-            let leaving = (request.cuts && is_one_sheet).then_some(way.source);
-            target.ensure_merges_replaceable(way.target, merges, leaving)?;
+            let leaving = (request.cuts && is_one_sheet).then_some(from.rect);
+            target.ensure_merges_replaceable(to.rect, merges, leaving)?;
         }
 
         let validations = request
             .rules
             .validations
-            .then(|| source.copied_validations(way.source, way.target, request.transpose));
+            .then(|| source.copied_validations(path));
         let conditional_formats = request
             .rules
             .conditional_formats
-            .then(|| source.copied_conditional_formats(way.source, way.target, request.transpose));
+            .then(|| source.copied_conditional_formats(path));
         let hyperlinks = request
             .rules
             .hyperlinks
-            .then(|| source.copied_hyperlinks(way.source, way.target, request.transpose));
-        let notes = request
-            .rules
-            .notes
-            .then(|| source.copied_notes(way.source, way.target, request.transpose));
+            .then(|| source.copied_hyperlinks(path));
+        let notes = request.rules.notes.then(|| source.copied_notes(path));
         if from.workbook != to.workbook {
             ensure_rules_stay_inside(validations.iter().flatten())?;
             ensure_rules_stay_inside(conditional_formats.iter().flatten())?;
@@ -640,7 +605,7 @@ impl ExcelRuntime {
         let cells = keys
             .into_iter()
             .map(|key| {
-                let source_key = way.source_key(key);
+                let source_key = path.source_key(key);
                 CopiedCell {
                     key,
                     source_key,
@@ -655,37 +620,41 @@ impl ExcelRuntime {
             .collect();
         let mut rows = Vec::new();
         if lines.rows {
-            let (from, to) = (&source.structural_owners, &target.structural_owners);
-            let source_rows = way.source.row_first..=way.source.row_last;
-            let target_rows = way.target.row_first..=way.target.row_last;
-            let numbers = from
-                .row_styles
-                .range(source_rows.clone())
+            let (old, new) = (&target.structural_owners, &source.structural_owners);
+            let source_rows = from.rect.row_first..=from.rect.row_last;
+            let target_rows = to.rect.row_first..=to.rect.row_last;
+            let styled = new.row_styles.range(source_rows.clone());
+            let sized = new.row_layouts.range(source_rows);
+            let stated = styled
                 .map(|(row, _)| *row)
-                .chain(from.row_layouts.range(source_rows).map(|(row, _)| *row))
-                .map(|row| way.target_key((row, 1)).0)
+                .chain(sized.map(|(row, _)| *row));
+            let stated = stated.collect::<BTreeSet<_>>();
+            let numbers = stated
+                .into_iter()
+                .flat_map(|row| target_rows_of(path, from.rect, row))
                 .chain(
-                    to.row_styles
+                    old.row_styles
                         .range(target_rows.clone())
                         .map(|(row, _)| *row),
                 )
-                .chain(to.row_layouts.range(target_rows).map(|(row, _)| *row))
+                .chain(old.row_layouts.range(target_rows).map(|(row, _)| *row))
                 .collect::<BTreeSet<_>>();
             rows.extend(numbers.into_iter().map(|row| {
-                let source_row = way.source_key((row, 1)).0;
-                let layout = from.row_layouts.get(&source_row).copied();
+                let source_row = path.source_key((row, to.rect.col_first)).0;
+                let layout = new.row_layouts.get(&source_row).copied();
                 CopiedLine {
                     number: row,
-                    old: to.row_styles.get(&row).copied(),
-                    new: from.row_styles.get(&source_row).copied(),
+                    old: old.row_styles.get(&row).copied(),
+                    new: new.row_styles.get(&source_row).copied(),
                     layout: layout.unwrap_or_default(),
                 }
             }));
         }
         let mut columns = Vec::new();
         if lines.columns {
-            for column in way.target.col_first..=way.target.col_last {
-                let (new, new_layout) = source.column(way.source_key((1, column)).1);
+            for column in to.rect.col_first..=to.rect.col_last {
+                let source_column = path.source_key((to.rect.row_first, column)).1;
+                let (new, new_layout) = source.column(source_column);
                 let (old, old_layout) = target.column(column);
                 if (new, new_layout, old, old_layout) != (None, None, None, None) {
                     columns.push(CopiedLine {
@@ -887,12 +856,11 @@ impl ExcelRuntime {
         copy: CellCopy,
         mut contents: BTreeMap<Key, Content>,
     ) -> OmResult<PlacedCopy> {
-        let CopyRequest {
-            source: from,
-            target: to,
-            formats,
-            ..
-        } = copy.request;
+        let (from, to, formats) = (
+            copy.request.source,
+            copy.request.target,
+            copy.request.formats,
+        );
         let is_all = formats == CopiedFormats::All;
         // Blank cells that are skipped keep their rules. Where rules or notes alone are pasted, the
         // cells without them count as blank.

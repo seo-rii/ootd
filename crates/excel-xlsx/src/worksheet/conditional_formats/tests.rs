@@ -1,6 +1,7 @@
 use super::super::layout_changes::write_layout_changes;
 use super::*;
 use crate::xml_tree::parse_node_without;
+use excel_model::CopyPath;
 
 const OWN: &str = concat!(
     r#"<conditionalFormatting sqref="A1:A9"><cfRule type="cellIs" dxfId="4" priority="3" stopIfTrue="1" operator="notBetween" q="1"><formula>B1</formula><formula>10</formula></cfRule>"#,
@@ -137,7 +138,11 @@ fn a_change_leaves_what_it_does_not_mean_as_it_is() {
 fn copies_of_a_data_bar_have_names_of_their_own() {
     let xml = sheet(OWN, EXTENSIONS);
     let mut worksheet = read(&xml);
-    let copied = worksheet.copied_conditional_formats(rect(1, 1, 3, 1), rect(1, 9, 3, 9), false);
+    let copied = worksheet.copied_conditional_formats(&CopyPath::between(
+        rect(1, 1, 3, 1),
+        rect(1, 9, 3, 9),
+        false,
+    ));
     // The copy of a bar measures its own cells.
     let bar = copied
         .into_iter()

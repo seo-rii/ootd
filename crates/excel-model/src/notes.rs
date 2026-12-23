@@ -1,7 +1,6 @@
 //! Notes, which `Comment` stands for: text in a box that belongs to one cell.
 
-use crate::WorksheetData;
-use crate::hyperlinks::copied_rect;
+use crate::{CopyPath, WorksheetData};
 use office_common::Rect;
 
 /// One property of a run's font, such as `sz` with a `val`.
@@ -207,23 +206,21 @@ impl WorksheetData {
         self.notes_changed(changed)
     }
 
-    /// The notes that the cells of `source` have after a copy to `target`. Threaded comments are
-    /// not among them.
-    pub fn copied_notes(&self, source: Rect, target: Rect, transpose: bool) -> Vec<Note> {
-        self.notes()
-            .iter()
-            .filter(|note| !note.is_threaded && source.contains(note.cell.0, note.cell.1))
-            .map(|note| {
-                let cell = Rect::single_cell(note.cell.0, note.cell.1);
-                let cell = copied_rect(cell, source, target, transpose);
-                Note {
-                    key: 0,
-                    cell: (cell.row_first, cell.col_first),
-                    position: None,
-                    ..note.clone()
-                }
-            })
-            .collect()
+    /// The notes of the cells that are copied as they are for the cells that get them. Threaded
+    /// comments are not among them.
+    pub fn copied_notes(&self, path: &CopyPath) -> Vec<Note> {
+        let notes = self.notes().iter().filter(|note| !note.is_threaded);
+        let copied = |note: &Note| {
+            let cells = path.target_keys(note.cell).into_iter();
+            let copy = |cell| Note {
+                key: 0,
+                cell,
+                position: None,
+                ..note.clone()
+            };
+            cells.map(copy).collect::<Vec<_>>()
+        };
+        notes.flat_map(copied).collect()
     }
 
     /// Puts the notes of copied cells in the place of those that the cells of the areas have.
@@ -371,7 +368,8 @@ mod tests {
             col_first,
             col_last,
         };
-        let copied = worksheet.copied_notes(rect(2, 2, 2, 3), rect(1, 1, 2, 1), true);
+        let copied =
+            worksheet.copied_notes(&CopyPath::between(rect(2, 2, 2, 3), rect(1, 1, 2, 1), true));
         assert_eq!(
             copied.iter().map(|note| note.cell).collect::<Vec<_>>(),
             [(1, 1), (2, 1)]
@@ -397,7 +395,10 @@ mod tests {
         worksheet.add_note(note((2, 1)));
         worksheet.add_note(note((3, 1)));
         let cell = Rect::single_cell(1, 1);
-        assert_eq!(worksheet.copied_notes(cell, cell, false), []);
+        assert_eq!(
+            worksheet.copied_notes(&CopyPath::between(cell, cell, false)),
+            []
+        );
         assert!(worksheet.has_threads_in(cell));
         let cells = Rect {
             row_last: 2,

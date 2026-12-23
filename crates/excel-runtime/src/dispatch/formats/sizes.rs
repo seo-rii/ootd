@@ -4,10 +4,10 @@ use super::super::super::{
     EXCEL_MAX_COLUMN_INDEX, EXCEL_MAX_ROW_INDEX, ExcelRuntime, RangeProjection,
 };
 use super::super::arguments::{bool_arg, number_arg, refused};
-use super::{Areas, RuntimeWorkbook, shared};
-use excel_model::DEFAULT_STYLE;
+use super::{Areas, CellPlace, RuntimeWorkbook, shared};
+use excel_model::{ColumnLayout, CopyPath, DEFAULT_STYLE};
 use excel_xlsx::DEFAULT_ROW_HEIGHT;
-use office_common::{OmResult, OmValue, Rect, WorkbookHandle};
+use office_common::{OmResult, OmValue, Rect, SheetId, WorkbookHandle};
 
 const MAX_ROW_HEIGHT: f64 = 409.5;
 /// A row is a whole number of pixels high at 96 pixels an inch.
@@ -208,6 +208,64 @@ impl ExcelRuntime {
                 });
         }
         self.finish_edit(workbook, changed)
+    }
+
+    /// `PasteSpecial` of widths: the columns of the destinations become as wide as those that are
+    /// copied, or as hidden.
+    pub(crate) fn paste_column_widths(
+        &mut self,
+        source: CellPlace,
+        (workbook, sheet_id): (WorkbookHandle, SheetId),
+        paths: &[CopyPath],
+    ) -> OmResult<()> {
+        let from = self.runtime_workbook(source.workbook)?;
+        let to = self.runtime_workbook(workbook)?;
+        let (digit, new_digit) = (from.digit_width(), to.digit_width());
+        let worksheet = from.worksheet(source.sheet_id)?;
+        let format = worksheet.structural_owners.sheet_format;
+        let new_format = to.worksheet(sheet_id)?.structural_owners.sheet_format;
+        let is_alike = digit == new_digit
+            && (format.column_width, format.base_column_characters)
+                == (new_format.column_width, new_format.base_column_characters);
+        let default = format
+            .base_column_characters
+            .unwrap_or(DEFAULT_COLUMN_CHARACTERS);
+        let new_layout = |column: u32| {
+            let stated = worksheet.column(column).1.unwrap_or_default();
+            if is_alike || (digit == new_digit && stated.width.is_some()) {
+                return stated;
+            }
+            let pixels = match stated.width.or(format.column_width) {
+                Some(width) => column_pixels(width, digit),
+                None => default_pixels(default, digit),
+            };
+            ColumnLayout {
+                width: Some(file_width(characters(pixels, digit), new_digit)),
+                custom_width: true,
+                hidden: stated.hidden,
+            }
+        };
+        let mut layouts = Vec::new();
+        for path in paths {
+            let target = path.target();
+            for column in target.col_first..=target.col_last {
+                let source_column = path.source_key((target.row_first, column)).1;
+                layouts.push((column, new_layout(source_column)));
+            }
+        }
+        let runtime = self.editable_workbook(workbook)?;
+        let worksheet = runtime
+            .loaded
+            .state
+            .worksheet_data_for_sheet_mut(sheet_id)?;
+        let mut changed = false;
+        for (column, layout) in layouts {
+            changed |= worksheet.change_column_layouts(column, column, |old| *old = layout);
+        }
+        if changed {
+            runtime.mark_semantic_dirty();
+        }
+        Ok(())
     }
 
     pub(super) fn set_hidden(

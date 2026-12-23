@@ -58,6 +58,7 @@
     mod range_paste_special_transaction;
     mod range_structural_shift_transaction;
     mod real_file_shapes;
+    mod repeated_copies;
     mod runtime_environment;
     mod shared_formula_calculation;
     mod sheet_copies;
@@ -39138,11 +39139,12 @@
                 .expect("Range.PasteSpecial copied clipboard"),
             OmValue::Empty
         ));
-        assert!(!expect_bool(
+        assert_eq!(
             runtime
                 .dispatch_get(application, "CutCopyMode", &[])
-                .expect("Application.CutCopyMode after PasteSpecial")
-        ));
+                .expect("Application.CutCopyMode after PasteSpecial"),
+            OmValue::Number(f64::from(super::XL_COPY))
+        );
         assert_eq!(
             runtime
                 .dispatch_invoke(destination_search_range, "FindNext", &[])
@@ -39195,6 +39197,9 @@
                 .dispatch_get(destination_workbook.0, "Saved", &[])
                 .expect("destination Workbook.Saved after PasteSpecial")
         ));
+        runtime
+            .dispatch_set(application, "CutCopyMode", OmValue::Bool(false), &[])
+            .expect("Application.CutCopyMode = False");
         assert_eq!(
             runtime
                 .dispatch_invoke(destination, "PasteSpecial", &[])
@@ -39205,7 +39210,7 @@
     }
 
     #[test]
-    fn range_paste_special_rejects_multi_area_clipboard_payloads() {
+    fn range_paste_special_rejects_areas_that_make_no_rectangle() {
         let mut runtime = ExcelRuntime::new();
         runtime
             .open_workbook(OpenWorkbookSpec {
@@ -39223,8 +39228,8 @@
         );
         let source = expect_object_handle(
             runtime
-                .dispatch_invoke(worksheet, "Range", &[OmValue::Text("A1,C1".to_string())])
-                .expect("Range(A1,C1)"),
+                .dispatch_invoke(worksheet, "Range", &[OmValue::Text("A1,C2".to_string())])
+                .expect("Range(A1,C2)"),
         );
         let destination = expect_object_handle(
             runtime
@@ -39246,9 +39251,9 @@
         assert_eq!(
             runtime
                 .dispatch_invoke(destination, "PasteSpecial", &[])
-                .expect_err("Range.PasteSpecial should reject multi-area clipboard")
+                .expect_err("Range.PasteSpecial should reject areas in different rows and columns")
                 .code,
-            OmErrorCode::Unsupported
+            OmErrorCode::InvalidArgument
         );
         assert_eq!(
             expect_number(
@@ -39371,16 +39376,20 @@
             ),
             r#"=UPPER("shared")"#
         );
-        assert!(!expect_bool(
+        assert_eq!(
             runtime
                 .dispatch_get(application, "CutCopyMode", &[])
-                .expect("Application.CutCopyMode after Worksheet.Paste")
-        ));
+                .expect("Application.CutCopyMode after Worksheet.Paste"),
+            OmValue::Number(f64::from(super::XL_COPY))
+        );
         assert!(!expect_bool(
             runtime
                 .dispatch_get(workbook.0, "Saved", &[])
                 .expect("Workbook.Saved after Worksheet.Paste")
         ));
+        runtime
+            .dispatch_set(application, "CutCopyMode", OmValue::Bool(false), &[])
+            .expect("Application.CutCopyMode = False");
         assert_eq!(
             runtime
                 .dispatch_invoke(worksheet, "Paste", &[])
@@ -39396,34 +39405,15 @@
         runtime
             .dispatch_invoke(source, "Copy", &[])
             .expect("Range.Copy clipboard for multi-area Destination paste");
-        assert_eq!(
-            runtime
-                .dispatch_invoke(worksheet, "Paste", &[OmValue::Object(multi_area_selection)])
-                .expect_err("Worksheet.Paste rejects explicit multi-area Destination")
-                .code,
-            OmErrorCode::Unsupported
-        );
-        assert_eq!(
-            expect_number(
-                runtime
-                    .dispatch_get(application, "CutCopyMode", &[])
-                    .expect("Application.CutCopyMode after rejected Worksheet.Paste")
-            ),
-            f64::from(super::XL_COPY)
-        );
         runtime
-            .dispatch_invoke(source, "Copy", &[])
-            .expect("Range.Copy clipboard for multi-area selection paste");
+            .dispatch_invoke(worksheet, "Paste", &[OmValue::Object(multi_area_selection)])
+            .expect("Worksheet.Paste to several destinations");
         runtime
             .dispatch_invoke(multi_area_selection, "Select", &[])
             .expect("select multi-area destination");
-        assert_eq!(
-            runtime
-                .dispatch_invoke(worksheet, "Paste", &[])
-                .expect_err("Worksheet.Paste rejects multi-area selection destination")
-                .code,
-            OmErrorCode::Unsupported
-        );
+        runtime
+            .dispatch_invoke(worksheet, "Paste", &[])
+            .expect("Worksheet.Paste to a selection of several areas");
         assert_eq!(
             runtime
                 .dispatch_invoke(worksheet, "Paste", &[OmValue::Text("C3".to_string())])
@@ -39609,11 +39599,12 @@
             ),
             r#"=UPPER("shared")"#
         );
-        assert!(!expect_bool(
+        assert_eq!(
             runtime
                 .dispatch_get(application, "CutCopyMode", &[])
-                .expect("Application.CutCopyMode after Worksheet.PasteSpecial")
-        ));
+                .expect("Application.CutCopyMode after Worksheet.PasteSpecial"),
+            OmValue::Number(f64::from(super::XL_COPY))
+        );
         assert!(!expect_bool(
             runtime
                 .dispatch_get(workbook.0, "Saved", &[])
@@ -40060,7 +40051,7 @@
     }
 
     #[test]
-    fn range_paste_special_supports_all_like_and_rejects_metadata_only_types() {
+    fn range_paste_special_supports_all_like_types() {
         let mut runtime = ExcelRuntime::new();
         runtime
             .open_workbook(OpenWorkbookSpec {
@@ -40146,64 +40137,10 @@
                 ),
                 r#"=UPPER("shared")"#
             );
-            assert!(!expect_bool(
-                runtime
-                    .dispatch_get(application, "CutCopyMode", &[])
-                    .expect("Application.CutCopyMode after all-like PasteSpecial")
-            ));
-        }
-
-        for (destination_address, paste_type, paste_name, seed) in [
-            (
-                "F3",
-                super::XL_PASTE_COLUMN_WIDTHS,
-                "xlPasteColumnWidths",
-                "keep-column-widths-destination",
-            ),
-        ] {
-            let destination = expect_object_handle(
-                runtime
-                    .dispatch_invoke(
-                        active_sheet,
-                        "Range",
-                        &[OmValue::Text(destination_address.to_string())],
-                    )
-                    .expect("metadata-only destination Range"),
-            );
-            runtime
-                .dispatch_set(destination, "Value", OmValue::Text(seed.to_string()), &[])
-                .expect("seed metadata-only destination");
-            runtime
-                .dispatch_invoke(source, "Copy", &[])
-                .expect("Range.Copy before metadata-only PasteSpecial");
-            let error = runtime
-                .dispatch_invoke(
-                    destination,
-                    "PasteSpecial",
-                    &[OmValue::Number(f64::from(paste_type))],
-                )
-                .expect_err("Range.PasteSpecial rejects metadata-only paste type");
-            assert_eq!(
-                error.code,
-                OmErrorCode::Unsupported,
-                "{paste_name}: {error:?}"
-            );
-            assert!(
-                error.message.contains(paste_name),
-                "{paste_name}: {error:?}"
-            );
-            assert_eq!(
-                expect_text(
-                    runtime
-                        .dispatch_get(destination, "Value", &[])
-                        .expect("metadata-only destination Value after rejected PasteSpecial")
-                ),
-                seed
-            );
             assert_eq!(
                 runtime
                     .dispatch_get(application, "CutCopyMode", &[])
-                    .expect("Application.CutCopyMode after rejected metadata-only PasteSpecial"),
+                    .expect("Application.CutCopyMode after all-like PasteSpecial"),
                 OmValue::Number(f64::from(super::XL_COPY))
             );
         }
@@ -40827,7 +40764,7 @@
                 .dispatch_invoke(active_sheet, "Range", &[OmValue::Text("A1:B1".to_string())])
                 .expect("Range(A1:B1)"),
         );
-        let mismatched_destination = expect_object_handle(
+        let destination = expect_object_handle(
             runtime
                 .dispatch_invoke(active_sheet, "Range", &[OmValue::Text("A2:C2".to_string())])
                 .expect("Range(A2:C2)"),
@@ -40849,17 +40786,10 @@
         );
         assert_eq!(
             runtime
-                .dispatch_invoke(source, "Copy", &[OmValue::Object(mismatched_destination)])
-                .expect_err("Range.Copy should reject mismatched destination size")
-                .code,
-            OmErrorCode::InvalidArgument
-        );
-        assert_eq!(
-            runtime
                 .dispatch_invoke(
                     source,
                     "Copy",
-                    &[OmValue::Missing, OmValue::Object(mismatched_destination)]
+                    &[OmValue::Missing, OmValue::Object(destination)]
                 )
                 .expect_err("Range.Copy should reject extra args")
                 .code,
@@ -40872,13 +40802,8 @@
         );
         let multi_area_source = expect_object_handle(
             runtime
-                .dispatch_invoke(active_sheet, "Range", &[OmValue::Text("A1,C1".to_string())])
-                .expect("Range(A1,C1)"),
-        );
-        let multi_area_destination = expect_object_handle(
-            runtime
-                .dispatch_invoke(active_sheet, "Range", &[OmValue::Text("E5,G5".to_string())])
-                .expect("Range(E5,G5)"),
+                .dispatch_invoke(active_sheet, "Range", &[OmValue::Text("A1,C2".to_string())])
+                .expect("Range(A1,C2)"),
         );
         assert_eq!(
             runtime
@@ -40887,16 +40812,9 @@
                     "Copy",
                     &[OmValue::Object(single_cell_destination)]
                 )
-                .expect_err("Range.Copy should reject multi-area source materialization")
+                .expect_err("Range.Copy should reject areas in different rows and columns")
                 .code,
-            OmErrorCode::Unsupported
-        );
-        assert_eq!(
-            runtime
-                .dispatch_invoke(source, "Copy", &[OmValue::Object(multi_area_destination)])
-                .expect_err("Range.Copy should reject multi-area Destination materialization")
-                .code,
-            OmErrorCode::Unsupported
+            OmErrorCode::InvalidArgument
         );
     }
 
@@ -41378,14 +41296,14 @@
                 )
                 .expect_err("Range.Cut should reject multi-area source materialization")
                 .code,
-            OmErrorCode::Unsupported
+            OmErrorCode::InvalidArgument
         );
         assert_eq!(
             runtime
                 .dispatch_invoke(source, "Cut", &[OmValue::Object(multi_area_destination)])
                 .expect_err("Range.Cut should reject multi-area Destination materialization")
                 .code,
-            OmErrorCode::Unsupported
+            OmErrorCode::InvalidArgument
         );
 
         let mut read_only_runtime = ExcelRuntime::new();

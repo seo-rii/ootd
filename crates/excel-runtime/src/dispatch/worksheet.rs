@@ -576,13 +576,8 @@ impl ExcelRuntime {
                                 "Worksheet.Paste Destination expects a Range object",
                             ));
                         };
-                        if destination_range.areas().len() != 1 {
-                            return Err(OmError::unsupported(
-                                "Worksheet.Paste Destination requires a single-area range for cell materialization",
-                            ));
-                        }
                         let (destination_sheet_id, _) =
-                            Self::range_set_single_area(&destination_range)?;
+                            Self::range_set_single_sheet_rects(&destination_range)?;
                         if destination_workbook != workbook || destination_sheet_id != sheet_id {
                             return Err(OmError::invalid_argument(
                                 "Worksheet.Paste Destination must belong to the same worksheet",
@@ -600,11 +595,6 @@ impl ExcelRuntime {
                     destination
                 } else {
                     let selection = self.selected_range(workbook, sheet_id)?;
-                    if selection.len() != 1 {
-                        return Err(OmError::unsupported(
-                            "Worksheet.Paste without a Destination requires a single-area selection",
-                        ));
-                    }
                     self.register_range_set_handle(workbook, selection).0
                 };
                 self.dispatch_invoke(destination, "PasteSpecial", &[])

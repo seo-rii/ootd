@@ -1,7 +1,7 @@
 //! Links that lead from cells to files, pages, addresses, and other cells.
 
 use crate::rules::{intersection, without};
-use crate::{WorksheetData, WorksheetStructuralOwners};
+use crate::{CopyPath, WorksheetData, WorksheetStructuralOwners};
 use office_common::{Rect, StructuralShift};
 
 /// One link and the cells that have it.
@@ -46,26 +46,6 @@ impl Hyperlink {
             source: None,
             ..self.clone()
         }
-    }
-}
-
-/// The part of a copied rectangle in its destination.
-pub(crate) fn copied_rect(range: Rect, source: Rect, target: Rect, transpose: bool) -> Rect {
-    let (row, col) = (
-        range.row_first - source.row_first,
-        range.col_first - source.col_first,
-    );
-    let (height, width) = (range.height() - 1, range.width() - 1);
-    let (row, col, height, width) = if transpose {
-        (col, row, width, height)
-    } else {
-        (row, col, height, width)
-    };
-    Rect {
-        row_first: target.row_first + row,
-        row_last: target.row_first + row + height,
-        col_first: target.col_first + col,
-        col_last: target.col_first + col + width,
     }
 }
 
@@ -179,15 +159,16 @@ impl WorksheetData {
         self.hyperlinks_changed(true)
     }
 
-    /// The links that the cells of `source` have after a copy to `target`.
-    pub fn copied_hyperlinks(&self, source: Rect, target: Rect, transpose: bool) -> Vec<Hyperlink> {
-        self.hyperlinks()
-            .iter()
-            .filter_map(|link| {
-                let range = intersection(link.range, source)?;
-                Some(link.copied_to(copied_rect(range, source, target, transpose)))
-            })
-            .collect()
+    /// The links of the cells that are copied as they are for the cells that get them.
+    pub fn copied_hyperlinks(&self, path: &CopyPath) -> Vec<Hyperlink> {
+        let links = self.hyperlinks().iter();
+        let copied = |link: &Hyperlink| {
+            let ranges = path.target_ranges(link.range).into_iter();
+            ranges
+                .map(|range| link.copied_to(range))
+                .collect::<Vec<_>>()
+        };
+        links.flat_map(copied).collect()
     }
 
     /// Puts the links of copied cells in the place of those that the cells of the areas have.
@@ -219,7 +200,12 @@ impl WorksheetData {
             if let Some(range) = intersection(link.range, source) {
                 let left = link.range != range;
                 moved.push(Hyperlink {
-                    range: copied_rect(range, source, target, false),
+                    range: Rect {
+                        row_first: range.row_first - source.row_first + target.row_first,
+                        row_last: range.row_last - source.row_first + target.row_first,
+                        col_first: range.col_first - source.col_first + target.col_first,
+                        col_last: range.col_last - source.col_first + target.col_first,
+                    },
                     source: link.source.clone().filter(|_| !left),
                     ..link.clone()
                 });
@@ -367,7 +353,11 @@ mod tests {
     #[test]
     fn copies_have_the_part_of_a_link_that_was_copied() {
         let mut worksheet = worksheet(&[rect(1, 1, 3, 1), rect(7, 7, 7, 7)]);
-        let copied = worksheet.copied_hyperlinks(rect(2, 1, 4, 2), rect(7, 6, 8, 8), true);
+        let copied = worksheet.copied_hyperlinks(&CopyPath::between(
+            rect(2, 1, 4, 2),
+            rect(7, 6, 8, 8),
+            true,
+        ));
         assert_eq!(copied.len(), 1);
         assert_eq!(copied[0].range, rect(7, 6, 7, 7));
         assert!(worksheet.put_hyperlinks(&[rect(7, 6, 8, 8)], copied));

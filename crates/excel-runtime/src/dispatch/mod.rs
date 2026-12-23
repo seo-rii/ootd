@@ -12,6 +12,7 @@ mod range;
 mod sheets;
 mod sorting;
 mod tables;
+mod transfers;
 mod validation;
 mod windows;
 mod workbook;
@@ -23,9 +24,8 @@ pub(crate) use annotations::{
 };
 pub(crate) use conditional_formats::{RulePart, RulePlace};
 pub(crate) use filters::{FilterPart, WORKSHEET_LIST_MEMBERS};
-pub(crate) use formats::{
-    CellFormatPart, CellPlace, CopiedFormats, CopiedRules, CopyRequest, fill_rules, filled_cells,
-};
+pub(crate) use formats::{CellFormatPart, fill_rules, filled_cells};
+use formats::{CellPlace, CopiedCell, CopiedFormats, CopiedRules, CopyRequest};
 pub(crate) use names::refresh_chart_sources;
 pub(crate) use page_setup::PagePart;
 pub(crate) use presentation::undecoded_chart_sheet;

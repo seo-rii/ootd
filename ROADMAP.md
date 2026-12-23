@@ -260,7 +260,7 @@ Active order:
    `xlPasteComments`, `xlPasteValidation`, and `xlPasteColumnWidths` now return a named stable
    `Unsupported` before clipboard or owner-state handling. Copy/Cut and writable/read-only
    destination regressions preserve both workbook snapshots, dirty domains, and the complete
-   Find/CutCopyMode/clipboard session. Since 2026-12, `xlPasteValidation` and `xlPasteComments`
+   Find/CutCopyMode/clipboard session. Since 2026-12, all three
    paste.
 34. `BUG-005` is complete (2026-08-01, synthetic): format/metadata-only `Chart.Paste` selectors
    `xlPasteFormats`, `xlPasteComments`, `xlPasteValidation`, and `xlPasteColumnWidths` return a

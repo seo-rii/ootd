@@ -432,7 +432,7 @@ impl ExcelRuntime {
     }
 
     /// Makes several changes of a workbook as if they were one: all of them, or none.
-    fn in_one_edit<T>(
+    pub(super) fn in_one_edit<T>(
         &mut self,
         workbook: WorkbookHandle,
         edit: impl FnOnce(&mut Self) -> OmResult<T>,

@@ -84,6 +84,26 @@ comes from the cell, its row, or its column.
 - **`FillDown`, `FillRight`, `FillUp`, `FillLeft`** carry the format of blank cells too.
 - A copy is written whole or not at all, and a cut changes both workbooks or neither.
 
+**How much is pasted.** Rows and columns are looked at on their own. A destination of one row, or
+one column, gets as many as the source has. One that is a multiple of the source is filled with
+repetitions of it, formats, merges, rules, links, and notes included. Where a destination fits in
+neither way, the source is pasted once from the first cell on. What is cut goes to one cell or to a
+range of its own size.
+
+- **Several areas** are copied together when they make one rectangle once the rows and columns
+  between them are left out, as `A1:B1,A4:B4` do. They arrive without gaps, from the top and from
+  the left. Others are refused, as in Excel.
+- **Several destinations** each get the one area that is copied: all of them, or none.
+- **Pasting again.** What was copied stays ready for further calls of `PasteSpecial` and `Paste`
+  until `CutCopyMode` is set to `False` or something is edited. What was cut is pasted once.
+- **`xlPasteColumnWidths`** gives the columns of the destination the widths of those that are
+  copied, and nothing else. Between workbooks whose default fonts differ, the characters stay the
+  same. A hidden column has no width, and so hides its counterpart.
+
+Not documented by Microsoft, and so assumptions: that a destination of another size gets the source
+once, that formulas of several areas stay formulas, and what hidden columns do to
+`xlPasteColumnWidths`. `Transpose` of widths is refused.
+
 ## Remaining Boundaries
 
 - `AutoFit` needs font metrics. Column widths assume the digit width of the fonts Excel starts
@@ -92,11 +112,11 @@ comes from the cell, its row, or its column.
   `Range.Width`, `Height`, `Left`, and `Top` are not implemented. Fonts of single characters are
   preserved and not changed.
 - Sparklines and protected or ignored ranges do not come along with cells that are copied or cut, as
-  [links and notes](links_and_notes.md#where-they-go) do, and `xlPasteColumnWidths` is refused. The
-  destination of a copy is one cell or as large as the source; a larger one is not filled with
-  repetitions.
+  [links and notes](links_and_notes.md#where-they-go) do. One copy looks at 2,097,152 cells at
+  most, those of whole rows and columns that store nothing aside.
 - Protected worksheets do not refuse a change of format.
 
-Regressions: `crates/excel-runtime/src/tests/cell_format_changes.rs` and
+Regressions: `crates/excel-runtime/src/tests/cell_format_changes.rs`,
+`crates/excel-runtime/src/tests/repeated_copies.rs`, and
 `crates/excel-xlsx/src/styles/editor/tests.rs`. How real files fare is in the
 [compatibility plan](../real_world_compatibility_plan.md#measured-state).

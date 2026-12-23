@@ -207,7 +207,8 @@ The contracts are [Tables](interfaces/tables.md),
 | Work | Size |
 |---|---|
 | Writing into cells of a shared formula: only the written cell leaves it (done) | S |
-| Copies onto a destination larger than the source, `xlPasteColumnWidths`, `AutoFit` | S |
+| Copies onto larger or several destinations and of several areas, `xlPasteColumnWidths` (done) | S |
+| `AutoFit` of columns and rows | S |
 | `ListObjects`: read, add, resize, and append rows; calculated columns and totals (done) | L |
 | `AutoFilter` and `Sort` that hide and order rows (done) | M |
 | Cells that a filter shows: `SpecialCells`, and copying or deleting without the hidden rows | S |

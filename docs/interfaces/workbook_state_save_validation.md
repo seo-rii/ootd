@@ -186,8 +186,8 @@ unchanged protected destination. Four-direction destination and source-only regr
 multi-area earlier-commit regression, and an overlap-order regression fix the workbook,
 dirty-domain, and session contracts.
 
-Single-area `Range.Copy Destination`, `Range.Cut Destination`, and cell-materializing
-`Range.PasteSpecial` share one path in `dispatch/formats/copies.rs`. What they bring along is the
+`Range.Copy Destination`, `Range.Cut Destination`, and `Range.PasteSpecial` share one path:
+`dispatch/transfers.rs` chooses the cells, and `dispatch/formats/copies.rs` plans and writes them. What they bring along is the
 contract of [Changing cell formats, Copies](cell_formats.md#copies); this document owns the
 boundary around it:
 
@@ -205,15 +205,15 @@ boundary around it:
   style is added to the destination's stylesheet.
 - **Commit.** Copy publishes one destination command. Cut prepares both the destination and the
   emptied source on cloned states, one for a single workbook and two for a pair, before replacing
-  either live owner. Same-sheet destination coordinates win over source clearing, so overlapping
-  ranges move like `memmove`.
+  either live owner. A copy to several destinations plans all of them before it writes the first,
+  and a failure puts the workbook back as it was. Same-sheet destination coordinates win over source
+  clearing, so overlapping ranges move like `memmove`.
 
 Any failure preserves both workbook states, their dirty domains, and the Find/clipboard session.
-Temporary Range handles used by the default `PasteSpecial` delegation are released on both success
-and failure. Regressions cover spill failures after an earlier normal target, anchor and child
-sources, cross-sheet and cross-workbook rollback, and overlap. The rules that come along are part of
-the same commit ([Validation and conditional formats](cell_rules.md#both-kinds)). Column-width and
-comment variants are not part of this boundary.
+Regressions cover spill failures after an earlier normal target, anchor and child sources,
+cross-sheet and cross-workbook rollback, and overlap. The rules that come along are part of the same
+commit ([Validation and conditional formats](cell_rules.md#both-kinds)). A paste of column
+widths writes no cells and is not part of this boundary.
 
 `WorkbookState::shift_cells_with_change` owns the cell-payload plan for `Range.Insert` and
 `Range.Delete`. Up/down shifts use the selected columns from the first selected row through the

@@ -1,10 +1,10 @@
 //! Data validation: what cells accept and what they tell the person who fills them in.
 
-use crate::WorksheetData;
 use crate::rules::{
     CellRule, add_range, clear_rules, copied_rules, filled_rules, formulas_agree, rules_within,
     set_rule_ranges, within, without,
 };
+use crate::{CopyPath, WorksheetData};
 use office_common::Rect;
 
 /// What a cell with a validation accepts.
@@ -235,14 +235,9 @@ impl WorksheetData {
         changed
     }
 
-    /// The validations that the cells of `source` have after a copy to `target`.
-    pub fn copied_validations(
-        &self,
-        source: Rect,
-        target: Rect,
-        transpose: bool,
-    ) -> Vec<DataValidation> {
-        copied_rules(self.validations(), source, target, transpose)
+    /// The validations of the cells that are copied as they are for the cells that get them.
+    pub fn copied_validations(&self, path: &CopyPath) -> Vec<DataValidation> {
+        copied_rules(self.validations(), path)
     }
 
     /// Gives the cells of `target` the validations of the row or column `source` next to it.

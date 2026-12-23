@@ -13,6 +13,7 @@ use office_common::{
 mod charts;
 mod colors;
 mod conditional_formats;
+mod copy_paths;
 mod filters;
 mod formats;
 mod hyperlinks;
@@ -47,6 +48,7 @@ pub use conditional_formats::{
     ExtendedBar, IconChoice, IconSet, RuleFormat, TextCondition, Threshold, ThresholdKind,
     icon_count,
 };
+pub use copy_paths::CopyPath;
 pub use filters::{
     AutoFilter, DateGroup, FilterColumn, FilterCondition, FilterCriteria, FilterOperator, SortBy,
     SortCondition, SortDraft, SortHeader, SortKey, SortPlace, SortState,
