@@ -6,6 +6,7 @@
 //! the rest.
 
 mod borders;
+mod copies;
 mod sizes;
 mod values;
 
@@ -15,6 +16,7 @@ use super::super::{
     coerce_optional_bool_arg,
 };
 pub(crate) use borders::BorderPlace;
+pub(crate) use copies::{CellPlace, CopiedFormats, CopyRequest, filled_cells};
 use excel_model::WorksheetData;
 use excel_xlsx::{CellFill, CellFormat, StyleRequest, WorkbookColors};
 use office_common::{
@@ -102,7 +104,7 @@ fn changes_text_size(member: &str) -> bool {
 }
 
 impl RuntimeWorkbook {
-    fn worksheet(&self, sheet_id: SheetId) -> OmResult<&WorksheetData> {
+    pub(crate) fn worksheet(&self, sheet_id: SheetId) -> OmResult<&WorksheetData> {
         self.loaded.state.worksheet_data_for_sheet(sheet_id)
     }
 

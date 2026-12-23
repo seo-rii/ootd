@@ -3485,6 +3485,17 @@ impl WorkbookState {
         self.validate_transfer_source_cells(sheet_id, source_keys, "copy")
     }
 
+    /// Refuses a copy or a cut into cells of an array before anything of it is written.
+    pub fn validate_transfer_target_cells<'a>(
+        &self,
+        sheet_id: SheetId,
+        target_keys: impl IntoIterator<Item = &'a (u32, u32)>,
+        operation: &str,
+    ) -> OmResult<()> {
+        self.worksheet_data_for_sheet(sheet_id)?
+            .ensure_spill_topology_is_not_modified(target_keys.into_iter().copied(), operation)
+    }
+
     pub fn validate_cut_source_cells(
         &self,
         sheet_id: SheetId,

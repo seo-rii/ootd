@@ -39909,7 +39909,7 @@
     #[test]
     fn range_paste_special_supports_number_format_paste_types() {
         let mut runtime = ExcelRuntime::new();
-        let workbook = runtime
+        runtime
             .open_workbook(OpenWorkbookSpec {
                 bytes: synthetic_workbook_bytes(),
                 format_hint: Some(FileFormat::Xlsx),
@@ -39947,25 +39947,13 @@
                 .dispatch_invoke(active_sheet, "Range", &[OmValue::Text("F1".to_string())])
                 .expect("Range(F1)"),
         );
-        let sheet_id = runtime
-            .runtime_workbook(workbook)
-            .expect("runtime workbook")
-            .loaded
-            .state
-            .worksheets()
-            .first()
-            .expect("worksheet")
-            .id;
-        {
-            let worksheet = runtime
-                .runtime_workbook_mut(workbook)
-                .expect("runtime workbook mut")
-                .loaded
-                .state
-                .worksheet_data_for_sheet_mut(sheet_id)
-                .expect("worksheet data");
-            worksheet.cells.get_mut(&(1, 1)).expect("A1").style_id = Some(StyleId(5));
-            worksheet.cells.get_mut(&(1, 2)).expect("B1").style_id = Some(StyleId(7));
+        for (cell, format) in [(source_value, "0.00%"), (source_formula, "0.000")] {
+            runtime
+                .dispatch_set(cell, "NumberFormat", OmValue::Text(format.to_string()), &[])
+                .expect("source NumberFormat");
+            runtime
+                .dispatch_set(cell, "WrapText", OmValue::Bool(true), &[])
+                .expect("source WrapText");
         }
 
         runtime
@@ -40041,26 +40029,20 @@
             50.0
         );
 
-        let runtime_workbook = runtime
-            .runtime_workbook(workbook)
-            .expect("runtime workbook after number format paste");
-        let worksheet = runtime_workbook
-            .loaded
-            .state
-            .worksheet_data_for_sheet(sheet_id)
-            .expect("worksheet data after number format paste");
-        assert_eq!(
-            worksheet.cells.get(&(1, 4)).expect("D1").style_id,
-            Some(StyleId(7))
-        );
-        assert_eq!(
-            worksheet.cells.get(&(1, 5)).expect("E1").style_id,
-            Some(StyleId(7))
-        );
-        assert_eq!(
-            worksheet.cells.get(&(1, 6)).expect("F1").style_id,
-            Some(StyleId(5))
-        );
+        for (cell, format) in [
+            (values_destination, "0.000"),
+            (formulas_destination, "0.000"),
+            (operation_destination, "0.00%"),
+        ] {
+            assert_eq!(
+                runtime.dispatch_get(cell, "NumberFormat", &[]).expect("NumberFormat"),
+                OmValue::Text(format.to_string())
+            );
+            assert_eq!(
+                runtime.dispatch_get(cell, "WrapText", &[]).expect("WrapText"),
+                OmValue::Bool(false)
+            );
+        }
     }
 
     #[test]

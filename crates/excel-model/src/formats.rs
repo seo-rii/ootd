@@ -787,6 +787,101 @@ impl WorksheetData {
         changed
     }
 
+    /// Refuses a paste over a part of a merge, or one that would merge cells of a table. The merges
+    /// of a range that is `leaving` are gone by then.
+    pub fn ensure_merges_replaceable(
+        &self,
+        target: Rect,
+        merges: &[Rect],
+        leaving: Option<Rect>,
+    ) -> OmResult<()> {
+        let refuse = |detail: &str| Err(OmError::new(OmErrorCode::InvalidState, detail));
+        if cell_count(target) > 1
+            && self
+                .merges_in(target)
+                .into_iter()
+                .filter(|merge| !leaving.is_some_and(|leaving| encloses(leaving, *merge)))
+                .any(|merge| !encloses(target, merge))
+        {
+            return refuse("the destination cuts through a merged cell");
+        }
+        let tables = &self.structural_owners.table_owners;
+        if merges
+            .iter()
+            .any(|merge| tables.iter().any(|table| overlap(table.range, *merge)))
+        {
+            return refuse("cells of a table cannot be merged");
+        }
+        Ok(())
+    }
+
+    /// Takes the merges of a range apart and puts others in it.
+    pub fn replace_merges(&mut self, target: Rect, merges: &[Rect]) -> bool {
+        let mut old = self.merges_in(target);
+        old.sort_unstable_by_key(|merge| (merge.row_first, merge.col_first));
+        let mut new = merges.to_vec();
+        new.sort_unstable_by_key(|merge| (merge.row_first, merge.col_first));
+        if old == new {
+            return false;
+        }
+        self.unmerge(target);
+        self.structural_owners.merged_ranges.extend(new);
+        self.layout_changes.merges = true;
+        self.dirty = true;
+        true
+    }
+
+    /// Gives a row another style, or none.
+    pub fn set_row_style(&mut self, row: u32, style: Option<StyleId>) -> bool {
+        let styles = &mut self.structural_owners.row_styles;
+        let old = match style {
+            Some(style) => styles.insert(row, style),
+            None => styles.remove(&row),
+        };
+        if old == style {
+            return false;
+        }
+        self.mark_row_changed(row);
+        true
+    }
+
+    pub fn set_row_layout(&mut self, row: u32, layout: RowLayout) -> bool {
+        let old = self.structural_owners.row_layouts.insert(row, layout);
+        if old.unwrap_or_default() == layout {
+            return false;
+        }
+        self.mark_row_changed(row);
+        true
+    }
+
+    /// Gives a column another style, or none, and another layout.
+    pub fn set_column(
+        &mut self,
+        column: u32,
+        style: Option<StyleId>,
+        layout: Option<ColumnLayout>,
+    ) -> bool {
+        let owners = &mut self.structural_owners;
+        let old_style = column_spans(&owners.column_styles, column, column)[0].2;
+        let old_layout = column_spans(&owners.column_layouts, column, column)[0].2;
+        if old_style == style && old_layout == layout {
+            return false;
+        }
+        set_column_spans(&mut owners.column_styles, &[(column, column, style)]);
+        set_column_spans(&mut owners.column_layouts, &[(column, column, layout)]);
+        self.mark_columns_changed();
+        true
+    }
+
+    /// The style and the layout that a column states.
+    pub fn column(&self, column: u32) -> (Option<StyleId>, Option<ColumnLayout>) {
+        let owners = &self.structural_owners;
+        (
+            column_spans(&owners.column_styles, column, column)[0].2,
+            column_spans(&owners.column_layouts, column, column)[0].2,
+        )
+    }
+
     /// Refuses an insertion whose new cells would take more styles than one change may store.
     pub(crate) fn ensure_inserted_format_fits(&self, shift: StructuralShift) -> OmResult<()> {
         if !shift.insert || shift.first == 1 {

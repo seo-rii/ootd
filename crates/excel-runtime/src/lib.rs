@@ -7,7 +7,7 @@ mod recalculation;
 pub use environment::{RuntimeClock, RuntimeDateOrder, RuntimeEnvironment, RuntimeLocale};
 pub use recalculation::{CalculationCell, CalculationCellError, CalculationReport};
 
-use dispatch::CellFormatPart;
+use dispatch::{CellFormatPart, CellPlace, CopiedFormats, CopyRequest};
 use calc::{
     FormulaArrayResult, FormulaEvaluator, convert_formula_a1_to_r1c1,
     convert_formula_r1c1_to_a1, expand_shared_formula_children, format_external_address_qualifier,
@@ -11423,246 +11423,11 @@ impl ExcelRuntime {
                                 "cannot modify a read-only workbook",
                             ));
                         }
-                        let original_cells = &runtime
-                            .loaded
-                            .state
-                            .worksheet_data_for_sheet(sheet_id)?
-                            .cells;
-                        let mut staged_cells: BTreeMap<
-                            (u32, u32),
-                            Option<excel_model::CellData>,
-                        > = BTreeMap::new();
-                        let mut source_keys = BTreeSet::new();
-                        for rect in rects {
-                            match member {
-                            "FillDown" => {
-                                let mut source_cells =
-                                    Vec::with_capacity(rect.width() as usize);
-                                for col in rect.col_first..=rect.col_last {
-                                    let key = (rect.row_first, col);
-                                    source_keys.insert(key);
-                                    source_cells.push(
-                                        staged_cells
-                                            .get(&key)
-                                            .cloned()
-                                            .unwrap_or_else(|| original_cells.get(&key).cloned()),
-                                    );
-                                }
-                                if rect.height() > 1 {
-                                    for row in (rect.row_first + 1)..=rect.row_last {
-                                        for (index, col) in
-                                            (rect.col_first..=rect.col_last).enumerate()
-                                        {
-                                            let key = (row, col);
-                                            let next_cell =
-                                                match source_cells[index].clone() {
-                                                    Some(mut cell) => {
-                                                        if let Some(formula) =
-                                                            cell.formula.as_mut()
-                                                            && !formula.is_r1c1
-                                                        {
-                                                            formula.text =
-                                                                shift_formula_a1_references(
-                                                                    &formula.text,
-                                                                    i64::from(row)
-                                                                        - i64::from(rect.row_first),
-                                                                    0,
-                                                                );
-                                                        }
-                                                        Some(cell)
-                                                    }
-                                                    None => staged_cells
-                                                        .get(&key)
-                                                        .cloned()
-                                                        .unwrap_or_else(|| {
-                                                            original_cells.get(&key).cloned()
-                                                        })
-                                                        .and_then(|existing| {
-                                                            existing.style_id.map(|_| {
-                                                                let mut cell = existing;
-                                                                cell.value = CellValue::Blank;
-                                                                cell.formula = None;
-                                                                cell
-                                                            })
-                                                        }),
-                                                };
-                                            staged_cells.insert(key, next_cell);
-                                        }
-                                    }
-                                }
-                            }
-                            "FillRight" => {
-                                let mut source_cells =
-                                    Vec::with_capacity(rect.height() as usize);
-                                for row in rect.row_first..=rect.row_last {
-                                    let key = (row, rect.col_first);
-                                    source_keys.insert(key);
-                                    source_cells.push(
-                                        staged_cells
-                                            .get(&key)
-                                            .cloned()
-                                            .unwrap_or_else(|| original_cells.get(&key).cloned()),
-                                    );
-                                }
-                                if rect.width() > 1 {
-                                    for (index, row) in
-                                        (rect.row_first..=rect.row_last).enumerate()
-                                    {
-                                        for col in (rect.col_first + 1)..=rect.col_last {
-                                            let key = (row, col);
-                                            let next_cell =
-                                                match source_cells[index].clone() {
-                                                    Some(mut cell) => {
-                                                        if let Some(formula) =
-                                                            cell.formula.as_mut()
-                                                            && !formula.is_r1c1
-                                                        {
-                                                            formula.text =
-                                                                shift_formula_a1_references(
-                                                                    &formula.text,
-                                                                    0,
-                                                                    i64::from(col)
-                                                                        - i64::from(rect.col_first),
-                                                                );
-                                                        }
-                                                        Some(cell)
-                                                    }
-                                                    None => staged_cells
-                                                        .get(&key)
-                                                        .cloned()
-                                                        .unwrap_or_else(|| {
-                                                            original_cells.get(&key).cloned()
-                                                        })
-                                                        .and_then(|existing| {
-                                                            existing.style_id.map(|_| {
-                                                                let mut cell = existing;
-                                                                cell.value = CellValue::Blank;
-                                                                cell.formula = None;
-                                                                cell
-                                                            })
-                                                        }),
-                                                };
-                                            staged_cells.insert(key, next_cell);
-                                        }
-                                    }
-                                }
-                            }
-                            "FillUp" => {
-                                let mut source_cells =
-                                    Vec::with_capacity(rect.width() as usize);
-                                for col in rect.col_first..=rect.col_last {
-                                    let key = (rect.row_last, col);
-                                    source_keys.insert(key);
-                                    source_cells.push(
-                                        staged_cells
-                                            .get(&key)
-                                            .cloned()
-                                            .unwrap_or_else(|| original_cells.get(&key).cloned()),
-                                    );
-                                }
-                                if rect.height() > 1 {
-                                    for row in rect.row_first..rect.row_last {
-                                        for (index, col) in
-                                            (rect.col_first..=rect.col_last).enumerate()
-                                        {
-                                            let key = (row, col);
-                                            let next_cell =
-                                                match source_cells[index].clone() {
-                                                    Some(mut cell) => {
-                                                        if let Some(formula) =
-                                                            cell.formula.as_mut()
-                                                            && !formula.is_r1c1
-                                                        {
-                                                            formula.text =
-                                                                shift_formula_a1_references(
-                                                                    &formula.text,
-                                                                    i64::from(row)
-                                                                        - i64::from(rect.row_last),
-                                                                    0,
-                                                                );
-                                                        }
-                                                        Some(cell)
-                                                    }
-                                                    None => staged_cells
-                                                        .get(&key)
-                                                        .cloned()
-                                                        .unwrap_or_else(|| {
-                                                            original_cells.get(&key).cloned()
-                                                        })
-                                                        .and_then(|existing| {
-                                                            existing.style_id.map(|_| {
-                                                                let mut cell = existing;
-                                                                cell.value = CellValue::Blank;
-                                                                cell.formula = None;
-                                                                cell
-                                                            })
-                                                        }),
-                                                };
-                                            staged_cells.insert(key, next_cell);
-                                        }
-                                    }
-                                }
-                            }
-                            "FillLeft" => {
-                                let mut source_cells =
-                                    Vec::with_capacity(rect.height() as usize);
-                                for row in rect.row_first..=rect.row_last {
-                                    let key = (row, rect.col_last);
-                                    source_keys.insert(key);
-                                    source_cells.push(
-                                        staged_cells
-                                            .get(&key)
-                                            .cloned()
-                                            .unwrap_or_else(|| original_cells.get(&key).cloned()),
-                                    );
-                                }
-                                if rect.width() > 1 {
-                                    for (index, row) in
-                                        (rect.row_first..=rect.row_last).enumerate()
-                                    {
-                                        for col in rect.col_first..rect.col_last {
-                                            let key = (row, col);
-                                            let next_cell =
-                                                match source_cells[index].clone() {
-                                                    Some(mut cell) => {
-                                                        if let Some(formula) =
-                                                            cell.formula.as_mut()
-                                                            && !formula.is_r1c1
-                                                        {
-                                                            formula.text =
-                                                                shift_formula_a1_references(
-                                                                    &formula.text,
-                                                                    0,
-                                                                    i64::from(col)
-                                                                        - i64::from(rect.col_last),
-                                                                );
-                                                        }
-                                                        Some(cell)
-                                                    }
-                                                    None => staged_cells
-                                                        .get(&key)
-                                                        .cloned()
-                                                        .unwrap_or_else(|| {
-                                                            original_cells.get(&key).cloned()
-                                                        })
-                                                        .and_then(|existing| {
-                                                            existing.style_id.map(|_| {
-                                                                let mut cell = existing;
-                                                                cell.value = CellValue::Blank;
-                                                                cell.formula = None;
-                                                                cell
-                                                            })
-                                                        }),
-                                                };
-                                            staged_cells.insert(key, next_cell);
-                                        }
-                                    }
-                                }
-                            }
-                                _ => unreachable!("Range fill member should be recognized"),
-                            }
-                        }
-                        (source_keys, staged_cells)
+                        dispatch::filled_cells(
+                            runtime.worksheet(sheet_id)?,
+                            &rects,
+                            member,
+                        )
                     };
                     {
                         let runtime = self.runtime_workbook_mut(workbook)?;
@@ -13214,83 +12979,28 @@ impl ExcelRuntime {
                             destination_rect
                         };
 
-                        let source_cells = {
-                            let state = &self.runtime_workbook(workbook)?.loaded.state;
-                            let source_worksheet = state.worksheet_data_for_sheet(sheet_id)?;
-                            let mut cells = Vec::with_capacity(rect.checked_cell_count_usize()?);
-                            let mut source_keys = BTreeSet::new();
-                            for row in rect.row_first..=rect.row_last {
-                                for col in rect.col_first..=rect.col_last {
-                                    source_keys.insert((row, col));
-                                    cells.push(source_worksheet.cells.get(&(row, col)).cloned());
-                                }
-                            }
-                            state.validate_copy_source_cells(sheet_id, &source_keys)?;
-                            cells
-                        };
-
-                        let replacements = {
-                            let runtime = self.runtime_workbook(destination_workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let destination_worksheet = runtime
-                                .loaded
-                                .state
-                                .worksheet_data_for_sheet(destination_sheet_id)?;
-                            let mut replacements = BTreeMap::new();
-                            let mut index = 0usize;
-                            for row in target_rect.row_first..=target_rect.row_last {
-                                for col in target_rect.col_first..=target_rect.col_last {
-                                    let source_row =
-                                        rect.row_first + (row - target_rect.row_first);
-                                    let source_col =
-                                        rect.col_first + (col - target_rect.col_first);
-                                    let mut next_cell = source_cells[index].clone();
-                                    index += 1;
-                                    if let Some(cell) = next_cell.as_mut()
-                                        && let Some(formula) = cell.formula.as_mut()
-                                        && !formula.is_r1c1
-                                    {
-                                        formula.text = shift_formula_a1_references(
-                                            &formula.text,
-                                            i64::from(row) - i64::from(source_row),
-                                            i64::from(col) - i64::from(source_col),
-                                        );
-                                    }
-                                    let replacement = match next_cell {
-                                        Some(cell) => Some(cell),
-                                        None => destination_worksheet
-                                            .cells
-                                            .get(&(row, col))
-                                            .cloned()
-                                            .and_then(|existing| {
-                                                existing.style_id.map(|_| {
-                                                    let mut cell = existing;
-                                                    cell.value = CellValue::Blank;
-                                                    cell.formula = None;
-                                                    cell
-                                                })
-                                            }),
-                                    };
-                                    replacements.insert((row, col), replacement);
-                                }
-                            }
-                            replacements
-                        };
-                        {
-                            let runtime = self.runtime_workbook_mut(destination_workbook)?;
-                            if runtime
-                                .loaded
-                                .state
-                                .copy_cells_with_change(destination_sheet_id, replacements)?
-                            {
-                                runtime.mark_semantic_dirty();
-                            }
-                        }
+                        let copy = self.plan_copy(CopyRequest {
+                            source: CellPlace {
+                                workbook,
+                                sheet_id,
+                                rect,
+                            },
+                            target: CellPlace {
+                                workbook: destination_workbook,
+                                sheet_id: destination_sheet_id,
+                                rect: target_rect,
+                            },
+                            transpose: false,
+                            skips_blanks: false,
+                            formats: CopiedFormats::All,
+                            cuts: false,
+                        })?;
+                        let contents = copy
+                            .cells
+                            .iter()
+                            .map(|cell| (cell.key, cell.moved_content()))
+                            .collect();
+                        self.place_copy(copy, contents)?;
                         self.cut_copy_mode = None;
                         self.clipboard = None;
                         self.find_state = None;
@@ -13400,133 +13110,28 @@ impl ExcelRuntime {
                             ));
                         }
 
-                        let (source_cells, source_replacements) = {
-                            let state = &self.runtime_workbook(workbook)?.loaded.state;
-                            let source_worksheet = state.worksheet_data_for_sheet(sheet_id)?;
-                            let mut cells =
-                                Vec::with_capacity(rect.checked_cell_count_usize()?);
-                            let mut keys = BTreeSet::new();
-                            let mut replacements = BTreeMap::new();
-                            for row in rect.row_first..=rect.row_last {
-                                for col in rect.col_first..=rect.col_last {
-                                    let key = (row, col);
-                                    let source_cell =
-                                        source_worksheet.cells.get(&key).cloned();
-                                    let cleared_cell =
-                                        source_cell.clone().and_then(|mut existing| {
-                                            existing.style_id.map(|_| {
-                                                existing.value = CellValue::Blank;
-                                                existing.formula = None;
-                                                existing
-                                            })
-                                        });
-                                    cells.push(source_cell);
-                                    keys.insert(key);
-                                    replacements.insert(key, cleared_cell);
-                                }
-                            }
-                            state.validate_cut_source_cells(sheet_id, &keys)?;
-                            (cells, replacements)
-                        };
-
-                        let (destination_replacements, target_keys) = {
-                            let state =
-                                &self.runtime_workbook(destination_workbook)?.loaded.state;
-                            let destination_worksheet =
-                                state.worksheet_data_for_sheet(destination_sheet_id)?;
-                            let mut replacements = BTreeMap::new();
-                            let mut keys = BTreeSet::new();
-                            let mut index = 0usize;
-                            for row in target_rect.row_first..=target_rect.row_last {
-                                for col in target_rect.col_first..=target_rect.col_last {
-                                    let key = (row, col);
-                                    let replacement = match source_cells[index].clone() {
-                                        Some(cell) => Some(cell),
-                                        None => destination_worksheet
-                                            .cells
-                                            .get(&key)
-                                            .cloned()
-                                            .and_then(|mut existing| {
-                                                existing.style_id.map(|_| {
-                                                    existing.value = CellValue::Blank;
-                                                    existing.formula = None;
-                                                    existing
-                                                })
-                                            }),
-                                    };
-                                    index += 1;
-                                    keys.insert(key);
-                                    replacements.insert(key, replacement);
-                                }
-                            }
-                            (replacements, keys)
-                        };
-
-                        if destination_workbook == workbook {
-                            let mut prepared_state =
-                                self.runtime_workbook(workbook)?.loaded.state.clone();
-                            let changed = if destination_sheet_id == sheet_id {
-                                let mut replacements = source_replacements;
-                                for target_key in &target_keys {
-                                    replacements.remove(target_key);
-                                }
-                                replacements.extend(destination_replacements);
-                                prepared_state.cut_cells_with_change(sheet_id, replacements)?
-                            } else {
-                                let destination_changed = prepared_state.cut_cells_with_change(
-                                    destination_sheet_id,
-                                    destination_replacements,
-                                )?;
-                                let source_changed = prepared_state
-                                    .cut_cells_with_change(sheet_id, source_replacements)?;
-                                destination_changed || source_changed
-                            };
-
-                            let runtime = self
-                                .workbooks
-                                .get_mut(&workbook.0.0)
-                                .expect("validated workbook must remain registered");
-                            runtime.loaded.state = prepared_state;
-                            if changed {
-                                runtime.mark_semantic_dirty();
-                            }
-                        } else {
-                            let mut prepared_destination_state = self
-                                .runtime_workbook(destination_workbook)?
-                                .loaded
-                                .state
-                                .clone();
-                            let destination_changed = prepared_destination_state
-                                .cut_cells_with_change(
-                                    destination_sheet_id,
-                                    destination_replacements,
-                                )?;
-                            let mut prepared_source_state =
-                                self.runtime_workbook(workbook)?.loaded.state.clone();
-                            let source_changed = prepared_source_state
-                                .cut_cells_with_change(sheet_id, source_replacements)?;
-
-                            {
-                                let destination_runtime = self
-                                    .workbooks
-                                    .get_mut(&destination_workbook.0.0)
-                                    .expect("validated destination workbook must remain registered");
-                                destination_runtime.loaded.state = prepared_destination_state;
-                                if destination_changed {
-                                    destination_runtime.mark_semantic_dirty();
-                                }
-                            }
-                            {
-                                let source_runtime = self
-                                    .workbooks
-                                    .get_mut(&workbook.0.0)
-                                    .expect("validated source workbook must remain registered");
-                                source_runtime.loaded.state = prepared_source_state;
-                                if source_changed {
-                                    source_runtime.mark_semantic_dirty();
-                                }
-                            }
-                        }
+                        let copy = self.plan_copy(CopyRequest {
+                            source: CellPlace {
+                                workbook,
+                                sheet_id,
+                                rect,
+                            },
+                            target: CellPlace {
+                                workbook: destination_workbook,
+                                sheet_id: destination_sheet_id,
+                                rect: target_rect,
+                            },
+                            transpose: false,
+                            skips_blanks: false,
+                            formats: CopiedFormats::All,
+                            cuts: true,
+                        })?;
+                        let contents = copy
+                            .cells
+                            .iter()
+                            .map(|cell| (cell.key, cell.content()))
+                            .collect();
+                        self.place_copy(copy, contents)?;
                         self.cut_copy_mode = None;
                         self.clipboard = None;
                         self.find_state = None;
@@ -13681,6 +13286,7 @@ impl ExcelRuntime {
                         let (clipboard_sheet_id, clipboard_rect) =
                             Self::range_set_single_area(&clipboard.range)?;
                         if paste_type_is_all_like
+                            && paste_type != XL_PASTE_ALL_EXCEPT_BORDERS
                             && operation == XL_PASTE_SPECIAL_OPERATION_NONE
                             && !skip_blanks
                             && !transpose
@@ -13722,49 +13328,6 @@ impl ExcelRuntime {
                             ));
                         }
 
-                        let (source_cells, source_keys, source_replacements) = {
-                            let state = &self.runtime_workbook(clipboard.workbook)?.loaded.state;
-                            let source_worksheet =
-                                state.worksheet_data_for_sheet(clipboard_sheet_id)?;
-                            let mut cells = Vec::with_capacity(
-                                clipboard_rect.checked_cell_count_usize()?,
-                            );
-                            let mut keys = BTreeSet::new();
-                            let mut replacements = BTreeMap::new();
-                            for row in clipboard_rect.row_first..=clipboard_rect.row_last {
-                                for col in clipboard_rect.col_first..=clipboard_rect.col_last {
-                                    let key = (row, col);
-                                    let source_cell = source_worksheet.cells.get(&key).cloned();
-                                    keys.insert(key);
-                                    if clipboard.mode == XL_CUT {
-                                        let replacement = match source_cell.as_ref() {
-                                            Some(cell) if cell.style_id.is_some() => {
-                                                let mut cell = cell.clone();
-                                                cell.value = CellValue::Blank;
-                                                cell.formula = None;
-                                                Some(cell)
-                                            }
-                                            Some(_) | None => None,
-                                        };
-                                        replacements.insert(key, replacement);
-                                    }
-                                    cells.push(source_cell);
-                                }
-                            }
-                            (cells, keys, replacements)
-                        };
-                        let source_state = &self.runtime_workbook(clipboard.workbook)?.loaded.state;
-                        if clipboard.mode == XL_COPY {
-                            source_state.validate_copy_source_cells(
-                                clipboard_sheet_id,
-                                &source_keys,
-                            )?;
-                        } else {
-                            source_state.validate_cut_source_cells(
-                                clipboard_sheet_id,
-                                &source_keys,
-                            )?;
-                        }
                         let source_height = clipboard_rect.height();
                         let source_width = clipboard_rect.width();
                         let paste_height = if transpose {
@@ -13819,321 +13382,70 @@ impl ExcelRuntime {
                             rect
                         };
 
-                        let destination_state = &self.runtime_workbook(workbook)?.loaded.state;
-                        let destination_worksheet =
-                            destination_state.worksheet_data_for_sheet(sheet_id)?;
-                        let plan_paste =
-                            |destination_worksheet: &WorksheetData|
-                             -> OmResult<
-                                BTreeMap<(u32, u32), Option<excel_model::CellData>>,
-                            > {
-                                let mut replacements = BTreeMap::new();
-                                for row in target_rect.row_first..=target_rect.row_last {
-                                    for col in target_rect.col_first..=target_rect.col_last {
-                                        let key = (row, col);
-                                        let row_offset = row - target_rect.row_first;
-                                        let col_offset = col - target_rect.col_first;
-                                        let source_row_offset =
-                                            if transpose { col_offset } else { row_offset };
-                                        let source_col_offset =
-                                            if transpose { row_offset } else { col_offset };
-                                        let source_row =
-                                            clipboard_rect.row_first + source_row_offset;
-                                        let source_col =
-                                            clipboard_rect.col_first + source_col_offset;
-                                        let source_index = u64::from(source_row_offset)
-                                            .checked_mul(u64::from(source_width))
-                                            .and_then(|index| {
-                                                index.checked_add(u64::from(source_col_offset))
-                                            })
-                                            .and_then(|index| usize::try_from(index).ok())
-                                            .ok_or_else(|| {
-                                                OmError::invalid_argument(
-                                                    "Range.PasteSpecial source index overflows platform limits",
-                                                )
-                                            })?;
-                                        let source_cell = source_cells
-                                            .get(source_index)
-                                            .ok_or_else(|| {
-                                                OmError::invalid_state(
-                                                    "Range.PasteSpecial source snapshot is incomplete",
-                                                )
-                                            })?
-                                            .as_ref();
-                                        let source_is_blank = match paste_type {
-                                            XL_PASTE_ALL
-                                            | XL_PASTE_ALL_EXCEPT_BORDERS
-                                            | XL_PASTE_ALL_MERGING_CONDITIONAL_FORMATS
-                                            | XL_PASTE_ALL_USING_SOURCE_THEME => source_cell
-                                                .is_none_or(|cell| {
-                                                    cell.value == CellValue::Blank
-                                                        && cell.formula.is_none()
-                                                        && cell.style_id.is_none()
-                                                }),
-                                            XL_PASTE_VALUES
-                                            | XL_PASTE_FORMULAS
-                                            | XL_PASTE_VALUES_AND_NUMBER_FORMATS
-                                            | XL_PASTE_FORMULAS_AND_NUMBER_FORMATS => source_cell
-                                                .is_none_or(|cell| {
-                                                    cell.value == CellValue::Blank
-                                                        && cell.formula.is_none()
-                                                }),
-                                            XL_PASTE_FORMATS => source_cell
-                                                .is_none_or(|cell| cell.style_id.is_none()),
-                                            _ => {
-                                                unreachable!("unsupported paste type was rejected")
-                                            }
-                                        };
-                                        if skip_blanks && source_is_blank {
-                                            continue;
-                                        }
-                                        let existing =
-                                            destination_worksheet.cells.get(&key).cloned();
-                                        let mut next_cell =
-                                            existing.clone().unwrap_or(excel_model::CellData {
-                                                value: CellValue::Blank,
-                                                formula: None,
-                                                style_id: None,
-                                            });
-                                        match paste_type {
-                                            XL_PASTE_ALL
-                                            | XL_PASTE_ALL_EXCEPT_BORDERS
-                                            | XL_PASTE_ALL_MERGING_CONDITIONAL_FORMATS
-                                            | XL_PASTE_ALL_USING_SOURCE_THEME
-                                            | XL_PASTE_VALUES
-                                            | XL_PASTE_VALUES_AND_NUMBER_FORMATS => {
-                                                if operation == XL_PASTE_SPECIAL_OPERATION_NONE {
-                                                    if paste_type_is_all_like {
-                                                        next_cell = source_cell.cloned().unwrap_or(
-                                                            excel_model::CellData {
-                                                                value: CellValue::Blank,
-                                                                formula: None,
-                                                                style_id: None,
-                                                            },
-                                                        );
-                                                        if clipboard.mode == XL_COPY {
-                                                            if let Some(formula) =
-                                                                next_cell.formula.as_mut()
-                                                            {
-                                                                if !formula.is_r1c1 {
-                                                                    formula.text =
-                                                                        shift_formula_a1_references(
-                                                                            &formula.text,
-                                                                            i64::from(row)
-                                                                                - i64::from(
-                                                                                    source_row,
-                                                                                ),
-                                                                            i64::from(col)
-                                                                                - i64::from(
-                                                                                    source_col,
-                                                                                ),
-                                                                        );
-                                                                }
-                                                            }
-                                                        }
-                                                    } else {
-                                                        next_cell.value = source_cell
-                                                            .map(|cell| cell.value.clone())
-                                                            .unwrap_or(CellValue::Blank);
-                                                        next_cell.formula = None;
-                                                        if paste_type
-                                                            == XL_PASTE_VALUES_AND_NUMBER_FORMATS
-                                                        {
-                                                            next_cell.style_id = source_cell
-                                                                .and_then(|cell| cell.style_id);
-                                                        }
-                                                    }
-                                                } else {
-                                                    let source_value = source_cell
-                                                        .map(|cell| cell.value.clone())
-                                                        .unwrap_or(CellValue::Blank);
-                                                    let CellValue::Number(destination_value) =
-                                                        next_cell.value
-                                                    else {
-                                                        return Err(OmError::type_mismatch(
-                                                            "Range.PasteSpecial Operation requires numeric destination values",
-                                                        ));
-                                                    };
-                                                    let CellValue::Number(source_value) =
-                                                        source_value
-                                                    else {
-                                                        return Err(OmError::type_mismatch(
-                                                            "Range.PasteSpecial Operation requires numeric source values",
-                                                        ));
-                                                    };
-                                                    let result = match operation {
-                                                        XL_PASTE_SPECIAL_OPERATION_ADD => {
-                                                            destination_value + source_value
-                                                        }
-                                                        XL_PASTE_SPECIAL_OPERATION_SUBTRACT => {
-                                                            destination_value - source_value
-                                                        }
-                                                        XL_PASTE_SPECIAL_OPERATION_MULTIPLY => {
-                                                            destination_value * source_value
-                                                        }
-                                                        XL_PASTE_SPECIAL_OPERATION_DIVIDE => {
-                                                            if source_value == 0.0 {
-                                                                return Err(
-                                                                    OmError::invalid_argument(
-                                                                        "Range.PasteSpecial Operation cannot divide by zero",
-                                                                    ),
-                                                                );
-                                                            }
-                                                            destination_value / source_value
-                                                        }
-                                                        _ => unreachable!(
-                                                            "unsupported operation was rejected"
-                                                        ),
-                                                    };
-                                                    next_cell.value =
-                                                        CellValue::try_number(result).map_err(|_| {
-                                                            OmError::invalid_argument(
-                                                                "Range.PasteSpecial Operation result must be finite",
-                                                            )
-                                                        })?;
-                                                    next_cell.formula = None;
-                                                    if matches!(
-                                                        paste_type,
-                                                        XL_PASTE_ALL
-                                                            | XL_PASTE_ALL_EXCEPT_BORDERS
-                                                            | XL_PASTE_ALL_MERGING_CONDITIONAL_FORMATS
-                                                            | XL_PASTE_ALL_USING_SOURCE_THEME
-                                                            | XL_PASTE_VALUES_AND_NUMBER_FORMATS
-                                                    ) {
-                                                        next_cell.style_id = source_cell
-                                                            .and_then(|cell| cell.style_id);
-                                                    }
-                                                }
-                                            }
-                                            XL_PASTE_FORMULAS
-                                            | XL_PASTE_FORMULAS_AND_NUMBER_FORMATS => {
-                                                next_cell.value = source_cell
-                                                    .map(|cell| cell.value.clone())
-                                                    .unwrap_or(CellValue::Blank);
-                                                next_cell.formula = source_cell
-                                                    .and_then(|cell| cell.formula.clone());
-                                                if clipboard.mode == XL_COPY {
-                                                    if let Some(formula) =
-                                                        next_cell.formula.as_mut()
-                                                    {
-                                                        if !formula.is_r1c1 {
-                                                            formula.text =
-                                                                shift_formula_a1_references(
-                                                                    &formula.text,
-                                                                    i64::from(row)
-                                                                        - i64::from(source_row),
-                                                                    i64::from(col)
-                                                                        - i64::from(source_col),
-                                                                );
-                                                        }
-                                                    }
-                                                }
-                                                if paste_type
-                                                    == XL_PASTE_FORMULAS_AND_NUMBER_FORMATS
-                                                {
-                                                    next_cell.style_id =
-                                                        source_cell.and_then(|cell| cell.style_id);
-                                                }
-                                            }
-                                            XL_PASTE_FORMATS => {
-                                                next_cell.style_id =
-                                                    source_cell.and_then(|cell| cell.style_id);
-                                            }
-                                            _ => {
-                                                unreachable!("unsupported paste type was rejected")
-                                            }
-                                        }
-                                        let replacement = if matches!(
-                                            next_cell.value,
-                                            CellValue::Blank
-                                        )
-                                            && next_cell.formula.is_none()
-                                            && next_cell.style_id.is_none()
-                                        {
-                                            None
-                                        } else {
-                                            Some(next_cell)
-                                        };
-                                        replacements.insert(key, replacement);
-                                    }
+                        let copy = self.plan_copy(CopyRequest {
+                            source: CellPlace {
+                                workbook: clipboard.workbook,
+                                sheet_id: clipboard_sheet_id,
+                                rect: clipboard_rect,
+                            },
+                            target: CellPlace {
+                                workbook,
+                                sheet_id,
+                                rect: target_rect,
+                            },
+                            transpose,
+                            skips_blanks: skip_blanks,
+                            formats: match paste_type {
+                                XL_PASTE_VALUES | XL_PASTE_FORMULAS => CopiedFormats::Nothing,
+                                XL_PASTE_VALUES_AND_NUMBER_FORMATS
+                                | XL_PASTE_FORMULAS_AND_NUMBER_FORMATS => CopiedFormats::Number,
+                                XL_PASTE_ALL_EXCEPT_BORDERS => CopiedFormats::ExceptBorders,
+                                _ => CopiedFormats::All,
+                            },
+                            cuts: clipboard.mode == XL_CUT,
+                        })?;
+                        let mut contents = BTreeMap::new();
+                        for cell in &copy.cells {
+                            let source_is_blank = cell.source.as_ref().is_none_or(|source| {
+                                let has_style = source.style_id.is_some();
+                                let has_content =
+                                    source.value != CellValue::Blank || source.formula.is_some();
+                                match paste_type {
+                                    XL_PASTE_FORMATS => !has_style,
+                                    _ if paste_type_is_all_like => !has_style && !has_content,
+                                    _ => !has_content,
                                 }
-                                Ok(replacements)
-                            };
-                        let destination_replacements = plan_paste(destination_worksheet)?;
-                        if clipboard.mode == XL_COPY {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime
-                                .loaded
-                                .state
-                                .copy_cells_with_change(sheet_id, destination_replacements)?
-                            {
-                                runtime.mark_semantic_dirty();
+                            });
+                            if skip_blanks && source_is_blank {
+                                continue;
                             }
-                        } else if workbook == clipboard.workbook {
-                            let mut prepared_state =
-                                self.runtime_workbook(workbook)?.loaded.state.clone();
-                            let changed = if sheet_id == clipboard_sheet_id {
-                                let mut replacements = source_replacements;
-                                replacements.retain(|(row, col), _| {
-                                    !(target_rect.row_first..=target_rect.row_last).contains(row)
-                                        || !(target_rect.col_first..=target_rect.col_last)
-                                            .contains(col)
-                                });
-                                replacements.extend(destination_replacements);
-                                prepared_state.cut_cells_with_change(sheet_id, replacements)?
+                            let (source_value, source_formula) = if clipboard.mode == XL_COPY {
+                                cell.moved_content()
                             } else {
-                                let mut changed = prepared_state
-                                    .cut_cells_with_change(sheet_id, destination_replacements)?;
-                                changed |= prepared_state.cut_cells_with_change(
-                                    clipboard_sheet_id,
-                                    source_replacements,
-                                )?;
-                                changed
+                                cell.content()
                             };
-                            let runtime = self
-                                .workbooks
-                                .get_mut(&workbook.0.0)
-                                .expect("validated workbook must remain registered");
-                            runtime.loaded.state = prepared_state;
-                            if changed {
-                                runtime.mark_semantic_dirty();
-                            }
-                        } else {
-                            let mut prepared_destination_state =
-                                self.runtime_workbook(workbook)?.loaded.state.clone();
-                            let destination_changed = prepared_destination_state
-                                .cut_cells_with_change(sheet_id, destination_replacements)?;
-                            let mut prepared_source_state = self
-                                .runtime_workbook(clipboard.workbook)?
-                                .loaded
-                                .state
-                                .clone();
-                            let source_changed = prepared_source_state.cut_cells_with_change(
-                                clipboard_sheet_id,
-                                source_replacements,
-                            )?;
-
-                            {
-                                let destination_runtime = self
-                                    .workbooks
-                                    .get_mut(&workbook.0.0)
-                                    .expect("validated destination workbook must remain registered");
-                                destination_runtime.loaded.state = prepared_destination_state;
-                                if destination_changed {
-                                    destination_runtime.mark_semantic_dirty();
+                            let (existing_value, existing_formula) = cell.existing_content();
+                            let (value, formula) = match paste_type {
+                                XL_PASTE_FORMATS => (existing_value, existing_formula),
+                                XL_PASTE_FORMULAS | XL_PASTE_FORMULAS_AND_NUMBER_FORMATS => {
+                                    (source_value, source_formula)
                                 }
-                            }
-                            {
-                                let source_runtime = self
-                                    .workbooks
-                                    .get_mut(&clipboard.workbook.0.0)
-                                    .expect("validated source workbook must remain registered");
-                                source_runtime.loaded.state = prepared_source_state;
-                                if source_changed {
-                                    source_runtime.mark_semantic_dirty();
-                                }
-                            }
+                                _ if operation == XL_PASTE_SPECIAL_OPERATION_NONE => (
+                                    source_value,
+                                    source_formula.filter(|_| paste_type_is_all_like),
+                                ),
+                                _ => (
+                                    paste_operation_result(
+                                        operation,
+                                        &existing_value,
+                                        &source_value,
+                                    )?,
+                                    None,
+                                ),
+                            };
+                            contents.insert(cell.key, (value, formula));
                         }
+                        self.place_copy(copy, contents)?;
 
                         self.cut_copy_mode = None;
                         self.clipboard = None;
@@ -33013,6 +32325,36 @@ fn update_series_plot_order(
         }
     }
     changed
+}
+
+/// A number of the destination of a paste combined with the pasted one.
+fn paste_operation_result(
+    operation: i32,
+    destination: &CellValue,
+    source: &CellValue,
+) -> OmResult<CellValue> {
+    let number = |value: &CellValue, place: &str| match value {
+        CellValue::Number(number) => Ok(*number),
+        _ => Err(OmError::type_mismatch(format!(
+            "Range.PasteSpecial Operation requires numeric {place} values"
+        ))),
+    };
+    let destination = number(destination, "destination")?;
+    let source = number(source, "source")?;
+    let result = match operation {
+        XL_PASTE_SPECIAL_OPERATION_ADD => destination + source,
+        XL_PASTE_SPECIAL_OPERATION_SUBTRACT => destination - source,
+        XL_PASTE_SPECIAL_OPERATION_MULTIPLY => destination * source,
+        _ if source == 0.0 => {
+            return Err(OmError::invalid_argument(
+                "Range.PasteSpecial Operation cannot divide by zero",
+            ));
+        }
+        _ => destination / source,
+    };
+    CellValue::try_number(result).map_err(|_| {
+        OmError::invalid_argument("Range.PasteSpecial Operation result must be finite")
+    })
 }
 
 fn runtime_object_owner(object: RuntimeObjectKind) -> Option<WorkbookHandle> {

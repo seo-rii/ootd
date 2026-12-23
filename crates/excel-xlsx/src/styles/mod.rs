@@ -489,7 +489,10 @@ impl LoadedXlsxWorkbook {
             .replace_part_bytes("[Content_Types].xml", content_types)?;
         self.package
             .replace_part_bytes(&relationships_part, relationships)?;
-        self.support_parts.styles_relationship = Some(WorkbookSupportRelationship { id, target });
+        self.support_parts.styles_relationship = Some(WorkbookSupportRelationship {
+            id,
+            target: part_uri.clone(),
+        });
         self.support_parts.styles_part_uri = Some(part_uri);
         chart_graph::invalidate_changed_preservation_snapshots(self);
         Ok(())

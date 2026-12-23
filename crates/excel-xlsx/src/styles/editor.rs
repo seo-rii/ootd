@@ -612,14 +612,20 @@ impl<'a> StylesheetEditor<'a> {
         Ok(id)
     }
 
-    /// The style that looks like one of another stylesheet. It belongs to the Normal cell style.
+    /// The style that looks like one of another stylesheet. It belongs to the Normal cell style,
+    /// so what follows the default style there follows the default style here.
     pub(super) fn import(
         &mut self,
         source: &StylesheetEditor<'_>,
         colors: &WorkbookColors,
         style: StyleId,
     ) -> OmResult<StyleId> {
+        const DEFAULT: StyleId = StyleId(0);
+        if style == DEFAULT {
+            return Ok(DEFAULT);
+        }
         let (format, font, fill, border) = source.base_format(style)?;
+        let has_own_font = font != source.base_format(DEFAULT)?.1;
         let prefix = self.prefix.clone();
         let translate = |node: Node| {
             let mut node = node
@@ -628,7 +634,12 @@ impl<'a> StylesheetEditor<'a> {
             make_colors_portable(&mut node, colors);
             Ok::<_, OmError>(node)
         };
-        let font = translate(source.fonts.entry(font, &source.prefix)?)?;
+        let font = if has_own_font {
+            let font = translate(source.fonts.entry(font, &source.prefix)?)?;
+            self.fonts.find_or_add(&font, &prefix)?
+        } else {
+            self.base_format(DEFAULT)?.1
+        };
         let fill = translate(source.fills.entry(fill, &source.prefix)?)?;
         let border = translate(source.borders.entry(border, &source.prefix)?)?;
         let mut format = translate(format)?;
@@ -642,7 +653,7 @@ impl<'a> StylesheetEditor<'a> {
         };
         let ids = [
             ("numFmtId", self.number_format_id(&number_format)?),
-            ("fontId", self.fonts.find_or_add(&font, &prefix)? as u64),
+            ("fontId", font as u64),
             ("fillId", self.fills.find_or_add(&fill, &prefix)? as u64),
             (
                 "borderId",
@@ -662,7 +673,7 @@ impl<'a> StylesheetEditor<'a> {
             "applyAlignment",
             "applyProtection",
         ] {
-            format.set(name, flag(true));
+            format.set(name, flag(name != "applyFont" || has_own_font));
         }
         self.add_format(&format)
     }

@@ -228,8 +228,8 @@ fn entries_inside_alternatives_count_and_can_be_changed() {
 fn a_style_of_another_stylesheet_keeps_its_look() {
     let source_xml = concat!(
         r#"<m:styleSheet xmlns:m="urn:main" xmlns:q="urn:q"><m:numFmts><m:numFmt numFmtId="170" formatCode="0.0"/></m:numFmts>"#,
-        r#"<m:fonts><m:font q:a="1"><m:i/><m:color indexed="10"/></m:font></m:fonts><m:fills><m:fill><m:patternFill/></m:fill></m:fills><m:borders><m:border><m:left style="thin"/></m:border></m:borders>"#,
-        r#"<m:cellXfs><m:xf numFmtId="170" fontId="0" fillId="0" borderId="0" xfId="0"><m:alignment wrapText="1"/><m:extLst><m:ext/></m:extLst></m:xf></m:cellXfs>"#,
+        r#"<m:fonts><m:font><m:sz val="20"/></m:font><m:font q:a="1"><m:i/><m:color indexed="10"/></m:font></m:fonts><m:fills><m:fill><m:patternFill/></m:fill></m:fills><m:borders><m:border><m:left style="thin"/></m:border></m:borders>"#,
+        r#"<m:cellXfs><m:xf fontId="0"/><m:xf numFmtId="170" fontId="1" fillId="0" borderId="0" xfId="0"><m:alignment wrapText="1"/><m:extLst><m:ext/></m:extLst></m:xf><m:xf numFmtId="9" fontId="0"/></m:cellXfs>"#,
         r#"<m:colors><m:indexedColors><m:rgbColor rgb="00000000"/><m:rgbColor rgb="0"/><m:rgbColor rgb="0"/><m:rgbColor rgb="0"/><m:rgbColor rgb="0"/><m:rgbColor rgb="0"/><m:rgbColor rgb="0"/><m:rgbColor rgb="0"/><m:rgbColor rgb="0"/><m:rgbColor rgb="0"/><m:rgbColor rgb="00123456"/></m:indexedColors></m:colors></m:styleSheet>"#
     );
     let source_summary = parse_stylesheet_summary(source_xml.as_bytes()).expect("source");
@@ -239,15 +239,22 @@ fn a_style_of_another_stylesheet_keeps_its_look() {
     let mut editor = StylesheetEditor::new(BOOK.as_bytes(), &summary, None).expect("target");
     let mut colors = WorkbookColors::default();
     colors.read_palette(&source_summary);
-    let style = editor.import(&source, &colors, StyleId(0)).expect("import");
-    assert_eq!(style, StyleId(2));
+    let mut import = |style| {
+        editor
+            .import(&source, &colors, StyleId(style))
+            .expect("import")
+    };
+    assert_eq!([0, 1, 2].map(&mut import), [0, 2, 3].map(StyleId));
     let xml = String::from_utf8(editor.finish().expect("target").expect("changed")).expect("UTF-8");
     assert!(xml.contains(r#"<font><i/><color rgb="FF123456"/></font></fonts>"#));
     assert!(xml.contains(
-        r#"<xf numFmtId="172" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1" applyProtection="1"><alignment wrapText="1"/></xf></cellXfs>"#
+        r#"<xf numFmtId="172" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1" applyProtection="1"><alignment wrapText="1"/></xf>"#
     ));
     assert_eq!(
         read(&xml, 2).number_format,
         NumberFormat::Custom("0.0".to_string())
     );
+    // A cell in the default font takes on the default font here.
+    assert_eq!(read(&xml, 3).number_format, NumberFormat::BuiltIn(9));
+    assert_eq!(read(&xml, 3).font, read(&xml, 0).font);
 }

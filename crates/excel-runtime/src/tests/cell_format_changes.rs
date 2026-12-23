@@ -669,3 +669,253 @@ fn refused_formats_change_nothing() {
         TRUE
     );
 }
+
+/// Opens a second workbook next to the first and returns its worksheet.
+fn open_second(runtime: &mut ExcelRuntime, bytes: Vec<u8>) -> (WorkbookHandle, ObjectHandle) {
+    let workbook = runtime
+        .open_workbook(OpenWorkbookSpec {
+            bytes,
+            format_hint: None,
+            profile: ExcelProfile::Excel365,
+            read_only: false,
+        })
+        .expect("second workbook");
+    let sheet = expect_object_handle(
+        runtime
+            .dispatch_get(runtime.root_application(), "ActiveSheet", &[])
+            .expect("ActiveSheet"),
+    );
+    (workbook, sheet)
+}
+
+fn copy(runtime: &mut ExcelRuntime, from: (ObjectHandle, &str), to: (ObjectHandle, &str)) {
+    let target = expect_object_handle(
+        runtime
+            .dispatch_invoke(to.0, "Range", &[t(to.1)])
+            .expect("destination"),
+    );
+    call(runtime, from.0, from.1, &[OmValue::Object(target)]);
+}
+
+#[test]
+fn formats_go_with_cells_to_another_workbook() {
+    let (mut runtime, source_book, source) = open(workbook(
+        r#"<cols><col min="3" max="3" width="20.7109375" style="3" customWidth="1"/></cols><sheetData><row r="1" ht="30" customHeight="1"><c r="A1" s="1"><v>45292</v></c><c r="B1" s="2"><v>2</v></c><c r="C1" s="3"><v>0.5</v></c></row><row r="2"><c r="A2"><v>7</v></c></row></sheetData><mergeCells count="1"><mergeCell ref="A2:B2"/></mergeCells>"#,
+    ));
+    set(
+        &mut runtime,
+        source,
+        &[
+            ("B2.Interior.ColorIndex", n(36)),
+            ("A1.NumberFormat", t("yyyy-mm-dd")),
+        ],
+    );
+    let (book, sheet) = open_second(&mut runtime, synthetic_workbook_bytes());
+    set(&mut runtime, sheet, &[("F9.Interior.Color", n(255))]);
+    copy(&mut runtime, (source, "A1:C3.Copy"), (sheet, "E7"));
+    let copied = [
+        ("E7.Text", t("2024-01-01")),
+        ("E7.Font.Name", t("Arial")),
+        ("E7.Font.Bold", TRUE),
+        ("F7.Borders(10).Weight", n(4)),
+        ("F7.Borders(10).Color", n(16_711_680)),
+        ("G7.Text", t("50.00%")),
+        // The column gives this cell its format, and the source has none for this one.
+        ("G9.NumberFormat", t("0.00%")),
+        ("F9.Interior.Pattern", n(NONE)),
+        ("E8:F8.MergeCells", TRUE),
+        ("F8.Interior.Color", n(10_092_543)),
+        ("A1.Font.Bold", FALSE),
+    ];
+    assert_kept(&mut runtime, book, sheet, &copied);
+
+    // Whole rows and columns bring their sizes, and no cells of their own.
+    copy(&mut runtime, (source, "C:C.Copy"), (sheet, "J:J"));
+    copy(&mut runtime, (source, "1:1.Copy"), (sheet, "20:20"));
+    let saved = assert_kept(
+        &mut runtime,
+        book,
+        sheet,
+        &[
+            ("J1.ColumnWidth", n(20)),
+            ("J1:J19.NumberFormat", t("0.00%")),
+            ("20:20.RowHeight", n(30)),
+            ("A20.Text", t("2024-01-01")),
+            ("J20.NumberFormat", t("General")),
+            ("C20.NumberFormat", t("0.00%")),
+            ("K20.NumberFormat", t("General")),
+        ],
+    );
+    let xml = text(&saved, "xl/worksheets/sheet1.xml");
+    assert!(xml.matches("<c ").count() < 40, "{xml}");
+    assert_kept(
+        &mut runtime,
+        source_book,
+        source,
+        &[("A1.Text", t("2024-01-01")), ("A2:B2.MergeCells", TRUE)],
+    );
+}
+
+#[test]
+fn special_pastes_carry_only_what_they_name() {
+    let (mut runtime, workbook, sheet) = open(workbook(
+        r#"<sheetData><row r="1"><c r="A1" s="1"><v>45292</v></c><c r="B1" s="2"><v>2</v></c><c r="C1"/></row></sheetData>"#,
+    ));
+    set(
+        &mut runtime,
+        sheet,
+        &[
+            ("A5:C9.Interior.Color", n(255)),
+            ("A5:C9.Borders.LineStyle", n(-4119)),
+        ],
+    );
+    let mut paste = |row: u32, kind: i32| {
+        call(&mut runtime, sheet, "A1:C1.Copy", &[]);
+        call(
+            &mut runtime,
+            sheet,
+            &format!("A{row}.PasteSpecial"),
+            &[n(kind)],
+        );
+    };
+    paste(5, -4122);
+    paste(6, 7);
+    paste(7, 12);
+    paste(8, -4163);
+    assert_kept(
+        &mut runtime,
+        workbook,
+        sheet,
+        &[
+            // Formats.
+            ("A5.Value2", OmValue::Empty),
+            ("A5.Font.Bold", TRUE),
+            ("A5.Interior.Pattern", n(NONE)),
+            ("C5.Interior.Pattern", n(NONE)),
+            ("B5.Borders(10).Weight", n(4)),
+            // All except borders.
+            ("A6.Value2", n(45_292)),
+            ("A6.Font.Bold", TRUE),
+            ("A6.Interior.Pattern", n(NONE)),
+            ("A6:C6.Borders(12).LineStyle", n(NONE)),
+            ("B6.Borders(10).LineStyle", n(-4119)),
+            // Values and number formats.
+            ("A7.Text", t("1/1/2024")),
+            ("A7.Font.Bold", FALSE),
+            ("A7:C7.Interior.Color", n(255)),
+            ("C7.NumberFormat", t("General")),
+            // Values.
+            ("A8.Text", t("45292")),
+            ("A8:C8.Interior.Color", n(255)),
+        ],
+    );
+}
+
+#[test]
+fn a_cut_leaves_no_format_behind() {
+    let source = r#"<cols><col min="1" max="1" width="9.140625" style="3"/></cols><sheetData><row r="1"><c r="A1" s="1"><v>1</v></c><c r="B1" s="2"><v>2</v></c></row><row r="2"><c r="A2" s="1"/></row></sheetData><mergeCells count="1"><mergeCell ref="A2:B2"/></mergeCells>"#;
+    let (mut runtime, handle, sheet) = open(workbook(source));
+    copy(&mut runtime, (sheet, "A1:B2.Cut"), (sheet, "B2"));
+    let moved = [
+        ("A1.Value2", OmValue::Empty),
+        ("A1:B1.Font.Bold", FALSE),
+        ("A1:A2.NumberFormat", t("General")),
+        ("A3.NumberFormat", t("0.00%")),
+        ("B2.Value2", n(1)),
+        ("B2.Font.Bold", TRUE),
+        ("C2.Value2", n(2)),
+        ("C2.Borders(10).Weight", n(4)),
+        ("B3:C3.MergeCells", TRUE),
+        ("A2.MergeCells", FALSE),
+    ];
+    assert_kept(&mut runtime, handle, sheet, &moved);
+
+    let (mut runtime, source_book, first) = open(workbook(source));
+    let (book, second) = open_second(&mut runtime, synthetic_workbook_bytes());
+    copy(&mut runtime, (first, "A1:B2.Cut"), (second, "D5"));
+    assert_kept(
+        &mut runtime,
+        book,
+        second,
+        &[
+            ("D5.Font.Bold", TRUE),
+            ("D5.Value2", n(1)),
+            ("D6:E6.MergeCells", TRUE),
+        ],
+    );
+    assert_kept(
+        &mut runtime,
+        source_book,
+        first,
+        &[
+            ("A1.Font.Bold", FALSE),
+            ("A1.Value2", OmValue::Empty),
+            ("A2:B2.MergeCells", FALSE),
+        ],
+    );
+}
+
+#[test]
+fn fills_carry_the_format_of_blank_cells_too() {
+    let (mut runtime, workbook, sheet) = open(workbook(
+        r#"<cols><col min="1" max="1" width="9.140625" style="3"/></cols><sheetData><row r="1"><c r="B1" s="1"/><c r="C1" s="1"><v>5</v></c></row><row r="2"><c r="C2" s="2"><v>6</v></c></row></sheetData>"#,
+    ));
+    call(&mut runtime, sheet, "A1:B1.FillRight", &[]);
+    call(&mut runtime, sheet, "B1:C2.FillUp", &[]);
+    assert_kept(
+        &mut runtime,
+        workbook,
+        sheet,
+        &[
+            ("B1.NumberFormat", t("General")),
+            ("B1.Font.Bold", FALSE),
+            ("C1.Value2", n(6)),
+            ("C1.Borders(10).Weight", n(4)),
+        ],
+    );
+    call(&mut runtime, sheet, "A5:B5.FillRight", &[]);
+    assert_kept(
+        &mut runtime,
+        workbook,
+        sheet,
+        &[
+            ("B5.NumberFormat", t("0.00%")),
+            ("B5.Value2", OmValue::Empty),
+        ],
+    );
+}
+
+#[test]
+fn whole_sheets_can_be_copied() {
+    let (mut runtime, workbook, sheet) = open(workbook(
+        r#"<cols><col min="2" max="16384" width="9.140625" style="3"/></cols><sheetData><row r="1" s="1" customFormat="1"><c r="A1" s="1"><v>1</v></c></row><row r="4"><c r="B4" s="2"><v>2</v></c></row></sheetData>"#,
+    ));
+    set(&mut runtime, sheet, &[("D9.Value2", n(9))]);
+    let (book, second) = open_second(&mut runtime, synthetic_workbook_bytes());
+    set(&mut runtime, second, &[("7:7.Interior.Color", n(255))]);
+    copy(
+        &mut runtime,
+        (sheet, "A:XFD.Copy"),
+        (second, "A1:XFD1048576"),
+    );
+    assert_kept(
+        &mut runtime,
+        book,
+        second,
+        &[
+            ("A1:XFD1.Font.Bold", TRUE),
+            ("C9.NumberFormat", t("0.00%")),
+            ("D9.Value2", n(9)),
+            ("7:7.Interior.Pattern", n(NONE)),
+            ("B4.Borders(10).Weight", n(4)),
+        ],
+    );
+    call(&mut runtime, sheet, "A:B.Copy", &[]);
+    call(&mut runtime, sheet, "F:G.PasteSpecial", &[n(-4163)]);
+    assert_kept(
+        &mut runtime,
+        workbook,
+        sheet,
+        &[("F1.Value2", n(1)), ("G4.Value2", n(2))],
+    );
+}
