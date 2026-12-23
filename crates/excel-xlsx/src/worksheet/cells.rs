@@ -18,8 +18,8 @@ use super::cell_text::{decode_cell_text, encode_cell_text, text_needs_space_pres
 use super::formula_grammar::{file_formula_to_model, model_formula_to_file};
 use super::prune::prune_emptied_containers;
 use excel_model::{
-    CellData, ColumnLayout, ConditionalFormatOwner, FormulaGroup, FormulaGroupKind, RowLayout,
-    SheetFormat, WorksheetData, WorksheetStructuralOwners,
+    CellData, ColumnLayout, ConditionalFormatOwner, DEFAULT_STYLE, FormulaGroup, FormulaGroupKind,
+    RowLayout, SheetFormat, WorksheetData, WorksheetStructuralOwners,
 };
 use office_common::{
     CellError, CellValue, ExcelLimits, FormulaSource, IsoDateTime, OmError, OmErrorCode, OmResult,
@@ -2589,6 +2589,38 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
             Err(error) => return Err(xml_error(error)),
         }
         metadata_buffer.clear();
+    }
+
+    // An empty cell that names no style says something after all where its row or column has one:
+    // that it has the default format.
+    for key in seen_cells {
+        let inherited = row_styles.get(&key.0).or_else(|| {
+            column_styles
+                .iter()
+                .find(|(range, _): &&(Rect, StyleId)| {
+                    (range.col_first..=range.col_last).contains(&key.1)
+                })
+                .map(|(_, style)| style)
+        });
+        let is_spilled = || {
+            spill_ranges.values().any(|range| {
+                (range.row_first..=range.row_last).contains(&key.0)
+                    && (range.col_first..=range.col_last).contains(&key.1)
+            })
+        };
+        if inherited.is_some_and(|style| *style != DEFAULT_STYLE)
+            && !cells.contains_key(&key)
+            && !is_spilled()
+        {
+            cells.insert(
+                key,
+                CellData {
+                    value: CellValue::Blank,
+                    formula: None,
+                    style_id: Some(DEFAULT_STYLE),
+                },
+            );
+        }
     }
 
     Ok(ParsedWorksheetCells {

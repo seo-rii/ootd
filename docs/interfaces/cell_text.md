@@ -6,7 +6,8 @@ format of a cell, is the contract of [Changing cell formats](cell_formats.md).
 
 ## Which format a cell has
 
-1. The style of a stored cell. A stored cell without a style has the default format (`s="0"`).
+1. The style of a stored cell. A stored cell without a style has the default format (`s="0"`), and
+   so has an empty `<c r="B5"/>` in a row or column with a style.
 2. For a cell that is not stored: the style of its row (`<row s customFormat="1">`), or else of its
    column (`<col style>`).
 

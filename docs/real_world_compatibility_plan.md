@@ -12,7 +12,7 @@ stay in the contracts under `interfaces/`.
 | 1. Keep | open a workbook, change cells, and save it without losing or damaging anything | reached for `.xlsx`/`.xlsm` |
 | 2. Calculate | recalculate it and get the values Excel stored | reached for the functions in use |
 | 3. Restructure | insert and delete rows, columns, and cells, with everything that refers to them | mostly reached |
-| 4. Format | read and change how cells look: number formats, fonts, fills, borders, sizes, merges | reading number formats only |
+| 4. Format | read and change how cells look: number formats, fonts, fills, borders, sizes, merges | mostly reached |
 | 5. Work with content | use tables, filters, validation, comments, and page setup as objects | preserved, no typed API |
 | 6. Every Excel file | `.xlsb`, `.xls`, encrypted, and signed workbooks | not started |
 
@@ -93,10 +93,13 @@ ones are `MODE` with text arguments, `TRIMRANGE` of an array constant, and the l
 
 **Two signed workbooks** open but cannot be saved, because saving would break the signature.
 
-**What the sweep cannot show** is the object model: a program can set values and formulas, edit the
-structure, and work with charts and names, but it cannot set a number format, a font, a fill, a
-border, a row height, or a column width, and it cannot merge cells. For automation this is a larger
-gap than any row above.
+**Cells of a shared formula cannot be overwritten.** Excel stores a formula that was filled down as a
+shared formula, so many workbooks have them. Setting a value or a formula in one of their cells, or
+cutting one, is refused; `editCells` picks another cell and does not show it.
+
+**What the sweep cannot show** is the object model: a program can set values, formulas, and formats,
+edit the structure, and work with charts and names, but tables, filters, validation, conditional
+formats, comments, and page setup have no objects yet.
 
 ## Plan
 
@@ -108,9 +111,9 @@ Open, save, edit, and recalculate what real producers write; retarget everything
 calculate with arrays, structured references, criteria, and number formats as Excel does; keep a
 sweep that measures it.
 
-### Phase 2 — Format cells (next)
+### Phase 2 — Format cells (done, 2026-12)
 
-The largest gap for automation, and the base for most of phase 3.
+The contract is [Changing cell formats](interfaces/cell_formats.md).
 
 | Work | Size | Done when |
 |---|---|---|
@@ -120,10 +123,12 @@ The largest gap for automation, and the base for most of phase 3.
 | Inserted rows and columns take the format of the row above or the column to the left | S | as in Excel's `Insert` without `CopyOrigin` |
 | `PasteSpecial` and `Copy` between workbooks carry formats | M | styles are remapped into the other stylesheet |
 
-### Phase 3 — Work with content
+### Phase 3 — Work with content (next)
 
 | Work | Size |
 |---|---|
+| Writing into cells of a shared formula: the group becomes ordinary formulas, as a structural edit already makes it | S |
+| Copies onto a destination larger than the source, `xlPasteColumnWidths`, `AutoFit` | S |
 | `ListObjects`: read, add, resize, and append rows; calculated columns and totals | L |
 | `AutoFilter` and `Sort` that hide and order rows | M |
 | `Validation`, `FormatConditions` | M |

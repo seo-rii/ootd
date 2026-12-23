@@ -23,6 +23,8 @@ the run.
 | `editCells` | a number, a text, and a formula written to the first worksheet survive a save and reopen, and no other cell or unrelated part changes |
 | `calculate` | a full recalculation finishes; its results are counted separately |
 | `insertRow`, `deleteColumn` | a structural edit is applied and saved, or refused before it changes anything |
+| `formatCells` | a fill, a number format, an alignment, borders, a font, a row height, a column width, and a merge on the first worksheet read back before and after a save, and no other format, cell, merge, or unrelated part changes |
+| `copyCells` | the first 60 rows and 20 columns of the first worksheet look the same after a copy into a new workbook and a save; cells in the default format of the source take that of the new workbook |
 
 A stage is `passed`, `refused` (a deliberate `Unsupported` boundary), `failed`, `crashed`, or
 `timedOut`. The later stages run only for files that open.

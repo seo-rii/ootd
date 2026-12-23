@@ -919,3 +919,21 @@ fn whole_sheets_can_be_copied() {
         &[("F1.Value2", n(1)), ("G4.Value2", n(2))],
     );
 }
+
+#[test]
+fn an_empty_cell_element_has_the_default_format_in_a_styled_row_or_column() {
+    let (mut runtime, workbook, sheet) = open(workbook(
+        r#"<cols><col min="4" max="4" width="9.140625" style="3"/></cols><sheetData><row r="1" s="1" customFormat="1"><c r="A1"/><c r="B1" s="2"/></row><row r="2"><c r="D2"/><c r="E2"/></row></sheetData>"#,
+    ));
+    let expected = [
+        ("A1.Font.Bold", FALSE),
+        ("C1.Font.Bold", TRUE),
+        ("D2.NumberFormat", t("General")),
+        ("D3.NumberFormat", t("0.00%")),
+    ];
+    assert_kept(&mut runtime, workbook, sheet, &expected);
+    set(&mut runtime, sheet, &[("A1:D3.WrapText", TRUE)]);
+    assert_kept(&mut runtime, workbook, sheet, &expected);
+    set(&mut runtime, sheet, &[("D2.Value2", n(0.5))]);
+    assert_kept(&mut runtime, workbook, sheet, &[("D2.Text", t("0.5"))]);
+}
