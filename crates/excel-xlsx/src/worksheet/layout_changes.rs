@@ -1,4 +1,4 @@
-//! Writes the rows, columns, and merges that a worksheet's model changed into its XML.
+//! Writes the rows, columns, merges, and filters that a worksheet's model changed into its XML.
 //!
 //! The cell rewriter leaves these as the source has them, moved by structural edits. This pass runs
 //! on its output and touches only what the model marks as changed.
@@ -6,6 +6,7 @@
 use super::super::xml_error;
 use super::super::xml_tree::{parse_root, replace_spans, with_attributes};
 use super::cells::{default_column_width, rect_reference};
+use super::filters::write_worksheet_filters;
 use excel_model::{ColumnLayout, WorksheetData};
 use office_common::{ExcelLimits, OmError, OmResult, StyleId};
 use quick_xml::Reader;
@@ -32,14 +33,41 @@ const BEFORE_MERGES: [&[u8]; 9] = [
     b"customSheetViews",
 ];
 
-struct Child {
-    local_name: Vec<u8>,
-    open: Range<usize>,
-    span: Range<usize>,
+/// Spans of the source and what replaces them.
+pub(super) type Edits = Vec<(Range<usize>, Vec<u8>)>;
+
+pub(super) struct Child {
+    pub(super) local_name: Vec<u8>,
+    pub(super) open: Range<usize>,
+    pub(super) span: Range<usize>,
+}
+
+/// The edit that puts an element in the place of the old one, or after the elements that come
+/// before it. An empty `element` takes the old one out.
+pub(super) fn child_edit(
+    children: &[Child],
+    name: &[u8],
+    before: &[&[u8]],
+    element: Vec<u8>,
+) -> Option<(Range<usize>, Vec<u8>)> {
+    let old = children.iter().find(|child| child.local_name == name);
+    let span = match old {
+        Some(old) => old.span.clone(),
+        None if element.is_empty() => return None,
+        None => {
+            let end = children
+                .iter()
+                .filter(|child| before.contains(&child.local_name.as_slice()))
+                .map(|child| child.span.end)
+                .max()?;
+            end..end
+        }
+    };
+    Some((span, element))
 }
 
 /// The children of the root element.
-fn worksheet_children(xml: &[u8]) -> OmResult<Vec<Child>> {
+pub(super) fn worksheet_children(xml: &[u8]) -> OmResult<Vec<Child>> {
     let mut reader = Reader::from_reader(xml);
     let mut children = Vec::new();
     let mut is_inside = false;
@@ -129,6 +157,8 @@ pub(crate) fn write_layout_changes(xml: Vec<u8>, worksheet: &WorksheetData) -> O
     if !changes.rows.is_empty() {
         change_rows(&xml, sheet_data, worksheet, prefix, &mut edits)?;
     }
+    // An element that is added goes before the merges, which come later in the worksheet.
+    write_worksheet_filters(&xml, &children, worksheet, prefix, &mut edits)?;
     if changes.merges {
         let merges = &worksheet.structural_owners.merged_ranges;
         let mut element = Vec::new();
@@ -141,22 +171,12 @@ pub(crate) fn write_layout_changes(xml: Vec<u8>, worksheet: &WorksheetData) -> O
             }
             element.extend(format!("</{prefix}mergeCells>").bytes());
         }
-        let old = children
-            .iter()
-            .find(|child| child.local_name == b"mergeCells");
-        let span = match old {
-            Some(old) => old.span.clone(),
-            None => {
-                let end = children
-                    .iter()
-                    .filter(|child| BEFORE_MERGES.contains(&child.local_name.as_slice()))
-                    .map(|child| child.span.end)
-                    .max()
-                    .unwrap_or(sheet_data.span.end);
-                end..end
-            }
-        };
-        edits.push((span, element));
+        edits.extend(child_edit(
+            &children,
+            b"mergeCells",
+            &BEFORE_MERGES,
+            element,
+        ));
     }
     Ok(replace_spans(&xml, edits))
 }
@@ -213,7 +233,7 @@ fn change_rows(
     sheet_data: &Child,
     worksheet: &WorksheetData,
     prefix: &str,
-    edits: &mut Vec<(Range<usize>, Vec<u8>)>,
+    edits: &mut Edits,
 ) -> OmResult<()> {
     let mut changed = worksheet.layout_changes.rows.iter().copied().peekable();
     let rows_hidden = worksheet.structural_owners.sheet_format.rows_hidden;

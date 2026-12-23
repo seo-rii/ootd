@@ -19,8 +19,8 @@ use super::structured_references::{
     TableArea, TableChange, table_column_reference, table_text_key,
 };
 use super::{
-    AutoFilter, CellData, CellShift, CellShiftDirection, FormulaGroup, FormulaGroupKind, SortState,
-    WorkbookState, WorksheetData,
+    AutoFilter, CellData, CellShift, CellShiftDirection, FormulaGroup, FormulaGroupKind, SortPlace,
+    SortState, WorkbookState, WorksheetData,
 };
 
 type CellKey = (u32, u32);
@@ -344,7 +344,7 @@ impl Table {
     }
 
     /// The cells that the table's filter is for.
-    fn filter_range(&self) -> Rect {
+    pub fn filter_range(&self) -> Rect {
         Rect {
             row_last: self.range.row_last - u32::from(self.totals_row),
             ..self.range
@@ -1755,7 +1755,10 @@ impl WorkbookState {
                 && cells.contains(range.row_last, range.col_last)
             {
                 lifted.push(data.structural_owners.tables[position].clone());
-                data.structural_owners.tables.remove(position);
+                let table = data.structural_owners.tables.remove(position);
+                data.structural_owners
+                    .sort_drafts
+                    .remove(&SortPlace::Table(table.id));
             }
         }
         lifted.reverse();
@@ -1829,7 +1832,9 @@ impl WorkbookState {
             ));
         }
         let data = self.worksheet_data_for_sheet_mut(sheet_id)?;
-        Ok(data.remove_table(position))
+        let table = data.remove_table(position);
+        data.show_unfiltered_rows(&table, None)?;
+        Ok(table)
     }
 
     /// Brings tables in step with cells that got other content: the text of a header cell is the
@@ -2036,7 +2041,13 @@ impl WorkbookState {
             let data = self.worksheet_data_for_sheet_mut(owner_id)?;
             data.dirty = true;
             match table {
-                Some(table) => data.structural_owners.tables[position] = table,
+                Some(table) => {
+                    let old = std::mem::replace(
+                        &mut data.structural_owners.tables[position],
+                        table.clone(),
+                    );
+                    data.show_unfiltered_rows(&old, Some(&table))?;
+                }
                 None => {
                     data.remove_table(position);
                 }
@@ -2146,9 +2157,22 @@ impl WorksheetData {
         self.structural_owners
             .table_relationship_ids
             .retain(|id| *id != table.relationship_id);
+        self.structural_owners
+            .sort_drafts
+            .remove(&SortPlace::Table(table.id));
         self.layout_changes.tables = true;
         self.dirty = true;
         table
+    }
+
+    /// Brings back the rows that a table's filter hid when the table, or the columns that it was
+    /// filtered by, went.
+    fn show_unfiltered_rows(&mut self, old: &Table, new: Option<&Table>) -> OmResult<()> {
+        if old.is_filtered() && !new.is_some_and(Table::is_filtered) {
+            let range = new.unwrap_or(old).filter_range();
+            self.show_filtered_rows(range)?;
+        }
+        Ok(())
     }
 
     fn is_free_of_content(&self, rect: Rect) -> bool {

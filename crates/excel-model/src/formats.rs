@@ -61,11 +61,21 @@ pub struct WorksheetLayoutChanges {
     /// The list of tables.
     pub tables: bool,
     pub sheet_format: bool,
+    /// The worksheet's own filter.
+    pub filter: bool,
+    /// The order in which cells were last sorted.
+    pub sort: bool,
 }
 
 impl WorksheetLayoutChanges {
     pub fn is_empty(&self) -> bool {
-        self.rows.is_empty() && !self.columns && !self.merges && !self.tables && !self.sheet_format
+        self.rows.is_empty()
+            && !self.columns
+            && !self.merges
+            && !self.tables
+            && !self.sheet_format
+            && !self.filter
+            && !self.sort
     }
 }
 

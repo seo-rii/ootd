@@ -3956,6 +3956,7 @@ impl XlsxCodec {
         }
 
         reference_shift::shift_opaque_references(&mut package, &workbook.state)?;
+        package.declare_relationship_parts()?;
         if options.active_content_policy != ActiveContentPolicy::Strip {
             package.validate_content_types_for_save()?;
             ensure_package_relationship_closure(&package)?;

@@ -7,7 +7,10 @@ mod recalculation;
 pub use environment::{RuntimeClock, RuntimeDateOrder, RuntimeEnvironment, RuntimeLocale};
 pub use recalculation::{CalculationCell, CalculationCellError, CalculationReport};
 
-use dispatch::{CellFormatPart, CellPlace, CopiedFormats, CopyRequest, TablePart};
+use dispatch::{
+    CellFormatPart, CellPlace, CopiedFormats, CopyRequest, FilterPart, SortPart, TablePart,
+    WORKSHEET_LIST_MEMBERS,
+};
 use calc::{
     FormulaArrayResult, FormulaEvaluator, convert_formula_a1_to_r1c1,
     convert_formula_r1c1_to_a1, expand_shared_formula_children, format_external_address_qualifier,
@@ -42,7 +45,7 @@ use excel_xlsx::{
 };
 use office_codegen::{OmFocusSurfaceRegistry, build_focus_surface_registry_from_json};
 use office_common::{
-    AbsoluteAnchor, ActiveContentPolicy, CellError, CellValue, ChartId, ChartObjectId,
+    AbsoluteAnchor, ActiveContentPolicy, CellValue, ChartId, ChartObjectId,
     DefinedNameId, DrawingAnchor, DrawingId, DrawingObjectId, ExcelLimits, ExcelProfile,
     ExternalDataAccessReport, ExternalDataPolicy, FileFormat, FormulaSource, GetRangeValuesSpec,
     LoadOptions, NameScope, NameValidationMode, ObjectHandle, ObjectPlacement, OmArray, OmError,
@@ -58,7 +61,6 @@ use quick_xml::escape::partial_escape;
 use quick_xml::events::{BytesEnd, BytesStart, Event};
 use quick_xml::{Reader, Writer};
 use regex::RegexBuilder;
-use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Cursor, Write};
@@ -1178,6 +1180,16 @@ enum RuntimeObjectKind {
         workbook: WorkbookHandle,
         sheet_id: SheetId,
         part: TablePart,
+    },
+    Filter {
+        workbook: WorkbookHandle,
+        sheet_id: SheetId,
+        part: FilterPart,
+    },
+    Sort {
+        workbook: WorkbookHandle,
+        sheet_id: SheetId,
+        part: SortPart,
     },
     Names {
         workbook: WorkbookHandle,
@@ -2613,8 +2625,10 @@ impl ExcelRuntime {
             RuntimeObjectKind::WorksheetsCollection { workbook, kind } => {
                 self.dispatch_get_sheet_collection(workbook, kind, member, args)
             }
-            RuntimeObjectKind::Worksheet { workbook, sheet_id } if member == "ListObjects" => {
-                self.worksheet_tables(workbook, sheet_id, args)
+            RuntimeObjectKind::Worksheet { workbook, sheet_id }
+                if WORKSHEET_LIST_MEMBERS.contains(&member) =>
+            {
+                self.worksheet_list_member(workbook, sheet_id, member, args)
             }
             RuntimeObjectKind::Worksheet { workbook, sheet_id } => {
                 self.dispatch_get_worksheet(workbook, sheet_id, member, args)
@@ -2624,6 +2638,16 @@ impl ExcelRuntime {
                 sheet_id,
                 part,
             } => self.dispatch_get_table(workbook, sheet_id, part, member, args),
+            RuntimeObjectKind::Filter {
+                workbook,
+                sheet_id,
+                part,
+            } => self.dispatch_get_filter(workbook, sheet_id, part, member, args),
+            RuntimeObjectKind::Sort {
+                workbook,
+                sheet_id,
+                part,
+            } => self.dispatch_get_sort(workbook, sheet_id, part, member, args),
             RuntimeObjectKind::Range {
                 workbook, range, ..
             } if member == "ListObject" => {
@@ -3597,6 +3621,9 @@ impl ExcelRuntime {
                     ))),
                 }
             }
+            RuntimeObjectKind::Worksheet { workbook, sheet_id } if member == "AutoFilterMode" => {
+                self.set_auto_filter_mode(workbook, sheet_id, &value)
+            }
             RuntimeObjectKind::Worksheet { workbook, sheet_id } => {
                 self.focus_member_supported("Worksheet", member, true)?;
                 if !args.is_empty() {
@@ -4187,6 +4214,15 @@ impl ExcelRuntime {
                 sheet_id,
                 part,
             } => self.dispatch_set_table(workbook, sheet_id, part, member, &value, args),
+            RuntimeObjectKind::Sort {
+                workbook,
+                sheet_id,
+                part,
+            } => self.dispatch_set_sort(workbook, sheet_id, part, member, &value, args),
+            RuntimeObjectKind::Filter { part, .. } => Err(OmError::unsupported(format!(
+                "{}.{member} is not writable",
+                part.name()
+            ))),
             RuntimeObjectKind::Range {
                 workbook,
                 range,
@@ -11049,8 +11085,10 @@ impl ExcelRuntime {
             RuntimeObjectKind::WorksheetsCollection { workbook, kind } => {
                 self.dispatch_invoke_sheet_collection(workbook, kind, member, args)
             }
-            RuntimeObjectKind::Worksheet { workbook, sheet_id } if member == "ListObjects" => {
-                self.worksheet_tables(workbook, sheet_id, args)
+            RuntimeObjectKind::Worksheet { workbook, sheet_id }
+                if WORKSHEET_LIST_MEMBERS.contains(&member) =>
+            {
+                self.worksheet_list_member(workbook, sheet_id, member, args)
             }
             RuntimeObjectKind::Worksheet { workbook, sheet_id } => {
                 self.dispatch_invoke_worksheet(workbook, sheet_id, member, args)
@@ -11060,6 +11098,16 @@ impl ExcelRuntime {
                 sheet_id,
                 part,
             } => self.dispatch_invoke_table(workbook, sheet_id, part, member, args),
+            RuntimeObjectKind::Filter {
+                workbook,
+                sheet_id,
+                part,
+            } => self.dispatch_invoke_filter(workbook, sheet_id, part, member, args),
+            RuntimeObjectKind::Sort {
+                workbook,
+                sheet_id,
+                part,
+            } => self.dispatch_invoke_sort(workbook, sheet_id, part, member, args),
             RuntimeObjectKind::CellFormat {
                 workbook,
                 range,
@@ -11074,6 +11122,10 @@ impl ExcelRuntime {
                     self.dispatch_invoke_range_format(workbook, &range, projection, member, args)?
                 {
                     return Ok(value);
+                }
+                if member == "AutoFilter" {
+                    let (sheet_id, rect) = Self::range_set_single_area(&range)?;
+                    return self.filter_range(workbook, sheet_id, rect, args);
                 }
                 if matches!(member, "Find" | "FindNext" | "FindPrevious") {
                     self.focus_member_supported("Range", member, false)?;
@@ -12236,519 +12288,7 @@ impl ExcelRuntime {
                             .0,
                         ))
                     }
-                    "Sort" => {
-                        if args.len() > 15 {
-                            return Err(OmError::invalid_argument(
-                                "Range.Sort accepts at most Key1, Order1, Key2, Type, Order2, Key3, Order3, Header, OrderCustom, MatchCase, Orientation, SortMethod, DataOption1, DataOption2, and DataOption3 arguments",
-                            ));
-                        }
-                        let order1 = Self::coerce_range_find_enum(
-                            args.get(1),
-                            XL_SORT_ASCENDING,
-                            "Range.Sort Order1",
-                            &[XL_SORT_ASCENDING, XL_SORT_DESCENDING],
-                        )?;
-                        let _sort_type = Self::coerce_range_find_enum(
-                            args.get(3),
-                            XL_SORT_VALUES,
-                            "Range.Sort Type",
-                            &[XL_SORT_VALUES, XL_SORT_LABELS],
-                        )?;
-                        let header = Self::coerce_range_find_enum(
-                            args.get(7),
-                            XL_NO,
-                            "Range.Sort Header",
-                            &[XL_YES, XL_NO, XL_GUESS],
-                        )?;
-                        match args.get(8) {
-                            None => {}
-                            Some(value) if om_value_is_omitted(value) => {}
-                            Some(OmValue::Number(order_custom)) => {
-                                if !order_custom.is_finite()
-                                    || order_custom.fract() != 0.0
-                                    || *order_custom < i32::MIN as f64
-                                    || *order_custom > i32::MAX as f64
-                                {
-                                    return Err(OmError::invalid_argument(
-                                        "Range.Sort OrderCustom expects an integral custom list offset",
-                                    ));
-                                }
-                                if *order_custom as i32 != 1 {
-                                    return Err(OmError::unsupported(
-                                        "Range.Sort OrderCustom custom list offsets other than 1 are not implemented",
-                                    ));
-                                }
-                            }
-                            Some(_) => {
-                                return Err(OmError::type_mismatch(
-                                    "Range.Sort OrderCustom expects a numeric custom list offset when provided",
-                                ));
-                            }
-                        }
-                        let match_case = args
-                            .get(9)
-                            .map(|value| {
-                                coerce_optional_bool_arg(value, false, "Range.Sort MatchCase")
-                            })
-                            .transpose()?
-                            .unwrap_or(false);
-                        let orientation = Self::coerce_range_find_enum(
-                            args.get(10),
-                            XL_SORT_ROWS,
-                            "Range.Sort Orientation",
-                            &[XL_SORT_COLUMNS, XL_SORT_ROWS],
-                        )?;
-                        let _sort_method = Self::coerce_range_find_enum(
-                            args.get(11),
-                            XL_PINYIN,
-                            "Range.Sort SortMethod",
-                            &[XL_PINYIN, XL_STROKE],
-                        )?;
-
-                        let parse_key_rect = |value: Option<&OmValue>,
-                                              label: &str|
-                         -> OmResult<Option<Rect>> {
-                            match value {
-                                None => Ok(None),
-                                Some(value) if om_value_is_omitted(value) => Ok(None),
-                                Some(OmValue::Object(handle)) => {
-                                    let RuntimeObjectKind::Range {
-                                        workbook: key_workbook,
-                                        range: key_range,
-                                        ..
-                                    } = self.runtime_object(*handle)?
-                                    else {
-                                        return Err(OmError::type_mismatch(format!(
-                                            "Range.Sort {label} expects a Range object or A1 reference"
-                                        )));
-                                    };
-                                    if key_range.areas().len() != 1 {
-                                        return Err(OmError::unsupported(format!(
-                                            "Range.Sort {label} requires a single-area key range"
-                                        )));
-                                    }
-                                    let (key_sheet_id, key_rect) =
-                                        Self::range_set_single_area(&key_range)?;
-                                    if key_workbook != workbook || key_sheet_id != sheet_id {
-                                        return Err(OmError::invalid_argument(format!(
-                                            "Range.Sort {label} must belong to the sorted worksheet"
-                                        )));
-                                    }
-                                    Ok(Some(key_rect))
-                                }
-                                Some(OmValue::Text(reference)) => {
-                                    Ok(Some(parse_rect_a1(reference).map_err(|_| {
-                                        OmError::invalid_argument(format!(
-                                            "Range.Sort {label} text must be an A1 range reference"
-                                        ))
-                                    })?))
-                                }
-                                Some(_) => Err(OmError::type_mismatch(format!(
-                                    "Range.Sort {label} expects a Range object or A1 reference"
-                                ))),
-                            }
-                        };
-                        let key1_rect = parse_key_rect(args.first(), "Key1")?;
-                        let key2_rect = parse_key_rect(args.get(2), "Key2")?;
-                        let data_option1 = Self::coerce_range_find_enum(
-                            args.get(12),
-                            XL_SORT_NORMAL,
-                            "Range.Sort DataOption1",
-                            &[XL_SORT_NORMAL, XL_SORT_TEXT_AS_NUMBERS],
-                        )?;
-                        let order2 = if key2_rect.is_some() {
-                            Self::coerce_range_find_enum(
-                                args.get(4),
-                                XL_SORT_ASCENDING,
-                                "Range.Sort Order2",
-                                &[XL_SORT_ASCENDING, XL_SORT_DESCENDING],
-                            )?
-                        } else {
-                            if args.get(4).is_some_and(|value| !om_value_is_omitted(value)) {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Sort Order2 requires Key2",
-                                ));
-                            }
-                            XL_SORT_ASCENDING
-                        };
-                        let data_option2 = if key2_rect.is_some() {
-                            Self::coerce_range_find_enum(
-                                args.get(13),
-                                XL_SORT_NORMAL,
-                                "Range.Sort DataOption2",
-                                &[XL_SORT_NORMAL, XL_SORT_TEXT_AS_NUMBERS],
-                            )?
-                        } else {
-                            if args
-                                .get(13)
-                                .is_some_and(|value| !om_value_is_omitted(value))
-                            {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Sort DataOption2 requires Key2",
-                                ));
-                            }
-                            XL_SORT_NORMAL
-                        };
-                        let key3_rect = parse_key_rect(args.get(5), "Key3")?;
-                        let order3 = if key3_rect.is_some() {
-                            Self::coerce_range_find_enum(
-                                args.get(6),
-                                XL_SORT_ASCENDING,
-                                "Range.Sort Order3",
-                                &[XL_SORT_ASCENDING, XL_SORT_DESCENDING],
-                            )?
-                        } else {
-                            if args.get(6).is_some_and(|value| !om_value_is_omitted(value)) {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Sort Order3 requires Key3",
-                                ));
-                            }
-                            XL_SORT_ASCENDING
-                        };
-                        let data_option3 = if key3_rect.is_some() {
-                            Self::coerce_range_find_enum(
-                                args.get(14),
-                                XL_SORT_NORMAL,
-                                "Range.Sort DataOption3",
-                                &[XL_SORT_NORMAL, XL_SORT_TEXT_AS_NUMBERS],
-                            )?
-                        } else {
-                            if args
-                                .get(14)
-                                .is_some_and(|value| !om_value_is_omitted(value))
-                            {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Sort DataOption3 requires Key3",
-                                ));
-                            }
-                            XL_SORT_NORMAL
-                        };
-                        let key_rects = [
-                            (key1_rect, order1, data_option1, "Key1"),
-                            (key2_rect, order2, data_option2, "Key2"),
-                            (key3_rect, order3, data_option3, "Key3"),
-                        ];
-
-                        let source_cells = {
-                            let runtime = self.runtime_workbook(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            runtime
-                                .loaded
-                                .state
-                                .worksheet_data_for_sheet(sheet_id)?
-                                .cells
-                                .clone()
-                        };
-                        let compare_cells = |left: Option<&excel_model::CellData>,
-                                             right: Option<&excel_model::CellData>,
-                                             order: i32,
-                                             data_option: i32|
-                         -> Ordering {
-                            let left_value =
-                                left.map(|cell| &cell.value).unwrap_or(&CellValue::Blank);
-                            let right_value =
-                                right.map(|cell| &cell.value).unwrap_or(&CellValue::Blank);
-                            let left_blank = matches!(left_value, CellValue::Blank);
-                            let right_blank = matches!(right_value, CellValue::Blank);
-                            if left_blank && right_blank {
-                                return Ordering::Equal;
-                            }
-                            if left_blank {
-                                return Ordering::Greater;
-                            }
-                            if right_blank {
-                                return Ordering::Less;
-                            }
-                            let value_rank = |value: &CellValue| -> i32 {
-                                match value {
-                                    CellValue::Number(_) => 0,
-                                    CellValue::Text(_)
-                                    | CellValue::IsoDateTime(_)
-                                    | CellValue::RichText(_) => 1,
-                                    CellValue::Bool(_) => 2,
-                                    CellValue::Error(_) => 3,
-                                    CellValue::Blank => 4,
-                                }
-                            };
-                            let error_rank = |error: &CellError| -> i32 {
-                                match error {
-                                    CellError::Null => 0,
-                                    CellError::Div0 => 1,
-                                    CellError::Value => 2,
-                                    CellError::Ref => 3,
-                                    CellError::Name => 4,
-                                    CellError::Num => 5,
-                                    CellError::NA => 6,
-                                    CellError::GettingData => 7,
-                                    CellError::Spill => 8,
-                                    CellError::Calc => 9,
-                                    CellError::Field => 10,
-                                    CellError::Blocked => 11,
-                                    CellError::Busy => 12,
-                                    CellError::Connect => 13,
-                                    CellError::Python => 14,
-                                    CellError::Timeout => 15,
-                                    CellError::Unknown | CellError::UnknownLexical(_) => 16,
-                                }
-                            };
-                            let numeric_sort_value = |value: &CellValue| -> Option<f64> {
-                                match value {
-                                    CellValue::Number(number) => Some(*number),
-                                    CellValue::Text(text)
-                                        if data_option == XL_SORT_TEXT_AS_NUMBERS =>
-                                    {
-                                        text.trim().parse::<f64>().ok()
-                                    }
-                                    CellValue::RichText(text)
-                                        if data_option == XL_SORT_TEXT_AS_NUMBERS =>
-                                    {
-                                        text.as_str().trim().parse::<f64>().ok()
-                                    }
-                                    _ => None,
-                                }
-                            };
-                            if data_option == XL_SORT_TEXT_AS_NUMBERS {
-                                match (
-                                    numeric_sort_value(left_value),
-                                    numeric_sort_value(right_value),
-                                ) {
-                                    (Some(left), Some(right)) => {
-                                        let mut ordering =
-                                            left.partial_cmp(&right).unwrap_or(Ordering::Equal);
-                                        if order == XL_SORT_DESCENDING {
-                                            ordering = ordering.reverse();
-                                        }
-                                        return ordering;
-                                    }
-                                    (Some(_), None) => return Ordering::Less,
-                                    (None, Some(_)) => return Ordering::Greater,
-                                    (None, None) => {}
-                                }
-                            }
-                            let mut ordering = if let (Some(left), Some(right)) =
-                                (left_value.as_text(), right_value.as_text())
-                            {
-                                if match_case {
-                                    left.cmp(right)
-                                } else {
-                                    left.to_lowercase().cmp(&right.to_lowercase())
-                                }
-                            } else {
-                                match (left_value, right_value) {
-                                    (CellValue::Number(left), CellValue::Number(right)) => {
-                                        left.partial_cmp(right).unwrap_or(Ordering::Equal)
-                                    }
-                                    (CellValue::Bool(left), CellValue::Bool(right)) => {
-                                        left.cmp(right)
-                                    }
-                                    (CellValue::Error(left), CellValue::Error(right)) => {
-                                        error_rank(left).cmp(&error_rank(right))
-                                    }
-                                    _ => {
-                                        let adjusted_rank = |value: &CellValue| -> i32 {
-                                            if numeric_sort_value(value).is_some() {
-                                                0
-                                            } else {
-                                                value_rank(value)
-                                            }
-                                        };
-                                        adjusted_rank(left_value).cmp(&adjusted_rank(right_value))
-                                    }
-                                }
-                            };
-                            if order == XL_SORT_DESCENDING {
-                                ordering = ordering.reverse();
-                            }
-                            ordering
-                        };
-                        let cell_contains_text = |row: u32, col: u32| -> bool {
-                            source_cells.get(&(row, col)).is_some_and(|cell| {
-                                matches!(&cell.value, CellValue::Text(text) if !text.trim().is_empty())
-                                    || matches!(&cell.value, CellValue::RichText(text) if !text.as_str().trim().is_empty())
-                            })
-                        };
-                        let cell_contains_non_text_data = |row: u32, col: u32| -> bool {
-                            source_cells.get(&(row, col)).is_some_and(|cell| {
-                                matches!(
-                                    cell.value,
-                                    CellValue::Number(_) | CellValue::Bool(_) | CellValue::Error(_)
-                                )
-                            })
-                        };
-                        let guess_row_header = || -> bool {
-                            if rect.row_first >= rect.row_last {
-                                return false;
-                            }
-                            let header_has_text = (rect.col_first..=rect.col_last)
-                                .any(|col| cell_contains_text(rect.row_first, col));
-                            let body_has_non_text_data =
-                                (rect.row_first + 1..=rect.row_last).any(|row| {
-                                    (rect.col_first..=rect.col_last)
-                                        .any(|col| cell_contains_non_text_data(row, col))
-                                });
-                            header_has_text && body_has_non_text_data
-                        };
-                        let guess_column_header = || -> bool {
-                            if rect.col_first >= rect.col_last {
-                                return false;
-                            }
-                            let header_has_text = (rect.row_first..=rect.row_last)
-                                .any(|row| cell_contains_text(row, rect.col_first));
-                            let body_has_non_text_data =
-                                (rect.col_first + 1..=rect.col_last).any(|col| {
-                                    (rect.row_first..=rect.row_last)
-                                        .any(|row| cell_contains_non_text_data(row, col))
-                                });
-                            header_has_text && body_has_non_text_data
-                        };
-
-                        let replacements = if orientation == XL_SORT_ROWS {
-                            let row_first =
-                                if header == XL_YES || (header == XL_GUESS && guess_row_header()) {
-                                    rect.row_first.saturating_add(1)
-                                } else {
-                                    rect.row_first
-                                };
-                            if row_first >= rect.row_last {
-                                return Ok(OmValue::Empty);
-                            }
-                            let mut key_columns = Vec::new();
-                            for (key_rect, order, data_option, label) in key_rects {
-                                let key_col = match key_rect {
-                                    Some(key_rect) => {
-                                        if key_rect.width() != 1 {
-                                            return Err(OmError::invalid_argument(format!(
-                                                "Range.Sort {label} must be a single column for row sorting"
-                                            )));
-                                        }
-                                        if key_rect.col_first < rect.col_first
-                                            || key_rect.col_first > rect.col_last
-                                            || key_rect.row_last < rect.row_first
-                                            || key_rect.row_first > rect.row_last
-                                        {
-                                            return Err(OmError::invalid_argument(format!(
-                                                "Range.Sort {label} must intersect the sorted range"
-                                            )));
-                                        }
-                                        key_rect.col_first
-                                    }
-                                    None if label == "Key1" => rect.col_first,
-                                    None => continue,
-                                };
-                                key_columns.push((key_col, order, data_option));
-                            }
-                            let mut sorted_rows = (row_first..=rect.row_last).collect::<Vec<_>>();
-                            sorted_rows.sort_by(|left, right| {
-                                for (key_col, order, data_option) in &key_columns {
-                                    let ordering = compare_cells(
-                                        source_cells.get(&(*left, *key_col)),
-                                        source_cells.get(&(*right, *key_col)),
-                                        *order,
-                                        *data_option,
-                                    );
-                                    if ordering != Ordering::Equal {
-                                        return ordering;
-                                    }
-                                }
-                                left.cmp(right)
-                            });
-                            let mut replacements = BTreeMap::new();
-                            for (offset, source_row) in sorted_rows.iter().enumerate() {
-                                let destination_row = row_first + offset as u32;
-                                for col in rect.col_first..=rect.col_last {
-                                    let destination_key = (destination_row, col);
-                                    let next_cell = source_cells.get(&(*source_row, col)).cloned();
-                                    if source_cells.get(&destination_key) != next_cell.as_ref() {
-                                        replacements.insert(destination_key, next_cell);
-                                    }
-                                }
-                            }
-                            replacements
-                        } else {
-                            let col_first = if header == XL_YES
-                                || (header == XL_GUESS && guess_column_header())
-                            {
-                                rect.col_first.saturating_add(1)
-                            } else {
-                                rect.col_first
-                            };
-                            if col_first >= rect.col_last {
-                                return Ok(OmValue::Empty);
-                            }
-                            let mut key_rows = Vec::new();
-                            for (key_rect, order, data_option, label) in key_rects {
-                                let key_row = match key_rect {
-                                    Some(key_rect) => {
-                                        if key_rect.height() != 1 {
-                                            return Err(OmError::invalid_argument(format!(
-                                                "Range.Sort {label} must be a single row for column sorting"
-                                            )));
-                                        }
-                                        if key_rect.row_first < rect.row_first
-                                            || key_rect.row_first > rect.row_last
-                                            || key_rect.col_last < rect.col_first
-                                            || key_rect.col_first > rect.col_last
-                                        {
-                                            return Err(OmError::invalid_argument(format!(
-                                                "Range.Sort {label} must intersect the sorted range"
-                                            )));
-                                        }
-                                        key_rect.row_first
-                                    }
-                                    None if label == "Key1" => rect.row_first,
-                                    None => continue,
-                                };
-                                key_rows.push((key_row, order, data_option));
-                            }
-                            let mut sorted_cols = (col_first..=rect.col_last).collect::<Vec<_>>();
-                            sorted_cols.sort_by(|left, right| {
-                                for (key_row, order, data_option) in &key_rows {
-                                    let ordering = compare_cells(
-                                        source_cells.get(&(*key_row, *left)),
-                                        source_cells.get(&(*key_row, *right)),
-                                        *order,
-                                        *data_option,
-                                    );
-                                    if ordering != Ordering::Equal {
-                                        return ordering;
-                                    }
-                                }
-                                left.cmp(right)
-                            });
-                            let mut replacements = BTreeMap::new();
-                            for (offset, source_col) in sorted_cols.iter().enumerate() {
-                                let destination_col = col_first + offset as u32;
-                                for row in rect.row_first..=rect.row_last {
-                                    let destination_key = (row, destination_col);
-                                    let next_cell = source_cells.get(&(row, *source_col)).cloned();
-                                    if source_cells.get(&destination_key) != next_cell.as_ref() {
-                                        replacements.insert(destination_key, next_cell);
-                                    }
-                                }
-                            }
-                            replacements
-                        };
-                        let changed = {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            let changed = runtime
-                                .loaded
-                                .state
-                                .rearrange_cells_with_change(sheet_id, replacements)?;
-                            if changed {
-                                runtime.mark_semantic_dirty();
-                            }
-                            changed
-                        };
-                        if changed {
-                            self.find_state = None;
-                        }
-                        Ok(OmValue::Empty)
-                    }
+                    "Sort" => self.sort_range(workbook, sheet_id, rect, args),
                     "Delete" => {
                         let shift = match args {
                             [] | [OmValue::Missing] | [OmValue::Empty] | [OmValue::Null] => {
@@ -27696,6 +27236,16 @@ impl ExcelRuntime {
                     workbook: object_workbook,
                     sheet_id: object_sheet_id,
                     ..
+                }
+                | RuntimeObjectKind::Filter {
+                    workbook: object_workbook,
+                    sheet_id: object_sheet_id,
+                    ..
+                }
+                | RuntimeObjectKind::Sort {
+                    workbook: object_workbook,
+                    sheet_id: object_sheet_id,
+                    ..
                 } if *object_workbook == workbook && *object_sheet_id == sheet_id => {
                     Some(object_id)
                 }
@@ -32378,6 +31928,8 @@ fn runtime_object_owner(object: RuntimeObjectKind) -> Option<WorkbookHandle> {
         | RuntimeObjectKind::Areas { workbook, .. }
         | RuntimeObjectKind::CellFormat { workbook, .. }
         | RuntimeObjectKind::Table { workbook, .. }
+        | RuntimeObjectKind::Filter { workbook, .. }
+        | RuntimeObjectKind::Sort { workbook, .. }
         | RuntimeObjectKind::Names { workbook, .. }
         | RuntimeObjectKind::Name { workbook, .. }
         | RuntimeObjectKind::ChartObjects { workbook, .. }

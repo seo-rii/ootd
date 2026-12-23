@@ -32,7 +32,7 @@ pub use charts::{
 };
 pub use filters::{
     AutoFilter, DateGroup, FilterColumn, FilterCondition, FilterCriteria, FilterOperator, SortBy,
-    SortCondition, SortState,
+    SortCondition, SortDraft, SortHeader, SortKey, SortPlace, SortState,
 };
 pub use formats::{ColumnLayout, DEFAULT_STYLE, RowLayout, SheetFormat, WorksheetLayoutChanges};
 pub use names::DefinedNameTable;
@@ -215,6 +215,13 @@ pub struct WorksheetStructuralOwners {
     /// The relationships of the tables that the worksheet's source names.
     pub table_relationship_ids: Vec<String>,
     pub tables: Vec<Table>,
+    /// The worksheet's own filter, whether it or an advanced filter hides rows now, and the order
+    /// in which cells outside it were last sorted.
+    pub auto_filter: Option<AutoFilter>,
+    pub filter_mode: bool,
+    pub sort_state: Option<SortState>,
+    /// The sort orders that are put together. Files do not have them.
+    pub sort_drafts: BTreeMap<SortPlace, SortDraft>,
     pub conditional_formats: Vec<ConditionalFormatOwner>,
     /// Where the worksheet's pivot tables are, page fields included.
     pub pivot_table_ranges: Vec<Rect>,
@@ -2486,6 +2493,7 @@ impl WorkbookState {
             .filter_map(|range| shift.shift_rect(*range))
             .collect();
         worksheet.shift_formats(shift);
+        worksheet.shift_filters(shift)?;
         let owners = &mut worksheet.structural_owners;
         // A merge that shrinks to one cell is no merge.
         owners.merged_ranges = owners

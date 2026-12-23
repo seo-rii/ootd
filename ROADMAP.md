@@ -220,7 +220,7 @@ Active order:
    multi-area `Range.Replace` now prepare one immutable-snapshot replacement batch and commit it
    through a model command only after every changed coordinate passes spill-child validation.
    Replacing a dynamic anchor formula clears its old materialized extent while retaining the
-   dynamic formula kind for the next calculation cycle. Row- and column-oriented `Range.Sort`
+   dynamic formula kind for the next calculation cycle. `Range.Sort` and `Sort.Apply`
    likewise prepare one destination map from the immutable source and commit it through a
    rearrangement command that refuses every changed spill anchor or child before applying any
    plain-cell move. All four `Range.Fill` directions now simulate single- or multi-area operations
@@ -501,8 +501,10 @@ Active order:
    [real-world compatibility plan](docs/real_world_compatibility_plan.md) fixed what it found
    (2026-12). Phase 2, changing cell formats, is done (2026-12): typed style allocation lifted the
    preserve-only boundary of styles, and copies carry formats between workbooks
-   (`docs/interfaces/cell_formats.md`). Phase 3, working with tables, filters, validation,
-   comments, and page setup, is next.
+   (`docs/interfaces/cell_formats.md`). Phase 3 has made cells of shared formulas writable and given
+   tables, filters, and sorting their objects (`docs/interfaces/tables.md`,
+   `docs/interfaces/filters_and_sorting.md`); validation, conditional formats, comments, and page
+   setup are next.
 
 Every numbered work unit starts with a failing regression and lands as its own reviewable commit.
 The complete `OOTD-001`~`OOTD-086` ordering, regression inventory, and compatibility completion

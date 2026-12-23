@@ -295,7 +295,7 @@ pub(super) fn format_cells(bytes: &[u8]) -> Result<Probe, Failure> {
     }
     Ok(Probe {
         output: Some(output),
-        calculation: None,
+        ..Probe::default()
     })
 }
 
@@ -364,6 +364,6 @@ pub(super) fn copy_cells(bytes: &[u8]) -> Result<Probe, Failure> {
     )?;
     Ok(Probe {
         output: Some(output),
-        calculation: None,
+        ..Probe::default()
     })
 }

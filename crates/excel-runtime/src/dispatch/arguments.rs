@@ -1,7 +1,41 @@
 //! Checks that the members of many objects share.
 
-use super::super::{ExcelRuntime, RuntimeWorkbook};
-use office_common::{OmError, OmErrorCode, OmResult, OmValue, WorkbookHandle};
+use super::super::{ExcelRuntime, RuntimeWorkbook, om_value_is_omitted};
+use office_common::{OmError, OmErrorCode, OmResult, OmValue, SheetId, WorkbookHandle};
+
+/// A worksheet of an open workbook.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Place {
+    pub(super) workbook: WorkbookHandle,
+    pub(super) sheet_id: SheetId,
+}
+
+pub(super) fn argument(args: &[OmValue], index: usize) -> Option<&OmValue> {
+    args.get(index).filter(|value| !om_value_is_omitted(value))
+}
+
+pub(super) fn at_most(label: &str, args: &[OmValue], count: usize) -> OmResult<()> {
+    if args.len() <= count {
+        return Ok(());
+    }
+    Err(OmError::invalid_argument(format!(
+        "{label} takes at most {count} arguments"
+    )))
+}
+
+pub(super) fn number(value: impl Into<f64>) -> OmValue {
+    OmValue::Number(value.into())
+}
+
+/// The position, counted from zero, that an index counted from one names among `count` places.
+pub(super) fn position(value: &OmValue, label: &str, count: usize) -> OmResult<usize> {
+    let index = integer_arg(value, label)?;
+    usize::try_from(index)
+        .ok()
+        .and_then(|index| index.checked_sub(1))
+        .filter(|index| *index < count)
+        .ok_or_else(|| refused(label, "is out of range"))
+}
 
 pub(super) fn refused(member: &str, detail: &str) -> OmError {
     OmError::new(OmErrorCode::InvalidArgument, format!("{member} {detail}"))

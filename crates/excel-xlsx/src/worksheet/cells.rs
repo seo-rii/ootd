@@ -15,6 +15,7 @@ use super::super::{
 
 use super::cell_metadata::WorkbookCellMetadata;
 use super::cell_text::{decode_cell_text, encode_cell_text, text_needs_space_preserved};
+use super::filters::read_worksheet_filters;
 use super::formula_grammar::{file_formula_to_model, model_formula_to_file};
 use super::prune::prune_emptied_containers;
 use excel_model::{
@@ -2623,29 +2624,29 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
         }
     }
 
+    let mut structural_owners = WorksheetStructuralOwners {
+        merged_ranges,
+        data_validation_ranges,
+        data_validation_formulas,
+        row_metadata_ranges,
+        column_metadata_ranges,
+        row_styles,
+        column_styles,
+        row_layouts,
+        column_layouts,
+        sheet_format,
+        table_relationship_ids,
+        conditional_formats,
+        ..WorksheetStructuralOwners::default()
+    };
+    read_worksheet_filters(worksheet_xml, &mut structural_owners);
     Ok(ParsedWorksheetCells {
         cells,
         dynamic_array_formulas,
         spill_ranges,
         spill_owners,
         formula_groups,
-        structural_owners: WorksheetStructuralOwners {
-            pivot_table_ranges: Vec::new(),
-            merged_ranges,
-            data_validation_ranges,
-            data_validation_formulas,
-            row_metadata_ranges,
-            column_metadata_ranges,
-            row_styles,
-            column_styles,
-            row_layouts,
-            column_layouts,
-            sheet_format,
-            table_relationship_ids,
-            tables: Vec::new(),
-            conditional_formats,
-            undecoded_drawings: false,
-        },
+        structural_owners,
     })
 }
 
@@ -3735,7 +3736,18 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
         let mut wrote_formula = false;
         let mut wrote_value = false;
         let mut wrote_inline_string = false;
-        if let Some(segments) = cell_content_segments.get(&(row_index, col_index)) {
+        let segments = cell_content_segments.get(&(row_index, col_index));
+        // A formula comes before the value, also in a cell that had only a value.
+        let has_formula_segment = segments.is_some_and(|segments| {
+            segments
+                .iter()
+                .any(|(kind, _)| matches!(kind, CellContentSegment::Formula))
+        });
+        if !has_formula_segment && let Some(formula) = &cell.formula {
+            write_formula_xml(writer, formula)?;
+            wrote_formula = true;
+        }
+        if let Some(segments) = segments {
             for (segment_kind, raw_bytes) in segments {
                 match segment_kind {
                     CellContentSegment::Opaque => {

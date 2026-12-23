@@ -22,6 +22,7 @@ mod criteria;
 mod date_time;
 mod engineering;
 mod evaluator;
+mod filters;
 mod financial;
 mod formula_scan;
 mod lookup;
@@ -46,6 +47,7 @@ mod reference_text;
 mod scalar_functions;
 mod structured;
 mod text;
+mod text_order;
 
 use aggregate_functions::*;
 pub(crate) use cell_text::CellFormats;
@@ -73,6 +75,7 @@ pub(super) use reference_text::*;
 use scalar_functions::*;
 use structured::*;
 pub(super) use text::*;
+pub(crate) use text_order::TextKey;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum FormulaEvalError {

@@ -29,14 +29,14 @@ enum Change {
     DeleteRow,
 }
 
-fn object(value: OmValue) -> Result<ObjectHandle, Failure> {
+pub(super) fn object(value: OmValue) -> Result<ObjectHandle, Failure> {
     match value {
         OmValue::Object(object) => Ok(object),
         other => Err(failed(format!("expected an object, found {other:?}"))),
     }
 }
 
-fn text(value: &str) -> OmValue {
+pub(super) fn text(value: &str) -> OmValue {
     OmValue::Text(value.to_string())
 }
 
@@ -61,7 +61,7 @@ fn tables(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> OmResult<Vec<Stri
     Ok(found)
 }
 
-fn count(runtime: &mut ExcelRuntime, list: ObjectHandle) -> Result<f64, Failure> {
+pub(super) fn count(runtime: &mut ExcelRuntime, list: ObjectHandle) -> Result<f64, Failure> {
     match runtime.dispatch_get(list, "Count", &[])? {
         OmValue::Number(count) => Ok(count),
         other => Err(failed(format!("Count returned {other:?}"))),
@@ -132,6 +132,7 @@ pub(super) fn edit_tables(bytes: &[u8]) -> Result<Probe, Failure> {
         return Ok(Probe::default());
     };
 
+    let mut refusals = Vec::new();
     let mut handles = Vec::new();
     for &(index, _) in &worksheets {
         let sheet = worksheet_object(&mut runtime, workbook, index)?;
@@ -152,7 +153,14 @@ pub(super) fn edit_tables(bytes: &[u8]) -> Result<Probe, Failure> {
             OmValue::Missing,
             OmValue::Number(2.0),
         ];
-        handles.push(object(runtime.dispatch_invoke(list, "Add", &arguments)?)?);
+        match runtime.dispatch_invoke(list, "Add", &arguments) {
+            Ok(table) => handles.push(object(table)?),
+            // Something else is there, such as a drawing or a pivot table.
+            Err(error) if is_refusal(&error.clone().into()) => {
+                refusals.push(format!("Add: {:?}: {}", error.code, error.message));
+            }
+            Err(error) => return Err(error.into()),
+        }
     }
     for (position, &table) in handles.iter().enumerate() {
         for change in CHANGES {
@@ -170,6 +178,7 @@ pub(super) fn edit_tables(bytes: &[u8]) -> Result<Probe, Failure> {
                             failure.message
                         )));
                     }
+                    refusals.push(format!("{change:?}: {}", failure.message));
                 }
                 Err(failure) => {
                     return Err(failed(format!(
@@ -207,11 +216,12 @@ pub(super) fn edit_tables(bytes: &[u8]) -> Result<Probe, Failure> {
     }
     Ok(Probe {
         output: Some(output),
-        calculation: None,
+        refusals,
+        ..Probe::default()
     })
 }
 
 /// Whether the object model said no, as Excel does for a change that a table cannot take.
-fn is_refusal(failure: &Failure) -> bool {
+pub(super) fn is_refusal(failure: &Failure) -> bool {
     failure.status == SweepStatus::Refused || failure.message.starts_with("InvalidArgument")
 }

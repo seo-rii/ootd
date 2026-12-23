@@ -20,16 +20,18 @@ the run.
 |---|---|
 | `open` | the package and every modeled part load |
 | `saveUnchanged` | saving without edits keeps every part, and the result opens with the same cells |
-| `editCells` | a number, a text, and a formula written to the first worksheet survive a save and reopen, and no other cell or unrelated part changes |
+| `editCells` | a number written below the cells of the first worksheet and one written over its first constant survive a save and reopen, and no other cell or unrelated part changes |
 | `calculate` | a full recalculation finishes; its results are counted separately |
 | `insertRow`, `deleteColumn` | a structural edit is applied and saved, or refused before it changes anything |
 | `formatCells` | a fill, a number format, an alignment, borders, a font, a row height, a column width, and a merge on the first worksheet read back before and after a save, and no other format, cell, merge, or unrelated part changes |
 | `copyCells` | the first 60 rows and 20 columns of the first worksheet look the same after a copy into a new workbook and a save; cells in the default format of the source take that of the new workbook |
 | `editSharedFormulas` | the first cell, a later cell, or both of every shared formula take a number, and all other cells keep their formulas and values after a reopen |
 | `editTables` | every table takes seven changes (rows, columns, names, totals), or a workbook without tables gets one; a refused change leaves everything as it was, and tables and cells read back alike after a reopen |
+| `filterAndSort` | every filter is applied again, cleared, sorted by its first column in both orders, and given a criterion, or a workbook without filters gets one; sorting keeps all values, a refused step leaves everything as it was, and filters, orders, hidden rows, styles, and cells read back alike |
 
 A stage is `passed`, `refused` (a deliberate `Unsupported` boundary), `failed`, `crashed`, or
-`timedOut`. The later stages run only for files that open.
+`timedOut`. The later stages run only for files that open. A stage that makes many edits passes when
+some of them are refused; its message in the details lists them.
 
 ## Formula Results
 
@@ -64,5 +66,6 @@ also:
 - Report the corpus together with its numbers. Test suites of other spreadsheet libraries are
   mostly edge cases, malformed files, and fuzzer output, so their pass rate is lower than that of
   ordinary business files.
-- Compare runs over the same files with the same time limit.
+- Compare runs over the same files with the same time limit. It counts for all stages of a file
+  together, so a new stage needs a longer one.
 - The sweep never replaces an Excel Oracle observation. It selects what to work on.

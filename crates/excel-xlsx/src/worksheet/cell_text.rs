@@ -15,7 +15,7 @@ pub(super) fn decode_cell_text(text: String) -> String {
     }
 }
 
-pub(super) fn is_escape_sequence(text: &str) -> bool {
+fn is_escape_sequence(text: &str) -> bool {
     let bytes = text.as_bytes();
     bytes.len() >= 7
         && bytes[0] == b'_'
@@ -24,17 +24,19 @@ pub(super) fn is_escape_sequence(text: &str) -> bool {
         && bytes[6] == b'_'
 }
 
+/// Whether XML cannot hold a character at all, or reads it as another one.
+fn has_no_xml_form(ch: char) -> bool {
+    (ch < '\u{20}' && !matches!(ch, '\t' | '\n')) || matches!(ch, '\u{fffe}' | '\u{ffff}')
+}
+
 /// The XML content that stands for a cell's text.
 pub(super) fn encode_cell_text(text: &str) -> Cow<'_, str> {
-    let needs_escape = |ch: char| {
-        (ch < '\u{20}' && !matches!(ch, '\t' | '\n')) || matches!(ch, '\u{fffe}' | '\u{ffff}')
-    };
-    if !text.contains(needs_escape) && !text.contains("_x") {
+    if !text.contains(has_no_xml_form) && !text.contains("_x") {
         return partial_escape(text);
     }
     let mut encoded = String::with_capacity(text.len() + 16);
     for (index, ch) in text.char_indices() {
-        if needs_escape(ch) {
+        if has_no_xml_form(ch) {
             encoded.push_str(&format!("_x{:04X}_", u32::from(ch)));
         } else if ch == '_' && is_escape_sequence(&text[index..]) {
             encoded.push_str("_x005F_");
@@ -43,6 +45,22 @@ pub(super) fn encode_cell_text(text: &str) -> Cow<'_, str> {
         }
     }
     Cow::Owned(partial_escape(&encoded).into_owned())
+}
+
+/// The text of a name, a label, or a filter's value in an attribute, where line breaks are spelled
+/// like the other control characters.
+pub(super) fn encode_attribute_text(text: &str) -> String {
+    let mut output = String::with_capacity(text.len());
+    for (index, ch) in text.char_indices() {
+        if has_no_xml_form(ch) || matches!(ch, '\t' | '\n') {
+            output.push_str(&format!("_x{:04x}_", u32::from(ch)));
+        } else if ch == '_' && is_escape_sequence(&text[index..]) {
+            output.push_str("_x005f_");
+        } else {
+            output.push(ch);
+        }
+    }
+    output
 }
 
 /// Whether a `<t>` element needs `xml:space="preserve"` for Excel to keep all of its text.
@@ -75,6 +93,19 @@ mod tests {
         // A surrogate pair is one character, and half of one is left as it is spelled.
         assert_eq!(decode_cell_text("_xD83D__xDE00_".to_string()), "\u{1f600}");
         assert_eq!(decode_cell_text("_xD83D_".to_string()), "_xD83D_");
+    }
+
+    #[test]
+    fn attributes_spell_every_character_that_xml_changes() {
+        for (text, encoded) in [
+            ("plain", "plain"),
+            ("a\tb\r\nc", "a_x0009_b_x000d__x000a_c"),
+            ("\u{1b}\u{fffe}\u{ffff}", "_x001b__xfffe__xffff_"),
+            ("_x0041_", "_x005f_x0041_"),
+        ] {
+            assert_eq!(encode_attribute_text(text), encoded, "{text:?}");
+            assert_eq!(decode_cell_text(encoded.to_string()), text);
+        }
     }
 
     #[test]

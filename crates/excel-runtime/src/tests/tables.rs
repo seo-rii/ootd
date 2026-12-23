@@ -3,26 +3,26 @@
 use super::real_file_shapes::{OFFICE, add, edit, open, save, text};
 use super::*;
 
-const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+pub(super) const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const TABLE: &str = "xl/tables/table1.xml";
 
 /// An open workbook with one sheet, whose rows are given as cells that are numbers or text.
-struct Book {
-    runtime: ExcelRuntime,
-    workbook: WorkbookHandle,
-    sheet: ObjectHandle,
+pub(super) struct Book {
+    pub(super) runtime: ExcelRuntime,
+    pub(super) workbook: WorkbookHandle,
+    pub(super) sheet: ObjectHandle,
 }
 
-fn n(value: f64) -> OmValue {
+pub(super) fn n(value: f64) -> OmValue {
     OmValue::Number(value)
 }
 
-fn t(value: &str) -> OmValue {
+pub(super) fn t(value: &str) -> OmValue {
     OmValue::Text(value.to_string())
 }
 
 impl Book {
-    fn new(rows: &[&str]) -> Self {
+    pub(super) fn new(rows: &[&str]) -> Self {
         let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
         edit(&mut package, "xl/worksheets/sheet1.xml", |_| {
             format!(r#"<worksheet xmlns="{MAIN}"><sheetData/></worksheet>"#)
@@ -46,7 +46,7 @@ impl Book {
         book
     }
 
-    fn range(&mut self, address: &str) -> ObjectHandle {
+    pub(super) fn range(&mut self, address: &str) -> ObjectHandle {
         expect_object_handle(
             self.runtime
                 .dispatch_invoke(self.sheet, "Range", &[t(address)])
@@ -54,28 +54,28 @@ impl Book {
         )
     }
 
-    fn set_value(&mut self, address: &str, value: OmValue) {
+    pub(super) fn set_value(&mut self, address: &str, value: OmValue) {
         let range = self.range(address);
         self.runtime
             .dispatch_set(range, "Value", value, &[])
             .expect(address);
     }
 
-    fn set_formula(&mut self, address: &str, formula: &str) {
+    pub(super) fn set_formula(&mut self, address: &str, formula: &str) {
         let range = self.range(address);
         self.runtime
             .dispatch_set(range, "Formula", t(formula), &[])
             .expect(address);
     }
 
-    fn value(&mut self, address: &str) -> OmValue {
+    pub(super) fn value(&mut self, address: &str) -> OmValue {
         let range = self.range(address);
         self.runtime
             .dispatch_get(range, "Value", &[])
             .expect(address)
     }
 
-    fn formula(&mut self, address: &str) -> String {
+    pub(super) fn formula(&mut self, address: &str) -> String {
         let range = self.range(address);
         expect_text(
             self.runtime
@@ -84,34 +84,39 @@ impl Book {
         )
     }
 
-    fn get(&mut self, object: ObjectHandle, member: &str) -> OmValue {
+    pub(super) fn get(&mut self, object: ObjectHandle, member: &str) -> OmValue {
         self.runtime
             .dispatch_get(object, member, &[])
             .unwrap_or_else(|error| panic!("{member}: {error:?}"))
     }
 
-    fn set(&mut self, object: ObjectHandle, member: &str, value: OmValue) {
+    pub(super) fn set(&mut self, object: ObjectHandle, member: &str, value: OmValue) {
         self.runtime
             .dispatch_set(object, member, value, &[])
             .unwrap_or_else(|error| panic!("{member}: {error:?}"));
     }
 
-    fn call(&mut self, object: ObjectHandle, member: &str, args: &[OmValue]) -> OmValue {
+    pub(super) fn call(&mut self, object: ObjectHandle, member: &str, args: &[OmValue]) -> OmValue {
         self.runtime
             .dispatch_invoke(object, member, args)
             .unwrap_or_else(|error| panic!("{member}: {error:?}"))
     }
 
-    fn object(&mut self, object: ObjectHandle, member: &str) -> ObjectHandle {
+    pub(super) fn object(&mut self, object: ObjectHandle, member: &str) -> ObjectHandle {
         expect_object_handle(self.get(object, member))
     }
 
-    fn item(&mut self, object: ObjectHandle, member: &str, index: OmValue) -> ObjectHandle {
+    pub(super) fn item(
+        &mut self,
+        object: ObjectHandle,
+        member: &str,
+        index: OmValue,
+    ) -> ObjectHandle {
         expect_object_handle(self.call(object, member, &[index]))
     }
 
     /// The address of a range that a member gives, without its dollar signs.
-    fn address(&mut self, object: ObjectHandle, member: &str) -> String {
+    pub(super) fn address(&mut self, object: ObjectHandle, member: &str) -> String {
         match self.get(object, member) {
             OmValue::Empty => String::new(),
             range => {
@@ -122,7 +127,7 @@ impl Book {
     }
 
     /// `ListObjects.Add(xlSrcRange, Range(address), , headers)`.
-    fn add_table(&mut self, address: &str, headers: f64) -> ObjectHandle {
+    pub(super) fn add_table(&mut self, address: &str, headers: f64) -> ObjectHandle {
         let tables = self.object(self.sheet, "ListObjects");
         let source = self.range(address);
         expect_object_handle(self.call(
@@ -137,14 +142,14 @@ impl Book {
         ))
     }
 
-    fn calculate(&mut self) {
+    pub(super) fn calculate(&mut self) {
         self.runtime
             .dispatch_invoke(self.runtime.root_application(), "Calculate", &[])
             .expect("Calculate");
     }
 
     /// Saves the workbook and opens what was saved.
-    fn reopened(&self) -> (OpcPackage, Self) {
+    pub(super) fn reopened(&self) -> (OpcPackage, Self) {
         let package = save(&self.runtime, self.workbook);
         let (runtime, workbook, sheet) = open(package.to_bytes().expect("bytes"));
         (
@@ -530,6 +535,41 @@ fn a_worksheet_with_relationships_of_its_own_can_get_a_table() {
         rels.contains("https://example.com/") && rels.contains("tables/table1.xml"),
         "{rels}"
     );
+    let tables = again.object(again.sheet, "ListObjects");
+    assert_eq!(again.get(tables, "Count"), n(1.0));
+}
+
+#[test]
+fn a_package_that_declares_each_relationship_part_can_get_a_table() {
+    const RELATIONSHIPS: &str = "application/vnd.openxmlformats-package.relationships+xml";
+    let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
+    let mut overrides = String::new();
+    for part in package.parts() {
+        if part.name.ends_with(".rels") {
+            overrides += &format!(
+                r#"<Override PartName="/{}" ContentType="{RELATIONSHIPS}"/>"#,
+                part.name
+            );
+        }
+    }
+    edit(&mut package, "[Content_Types].xml", |types| {
+        let default = format!(r#"<Default Extension="rels" ContentType="{RELATIONSHIPS}"/>"#);
+        assert!(types.contains(&default), "{types}");
+        types
+            .replace(&default, "")
+            .replace("</Types>", &format!("{overrides}</Types>"))
+    });
+    let (runtime, workbook, sheet) = open(package.to_bytes().expect("bytes"));
+    let mut book = Book {
+        runtime,
+        workbook,
+        sheet,
+    };
+    let (package, _) = book.reopened();
+    assert!(!text(&package, "[Content_Types].xml").contains(r#"Extension="rels""#));
+    book.add_table("H1:I3", 1.0);
+    let (package, mut again) = book.reopened();
+    assert!(text(&package, "[Content_Types].xml").contains(r#"Extension="rels""#));
     let tables = again.object(again.sheet, "ListObjects");
     assert_eq!(again.get(tables, "Count"), n(1.0));
 }

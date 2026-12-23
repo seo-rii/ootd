@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::sha256_hex;
 
+mod filters;
 mod formats;
 mod shared_formulas;
 mod tables;
@@ -48,6 +49,7 @@ pub enum SweepStatus {
 pub struct SweepStage {
     pub stage: String,
     pub status: SweepStatus,
+    /// Why the stage did not pass, or which of its edits were refused.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -97,7 +99,7 @@ pub struct SweepFile {
 }
 
 /// The stages in the order a probe runs them.
-pub const SWEEP_STAGES: [&str; 10] = [
+pub const SWEEP_STAGES: [&str; 11] = [
     "open",
     "saveUnchanged",
     "editCells",
@@ -108,6 +110,7 @@ pub const SWEEP_STAGES: [&str; 10] = [
     "copyCells",
     "editSharedFormulas",
     "editTables",
+    "filterAndSort",
 ];
 
 struct Failure {
@@ -161,7 +164,11 @@ pub fn probe_workbook(
                         eprintln!("excel-oracle: cannot write {}: {error}", path.display());
                     }
                 }
-                (SweepStatus::Passed, String::new(), probe.calculation)
+                (
+                    SweepStatus::Passed,
+                    probe.refusals.join("\n"),
+                    probe.calculation,
+                )
             }
             Err(failure) => (failure.status, failure.message, None),
         };
@@ -198,12 +205,15 @@ pub fn probe_workbook(
         shared_formulas::edit_shared_formulas(bytes)
     });
     run("editTables", &mut || tables::edit_tables(bytes));
+    run("filterAndSort", &mut || filters::filter_and_sort(bytes));
 }
 
 #[derive(Default)]
 struct Probe {
     output: Option<Vec<u8>>,
     calculation: Option<SweepCalculation>,
+    /// The edits of a passed stage that the runtime refused, each time without a trace.
+    refusals: Vec<String>,
 }
 
 fn open(bytes: &[u8]) -> OmResult<(ExcelRuntime, WorkbookHandle)> {
@@ -370,7 +380,7 @@ fn save_unchanged(bytes: &[u8]) -> Result<Probe, Failure> {
     }
     Ok(Probe {
         output: Some(output),
-        calculation: None,
+        ..Probe::default()
     })
 }
 
@@ -452,7 +462,7 @@ fn edit_cells(bytes: &[u8]) -> Result<Probe, Failure> {
     }
     Ok(Probe {
         output: Some(output),
-        calculation: None,
+        ..Probe::default()
     })
 }
 
@@ -600,6 +610,7 @@ fn calculate(bytes: &[u8]) -> Result<Probe, Failure> {
     Ok(Probe {
         output,
         calculation: Some(summary),
+        ..Probe::default()
     })
 }
 
@@ -643,7 +654,7 @@ fn structural_edit(bytes: &[u8], axis: &str, method: &str) -> Result<Probe, Fail
     }
     Ok(Probe {
         output: Some(output),
-        calculation: None,
+        ..Probe::default()
     })
 }
 

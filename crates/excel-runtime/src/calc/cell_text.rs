@@ -17,6 +17,10 @@ impl<'a> CellFormats<'a> {
         Self { styles, context }
     }
 
+    pub(super) fn context(&self) -> &CalcContext {
+        &self.context
+    }
+
     /// The number of the format that a cell has, stored or not. A style that is not in the
     /// stylesheet formats nothing.
     fn number(&self, worksheet: &WorksheetData, key: (u32, u32)) -> u64 {

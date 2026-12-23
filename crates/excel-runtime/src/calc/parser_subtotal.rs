@@ -43,8 +43,7 @@ impl FormulaEvaluator<'_> {
             .state
             .formula_sheet_data(sheet_id)
             .ok_or(FormulaEvalError::Ref)?;
-        let layout =
-            Rc::new(WorksheetLayout::read(worksheet).map_err(|_| FormulaEvalError::Unsupported)?);
+        let layout = Rc::new(WorksheetLayout::of(worksheet));
         self.context
             .layouts()
             .borrow_mut()
@@ -62,9 +61,8 @@ impl FormulaEvaluator<'_> {
     ) -> bool {
         let in_filter = || {
             layout
-                .filtered_ranges
-                .iter()
-                .any(|range| row > range.row_first && row <= range.row_last)
+                .filtered_range
+                .is_some_and(|range| row > range.row_first && row <= range.row_last)
                 || self
                     .context
                     .tables(self.state)

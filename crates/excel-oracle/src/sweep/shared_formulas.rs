@@ -49,6 +49,6 @@ pub(super) fn edit_shared_formulas(bytes: &[u8]) -> Result<Probe, Failure> {
     }
     Ok(Probe {
         output: Some(output),
-        calculation: None,
+        ..Probe::default()
     })
 }

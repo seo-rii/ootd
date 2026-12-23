@@ -13,7 +13,7 @@ use office_common::{OmError, OmResult, decode_spreadsheet_text};
 use office_opc::{CompressionMethod, OpcPackage, OpcPart};
 use quick_xml::escape::partial_escape;
 
-use super::cell_text::is_escape_sequence;
+use super::cell_text::encode_attribute_text;
 use super::cells::{parse_bounded_a1_rect, rect_reference};
 use super::filters::{
     auto_filter_xml, element_xml, parse_auto_filter, parse_sort_state, sort_state_xml,
@@ -205,10 +205,19 @@ fn table_of(root: &Node, xml: &[u8], relationship_id: &str, part_uri: &str) -> O
             .collect::<OmResult<Vec<_>>>()?,
         None => Vec::new(),
     };
-    let filter = root.child("autoFilter");
+    let mut auto_filter = root
+        .child("autoFilter")
+        .map(|filter| parse_auto_filter(filter, xml, part_uri))
+        .transpose()?;
+    // Some writers put the order into the filter, as a worksheet has it.
+    let filter_order = auto_filter
+        .as_mut()
+        .and_then(|filter| filter.sort_state.take());
     let sort_state = root
         .child("sortState")
-        .or_else(|| filter.and_then(|filter| filter.child("sortState")));
+        .map(|sort| parse_sort_state(sort, part_uri))
+        .transpose()?
+        .or(filter_order);
     Ok(Table {
         relationship_id: relationship_id.to_string(),
         part_uri: part_uri.to_string(),
@@ -225,12 +234,8 @@ fn table_of(root: &Node, xml: &[u8], relationship_id: &str, part_uri: &str) -> O
         totals_row: root.attribute("totalsRowCount").is_some_and(is_not_zero),
         totals_row_shown: root.flag("totalsRowShown", true),
         insert_row: root.flag("insertRow", false),
-        auto_filter: filter
-            .map(|filter| parse_auto_filter(filter, xml, part_uri))
-            .transpose()?,
-        sort_state: sort_state
-            .map(|sort| parse_sort_state(sort, part_uri))
-            .transpose()?,
+        auto_filter,
+        sort_state,
         style: root.child("tableStyleInfo").map(|style| TableStyle {
             name: style.attribute("name").map(str::to_string),
             first_column: style.flag("showFirstColumn", false),
@@ -299,22 +304,6 @@ fn parse_column(column: &Node, number: u32, part_uri: &str) -> OmResult<TableCol
             formula: formula("totalsRowFormula")?,
         },
     })
-}
-
-/// The text of a name or a label in an attribute, where control characters have a spelling of
-/// their own.
-fn attribute_text(text: &str) -> String {
-    let mut output = String::with_capacity(text.len());
-    for (index, ch) in text.char_indices() {
-        if ch < ' ' {
-            output.push_str(&format!("_x{:04x}_", u32::from(ch)));
-        } else if ch == '_' && is_escape_sequence(&text[index..]) {
-            output.push_str("_x005f_");
-        } else {
-            output.push(ch);
-        }
-    }
-    output
 }
 
 /// The XML of a table part after the changes of the model.
@@ -480,7 +469,7 @@ fn column_xml(
         attributes.push(("id", Some(column.id.to_string())));
     }
     if known.is_none() || column.name != old.name {
-        attributes.push(("name", Some(attribute_text(&column.name))));
+        attributes.push(("name", Some(encode_attribute_text(&column.name))));
     }
     if column.totals.calculation != old.totals.calculation {
         let name = CALCULATIONS
@@ -490,7 +479,7 @@ fn column_xml(
         attributes.push(("totalsRowFunction", name));
     }
     if column.totals.label != old.totals.label {
-        let label = column.totals.label.as_deref().map(attribute_text);
+        let label = column.totals.label.as_deref().map(encode_attribute_text);
         attributes.push(("totalsRowLabel", label));
     }
     let formula = |name: &str, new: &Option<TableFormula>, old: &Option<TableFormula>| {

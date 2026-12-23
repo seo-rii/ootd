@@ -421,6 +421,47 @@ impl OpcPackage {
         Ok(())
     }
 
+    /// Declares the content type of relationship parts that were added to a package whose manifest
+    /// names each of its own, as LibreOffice writes it, instead of the extension.
+    pub fn declare_relationship_parts(&mut self) -> OmResult<()> {
+        const CONTENT_TYPES_PART_NAME: &str = "[Content_Types].xml";
+        const RELATIONSHIPS: &str = "application/vnd.openxmlformats-package.relationships+xml";
+
+        let manifest = self.content_types_manifest_for_save()?;
+        let is_undeclared = |part: &OpcPart| {
+            part.content_type.as_deref() == Some(RELATIONSHIPS)
+                && part.name.to_ascii_lowercase().ends_with(".rels")
+                && manifest.resolve(&part.name).is_none()
+        };
+        let Some(manifest_part) = self
+            .part(CONTENT_TYPES_PART_NAME)
+            .filter(|_| self.parts.iter().any(is_undeclared))
+        else {
+            return Ok(());
+        };
+        let mut reader = Reader::from_reader(manifest_part.bytes.as_slice());
+        loop {
+            match reader.read_event().map_err(xml_error)? {
+                Event::Start(root) => {
+                    let name = root.name();
+                    let prefix = name.prefix().map_or_else(String::new, |prefix| {
+                        format!("{}:", String::from_utf8_lossy(prefix.as_ref()))
+                    });
+                    let declaration = format!(
+                        "<{prefix}Default Extension=\"rels\" ContentType=\"{RELATIONSHIPS}\"/>"
+                    );
+                    let position = usize::try_from(reader.buffer_position())
+                        .map_err(|_| OmError::invalid_state("the content types are too long"))?;
+                    let mut bytes = manifest_part.bytes.clone();
+                    bytes.splice(position..position, declaration.into_bytes());
+                    return self.replace_part_bytes(CONTENT_TYPES_PART_NAME, bytes);
+                }
+                Event::Empty(_) | Event::Eof => return Ok(()),
+                _ => {}
+            }
+        }
+    }
+
     pub fn replace_part_bytes(&mut self, name: &str, bytes: Vec<u8>) -> OmResult<()> {
         let canonical_name = canonical_part_name(name, OmErrorCode::InvalidArgument)?;
         let part = self

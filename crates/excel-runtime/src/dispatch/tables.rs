@@ -5,13 +5,16 @@
 //! that is there now.
 
 use super::super::calc::CellFormats;
-use super::super::{
-    ExcelRuntime, RuntimeObjectKind, RuntimeWorkbook, XL_CREATOR_CODE, om_value_is_omitted,
+use super::super::{ExcelRuntime, RuntimeObjectKind, RuntimeWorkbook, XL_CREATOR_CODE};
+use super::arguments::{
+    Place, argument, at_most, bool_arg, integer_arg, no_arguments, number, position, refused,
+    text_arg,
 };
-use super::arguments::{bool_arg, integer_arg, no_arguments, refused, text_arg};
+use super::filters::FilterPlace;
+use super::sorting::SortPart;
 use excel_model::{
-    ColumnTotals, ShiftCheck, Table, TableHeaders, TableKind, TableStyle, TotalsCalculation,
-    WorkbookState,
+    ColumnTotals, ShiftCheck, SortPlace, Table, TableHeaders, TableKind, TableStyle,
+    TotalsCalculation, WorkbookState,
 };
 use office_common::{
     CellValue, OmError, OmErrorCode, OmResult, OmValue, Rect, SheetId, StructuralShift,
@@ -58,40 +61,6 @@ impl TablePart {
             Self::Row(..) => "ListRow",
         }
     }
-}
-
-/// The table objects of one worksheet.
-#[derive(Debug, Clone, Copy)]
-struct Place {
-    workbook: WorkbookHandle,
-    sheet_id: SheetId,
-}
-
-fn argument(args: &[OmValue], index: usize) -> Option<&OmValue> {
-    args.get(index).filter(|value| !om_value_is_omitted(value))
-}
-
-fn at_most(label: &str, args: &[OmValue], count: usize) -> OmResult<()> {
-    if args.len() <= count {
-        return Ok(());
-    }
-    Err(OmError::invalid_argument(format!(
-        "{label} takes at most {count} arguments"
-    )))
-}
-
-fn number(value: impl Into<f64>) -> OmValue {
-    OmValue::Number(value.into())
-}
-
-/// The position, counted from zero, that an index counted from one names among `count` places.
-fn position(value: &OmValue, label: &str, count: usize) -> OmResult<usize> {
-    let index = integer_arg(value, label)?;
-    usize::try_from(index)
-        .ok()
-        .and_then(|index| index.checked_sub(1))
-        .filter(|index| *index < count)
-        .ok_or_else(|| refused(label, "is out of range"))
 }
 
 /// Whether a table style is one that Excel has.
@@ -178,6 +147,10 @@ impl ExcelRuntime {
             sheet_id: place.sheet_id,
             part,
         }))
+    }
+
+    pub(super) fn table_object_of(&mut self, place: Place, table: u32) -> OmValue {
+        self.table_object(place, TablePart::Table(table))
     }
 
     fn table_range(&mut self, place: Place, range: Option<Rect>) -> OmValue {
@@ -493,6 +466,8 @@ impl ExcelRuntime {
                 let range = table.totals_range();
                 Ok(self.table_range(place, range))
             }
+            "AutoFilter" => self.filter_or_nothing(place, FilterPlace::Table(id)),
+            "Sort" => Ok(self.sort_object(place, SortPart::Sort(SortPlace::Table(id)))),
             "ListColumns" => Ok(self.table_object(place, TablePart::Columns(id))),
             "ListRows" => Ok(self.table_object(place, TablePart::Rows(id))),
             "Parent" => {
@@ -541,6 +516,14 @@ impl ExcelRuntime {
                 self.change_tables(place, |state, check| {
                     state.set_table_totals_row(sheet_id, table, shown, check)
                 })
+            }
+            (TablePart::Table(table), "ShowAutoFilter") => {
+                let shows = bool_arg(value, &label)?;
+                self.show_table_filter(place, table, Some(shows), None)
+            }
+            (TablePart::Table(table), "ShowAutoFilterDropDown") => {
+                let buttons = bool_arg(value, &label)?;
+                self.show_table_filter(place, table, None, Some(buttons))
             }
             (TablePart::Table(table), "TableStyle") => {
                 let name = self

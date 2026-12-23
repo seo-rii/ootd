@@ -2,14 +2,15 @@
 
 How a program reads and changes tables (`ListObjects`), how the rest of the workbook follows, and
 what a save writes for it. How formulas calculate with tables is in
-[Calculation](excel_runtime_calculation.md).
+[Calculation](excel_runtime_calculation.md). Its filter and its order are in
+[Filters and sorting](filters_and_sorting.md).
 
 ## Members
 
 | Object | Members |
 |---|---|
 | `Worksheet.ListObjects` | `Count`, `Item`, `Add(xlSrcRange, Source, , XlListObjectHasHeaders, , TableStyleName)` |
-| `ListObject` | `Name`, `DisplayName`, `Comment`, `TableStyle`, `ShowHeaders`, `ShowTotals`, `ShowTableStyleFirstColumn`, `…LastColumn`, `…RowStripes`, `…ColumnStripes`; `Range`, `HeaderRowRange`, `DataBodyRange`, `InsertRowRange`, `TotalsRowRange`, `SourceType`, `ListColumns`, `ListRows`, `Parent`; `Resize`, `Unlist`, `Delete` |
+| `ListObject` | `Name`, `DisplayName`, `Comment`, `TableStyle`, `ShowHeaders`, `ShowTotals`, `ShowTableStyleFirstColumn`, `…LastColumn`, `…RowStripes`, `…ColumnStripes`, `ShowAutoFilter`, `ShowAutoFilterDropDown`; `AutoFilter`, `Sort`, `Range`, `HeaderRowRange`, `DataBodyRange`, `InsertRowRange`, `TotalsRowRange`, `SourceType`, `ListColumns`, `ListRows`, `Parent`; `Resize`, `Unlist`, `Delete` |
 | `ListColumns` | `Count`, `Item`, `Add(Position)` |
 | `ListColumn` | `Name`, `Index`, `TotalsCalculation`, `Range`, `DataBodyRange`, `Total`, `Delete` |
 | `ListRows` | `Count`, `Item`, `Add(Position, AlwaysInsert)` |

@@ -4,13 +4,119 @@ use std::fmt::Write as _;
 
 use excel_model::{
     AutoFilter, DateGroup, FilterColumn, FilterCondition, FilterCriteria, FilterOperator, SortBy,
-    SortCondition, SortState,
+    SortCondition, SortState, WorksheetData, WorksheetStructuralOwners,
 };
 use office_common::{OmError, OmResult, Rect};
 use quick_xml::escape::escape;
 
+use super::cell_text::{decode_cell_text, encode_attribute_text};
 use super::cells::{parse_bounded_a1_rect, rect_reference};
-use crate::xml_tree::{Node, with_attributes};
+use super::frame::outside_sheet_data;
+use super::layout_changes::{Child, Edits, child_edit, worksheet_children};
+use crate::xml_tree::{Node, parse_node, with_attributes};
+
+/// The elements that come before `autoFilter` in a worksheet, and before `sortState`.
+const BEFORE_FILTER: [&[u8]; 5] = [
+    b"sheetData",
+    b"sheetCalcPr",
+    b"sheetProtection",
+    b"protectedRanges",
+    b"scenarios",
+];
+const BEFORE_SORT: [&[u8]; 6] = [
+    b"sheetData",
+    b"sheetCalcPr",
+    b"sheetProtection",
+    b"protectedRanges",
+    b"scenarios",
+    b"autoFilter",
+];
+
+/// Reads the filter and the sort order that a worksheet has outside its tables. What cannot be
+/// read stays in the file, and the worksheet counts as one without it.
+pub(super) fn read_worksheet_filters(xml: &[u8], owners: &mut WorksheetStructuralOwners) {
+    let xml = outside_sheet_data(xml);
+    let has = |name: &str| std::str::from_utf8(&xml).is_ok_and(|xml| xml.contains(name));
+    if !has("filterMode") && !has("autoFilter") && !has("sortState") {
+        return;
+    }
+    let Ok(children) = worksheet_children(&xml) else {
+        return;
+    };
+    let node = |name: &[u8]| {
+        let child = children.iter().find(|child| child.local_name == name)?;
+        let xml = &xml[child.span.clone()];
+        Some((parse_node(xml, None).ok()?, xml))
+    };
+    owners.filter_mode =
+        node(b"sheetPr").is_some_and(|(properties, _)| properties.flag("filterMode", false));
+    owners.auto_filter =
+        node(b"autoFilter").and_then(|(node, xml)| parse_auto_filter(&node, xml, "worksheet").ok());
+    owners.sort_state =
+        node(b"sortState").and_then(|(node, _)| parse_sort_state(&node, "worksheet").ok());
+}
+
+/// Writes the worksheet's own filter and its last sort order where the model changed them.
+pub(super) fn write_worksheet_filters(
+    xml: &[u8],
+    children: &[Child],
+    worksheet: &WorksheetData,
+    prefix: &str,
+    edits: &mut Edits,
+) -> OmResult<()> {
+    let owners = &worksheet.structural_owners;
+    let old_node = |name: &[u8]| -> OmResult<Option<(Node, &[u8])>> {
+        let Some(child) = children.iter().find(|child| child.local_name == name) else {
+            return Ok(None);
+        };
+        let xml = &xml[child.span.clone()];
+        Ok(Some((parse_node(xml, None)?, xml)))
+    };
+    if worksheet.layout_changes.filter {
+        let mode = [("filterMode", owners.filter_mode.then(|| "1".to_string()))];
+        let properties = children.iter().find(|child| child.local_name == b"sheetPr");
+        match (properties, children.first()) {
+            (Some(old), _) => {
+                let tag = with_attributes(&xml[old.open.clone()], &mode)?;
+                edits.push((old.open.clone(), tag));
+            }
+            (None, Some(first)) if owners.filter_mode => {
+                let tag = with_attributes(format!("<{prefix}sheetPr/>").as_bytes(), &mode)?;
+                edits.push((first.span.start..first.span.start, tag));
+            }
+            _ => {}
+        }
+        let old = old_node(b"autoFilter")?;
+        let element = owners
+            .auto_filter
+            .as_ref()
+            .map(|filter| {
+                auto_filter_xml(filter, old.as_ref().map(|(node, xml)| (node, *xml)), prefix)
+            })
+            .transpose()?;
+        edits.extend(child_edit(
+            children,
+            b"autoFilter",
+            &BEFORE_FILTER,
+            element.unwrap_or_default(),
+        ));
+    }
+    if worksheet.layout_changes.sort {
+        let old = old_node(b"sortState")?;
+        let element = owners
+            .sort_state
+            .as_ref()
+            .map(|sort| sort_state_xml(sort, old.as_ref().map(|(node, xml)| (node, *xml)), prefix))
+            .transpose()?;
+        edits.extend(child_edit(
+            children,
+            b"sortState",
+            &BEFORE_SORT,
+            element.unwrap_or_default(),
+        ));
+    }
+    Ok(())
+}
 
 fn reference(node: &Node, part_uri: &str) -> OmResult<Rect> {
     let reference = node.attribute("ref").ok_or_else(|| {
@@ -48,6 +154,10 @@ pub(crate) fn parse_auto_filter(node: &Node, xml: &[u8], part_uri: &str) -> OmRe
             },
         );
     }
+    filter.sort_state = node
+        .child("sortState")
+        .map(|sort| parse_sort_state(sort, part_uri))
+        .transpose()?;
     Ok(filter)
 }
 
@@ -62,7 +172,7 @@ fn parse_criteria(node: &Node) -> FilterCriteria {
                 .children
                 .iter()
                 .filter(|child| child.is("filter"))
-                .filter_map(|child| child.attribute("val").map(str::to_string))
+                .filter_map(|child| Some(decode_cell_text(child.attribute("val")?.to_string())))
                 .collect(),
             dates: node
                 .children
@@ -105,7 +215,9 @@ fn parse_criteria(node: &Node) -> FilterCriteria {
                         Some("greaterThanOrEqual") => FilterOperator::GreaterOrEqual,
                         _ => FilterOperator::Equal,
                     },
-                    operand: child.attribute("val").unwrap_or_default().to_string(),
+                    operand: decode_cell_text(
+                        child.attribute("val").unwrap_or_default().to_string(),
+                    ),
                 });
             match conditions.next() {
                 Some(first) => FilterCriteria::Custom {
@@ -163,7 +275,9 @@ pub(crate) fn parse_sort_state(node: &Node, part_uri: &str) -> OmResult<SortStat
                     },
                     _ => SortBy::Value,
                 },
-                custom_list: condition.attribute("customList").map(str::to_string),
+                custom_list: condition
+                    .attribute("customList")
+                    .map(|list| decode_cell_text(list.to_string())),
             })
         })
         .collect::<OmResult<Vec<_>>>()?;
@@ -221,7 +335,9 @@ fn criteria_xml(criteria: &FilterCriteria, prefix: &str) -> OmResult<String> {
         } => {
             let mut content = String::new();
             for value in values {
-                content += &Tag::new(prefix, "filter").with("val", value).closed();
+                content += &Tag::new(prefix, "filter")
+                    .with("val", encode_attribute_text(value))
+                    .closed();
             }
             for date in dates {
                 let parts = [
@@ -256,7 +372,7 @@ fn criteria_xml(criteria: &FilterCriteria, prefix: &str) -> OmResult<String> {
                 };
                 Tag::new(prefix, "customFilter")
                     .with_some("operator", operator)
-                    .with("val", &condition.operand)
+                    .with("val", encode_attribute_text(&condition.operand))
                     .closed()
             };
             let mut content = condition(first);
@@ -326,6 +442,10 @@ pub(crate) fn auto_filter_xml(
                 .bytes(),
         );
     }
+    if let Some(sort) = &filter.sort_state {
+        let old = old.and_then(|(node, xml)| Some((node.child("sortState")?, xml)));
+        content.extend(sort_state_xml(sort, old, prefix)?);
+    }
     let others = old.into_iter().flat_map(|(node, xml)| {
         let others = node
             .children
@@ -361,9 +481,10 @@ pub(crate) fn sort_state_xml(
             SortBy::FontColor(_) => tag.with("sortBy", "fontColor"),
             SortBy::Icon { .. } => tag.with("sortBy", "icon"),
         };
-        let tag = tag
-            .with("ref", rect_reference(&condition.range))
-            .with_some("customList", condition.custom_list.as_ref());
+        let tag = tag.with("ref", rect_reference(&condition.range)).with_some(
+            "customList",
+            condition.custom_list.as_deref().map(encode_attribute_text),
+        );
         content += &match &condition.by {
             SortBy::Value => tag,
             SortBy::CellColor(format) | SortBy::FontColor(format) => {

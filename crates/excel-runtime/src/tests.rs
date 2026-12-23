@@ -34,6 +34,7 @@
     mod cell_format_changes;
     mod cell_formats;
     mod everyday_formulas;
+    mod filters;
     mod chart_fidelity;
     mod structural_edits;
     mod chart_paste_fail_closed;
@@ -53,6 +54,7 @@
     mod real_file_shapes;
     mod runtime_environment;
     mod shared_formula_calculation;
+    mod sorting;
     mod tables;
     mod typed_operators;
 
@@ -33792,7 +33794,7 @@
                     OmValue::Number(f64::from(super::XL_GUESS)),
                     OmValue::Missing,
                     OmValue::Missing,
-                    OmValue::Number(f64::from(super::XL_SORT_COLUMNS)),
+                    OmValue::Number(f64::from(super::XL_SORT_ROWS)),
                 ],
             )
             .expect("Range.Sort columns Header:=xlGuess");
@@ -33979,7 +33981,7 @@
                     OmValue::Missing,
                     OmValue::Missing,
                     OmValue::Missing,
-                    OmValue::Number(f64::from(super::XL_SORT_COLUMNS)),
+                    OmValue::Number(f64::from(super::XL_SORT_ROWS)),
                 ],
             )
             .expect("Range.Sort columns");
@@ -34013,7 +34015,7 @@
                     OmValue::Missing,
                     OmValue::Missing,
                     OmValue::Missing,
-                    OmValue::Number(f64::from(super::XL_SORT_COLUMNS)),
+                    OmValue::Number(f64::from(super::XL_SORT_ROWS)),
                     OmValue::Number(f64::from(super::XL_STROKE)),
                 ],
             )
@@ -34276,7 +34278,7 @@
     #[test]
     fn range_sort_spill_rearrangement_failure_preserves_workbook_state_and_dirty_domains() {
         let mut column_args = vec![OmValue::Missing; 10];
-        column_args.push(OmValue::Number(f64::from(super::XL_SORT_COLUMNS)));
+        column_args.push(OmValue::Number(f64::from(super::XL_SORT_ROWS)));
         for (label, driver_address, rows, cols, target_address, args) in [
             ("rows", "I10:I11", 2, 1, "I10:K11", Vec::new()),
             ("columns", "J9:K9", 1, 2, "J9:K11", column_args),

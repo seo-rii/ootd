@@ -575,7 +575,12 @@ pub(crate) fn format_rect_r1c1_address_with_flags(
 }
 
 pub(crate) fn shift_formula_a1_references(formula: &str, row_delta: i64, col_delta: i64) -> String {
-    shift_formula_a1_references_with(formula, row_delta, col_delta, false)
+    shift_formula_a1_references_with(formula, row_delta, col_delta, false, false)
+}
+
+/// Moves relative references as sorting does: those that name a worksheet stay.
+pub(crate) fn move_formula_references(formula: &str, row_delta: i64, col_delta: i64) -> String {
+    shift_formula_a1_references_with(formula, row_delta, col_delta, false, true)
 }
 
 /// Moves relative references the way Excel resolves a defined name's formula at a calling cell:
@@ -586,7 +591,7 @@ pub(crate) fn shift_formula_a1_references_wrapping(
     row_delta: i64,
     col_delta: i64,
 ) -> String {
-    shift_formula_a1_references_with(formula, row_delta, col_delta, true)
+    shift_formula_a1_references_with(formula, row_delta, col_delta, true, false)
 }
 
 /// Wraps a shifted one-based index into `1..=max`, or rejects it when wrapping is off.
@@ -605,6 +610,7 @@ fn shift_formula_a1_references_with(
     row_delta: i64,
     col_delta: i64,
     wrap: bool,
+    keeps_qualified: bool,
 ) -> String {
     if row_delta == 0 && col_delta == 0 {
         return formula.to_string();
@@ -641,6 +647,18 @@ fn shift_formula_a1_references_with(
         if let Some(end) = formula_name_segment_end(formula, index) {
             output.push_str(&formula[index..end]);
             index = end;
+            continue;
+        }
+
+        if keeps_qualified && bytes[index] == b'!' {
+            let is_reference =
+                |byte: &u8| byte.is_ascii_alphanumeric() || matches!(byte, b'!' | b'$' | b':');
+            let length = bytes[index..]
+                .iter()
+                .take_while(|byte| is_reference(byte))
+                .count();
+            output.push_str(&formula[index..index + length]);
+            index += length;
             continue;
         }
 
