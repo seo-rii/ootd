@@ -31,7 +31,7 @@ the run. `--stage NAME` runs one stage alone after `open`, and can be repeated.
 | `validateCells` | the first 40 validations of every worksheet are read, stated again without a change, replaced in one of their cells, and copied, or a workbook without validations gets one; validations and cells read back alike after a reopen |
 | `formatConditionally` | the first 40 conditional formats of every worksheet are read, stated again, recolored, and copied, one of each of twelve kinds is added, and one cell loses its rules; rules, cells, and what `DisplayFormat` shows read back alike after a reopen |
 | `moveReferences` | up to twelve worksheets get names that need quotes, and in up to three of them the cells that a formula reads are cut, with everything that belongs together with them, and pasted below all content, every other time on another worksheet; after a recalculation every formula gives what it gave before, and the cells read back alike |
-| `annotateCells` | the first 40 links and 40 notes of every worksheet are read, changed, and copied, some notes are shown, cut, or deleted, and two cells get a link and a note, with a row inserted in between; links, notes, and cells read back alike after a reopen |
+| `annotateCells` | the first 40 links, 40 notes, and 40 threaded comments of every worksheet are read, changed, and copied, some are shown, cut, resolved, or deleted, and two cells get a link and a note and two others a thread with a reply, with a row inserted in between; links, notes, threads with their authors, and cells read back alike after a reopen |
 | `presentDifferently` | every setting of the pages and the window of every sheet is given the value that it has, which must leave the saved file byte for byte as it was, and then all sheets are turned, get other paper, margins, headers, a print area, and titles, and are frozen, scrolled, and zoomed; settings and cells read back alike after a reopen |
 | `copyWorksheets` | the first two worksheets and a chart sheet are copied to the end; a copy has all that its source has, before and after a reopen, and its formulas give the same results; deleting the copies again leaves the names and every part as they were |
 | `copyToNewWorkbook` | the first two worksheets and a chart sheet are copied to a new workbook each, after a recalculation; a copy has all that its source has, its formulas give the same results from what the links to the source remember, and every number of a link in a formula has its link |
@@ -80,7 +80,9 @@ also:
   values, if in other places;
 - for `annotateCells`, count in the XML that every note has one box, every box a note, and every
   link its relationship, and let another reader list the notes. The stage passed for boxes of a kind
-  that the codec did not know, because it knew them neither before nor after;
+  that the codec did not know, because it knew them neither before nor after. For threads, look in
+  the XML for identifiers that come twice, authors that the workbook does not list, replies away from
+  their thread, and a note with the thread's identifier and text beside each;
 - for `presentDifferently`, let two other readers list the page settings and the frozen panes, which
   are the same for every worksheet;
 - for `Range.Text`, compare with a reader that exports cells as shown.

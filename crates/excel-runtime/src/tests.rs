@@ -65,7 +65,8 @@
     mod sheet_copies;
     mod sheet_groups;
     mod sorting;
-mod special_cells;
+    mod special_cells;
+    mod threads;
     mod tables;
     mod typed_operators;
     mod conditional_formats;

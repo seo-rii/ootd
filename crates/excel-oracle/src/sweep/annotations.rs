@@ -1,5 +1,5 @@
-//! Reading, changing, moving, copying, and deleting the links and notes that a workbook has, and
-//! giving a cell of every workbook new ones.
+//! Reading, changing, moving, copying, and deleting the links, notes, and threaded comments that a
+//! workbook has, and giving cells of every workbook new ones.
 
 use excel_runtime::ExcelRuntime;
 use office_common::{ObjectHandle, OmErrorCode, OmResult, OmValue, SheetKind, WorkbookHandle};
@@ -18,14 +18,17 @@ const LINK_MEMBERS: [&str; 7] = [
     "Range",
 ];
 const NOTE_MEMBERS: [&str; 6] = ["Author", "Visible", "Text", "Parent", "Next", "Previous"];
+const THREAD_MEMBERS: [&str; 8] = [
+    "Author", "Date", "Next", "Parent", "Previous", "Replies", "Resolved", "Text",
+];
 
-/// The most links and the most notes of a worksheet that are tried one by one.
+/// The most links, notes, and threads of a worksheet that are tried one by one.
 const MOST_TRIED: usize = 40;
 
 /// A cell that is far from all others.
 const FAR_CELL: &str = "XFA1048570";
 
-/// The links and notes of all worksheets, as far as saving keeps them.
+/// The links, notes, and threads of all worksheets, as far as saving keeps them.
 fn annotations(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> OmResult<Vec<String>> {
     let state = runtime.workbook_state(workbook)?;
     let mut found = Vec::new();
@@ -61,6 +64,25 @@ fn annotations(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> OmResult<Vec
                 note.is_visible,
                 note.is_threaded
             ));
+            let Some(thread) = &note.thread else {
+                continue;
+            };
+            for comment in thread.comments() {
+                // An author has the id under which the workbook knows him or her.
+                let person = &comment.person;
+                found.push(format!(
+                    "sheet {}: {:?} has {:?} of {:?} by {:?} ({:?}, {:?}) says {:?}, done {}",
+                    index + 1,
+                    note.cell,
+                    comment.id,
+                    comment.date,
+                    person.name,
+                    person.user_id,
+                    person.provider_id,
+                    comment.text,
+                    thread.is_done
+                ));
+            }
         }
     }
     Ok(found)
@@ -187,8 +209,68 @@ fn try_note(
     Ok(())
 }
 
-/// Gives a cell without them a link and a note.
-fn annotate(runtime: &mut ExcelRuntime, sheet: ObjectHandle, address: &str) -> Result<(), Failure> {
+/// The text of a threaded comment and those of its replies.
+fn thread_texts(
+    runtime: &mut ExcelRuntime,
+    comment: ObjectHandle,
+) -> Result<Vec<OmValue>, Failure> {
+    let mut texts = vec![runtime.dispatch_invoke(comment, "Text", &[])?];
+    let replies = object(runtime.dispatch_get(comment, "Replies", &[])?)?;
+    for index in 1..=count(runtime, replies)? {
+        let number = OmValue::Number(index as f64);
+        let reply = object(runtime.dispatch_invoke(replies, "Item", &[number])?)?;
+        texts.push(runtime.dispatch_invoke(reply, "Text", &[])?);
+    }
+    Ok(texts)
+}
+
+/// Adds to the text of a threaded comment, replies to it, resolves it, and copies it to a cell of
+/// its own. Every third one is deleted.
+fn try_thread(
+    runtime: &mut ExcelRuntime,
+    sheet: ObjectHandle,
+    address: &str,
+    index: usize,
+    refusals: &mut Vec<String>,
+) -> Result<(), Failure> {
+    let cell = range(runtime, sheet, address)?;
+    let comment = object(runtime.dispatch_get(cell, "CommentThreaded", &[])?)?;
+    for member in THREAD_MEMBERS {
+        runtime.dispatch_get(comment, member, &[])?;
+    }
+    let mut expected = thread_texts(runtime, comment)?;
+    let OmValue::Text(old) = &expected[0] else {
+        return Err(failed(format!("Text is {:?}", expected[0])));
+    };
+    let new = text(&format!("<&> {old}"));
+    let arguments = [text("<&> "), OmValue::Number(1.0), OmValue::Bool(false)];
+    runtime.dispatch_invoke(comment, "Text", &arguments)?;
+    expected[0] = new;
+    runtime.dispatch_set(comment, "Resolved", OmValue::Bool(false), &[])?;
+    runtime.dispatch_invoke(comment, "AddReply", &[text("Seen & \"kept\"")])?;
+    expected.push(text("Seen & \"kept\""));
+    runtime.dispatch_set(comment, "Resolved", OmValue::Bool(true), &[])?;
+    let target = range(runtime, sheet, FAR_CELL)?;
+    let notes = OmValue::Number(-4144.0);
+    if paste(runtime, cell, target, notes, refusals)? {
+        let copied = object(runtime.dispatch_get(target, "CommentThreaded", &[])?)?;
+        if thread_texts(runtime, copied)? != expected {
+            return Err(failed(format!("the thread of {address} was not copied")));
+        }
+    }
+    if index.is_multiple_of(3) {
+        runtime.dispatch_invoke(comment, "Delete", &[])?;
+    }
+    Ok(())
+}
+
+/// Gives a cell without them a link and a note, and the cell beside it a threaded comment.
+fn annotate(
+    runtime: &mut ExcelRuntime,
+    sheet: ObjectHandle,
+    address: &str,
+    beside: &str,
+) -> Result<(), Failure> {
     let cell = range(runtime, sheet, address)?;
     let links = object(runtime.dispatch_get(sheet, "Hyperlinks", &[])?)?;
     let before = count(runtime, links)?;
@@ -202,11 +284,14 @@ fn annotate(runtime: &mut ExcelRuntime, sheet: ObjectHandle, address: &str) -> R
         return Err(failed("Hyperlinks.Add did not add a link"));
     }
     runtime.dispatch_invoke(cell, "AddComment", &[text("One\ntwo & <three>")])?;
+    let cell = range(runtime, sheet, beside)?;
+    let comment = runtime.dispatch_invoke(cell, "AddCommentThreaded", &[text("One\ntwo & <3>")])?;
+    runtime.dispatch_invoke(object(comment)?, "AddReply", &[text(" yes ")])?;
     Ok(())
 }
 
-/// Tries the links and notes of all worksheets, and new ones, with a row inserted in between. The
-/// saved file must read back alike.
+/// Tries the links, notes, and threads of all worksheets, and new ones, with a row inserted in
+/// between. The saved file must read back alike.
 pub(super) fn annotate_cells(bytes: &[u8]) -> Result<Probe, Failure> {
     let (mut runtime, workbook) = open(bytes)?;
     let mut refusals = Vec::new();
@@ -218,17 +303,22 @@ pub(super) fn annotate_cells(bytes: &[u8]) -> Result<Probe, Failure> {
         }
         let worksheet = state.worksheet_data_for_sheet(sheet.id)?;
         let links = worksheet.hyperlinks().len();
-        let notes = worksheet
-            .notes()
-            .iter()
+        let notes = worksheet.notes().iter();
+        let notes = notes
             .filter(|note| !note.is_threaded)
             .map(|note| a1(note.cell.0, note.cell.1))
             .collect::<Vec<_>>();
+        let threads = worksheet
+            .threads()
+            .map(|(note, _)| a1(note.cell.0, note.cell.1))
+            .collect::<Vec<_>>();
         if places.is_empty() || links + worksheet.notes().len() > 0 {
-            places.push((index, links, notes));
+            places.push((index, links, notes, threads));
         }
     }
-    for (index, links, notes) in places {
+    let application = runtime.root_application();
+    runtime.dispatch_set(application, "UserName", text("Ann & Bob"), &[])?;
+    for (index, links, notes, threads) in places {
         let on_sheet = |failure: Failure| Failure {
             message: format!("sheet {}: {}", index + 1, failure.message),
             ..failure
@@ -242,7 +332,12 @@ pub(super) fn annotate_cells(bytes: &[u8]) -> Result<Probe, Failure> {
                 .map_err(|failure| failed(format!("{address}: {}", failure.message)))
                 .map_err(on_sheet)?;
         }
-        annotate(&mut runtime, sheet, "XEX1048001").map_err(on_sheet)?;
+        for (position, address) in threads.iter().take(MOST_TRIED).enumerate() {
+            try_thread(&mut runtime, sheet, address, position, &mut refusals)
+                .map_err(|failure| failed(format!("{address}: {}", failure.message)))
+                .map_err(on_sheet)?;
+        }
+        annotate(&mut runtime, sheet, "XEX1048001", "XEY1048001").map_err(on_sheet)?;
         // What was changed must also follow the edits after it.
         let before = annotations(&runtime, workbook)?;
         let row = object(runtime.dispatch_get(sheet, "Rows", &[OmValue::Number(2.0)])?)?;
@@ -261,7 +356,7 @@ pub(super) fn annotate_cells(bytes: &[u8]) -> Result<Probe, Failure> {
                 refusals.push(failure.message);
             }
         }
-        annotate(&mut runtime, sheet, "XEX1048003").map_err(on_sheet)?;
+        annotate(&mut runtime, sheet, "XEX1048003", "XEY1048003").map_err(on_sheet)?;
     }
 
     let output = save(&runtime, workbook)?;

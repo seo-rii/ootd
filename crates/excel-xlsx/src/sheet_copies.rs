@@ -21,7 +21,7 @@ use super::{
     format_sheet_visibility_state, relationship_target_mode_is_external,
 };
 use crate::chart_graph::relative_relationship_target;
-use excel_model::{DrawingObjectModel, SheetCopies, WorkbookState};
+use excel_model::{DrawingObjectModel, SheetCopies, WorkbookState, derived_guid};
 use office_common::{
     ChartId, ChartObjectId, DefinedName, DrawingId, DrawingObjectId, NameScope, NameValidationMode,
     OmError, OmResult, SheetId, WorksheetModel,
@@ -220,26 +220,6 @@ pub(crate) fn copy_part(
     copier.copy(part_uri, kind)
 }
 
-/// Something like `{0F1D3A52-…}` that is different for each part and old value.
-fn new_guid(part_uri: &str, old: &str) -> String {
-    const BASIS: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
-    const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
-    let bytes = part_uri.bytes().chain([0]).chain(old.bytes());
-    let hash = bytes.fold(BASIS, |hash, byte| {
-        (hash ^ u128::from(byte)).wrapping_mul(PRIME)
-    });
-    let digits = format!("{hash:032X}");
-    // The 4 and the 8 say that this is a random one.
-    format!(
-        "{{{}-{}-4{}-8{}-{}}}",
-        &digits[..8],
-        &digits[8..12],
-        &digits[13..16],
-        &digits[17..20],
-        &digits[20..]
-    )
-}
-
 /// Gives copied threaded comments ids of their own, which the notes in their place also have.
 fn give_ids_to_threads(package: &mut OpcPackage, parts: &[String]) -> OmResult<()> {
     let is_of = |part_uri: &&String, kind: &str| {
@@ -264,7 +244,10 @@ fn give_ids_to_threads(package: &mut OpcPackage, parts: &[String]) -> OmResult<(
         let root = parse_node(&part.bytes, None)?;
         let comments = root.children.iter();
         let old = comments.filter_map(|comment| comment.attribute("id"));
-        ids.extend(old.map(|id| (id.to_string(), new_guid(part_uri, id))));
+        ids.extend(old.map(|id| {
+            let new = derived_guid([part_uri.as_bytes(), id.as_bytes()]);
+            (id.to_string(), new)
+        }));
     }
     for part_uri in notes {
         let Some(part) = package.part(part_uri) else {
@@ -288,7 +271,7 @@ fn has_threads(package: &OpcPackage, parts: &[String]) -> bool {
 }
 
 /// The relationship to the part with the people who wrote threaded comments.
-fn persons_of(package: &OpcPackage) -> OmResult<Option<RelationshipEntry>> {
+pub(crate) fn persons_of(package: &OpcPackage) -> OmResult<Option<RelationshipEntry>> {
     let document = discover_workbook_main_document(package)?;
     let mut entries = workbook_relationships(package, &document)?.into_iter();
     Ok(entries.find(|entry| {

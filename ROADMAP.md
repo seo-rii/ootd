@@ -506,8 +506,8 @@ Active order:
    tables, filters, sorting, validation, and conditional formats their objects
    (`docs/interfaces/tables.md`, `docs/interfaces/filters_and_sorting.md`,
    `docs/interfaces/cell_rules.md`), and references follow renamed worksheets and cells that are cut
-   (`docs/interfaces/defined_name_evaluation.md`). Links and notes have objects and go with their
-   cells (`docs/interfaces/links_and_notes.md`), and pages and windows can be set up
+   (`docs/interfaces/defined_name_evaluation.md`). Links, notes, and threaded comments have objects
+   and go with their cells (`docs/interfaces/links_and_notes.md`), and pages and windows can be set up
    (`docs/interfaces/windows_and_page_setup.md`). Deleted worksheets leave `#REF!`, and copies have
    everything their sources have and refer to themselves
    (`docs/interfaces/copied_worksheets.md`), also when they go to another or a new workbook, where

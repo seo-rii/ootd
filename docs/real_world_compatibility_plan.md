@@ -175,7 +175,8 @@ ones are `MODE` with text arguments, `TRIMRANGE` of an array constant, and the l
 
 **What the sweep cannot show** is the object model: a program can set values, formulas, and formats,
 edit the structure, filter and sort, validate and format by condition, set up pages and windows, and
-work with tables, charts, names, links, and notes, but threaded comments have no objects yet.
+work with tables, charts, names, links, notes, and threaded comments, but pivot tables have no
+objects yet.
 
 **What the sweep did not see.** Opening its own output hides damage that the codec undoes when it
 reads. LibreOffice, recalculating the moved files, showed one such case, which was as old as the
@@ -234,7 +235,7 @@ The contracts are [Tables](interfaces/tables.md),
 | `Validation`, `FormatConditions`, `DisplayFormat` (done) | L |
 | Formulas and rules follow a renamed worksheet and cells that are cut; transposed pastes transpose relative references (done) | M |
 | `Comments`, `Hyperlinks` (done) | M |
-| Threaded comments as objects (`CommentsThreaded`) | M |
+| Threaded comments as objects (`CommentsThreaded`) (done) | M |
 | `PageSetup`, `FreezePanes`, print areas (done) | S |
 | Worksheets are copied, moved, and deleted, one or several at once: references follow, become links to the other workbook, or become `#REF!`, and pivot tables take their caches along (done) | L |
 | Renaming a sheet updates every reference that only the package holds (done) | S |

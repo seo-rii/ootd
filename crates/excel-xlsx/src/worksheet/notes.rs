@@ -1,10 +1,11 @@
 //! Reads the notes of a worksheet and writes the ones that changed: the text in the comments part,
-//! the box in the legacy drawing, and the threaded comment that a note may stand in for.
+//! the box in the legacy drawing, and the threaded comment that a note may tell about.
 
 use super::cell_text::{decode_cell_text, encode_cell_text, text_needs_space_preserved};
 use super::cells::{cell_reference, parse_bounded_a1_rect};
 use super::layout_changes::{child_edit, relationships_declaration, worksheet_children};
 use super::outside_sheet_data;
+use super::threads::{read_threads, save_threads};
 use crate::dialect::{
     OoxmlDialect, OoxmlRelationshipKind, relationship_type, relationship_type_is,
 };
@@ -12,14 +13,16 @@ use crate::package_parts::{
     PartRelationships, add_part, add_part_by_extension, remove_part, unused_part_uri,
 };
 use crate::relationships::RelationshipEntry;
-use crate::structural_shift::shift_ref_attributes;
 use crate::vml;
 use crate::xml::root_element_prefix;
-use crate::xml_tree::{Node, appended, parse_node, replace_spans, with_attributes};
+use crate::xml_tree::{
+    Node, appended, parse_node, replace_spans, with_attributes, with_ignorable_namespace,
+};
 use excel_model::{Note, NoteRun, NoteRunProperty, WorksheetData};
 use office_common::{OmError, OmResult, StructuralShift};
 use office_opc::OpcPackage;
 use quick_xml::escape::escape;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 const COMMENTS_CONTENT_TYPE: &str =
@@ -59,6 +62,9 @@ const DRAWING_ELEMENTS: [&[u8]; 2] = [b"smartTags", b"drawing"];
 
 /// How the author of a note begins that only repeats a threaded comment.
 const THREAD: &str = "tc={";
+
+/// The namespace of the ids that comments have since Excel has threaded comments.
+const REVISION_NAMESPACE: &str = "http://schemas.microsoft.com/office/spreadsheetml/2014/revision";
 
 /// The parts that the notes of a worksheet are in.
 struct NoteParts {
@@ -107,7 +113,8 @@ fn legacy_drawing_id(xml: &[u8]) -> OmResult<Option<String>> {
     Ok(node.relationship().map(|(_, id)| id.to_string()))
 }
 
-fn cell_of(node: &Node, part_uri: &str) -> Option<(u32, u32)> {
+/// The cell that a comment or a threaded comment is on.
+pub(super) fn cell_of(node: &Node, part_uri: &str) -> Option<(u32, u32)> {
     let range = parse_bounded_a1_rect(node.attribute("ref")?, part_uri, "comment").ok()?;
     Some((range.row_first, range.col_first))
 }
@@ -178,12 +185,13 @@ pub(super) fn read_notes(
     dialect: OoxmlDialect,
 ) -> OmResult<Vec<Note>> {
     let parts = note_parts(entries, None, dialect);
-    let Some(comments) = parts
+    let comments = parts
         .comments
-        .and_then(|comments| package.part(&comments.target))
-    else {
+        .and_then(|comments| package.part(&comments.target));
+    let (mut threads, threaded_cells) = read_threads(package, &parts.threads, part_uri)?;
+    if comments.is_none() && threads.is_empty() {
         return Ok(Vec::new());
-    };
+    }
     let drawing = match package.part(part_uri) {
         Some(part) => {
             let id = legacy_drawing_id(&part.bytes)?;
@@ -199,33 +207,32 @@ pub(super) fn read_notes(
         .into_iter()
         .map(|shape| (shape.cell, shape))
         .collect::<BTreeMap<_, _>>();
-    let mut threads = BTreeSet::new();
-    for thread in &parts.threads {
-        if let Some(part) = package.part(&thread.target) {
-            let root = parse_node(&part.bytes, None)?;
-            let cells = root.children.iter();
-            threads.extend(cells.filter_map(|node| cell_of(node, part_uri)));
+    let mut notes = BTreeMap::new();
+    if let Some(comments) = comments {
+        let root = parse_node(&comments.bytes, None)?;
+        let (authors, nodes) = authors_and_comments(&root);
+        for (position, node) in nodes.into_iter().enumerate() {
+            let Some(cell) = cell_of(node, part_uri) else {
+                continue;
+            };
+            let author = author_of(node, &authors);
+            let shape = shapes.get(&cell);
+            notes.entry(cell).or_insert_with(|| Note {
+                key: 0,
+                cell,
+                is_threaded: author.starts_with(THREAD) || threaded_cells.contains(&cell),
+                thread: threads.remove(&cell),
+                author,
+                runs: runs_of(node),
+                is_visible: shape.is_some_and(|shape| shape.is_visible),
+                shape: shape.map(|shape| drawing[shape.span.clone()].to_string()),
+                position: Some(position),
+            });
         }
     }
-    let root = parse_node(&comments.bytes, None)?;
-    let (authors, nodes) = authors_and_comments(&root);
-    let mut notes = BTreeMap::new();
-    for (position, node) in nodes.into_iter().enumerate() {
-        let Some(cell) = cell_of(node, part_uri) else {
-            continue;
-        };
-        let author = author_of(node, &authors);
-        let shape = shapes.get(&cell);
-        notes.entry(cell).or_insert(Note {
-            key: 0,
-            cell,
-            is_threaded: author.starts_with(THREAD) || threads.contains(&cell),
-            author,
-            runs: runs_of(node),
-            is_visible: shape.is_some_and(|shape| shape.is_visible),
-            shape: shape.map(|shape| drawing[shape.span.clone()].to_string()),
-            position: Some(position),
-        });
+    // A program may have left out the note beside a thread.
+    for (cell, thread) in threads {
+        notes.insert(cell, Note::of_thread(cell, thread));
     }
     Ok(notes.into_values().collect())
 }
@@ -267,6 +274,14 @@ fn text_xml(note: &Note, prefix: &str) -> String {
 
 /// The comments part with the notes that the model has.
 fn write_comments(xml: &[u8], notes: &[Note], part_uri: &str) -> OmResult<Vec<u8>> {
+    let is_new_thread = |note: &Note| note.thread.is_some() && note.position.is_none();
+    let (xml, revision) = if notes.iter().any(is_new_thread) {
+        let (xml, prefix) = with_ignorable_namespace(xml, REVISION_NAMESPACE, "xr")?;
+        (Cow::Owned(xml), prefix)
+    } else {
+        (Cow::Borrowed(xml), String::new())
+    };
+    let xml = &xml[..];
     let root = parse_node(xml, None)?;
     let prefix = String::from_utf8_lossy(&root_element_prefix(xml)).into_owned();
     let (mut authors, nodes) = authors_and_comments(&root);
@@ -301,9 +316,13 @@ fn write_comments(xml: &[u8], notes: &[Note], part_uri: &str) -> OmResult<Vec<u8
             authors.len() - 1
         });
         let text = text_xml(note, &prefix);
+        // The note beside a thread has the id of that.
+        let id = note.thread.as_ref().filter(|_| is_new_thread(note));
+        let id = id.map(|thread| format!(" {revision}:uid=\"{}\"", escape(&thread.first.id)));
+        let id = id.unwrap_or_default();
         content.extend(
             format!(
-                "<{prefix}comment ref=\"{reference}\" authorId=\"{author}\" shapeId=\"0\">{text}</{prefix}comment>"
+                "<{prefix}comment ref=\"{reference}\" authorId=\"{author}\" shapeId=\"0\"{id}>{text}</{prefix}comment>"
             )
             .bytes(),
         );
@@ -384,40 +403,6 @@ fn notes_by_source_cell<'n>(
         }
     }
     Ok(cells)
-}
-
-/// The threaded comments whose notes the model still has, where those are now. Nothing where none
-/// is left.
-fn write_threads(
-    xml: &[u8],
-    cells: &BTreeMap<(u32, u32), Option<&Note>>,
-    shifts: &[StructuralShift],
-    part_uri: &str,
-) -> OmResult<Option<Vec<u8>>> {
-    let root = parse_node(xml, None)?;
-    let mut edits = Vec::new();
-    let mut count = 0;
-    for node in &root.children {
-        let known = cell_of(node, part_uri).and_then(|cell| cells.get(&cell));
-        let element = &xml[node.span.clone()];
-        let new = match known {
-            Some(Some(note)) => {
-                let reference = cell_reference(note.cell.0, note.cell.1);
-                let open = &xml[node.open.clone()];
-                let tag = with_attributes(open, &[("ref", Some(reference))])?;
-                [&tag, &element[open.len()..]].concat()
-            }
-            Some(None) => Vec::new(),
-            None => {
-                shift_ref_attributes(element, shifts, &[b"threadedComment"], "threaded comment")?
-            }
-        };
-        count += usize::from(!new.is_empty());
-        if new != element {
-            edits.push((node.span.clone(), new));
-        }
-    }
-    Ok((count > 0).then(|| replace_spans(xml, edits)))
 }
 
 /// The legacy drawing with the boxes of the notes that the model has.
@@ -541,18 +526,15 @@ pub(super) fn save_notes(
         }
     }
 
-    for thread in &parts.threads {
-        let Some(part) = package.part(&thread.target) else {
-            continue;
-        };
-        match write_threads(&part.bytes, &cells, shifts, part_uri)? {
-            Some(xml) => package.replace_part_bytes(&thread.target, xml)?,
-            None => {
-                relationships.remove(&thread.id);
-                remove_part(package, &thread.target)?;
-            }
-        }
-    }
+    save_threads(
+        package,
+        &mut relationships,
+        &parts.threads,
+        notes,
+        &cells,
+        shifts,
+        part_uri,
+    )?;
 
     let mut legacy_drawing = None;
     if let Some(drawing) = &parts.drawing {

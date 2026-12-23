@@ -7,10 +7,10 @@ use super::*;
 use std::collections::BTreeSet;
 
 const SHEET: &str = "xl/worksheets/sheet1.xml";
-const SHEET_RELS: &str = "xl/worksheets/_rels/sheet1.xml.rels";
-const COMMENTS: &str = "xl/comments1.xml";
-const DRAWING: &str = "xl/drawings/vmlDrawing1.vml";
-const THREADS: &str = "xl/threadedComments/threadedComment1.xml";
+pub(super) const SHEET_RELS: &str = "xl/worksheets/_rels/sheet1.xml.rels";
+pub(super) const COMMENTS: &str = "xl/comments1.xml";
+pub(super) const DRAWING: &str = "xl/drawings/vmlDrawing1.vml";
+pub(super) const THREADS: &str = "xl/threadedComments/threadedComment1.xml";
 const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const MISSING: OmValue = OmValue::Missing;
 
@@ -50,13 +50,13 @@ impl Book {
         told.collect::<Vec<_>>().join(", ")
     }
 
-    fn note(&mut self, address: &str, text: &str) -> ObjectHandle {
+    pub(super) fn note(&mut self, address: &str, text: &str) -> ObjectHandle {
         let range = self.range(address);
         expect_object_handle(self.call(range, "AddComment", &[t(text)]))
     }
 
     /// The notes of the worksheet as `cell text`.
-    fn notes(&mut self) -> String {
+    pub(super) fn notes(&mut self) -> String {
         let notes = self.object(self.sheet, "Comments");
         let count = expect_number(self.get(notes, "Count")) as u32;
         let told = (1..=count).map(|index| {
@@ -67,17 +67,22 @@ impl Book {
         told.collect::<Vec<_>>().join(", ")
     }
 
-    fn act(&mut self, address: &str, member: &str, args: &[OmValue]) {
+    pub(super) fn act(&mut self, address: &str, member: &str, args: &[OmValue]) {
         let range = self.range(address);
         self.call(range, member, args);
     }
 
-    fn copy(&mut self, member: &str, source: &str, target: &str) {
+    pub(super) fn copy(&mut self, member: &str, source: &str, target: &str) {
         let target = self.range(target);
         self.act(source, member, &[OmValue::Object(target)]);
     }
 
-    fn failure(&mut self, object: ObjectHandle, member: &str, args: &[OmValue]) -> OmErrorCode {
+    pub(super) fn failure(
+        &mut self,
+        object: ObjectHandle,
+        member: &str,
+        args: &[OmValue],
+    ) -> OmErrorCode {
         self.runtime
             .dispatch_invoke(object, member, args)
             .expect_err(member)
@@ -85,7 +90,7 @@ impl Book {
     }
 }
 
-fn part_names(package: &OpcPackage) -> Vec<&str> {
+pub(super) fn part_names(package: &OpcPackage) -> Vec<&str> {
     package
         .parts()
         .iter()
@@ -94,7 +99,7 @@ fn part_names(package: &OpcPackage) -> Vec<&str> {
 }
 
 /// The elements of a name, from their `<` to the end of their first tag.
-fn tags<'x>(xml: &'x str, name: &str) -> Vec<&'x str> {
+pub(super) fn tags<'x>(xml: &'x str, name: &str) -> Vec<&'x str> {
     let open = format!("<{name} ");
     xml.match_indices(&open)
         .map(|(start, _)| &xml[start..start + xml[start..].find('>').expect("end") + 1])
@@ -103,7 +108,7 @@ fn tags<'x>(xml: &'x str, name: &str) -> Vec<&'x str> {
 
 /// A workbook with a link, a note, and what the threaded comment on another cell leaves for
 /// programs without them.
-fn threaded_workbook() -> Vec<u8> {
+pub(super) fn threaded_workbook() -> Vec<u8> {
     let mut package =
         OpcPackage::from_bytes(&synthetic_comment_workbook_bytes()).expect("comment package");
     edit(&mut package, COMMENTS, |_| {
@@ -563,10 +568,13 @@ fn threaded_comments_stay_with_their_cells() {
     book.runtime
         .dispatch_invoke(book.runtime.root_application(), "Calculate", &[])
         .expect("Calculate");
-    // A copy leaves it behind.
+    // A copy is a thread of its own, and goes with its row like the other one.
     book.copy("Copy", "A4:B5", "A7");
     assert_eq!(book.notes(), "A4 Ann: look, A7 Ann: look");
+    let (package, _) = book.reopened();
+    assert_eq!(refs(&package), "B5 B5 B8 B8; A4 B5 A7 B8; 3 4 6 7");
 
+    row(&mut book, 8.0, "Delete");
     row(&mut book, 5.0, "Delete");
     let package = save(&book.runtime, book.workbook);
     assert!(!part_names(&package).contains(&THREADS));
@@ -679,11 +687,6 @@ fn links_and_notes_go_to_other_worksheets_and_workbooks() {
                 .expect("Range"),
         );
         book.act("A1:C1", member, &[OmValue::Object(target)]);
-        let threaded = book.range("B2");
-        if member == "Cut" {
-            let refused = book.failure(threaded, member, &[OmValue::Object(target)]);
-            assert_eq!(refused, OmErrorCode::Unsupported);
-        }
         let kept = [book.links("A1:Z99"), book.notes()];
         book.sheet = other;
         assert_eq!(book.links("A1:Z99"), "D2 https://example.com#", "{member}");

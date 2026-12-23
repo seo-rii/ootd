@@ -1,5 +1,5 @@
-//! `Comments` and `Comment`, which are notes. Threaded comments are left out, and so are the notes
-//! that stand in for them in programs without them.
+//! `Comments` and `Comment`, which are notes. Those that only tell what a threaded comment says are
+//! left out, for that is a `CommentThreaded`.
 
 use super::super::super::ExcelRuntime;
 use super::super::arguments::{
@@ -10,7 +10,7 @@ use excel_model::{Note, WorksheetData, text_length, text_part};
 use office_common::{OmError, OmResult, OmValue, Rect};
 
 /// The most characters that a cell, and so a note, can have.
-const LONGEST_TEXT: usize = 32_767;
+pub(super) const LONGEST_TEXT: usize = 32_767;
 
 /// The most characters that `NoteText` takes or gives at once.
 const LONGEST_PART: usize = 255;
@@ -26,6 +26,44 @@ fn start_arg(args: &[OmValue], index: usize, label: &str) -> OmResult<Option<usi
                 .ok_or_else(|| refused(&label, "must be at least 1"))
         })
         .transpose()
+}
+
+/// Text that comes in the place of `length` characters from `start`, which counts from 0.
+pub(super) struct TextEdit {
+    pub(super) start: usize,
+    pub(super) length: usize,
+    pub(super) text: String,
+}
+
+/// What `Text` with its arguments `Text`, `Start`, and `Overwrite` does to the text of a comment.
+/// Nothing where `Text` is left out.
+pub(super) fn text_edit(old: &str, args: &[OmValue], label: &str) -> OmResult<Option<TextEdit>> {
+    at_most(label, args, 3)?;
+    let Some(text) = optional_text(args, 0, &format!("{label} Text"))? else {
+        return Ok(None);
+    };
+    let start = start_arg(args, 1, label)?;
+    let overwrites = argument(args, 2)
+        .map(|value| bool_arg(value, &format!("{label} Overwrite")))
+        .transpose()?
+        .unwrap_or(true);
+    let total = text_length(old);
+    let (start, length) = match start {
+        None => (0, total),
+        Some(start) if !overwrites => (start, 0),
+        // The documentation does not tell whether the text after the new one stays.
+        Some(start) if start.saturating_add(text_length(&text)) < total => {
+            return Err(OmError::unsupported(format!(
+                "{label} overwrites text only where the new text reaches the end of the old one"
+            )));
+        }
+        Some(start) => (start, total),
+    };
+    Ok(Some(TextEdit {
+        start,
+        length,
+        text,
+    }))
 }
 
 /// The notes that are not threaded comments.
@@ -72,16 +110,13 @@ impl ExcelRuntime {
         Ok(key)
     }
 
-    /// `Range.AddComment` with `Text`, on one cell without a note.
-    pub(super) fn add_comment(
+    /// The one cell of a range that a comment can go to, for it has none yet.
+    pub(super) fn cell_without_note(
         &mut self,
         place: Place,
         areas: &[Rect],
-        args: &[OmValue],
-    ) -> OmResult<OmValue> {
-        const LABEL: &str = "Range.AddComment";
-        at_most(LABEL, args, 1)?;
-        let text = optional_text(args, 0, &format!("{LABEL} Text"))?.unwrap_or_default();
+        label: &str,
+    ) -> OmResult<(u32, u32)> {
         let worksheet = self
             .editable_workbook(place.workbook)?
             .worksheet(place.sheet_id)?;
@@ -94,17 +129,31 @@ impl ExcelRuntime {
                     merge.contains(cell.0, cell.1) && (merge.row_first, merge.col_first) != cell
                 });
                 if is_hidden {
-                    return Err(refused(LABEL, "needs the first cell of merged cells"));
+                    return Err(refused(label, "needs the first cell of merged cells"));
                 }
                 cell
             }
-            _ => return Err(refused(LABEL, "needs a single cell")),
+            _ => return Err(refused(label, "needs a single cell")),
         };
         if worksheet.note_at(cell).is_some() {
-            return Err(OmError::invalid_state(
-                "Range.AddComment needs a cell without a comment",
-            ));
+            return Err(OmError::invalid_state(format!(
+                "{label} needs a cell without a comment"
+            )));
         }
+        Ok(cell)
+    }
+
+    /// `Range.AddComment` with `Text`, on one cell without a note.
+    pub(super) fn add_comment(
+        &mut self,
+        place: Place,
+        areas: &[Rect],
+        args: &[OmValue],
+    ) -> OmResult<OmValue> {
+        const LABEL: &str = "Range.AddComment";
+        at_most(LABEL, args, 1)?;
+        let text = optional_text(args, 0, &format!("{LABEL} Text"))?.unwrap_or_default();
+        let cell = self.cell_without_note(place, areas, LABEL)?;
         let key = self.new_note(place, cell, &text)?;
         Ok(self.annotation(place, AnnotationPart::Comment(key)))
     }
@@ -272,31 +321,12 @@ impl ExcelRuntime {
         args: &[OmValue],
         label: &str,
     ) -> OmResult<OmValue> {
-        at_most(label, args, 3)?;
         let mut note = self.note(place, key)?.clone();
         let old = note.text();
-        let Some(new) = optional_text(args, 0, &format!("{label} Text"))? else {
+        let Some(edit) = text_edit(&old, args, label)? else {
             return Ok(OmValue::Text(old));
         };
-        let start = start_arg(args, 1, label)?;
-        let overwrites = argument(args, 2)
-            .map(|value| bool_arg(value, &format!("{label} Overwrite")))
-            .transpose()?
-            .unwrap_or(true);
-        let total = text_length(&old);
-        match start {
-            None => note.replace_text(0, total, &new),
-            Some(start) if !overwrites => note.replace_text(start, 0, &new),
-            Some(start) => {
-                // The documentation does not tell whether the text after the new one stays.
-                if start.saturating_add(text_length(&new)) < total {
-                    return Err(OmError::unsupported(format!(
-                        "{label} overwrites text only where the new text reaches the end of the old one"
-                    )));
-                }
-                note.replace_text(start, total, &new);
-            }
-        }
+        note.replace_text(edit.start, edit.length, &edit.text);
         let text = note.text();
         self.store_note(place, note)?;
         Ok(OmValue::Text(text))

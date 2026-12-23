@@ -28,6 +28,7 @@ mod shared_formulas;
 mod sheet_copies;
 mod structured_references;
 mod tables;
+mod threads;
 mod validations;
 mod views;
 
@@ -79,6 +80,7 @@ pub use tables::{
     ColumnTotals, ShiftCheck, Table, TableColumn, TableFormula, TableHeaders, TableKind,
     TableSource, TableSourceChange, TableStyle, TotalsCalculation,
 };
+pub use threads::{Person, Thread, ThreadComment, derived_guid};
 pub use validations::{
     DataValidation, RangeValidation, RuleOperator, ValidationAlert, ValidationKind, ValidationTexts,
 };

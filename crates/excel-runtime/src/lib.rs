@@ -1453,6 +1453,8 @@ pub struct ExcelRuntime {
     stale_objects: BTreeSet<u64>,
     environment: RuntimeEnvironment,
     random_state: std::sync::atomic::AtomicU64,
+    /// How many ids threaded comments got.
+    comment_count: std::sync::atomic::AtomicU64,
     #[cfg(test)]
     persistence_failure_point: Option<persistence::PersistenceFailurePoint>,
 }
@@ -1506,6 +1508,7 @@ impl ExcelRuntime {
             random_state: std::sync::atomic::AtomicU64::new(
                 RuntimeEnvironment::default().initial_random_state(),
             ),
+            comment_count: std::sync::atomic::AtomicU64::new(0),
             environment: RuntimeEnvironment::default(),
             #[cfg(test)]
             persistence_failure_point: None,

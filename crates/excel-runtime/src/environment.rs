@@ -53,14 +53,19 @@ pub struct RuntimeEnvironment {
 }
 
 impl RuntimeEnvironment {
-    /// Seconds since the Unix epoch in workbook-local time, or `None` before the epoch.
-    pub(crate) fn local_unix_seconds(&self) -> Option<f64> {
+    /// Seconds since the Unix epoch, or `None` before it.
+    pub(crate) fn unix_seconds(&self) -> Option<f64> {
         let instant = match self.clock {
             RuntimeClock::System => SystemTime::now(),
             RuntimeClock::Fixed(instant) => instant,
         };
         let elapsed = instant.duration_since(UNIX_EPOCH).ok()?;
-        Some(elapsed.as_secs_f64() + f64::from(self.utc_offset_minutes) * 60.0)
+        Some(elapsed.as_secs_f64())
+    }
+
+    /// The same in workbook-local time.
+    pub(crate) fn local_unix_seconds(&self) -> Option<f64> {
+        Some(self.unix_seconds()? + f64::from(self.utc_offset_minutes) * 60.0)
     }
 
     /// The initial random stream state for this environment.

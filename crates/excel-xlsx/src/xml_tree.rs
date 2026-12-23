@@ -403,6 +403,67 @@ pub(crate) fn with_attributes(tag: &[u8], changes: &[(&str, Option<String>)]) ->
     Ok(output)
 }
 
+const COMPATIBILITY_NAMESPACE: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+
+/// The document with a namespace that programs without it are to ignore, and the prefix that it has
+/// there: the one that is wanted, unless the document has another one or uses that for something
+/// else.
+pub(crate) fn with_ignorable_namespace(
+    xml: &[u8],
+    namespace: &str,
+    wanted: &str,
+) -> OmResult<(Vec<u8>, String)> {
+    let root = parse_root(xml, |_| false)?
+        .ok_or_else(|| OmError::parse("an XML part has no root element"))?;
+    let tag = &xml[root.open.clone()];
+    let mut declared = Vec::new();
+    let mut ignored = Vec::new();
+    let mut reader = Reader::from_reader(tag);
+    if let Event::Start(element) | Event::Empty(element) = reader.read_event().map_err(xml_error)? {
+        for attribute in element.attributes() {
+            let attribute = attribute.map_err(xml_error)?;
+            let name = String::from_utf8_lossy(attribute.key.as_ref()).into_owned();
+            let value = attribute.unescape_value().map_err(xml_error)?.into_owned();
+            if let Some(prefix) = name.strip_prefix("xmlns:") {
+                declared.push((prefix.to_string(), value));
+            } else if name.ends_with(":Ignorable") {
+                ignored.push((name, value));
+            }
+        }
+    }
+    let mut changes = Vec::new();
+    let mut prefix_of = |namespace: &str, wanted: &str| {
+        if let Some((prefix, _)) = declared.iter().find(|(_, value)| value == namespace) {
+            return prefix.clone();
+        }
+        let is_free = |prefix: &String| declared.iter().all(|(other, _)| other != prefix);
+        let prefix = std::iter::once(wanted.to_string())
+            .chain((1..).map(|number| format!("{wanted}{number}")))
+            .find(is_free)
+            .expect("the search for a prefix is unbounded");
+        changes.push((format!("xmlns:{prefix}"), Some(namespace.to_string())));
+        prefix
+    };
+    let prefix = prefix_of(namespace, wanted);
+    let compatibility = prefix_of(COMPATIBILITY_NAMESPACE, "mc");
+    let name = format!("{compatibility}:Ignorable");
+    let old = ignored.into_iter().find(|(other, _)| *other == name);
+    let mut list = old.map(|(_, value)| value).unwrap_or_default();
+    if !list.split_ascii_whitespace().any(|other| other == prefix) {
+        if !list.is_empty() {
+            list.push(' ');
+        }
+        list.push_str(&prefix);
+        changes.push((name, Some(list)));
+    }
+    let changes = changes
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.clone()))
+        .collect::<Vec<_>>();
+    let tag = with_attributes(tag, &changes)?;
+    Ok((replace_spans(xml, vec![(root.open, tag)]), prefix))
+}
+
 /// The XML that a reader without any extension sees: each `mc:AlternateContent` gives way to what
 /// is in its `Fallback`, or to nothing.
 pub(crate) fn with_fallback_content(xml: &[u8]) -> OmResult<Cow<'_, [u8]>> {

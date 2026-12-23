@@ -16,6 +16,7 @@ mod notes;
 mod page_setup;
 mod prune;
 mod table;
+mod threads;
 mod validations;
 mod views;
 

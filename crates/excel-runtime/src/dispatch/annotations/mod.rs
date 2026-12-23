@@ -1,7 +1,9 @@
-//! What cells have besides their content: links, as `Hyperlinks`, and notes, as `Comment`.
+//! What cells have besides their content: links, as `Hyperlinks`, notes, as `Comment`, and threaded
+//! comments, as `CommentThreaded`.
 
 mod hyperlinks;
 mod notes;
+mod threads;
 
 use super::super::{ExcelRuntime, RuntimeObjectKind, XL_CREATOR_CODE};
 use super::arguments::{Place, argument, no_arguments, number, refused};
@@ -10,20 +12,24 @@ use office_common::{
     OmError, OmErrorCode, OmResult, OmValue, RangeArea, RangeSet, Rect, SheetId, SheetScope,
     WorkbookHandle,
 };
+use threads::ThreadPlace;
 
-/// The members of a range that are about its links and notes.
-pub(crate) const RANGE_ANNOTATION_MEMBERS: [&str; 7] = [
+/// The members of a range that are about its links and comments.
+pub(crate) const RANGE_ANNOTATION_MEMBERS: [&str; 9] = [
     "AddComment",
+    "AddCommentThreaded",
     "ClearComments",
     "ClearHyperlinks",
     "ClearNotes",
     "Comment",
+    "CommentThreaded",
     "Hyperlinks",
     "NoteText",
 ];
 
-/// The members of a worksheet that are about its links and notes.
-pub(crate) const WORKSHEET_ANNOTATION_MEMBERS: [&str; 2] = ["Comments", "Hyperlinks"];
+/// The members of a worksheet that are about its links and comments.
+pub(crate) const WORKSHEET_ANNOTATION_MEMBERS: [&str; 3] =
+    ["Comments", "CommentsThreaded", "Hyperlinks"];
 
 /// What an object stands for among the links and notes of a worksheet.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +41,11 @@ pub(crate) enum AnnotationPart {
     Comments,
     /// A note by what the worksheet knows it by.
     Comment(u32),
+    /// The threaded comments of the worksheet, or the replies to one.
+    CommentsThreaded(Option<ThreadPlace>),
+    CommentThreaded(ThreadPlace),
+    /// Who wrote a threaded comment.
+    Author(ThreadPlace),
 }
 
 impl AnnotationPart {
@@ -44,6 +55,9 @@ impl AnnotationPart {
             Self::Hyperlink(_) => "Hyperlink",
             Self::Comments => "Comments",
             Self::Comment(_) => "Comment",
+            Self::CommentsThreaded(_) => "CommentsThreaded",
+            Self::CommentThreaded(_) => "CommentThreaded",
+            Self::Author(_) => "Author",
         }
     }
 }
@@ -97,7 +111,7 @@ impl ExcelRuntime {
         Ok(OmValue::Object(handle.0))
     }
 
-    /// The members of a range that are about its links and notes, methods and properties alike.
+    /// The members of a range that are about its links and comments, methods and properties alike.
     pub(crate) fn range_annotation_member(
         &mut self,
         workbook: WorkbookHandle,
@@ -127,7 +141,12 @@ impl ExcelRuntime {
                     self.annotation(place, AnnotationPart::Comment(key))
                 }))
             }
+            "CommentThreaded" => {
+                no_arguments(&label, args)?;
+                self.thread_at(place, first)
+            }
             "AddComment" => self.add_comment(place, &areas, args),
+            "AddCommentThreaded" => self.add_thread(place, &areas, args),
             "NoteText" => self.note_text(place, first, args),
             _ => {
                 no_arguments(&label, args)?;
@@ -147,7 +166,7 @@ impl ExcelRuntime {
         }
     }
 
-    /// The members of a worksheet that are about its links and notes.
+    /// The members of a worksheet that are about its links and comments.
     pub(crate) fn worksheet_annotation_member(
         &mut self,
         workbook: WorkbookHandle,
@@ -160,6 +179,10 @@ impl ExcelRuntime {
         match (member, args.is_empty()) {
             ("Hyperlinks", true) => Ok(self.annotation(place, AnnotationPart::Hyperlinks(None))),
             ("Hyperlinks", false) => self.hyperlink_item(place, None, args),
+            ("CommentsThreaded", true) => {
+                Ok(self.annotation(place, AnnotationPart::CommentsThreaded(None)))
+            }
+            ("CommentsThreaded", false) => self.thread_item(place, None, args),
             (_, true) => Ok(self.annotation(place, AnnotationPart::Comments)),
             (_, false) => self.comment_item(place, args),
         }
@@ -181,6 +204,9 @@ impl ExcelRuntime {
                     return self.hyperlink_item(place, range.as_ref(), args);
                 }
                 AnnotationPart::Comments => return self.comment_item(place, args),
+                AnnotationPart::CommentsThreaded(comment) => {
+                    return self.thread_item(place, comment.as_ref(), args);
+                }
                 _ => {}
             }
         }
@@ -197,6 +223,13 @@ impl ExcelRuntime {
             AnnotationPart::Hyperlink(key) => self.get_hyperlink(place, *key, member, &label),
             AnnotationPart::Comments => self.get_comments(place, member, &label),
             AnnotationPart::Comment(key) => self.get_comment(place, *key, member, &label),
+            AnnotationPart::CommentsThreaded(comment) => {
+                self.get_threads(place, comment.as_ref(), member, &label)
+            }
+            AnnotationPart::CommentThreaded(comment) => {
+                self.get_thread_comment(place, comment, member, &label)
+            }
+            AnnotationPart::Author(comment) => self.get_author(place, comment, member, &label),
         }
     }
 
@@ -218,6 +251,9 @@ impl ExcelRuntime {
                 self.set_hyperlink(place, *key, member, value, &label)
             }
             AnnotationPart::Comment(key) => self.set_comment(place, *key, member, value, &label),
+            AnnotationPart::CommentThreaded(comment) => {
+                self.set_thread_comment(place, comment, member, value, &label)
+            }
             _ => Err(OmError::unsupported(format!("{label} is not writable"))),
         }
     }
@@ -247,6 +283,9 @@ impl ExcelRuntime {
             }
             (AnnotationPart::Comment(key), _) => {
                 self.invoke_comment(place, *key, member, args, &label)
+            }
+            (AnnotationPart::CommentThreaded(comment), _) => {
+                self.invoke_thread_comment(place, comment, member, args, &label)
             }
             _ => self.dispatch_get_annotation(workbook, sheet_id, part, member, args),
         }

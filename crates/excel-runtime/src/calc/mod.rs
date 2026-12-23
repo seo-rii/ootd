@@ -61,6 +61,7 @@ use criteria::*;
 #[cfg(test)]
 pub(super) use date_time::formula_date_serial_from_args;
 use date_time::*;
+pub(crate) use date_time::{civil_from_days, days_from_civil};
 pub(super) use engineering::*;
 pub(super) use evaluator::*;
 use financial::*;

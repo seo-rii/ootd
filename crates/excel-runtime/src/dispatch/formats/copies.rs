@@ -556,9 +556,9 @@ impl ExcelRuntime {
                 ));
             }
             let is_one_sheet = (from.workbook, from.sheet_id) == (to.workbook, to.sheet_id);
-            if !(request.follows && is_one_sheet) && source.has_threads_in(from.rect) {
+            if !(request.follows && is_one_sheet) && source.has_unread_threads_in(from.rect) {
                 return Err(OmError::unsupported(
-                    "cutting threaded comments is only supported within a worksheet",
+                    "cutting threaded comments that the file has no text of is only supported within a worksheet",
                 ));
             }
         } else {
@@ -604,7 +604,15 @@ impl ExcelRuntime {
             .rules
             .hyperlinks
             .then(|| source.copied_hyperlinks(path));
-        let notes = request.rules.notes.then(|| source.copied_notes(path));
+        let mut notes = request.rules.notes.then(|| source.copied_notes(path));
+        if notes.iter().flatten().any(|note| note.thread.is_some())
+            && !(request.cuts && from.workbook == to.workbook)
+        {
+            let mut new_id = self.comment_ids(to.workbook)?;
+            for note in notes.iter_mut().flatten() {
+                note.renew_thread(&mut new_id);
+            }
+        }
         if from.workbook != to.workbook {
             ensure_rules_stay_inside(validations.iter().flatten())?;
             ensure_rules_stay_inside(conditional_formats.iter().flatten())?;

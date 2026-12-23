@@ -54,6 +54,12 @@ The context captures:
   cycle ends, so consecutive cycles continue one deterministic sequence. Draws made while `Find`
   inspects formula results are discarded.
 
+## Outside Calculation
+
+New [threaded comments](links_and_notes.md#threaded-comments) take their date from `clock`, in UTC,
+and their identifiers from `clock` and `random_seed`. `CommentThreaded.Date` adds
+`utc_offset_minutes`. They draw nothing from the random stream.
+
 The regressions are in `crates/excel-runtime/src/tests/runtime_environment.rs`.
 
 ## Remaining Boundaries

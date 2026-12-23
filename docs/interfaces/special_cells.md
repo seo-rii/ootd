@@ -60,6 +60,6 @@ Not documented by Microsoft, and so assumptions:
 - that a formula without a result counts as a number, and the results of arrays as formulas;
 - that hidden rows follow their data when a deletion moves only some columns with a filtered table.
 
-`Range.SpecialCells` of the notes leaves threaded comments out, which have no objects yet.
+`Range.SpecialCells` of the notes leaves threaded comments out, as `Comments` does.
 
 Regressions: `crates/excel-runtime/src/tests/special_cells.rs`, and the sweep stage `takeShownCells`.

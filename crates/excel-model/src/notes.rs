@@ -1,6 +1,6 @@
 //! Notes, which `Comment` stands for: text in a box that belongs to one cell.
 
-use crate::{CopyPath, WorksheetData};
+use crate::{CopyPath, Thread, WorksheetData};
 use office_common::Rect;
 
 /// One property of a run's font, such as `sz` with a `val`.
@@ -61,6 +61,8 @@ pub struct Note {
     pub is_visible: bool,
     /// Whether it only tells programs without threaded comments what one says.
     pub is_threaded: bool,
+    /// What the threaded comment says, where it could be read.
+    pub thread: Option<Thread>,
     /// The drawing of its box.
     pub shape: Option<String>,
     /// Which note of the worksheet's source it is.
@@ -206,19 +208,14 @@ impl WorksheetData {
         self.notes_changed(changed)
     }
 
-    /// The notes of the cells that are copied as they are for the cells that get them. Threaded
-    /// comments are not among them.
+    /// The notes of the cells that are copied as they are for the cells that get them. Notes for
+    /// threaded comments that could not be read are not among them. The others have the ids of the
+    /// source still, see [`Note::renew_thread`].
     pub fn copied_notes(&self, path: &CopyPath) -> Vec<Note> {
-        let notes = self.notes().iter().filter(|note| !note.is_threaded);
+        let notes = self.notes().iter().filter(|note| !note.lacks_thread());
         let copied = |note: &Note| {
             let cells = path.target_keys(note.cell).into_iter();
-            let copy = |cell| Note {
-                key: 0,
-                cell,
-                position: None,
-                ..note.clone()
-            };
-            cells.map(copy).collect::<Vec<_>>()
+            cells.map(|cell| note.copied_to(cell)).collect::<Vec<_>>()
         };
         notes.flat_map(copied).collect()
     }
@@ -250,10 +247,10 @@ impl WorksheetData {
         changed | moved
     }
 
-    /// Whether a cell of the area has a threaded comment.
-    pub fn has_threads_in(&self, area: Rect) -> bool {
+    /// Whether a cell of the area has a note for a threaded comment that could not be read.
+    pub fn has_unread_threads_in(&self, area: Rect) -> bool {
         let mut notes = self.notes().iter();
-        notes.any(|note| note.is_threaded && note.is_in(&[area]))
+        notes.any(|note| note.lacks_thread() && note.is_in(&[area]))
     }
 
     /// Moves notes to where their cells go. `moved` tells the new cell of one, or nothing where it
@@ -386,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn a_threaded_comment_is_cut_but_not_copied() {
+    fn a_note_without_its_thread_is_cut_but_not_copied() {
         let mut worksheet = WorksheetData::default();
         worksheet.add_note(Note {
             is_threaded: true,
@@ -399,7 +396,7 @@ mod tests {
             worksheet.copied_notes(&CopyPath::between(cell, cell, false)),
             []
         );
-        assert!(worksheet.has_threads_in(cell));
+        assert!(worksheet.has_unread_threads_in(cell));
         let cells = Rect {
             row_last: 2,
             ..cell
@@ -415,7 +412,7 @@ mod tests {
             notes.map(|note| (note.key, note.cell)).collect::<Vec<_>>(),
             [(1, (2, 1)), (2, (3, 1))]
         );
-        assert!(!worksheet.has_threads_in(cell) && worksheet.has_threads_in(below));
+        assert!(!worksheet.has_unread_threads_in(cell) && worksheet.has_unread_threads_in(below));
         assert!(!worksheet.clear_plain_notes(&[Rect::single_cell(2, 1)]));
         assert!(worksheet.clear_plain_notes(&[below]));
         assert_eq!(worksheet.notes().len(), 1);
