@@ -633,6 +633,28 @@ impl<'a> StylesheetEditor<'a> {
         Ok(id)
     }
 
+    fn foreign_number_format_id(&mut self, format: NumberFormat) -> OmResult<u64> {
+        match format {
+            // This stylesheet may give the number another meaning.
+            NumberFormat::BuiltIn(id) if self.summary.custom_num_fmts.contains_key(&id) => Ok(0),
+            format => self.number_format_id(&format),
+        }
+    }
+
+    /// The number of the format that has a number in another stylesheet.
+    pub(super) fn import_number_format(
+        &mut self,
+        source: &StylesheetEditor<'_>,
+        id: u32,
+    ) -> OmResult<u32> {
+        let format = match source.summary.custom_num_fmts.get(&id.into()) {
+            Some(code) => NumberFormat::Custom(code.clone()),
+            None => NumberFormat::BuiltIn(id.into()),
+        };
+        let new = self.foreign_number_format_id(format)?;
+        u32::try_from(new).map_err(|_| OmError::unsupported("there is no number for a format"))
+    }
+
     /// The style that looks like one of another stylesheet. It belongs to the Normal cell style,
     /// so what follows the default style there follows the default style here.
     pub(super) fn import(
@@ -665,15 +687,8 @@ impl<'a> StylesheetEditor<'a> {
         let border = translate(source.borders.entry(border, &source.prefix)?)?;
         let mut format = translate(format)?;
         let number_format = source.summary.cell_format(style).number_format;
-        let number_format = match number_format {
-            // This stylesheet may give the number another meaning.
-            NumberFormat::BuiltIn(id) if self.summary.custom_num_fmts.contains_key(&id) => {
-                NumberFormat::BuiltIn(0)
-            }
-            format => format,
-        };
         let ids = [
-            ("numFmtId", self.number_format_id(&number_format)?),
+            ("numFmtId", self.foreign_number_format_id(number_format)?),
             ("fontId", font as u64),
             ("fillId", self.fills.find_or_add(&fill, &prefix)? as u64),
             (

@@ -464,6 +464,23 @@ impl LoadedXlsxWorkbook {
         })
     }
 
+    /// Number formats of this workbook that are the same as those of another workbook.
+    pub(super) fn import_number_formats(
+        &mut self,
+        source: &LoadedXlsxWorkbook,
+        formats: &BTreeSet<u32>,
+    ) -> OmResult<BTreeMap<u32, u32>> {
+        if formats.is_empty() || self.same_stylesheet(source).is_some() {
+            return Ok(formats.iter().map(|&format| (format, format)).collect());
+        }
+        self.edit_styles_from(source, |editor, source, _| {
+            let formats = formats.iter();
+            formats
+                .map(|&format| Ok((format, editor.import_number_format(source, format)?)))
+                .collect()
+        })
+    }
+
     /// The stylesheet, if that of another workbook is the same to the letter, as it is after
     /// [`Self::empty_workbook`]. Its numbers mean the same in both.
     fn same_stylesheet(&self, other: &Self) -> Option<&StylesheetSummary> {

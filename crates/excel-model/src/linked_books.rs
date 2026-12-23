@@ -5,6 +5,7 @@
 //! not be open later, and so its values come along.
 
 use super::rules::{CellRule, rule_anchor};
+use super::sheet_copies::{is_plain_workbook_name, names_other_book};
 use super::structured_references::{TableChange, table_text_key};
 use super::{
     CellData, DrawingObjectModel, ExternalBookCache, ExternalDefinedName, FormulaGroupKind,
@@ -311,9 +312,11 @@ impl WorkbookState {
             }
         }
         let mut tables = Vec::new();
+        let mut sources = Vec::new();
         for &(old, new) in moved {
             let new_names = other.tables_on(new).iter().map(|table| &table.name);
             for (table, new_name) in self.tables_on(old).iter().zip(new_names) {
+                sources.push((table.name.clone(), new_name.clone()));
                 if reads.words.contains(&table_text_key(&table.name)) {
                     let new_name = format!("[{book}]!{new_name}");
                     tables.push((old, table.clone(), new_name));
@@ -323,14 +326,27 @@ impl WorkbookState {
         let is_read = |(formula, reader): &(String, FormulaReader)| {
             !departure.read_elsewhere(formula, *reader).is_empty()
         };
-        if tables.is_empty() && !reads.formulas.iter().any(is_read) {
-            return Ok(None);
-        }
-        let cache = other.linked_book(link.target, &departure, &reads);
+        let is_linked = !tables.is_empty() || reads.formulas.iter().any(is_read);
+        let cache = is_linked.then(|| other.linked_book(link.target, &departure, &reads));
         for (sheet, table, new_name) in tables {
             self.change_table_references(sheet, &table, &TableChange::Renamed(&new_name))?;
         }
-        self.follow_departure(None, departure)?;
-        Ok(Some(cache))
+        let is_here = |name: &DefinedName| {
+            is_plain_workbook_name(name) && !names_other_book(&name.refers_to.text)
+        };
+        let names = self.defined_names.iter().filter(|name| is_here(name));
+        let names = names.map(|name| name.id).collect::<BTreeSet<_>>();
+        self.follow_departure(None, departure, link.target)?;
+        let has_moved = |name: &&DefinedName| {
+            let others = &other.defined_names;
+            let there = others.lookup_in_scope(NameScope::Workbook, &name.display_name);
+            names.contains(&name.id) && !is_here(name) && there.is_some_and(is_here)
+        };
+        let names = self.defined_names.iter().filter(has_moved);
+        sources.extend(names.map(|name| (name.display_name.clone(), name.display_name.clone())));
+        for (name, new_name) in sources {
+            self.note_source_elsewhere(&name, &new_name, link.target);
+        }
+        Ok(cache)
     }
 }

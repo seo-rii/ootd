@@ -112,7 +112,7 @@ package graph state, and requires exact restoration. The shared persistence snap
 model/package, support and pending graphs, runtime chart support sources, calculation state, source
 identity, and every dirty domain.
 
-Collection Delete adds an outer snapshot after collection, pivot, last-sheet/visible-sheet, and
+Collection Delete adds an outer snapshot after collection, last-sheet/visible-sheet, and
 DisplayAlerts preflight and before the first item. Nested individual Delete transactions can commit
 inside that prepared target, but any later item error restores the whole pre-call workbook and
 session. The regression deletes a clean worksheet first and then rejects a worksheet whose opaque
@@ -120,7 +120,7 @@ drawing relationship target is missing; neither deletion, stale handle, package 
 selection change remains.
 
 Target-less `Sheets`/`Worksheets`/`Charts.Copy` starts an outer source-anchored runtime snapshot after
-argument, collection, placement, and pivot preflight and before destination workbook creation. The
+argument, collection, and placement preflight and before destination workbook creation. The
 destination workbook, default-sheet cleanup, nested block copy, copied-sheet renames, object
 handles, allocator counters, active workbook/chart, and selection remain prepared state until the
 whole operation succeeds. If a later source sheet fails, the outer rollback removes the newly

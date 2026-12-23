@@ -7,11 +7,12 @@ use super::linked_books::{BookLink, Reads};
 use super::names::validate_defined_name;
 use super::reference_changes::{ReferenceChange, owned, rewritten_source};
 use super::structured_references::{TableChange, table_text_key};
-use super::tables::Table;
+use super::tables::{Table, TableSource, TableSourceChange};
 use super::{ExternalBookCache, WorkbookState, WorksheetModel};
 use office_common::{
     DefinedName, DefinedNameId, Departure, NameScope, NameValidationMode, OmError, OmErrorCode,
     OmResult, ReferenceTarget, SheetId, SheetPlace, SheetScope, copy_sheets_in_formula,
+    renumber_books,
 };
 use std::collections::BTreeSet;
 
@@ -75,10 +76,20 @@ fn sheet_names(state: &WorkbookState) -> BTreeSet<String> {
 }
 
 /// Whether a name is one of the workbook, and not that of a macro.
-fn is_plain_workbook_name(name: &DefinedName) -> bool {
+pub(super) fn is_plain_workbook_name(name: &DefinedName) -> bool {
     let metadata = &name.metadata;
     name.scope == NameScope::Workbook
         && !(metadata.function || metadata.vb_procedure || metadata.xlm)
+}
+
+/// Whether a formula refers to another workbook.
+pub(super) fn names_other_book(formula: &str) -> bool {
+    let mut is_found = false;
+    renumber_books(formula, |_| {
+        is_found = true;
+        None
+    });
+    is_found
 }
 
 /// Whether a name of the workbook means something on one of its worksheets.
@@ -132,9 +143,10 @@ impl WorkbookState {
                 let mut reads = Reads::of(self, is_copied, link.other_formulas);
                 shared_names = self.names_for_other_workbook(&copies, sheets, &mut reads);
                 let departure = self.departure(&copies)?;
-                let link = self.linked_book(link.target, &departure, &reads);
-                self.leave_worksheets(sheets, &reads, departure)?;
-                Some(link)
+                let book = self.linked_book(link.target, &departure, &reads);
+                self.leave_worksheets(sheets, &reads, departure, link.target)?;
+                self.note_sources_left(sheets, &shared_names, link.target);
+                Some(book)
             }
         };
         self.give_tables_to_copies(sheets, target)?;
@@ -258,6 +270,7 @@ impl WorkbookState {
         sheets: &[SheetId],
         reads: &Reads,
         departure: Departure,
+        target: &str,
     ) -> OmResult<()> {
         let used_tables = self
             .tables()
@@ -270,7 +283,35 @@ impl WorkbookState {
             let name = format!("[{}]!{}", departure.book, table.name);
             self.change_table_references(sheet, &table, &TableChange::Renamed(&name))?;
         }
-        self.follow_departure(Some(sheets), departure)
+        self.follow_departure(Some(sheets), departure, target)
+    }
+
+    /// Tells what has a table or a name for its source, but is no formula, that the source is in
+    /// another workbook.
+    pub(super) fn note_source_elsewhere(&mut self, name: &str, new_name: &str, target: &str) {
+        self.table_source_changes.push(TableSourceChange {
+            table: name.to_string(),
+            source: TableSource::Elsewhere {
+                name: new_name.to_string(),
+                target: target.to_string(),
+            },
+            changes_before: self.reference_changes.len(),
+        });
+    }
+
+    /// Notes the tables and names that copied worksheets do not take along.
+    fn note_sources_left(&mut self, sheets: &[SheetId], names: &[DefinedNameId], target: &str) {
+        let tables = self.tables();
+        let tables = tables.filter(|(sheet, _)| !sheets.contains(sheet));
+        let tables = tables.map(|(_, table)| table.name.clone());
+        let left = self.defined_names.iter().filter(|name| {
+            is_plain_workbook_name(name)
+                && (!names.contains(&name.id) || names_other_book(&name.refers_to.text))
+        });
+        let left = left.map(|name| name.display_name.clone());
+        for name in tables.chain(left).collect::<Vec<_>>() {
+            self.note_source_elsewhere(&name, &name, target);
+        }
     }
 
     /// Makes worksheets, or all of them, follow those that are in another workbook.
@@ -278,6 +319,7 @@ impl WorkbookState {
         &mut self,
         sheets: Option<&[SheetId]>,
         departure: Departure,
+        target: &str,
     ) -> OmResult<()> {
         let rewrite = |formula: &str| owned(departure.rewrite(formula));
         for (sheet, data) in &mut self.worksheet_data {
@@ -305,8 +347,10 @@ impl WorkbookState {
             }
             Ok(is_gone)
         })?;
-        self.reference_changes
-            .push(ReferenceChange::Departed(departure));
+        self.reference_changes.push(ReferenceChange::Departed {
+            departure,
+            target: target.to_string(),
+        });
         Ok(())
     }
 

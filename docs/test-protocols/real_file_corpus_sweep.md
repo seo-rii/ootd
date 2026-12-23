@@ -36,6 +36,7 @@ the run. `--stage NAME` runs one stage alone after `open`, and can be repeated.
 | `copyWorksheets` | the first two worksheets and a chart sheet are copied to the end; a copy has all that its source has, before and after a reopen, and its formulas give the same results; deleting the copies again leaves the names and every part as they were |
 | `copyToNewWorkbook` | the first two worksheets and a chart sheet are copied to a new workbook each, after a recalculation; a copy has all that its source has, its formulas give the same results from what the links to the source remember, and every number of a link in a formula has its link |
 | `moveToNewWorkbook` | the worksheet that the others name most moves to a new workbook; the others give the same results, no name loses what it refers to, and both workbooks read back alike after a reopen |
+| `movePivotTables` | up to three worksheets with pivot tables, and up to three with their sources or with tables, are each copied to a new workbook, moved there, and deleted; in both workbooks every pivot table has its cache with its number, every cache is listed and finds its source or the file of it, and pivot charts have their pivot table; cells read back alike after a reopen |
 
 Every stage that reopens a file also requires that all defined names refer to what they did when it
 was saved, and that no `#REF!` in the saved XML was taken for a spill range.

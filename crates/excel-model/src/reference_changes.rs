@@ -42,8 +42,12 @@ pub enum ReferenceChange {
     Copied {
         copies: Vec<(String, String)>,
     },
-    /// Some worksheets are in another workbook than what refers to them.
-    Departed(Departure),
+    /// Some worksheets are in another workbook than what refers to them. `target` is the file of
+    /// that one as a relationship has it.
+    Departed {
+        departure: Departure,
+        target: String,
+    },
 }
 
 /// Cells that are cut and pasted in their workbook.

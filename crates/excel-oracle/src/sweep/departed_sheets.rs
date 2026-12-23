@@ -47,7 +47,7 @@ fn require_links(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> Result<(),
 }
 
 /// Saves a workbook and opens it again, which must not change its cells.
-fn saved(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> Result<Vec<u8>, Failure> {
+pub(super) fn saved(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> Result<Vec<u8>, Failure> {
     let output = save(runtime, workbook)?;
     let (reopened, reopened_workbook) = reopen(&output, runtime, workbook)?;
     let (expected, found) = (
@@ -61,7 +61,7 @@ fn saved(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> Result<Vec<u8>, Fa
     Ok(output)
 }
 
-fn active_workbook(runtime: &mut ExcelRuntime) -> Result<WorkbookHandle, Failure> {
+pub(super) fn active_workbook(runtime: &mut ExcelRuntime) -> Result<WorkbookHandle, Failure> {
     let application = runtime.root_application();
     let workbook = object(runtime.dispatch_get(application, "ActiveWorkbook", &[])?)?;
     Ok(WorkbookHandle(workbook))

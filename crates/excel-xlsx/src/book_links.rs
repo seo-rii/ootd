@@ -28,7 +28,7 @@ const LINK_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml";
 const LINK_RELATIONSHIP: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink";
-const PATH_RELATIONSHIP: &str =
+pub(crate) const PATH_RELATIONSHIP: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath";
 
 /// The elements and attributes whose text is a formula, in all parts that a sheet has.
@@ -700,28 +700,7 @@ impl LoadedXlsxWorkbook {
             "externalLink",
         )?;
         let is_moved = !numbers.source_place.is_in_folder_of(numbers.own_place);
-        if is_moved
-            && let Some(relationships) = relationships_part_uri_for_part(&name)
-            && let Some(part) = self.package.part(&relationships)
-        {
-            let xml = &part.bytes;
-            let root = parse_node(xml, None)?;
-            let mut edits = Vec::new();
-            for node in &root.children {
-                let target = node.attribute("Target").unwrap_or_default();
-                let is_external =
-                    relationship_target_mode_is_external(node.attribute("TargetMode"));
-                if !is_external || relationship_target_is_location(target) {
-                    continue;
-                }
-                let target = numbers.source_place.linked(target);
-                let target = target.target_from(numbers.own_place);
-                let tag = with_attributes(&xml[node.open.clone()], &[("Target", Some(target))])?;
-                edits.push((node.open.clone(), tag));
-            }
-            let xml = replace_spans(xml, edits);
-            self.package.replace_part_bytes(&relationships, xml)?;
-        }
+        self.rebase_external_targets(&name, numbers.source_place, numbers.own_place)?;
         let mut cache = source.state.external_books[number as usize - 1].clone();
         if let (Some(cache), Some(place)) = (&mut cache, place)
             && is_moved
@@ -729,6 +708,40 @@ impl LoadedXlsxWorkbook {
             cache.target = Some(place.target_from(numbers.own_place));
         }
         self.list_link(&name, cache)
+    }
+
+    /// Makes the relationships of a part that came from a workbook in another folder lead to the
+    /// same files as there.
+    pub(crate) fn rebase_external_targets(
+        &mut self,
+        part_uri: &str,
+        source_place: &BookPlace,
+        own_place: &BookPlace,
+    ) -> OmResult<()> {
+        if source_place.is_in_folder_of(own_place) {
+            return Ok(());
+        }
+        let Some(relationships) = relationships_part_uri_for_part(part_uri) else {
+            return Ok(());
+        };
+        let Some(part) = self.package.part(&relationships) else {
+            return Ok(());
+        };
+        let xml = &part.bytes;
+        let root = parse_node(xml, None)?;
+        let mut edits = Vec::new();
+        for node in &root.children {
+            let target = node.attribute("Target").unwrap_or_default();
+            let is_external = relationship_target_mode_is_external(node.attribute("TargetMode"));
+            if !is_external || relationship_target_is_location(target) {
+                continue;
+            }
+            let target = source_place.linked(target).target_from(own_place);
+            let tag = with_attributes(&xml[node.open.clone()], &[("Target", Some(target))])?;
+            edits.push((node.open.clone(), tag));
+        }
+        let xml = replace_spans(xml, edits);
+        self.package.replace_part_bytes(&relationships, xml)
     }
 }
 

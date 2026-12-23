@@ -511,7 +511,7 @@ Active order:
    (`docs/interfaces/windows_and_page_setup.md`). Deleted worksheets leave `#REF!`, and copies have
    everything their sources have and refer to themselves
    (`docs/interfaces/copied_worksheets.md`), also when they go to another or a new workbook, where
-   links lead back to what stays behind.
+   links lead back to what stays behind, and with the caches of their pivot tables.
 
 Every numbered work unit starts with a failing regression and lands as its own reviewable commit.
 The complete `OOTD-001`~`OOTD-086` ordering, regression inventory, and compatibility completion
@@ -704,17 +704,16 @@ Completed slices:
   serialization.
 - Proved synthetic clean save and unrelated cell edits retain the inventory, while changed parts,
   changed outgoing relationships, and dangling internal targets fail explicitly.
-- Added runtime preflight for the `Worksheet` and sheet-collection OM surfaces: rename, delete, and
-  copy are rejected when either involved workbook owns a preserved pivot graph; move to a new or
-  different workbook is rejected before allocation or mutation, while same-workbook reorder is
-  retained and passes save/reopen preservation.
+- Replaced the blanket rejection of worksheet lifecycle operations on pivot workbooks by behavior
+  that knows who owns a cache (2026-12): worksheets with pivot tables are copied, moved, and deleted
+  with their caches, whose sources follow to another workbook
+  ([copied worksheets](docs/interfaces/copied_worksheets.md#pivot-tables)). The corpus sweep runs it
+  over the 129 workbooks with pivot tables that open. Worksheets with slicers and timelines, and
+  moves of pivot tables with external connections, are still rejected before mutation.
 
 Next slices:
 
-- Extend the conservative preflight to chart-driven indirect sheet lifecycle paths before allowing
-  them on pivot workbooks.
-- Replace blanket rejection with owner-aware sheet rename/copy/delete behavior only after a real
-  corpus proves shared-cache and relationship ownership semantics.
+- Copy slicers and timelines with their caches.
 - Replace duplicate raw cache-record snapshots with a bounded digest or shared backing after the
   preservation contract is stable.
 

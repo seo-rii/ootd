@@ -25,7 +25,7 @@ fn table(id: u32, name: &str) -> String {
 const TABLE_CELLS: &str = r#"<row r="1"><c r="A1" t="inlineStr"><is><t>Item</t></is></c><c r="B1" t="inlineStr"><is><t>Total</t></is></c></row><row r="2"><c r="A2"><v>3</v></c></row><row r="3"><c r="A3"><v>4</v></c></row>"#;
 
 impl Book {
-    fn delete_sheet(&mut self, name: &str) {
+    pub(super) fn delete_sheet(&mut self, name: &str) {
         let application = self.runtime.root_application();
         let quiet = OmValue::Bool(false);
         self.runtime
@@ -36,7 +36,7 @@ impl Book {
         assert_eq!(deleted.expect("delete worksheet"), OmValue::Bool(true));
     }
 
-    fn copy_sheet(&mut self, name: &str, before: &str) {
+    pub(super) fn copy_sheet(&mut self, name: &str, before: &str) {
         let before = OmValue::Object(self.worksheet(before));
         let sheet = self.worksheet(name);
         self.runtime
@@ -66,7 +66,7 @@ impl Book {
             .expect("insert row");
     }
 
-    fn reopen(&self) -> Self {
+    pub(super) fn reopen(&self) -> Self {
         Self::open(self.save().to_bytes().expect("bytes"))
     }
 

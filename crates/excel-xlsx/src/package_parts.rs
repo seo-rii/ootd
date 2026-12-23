@@ -186,16 +186,21 @@ fn place_part(
 
 /// Takes a part away with its relationships and its content type.
 pub(crate) fn remove_part(package: &mut OpcPackage, part_uri: &str) -> OmResult<()> {
-    if let Some(relationships) = relationships_part_uri_for_part(part_uri) {
-        package.remove_part(&relationships);
+    let relationships = relationships_part_uri_for_part(part_uri);
+    let removed = relationships.as_deref().into_iter().chain([part_uri]);
+    let removed = removed.collect::<Vec<_>>();
+    for part_uri in &removed {
+        package.remove_part(part_uri);
     }
-    package.remove_part(part_uri);
     let Some(part) = package.part(CONTENT_TYPES) else {
         return Ok(());
     };
-    let name = format!("/{}", part_uri.trim_start_matches('/'));
+    // Some writers state the type of relationships for each part.
     let edits = without_children(&parse_node(&part.bytes, None)?, "PartName", |found| {
-        found.eq_ignore_ascii_case(&name)
+        let found = found.trim_start_matches('/');
+        let is_found =
+            |part_uri: &&str| part_uri.trim_start_matches('/').eq_ignore_ascii_case(found);
+        removed.iter().any(is_found)
     });
     let xml = replace_spans(&part.bytes, edits);
     package.replace_part_bytes(CONTENT_TYPES, xml)

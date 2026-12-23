@@ -513,10 +513,6 @@ impl ExcelRuntime {
                 if sheet_ids.is_empty() {
                     return Ok(OmValue::Bool(true));
                 }
-                Self::ensure_pivot_sheet_lifecycle_supported(
-                    self.runtime_workbook(workbook)?,
-                    &format!("{collection_name}.Delete"),
-                )?;
                 self.ensure_sheet_block_can_be_deleted_from_workbook(
                     workbook,
                     sheet_ids.as_slice(),
@@ -556,18 +552,6 @@ impl ExcelRuntime {
                     args.get(1),
                     operation.as_str(),
                 )?;
-                Self::ensure_pivot_sheet_lifecycle_supported(
-                    self.runtime_workbook(workbook)?,
-                    operation.as_str(),
-                )?;
-                if let Some((target_workbook, _)) = placement_target
-                    && target_workbook != workbook
-                {
-                    Self::ensure_pivot_sheet_lifecycle_supported(
-                        self.runtime_workbook(target_workbook)?,
-                        operation.as_str(),
-                    )?;
-                }
                 if let Some((target_workbook, base_insertion_index)) = placement_target {
                     let copied_sheet_ids = self.copy_sheets(
                         workbook,
@@ -603,8 +587,7 @@ impl ExcelRuntime {
                     args.get(1),
                     &format!("{collection_name}.Move"),
                 )?;
-                let operation = format!("{collection_name}.Move");
-                self.move_sheets(workbook, &sheet_ids, placement_target, &operation)?;
+                self.move_sheets(workbook, &sheet_ids, placement_target)?;
                 if placement_target.is_some_and(|(target, _)| target == workbook) {
                     self.show_sheet(workbook, sheet_ids[0])?;
                 }
@@ -1055,18 +1038,6 @@ impl ExcelRuntime {
                     args.get(1),
                     "Worksheet.Copy",
                 )?;
-                Self::ensure_pivot_sheet_lifecycle_supported(
-                    self.runtime_workbook(workbook)?,
-                    "Worksheet.Copy",
-                )?;
-                if let Some((target_workbook, _)) = placement_target
-                    && target_workbook != workbook
-                {
-                    Self::ensure_pivot_sheet_lifecycle_supported(
-                        self.runtime_workbook(target_workbook)?,
-                        "Worksheet.Copy",
-                    )?;
-                }
                 if let Some((target_workbook, insertion_index)) = placement_target {
                     self.copy_sheets(workbook, &[sheet_id], target_workbook, insertion_index)?;
                 } else {
@@ -1084,10 +1055,6 @@ impl ExcelRuntime {
                         "Worksheet.Delete does not accept arguments",
                     ));
                 }
-                Self::ensure_pivot_sheet_lifecycle_supported(
-                    self.runtime_workbook(workbook)?,
-                    "Worksheet.Delete",
-                )?;
                 Ok(OmValue::Bool(
                     self.delete_worksheet(workbook, sheet_id, true)?,
                 ))

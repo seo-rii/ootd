@@ -9,8 +9,8 @@ use super::{
     relationships_part_uri_for_part, replay_shifts_on_ref, xml_error, xml_local_name,
 };
 use crate::chart_type_from_summary;
+use crate::pivot_caches::{follow_cache_sources, follow_pivot_table};
 use crate::worksheet::rect_reference;
-use crate::xml_tree::{parse_node, replace_spans, with_attributes};
 use excel_model::{
     DrawingObjectModel, ReferenceChange, TableSource, WorkbookState, table_text_key,
 };
@@ -31,8 +31,6 @@ const CHART_CONTENT_TYPES: [&str; 2] = [
     "application/vnd.ms-office.chartex+xml",
 ];
 const DRAWING_CONTENT_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawing+xml";
-const PIVOT_CACHE_CONTENT_TYPE: &str =
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml";
 const CONNECTIONS_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml";
 
@@ -128,21 +126,33 @@ pub(crate) fn edit_xml(
 }
 
 /// The formulas that were changed, with their parts and with the worksheets that these are for.
-type FormulaLog = RefCell<Vec<(String, Option<SheetId>, String)>>;
+pub(crate) type FormulaLog = RefCell<Vec<(String, Option<SheetId>, String)>>;
 
 /// The recorded changes, applied to one reference at a time.
-struct Changes<'a> {
+pub(crate) struct Changes<'a> {
     changes: &'a [ReferenceChange],
     log: Option<(&'a FormulaLog, &'a str)>,
 }
 
 impl<'a> Changes<'a> {
     /// The changes since a part is in the package.
-    fn of_part(state: &'a WorkbookState, part_uri: &'a str, log: Option<&'a FormulaLog>) -> Self {
+    pub(crate) fn of_part(
+        state: &'a WorkbookState,
+        part_uri: &'a str,
+        log: Option<&'a FormulaLog>,
+    ) -> Self {
         let before = state.later_parts.get(part_uri).copied().unwrap_or(0);
         Self {
             changes: state.reference_changes.get(before..).unwrap_or_default(),
             log: log.map(|log| (log, part_uri)),
+        }
+    }
+
+    /// The changes after so many of them.
+    pub(crate) fn since(state: &'a WorkbookState, before: usize) -> Self {
+        Self {
+            changes: state.reference_changes.get(before..).unwrap_or_default(),
+            log: None,
         }
     }
 }
@@ -194,15 +204,18 @@ impl Changes<'_> {
                 ReferenceChange::Copied { copies } => {
                     copy_sheets_in_formula(&formula, copies).into_owned()
                 }
-                ReferenceChange::Departed(departure) => departure.rewrite(&formula).into_owned(),
+                ReferenceChange::Departed { departure, .. } => {
+                    departure.rewrite(&formula).into_owned()
+                }
             })
     }
 
     /// Changes a range of a named sheet. A range that is gone stays, as a source to choose anew.
-    fn range(&self, sheet_name: &str, reference: Option<&str>) -> OmResult<SheetRange> {
+    pub(crate) fn range(&self, sheet_name: &str, reference: Option<&str>) -> OmResult<SheetRange> {
         let mut current = SheetRange {
             sheet_name: sheet_name.to_string(),
             reference: reference.map(str::to_string),
+            elsewhere: None,
         };
         for change in self.changes {
             match change {
@@ -260,16 +273,21 @@ impl Changes<'_> {
                         current.sheet_name.clone_from(copy);
                     }
                 }
-                ReferenceChange::Departed(departure) => {
+                ReferenceChange::Departed { departure, target } => {
                     let place = departure
                         .sheets
                         .iter()
                         .find(|place| is_same_sheet(&place.name, &current.sheet_name));
-                    match place {
-                        // Another workbook has no place in such an element.
-                        Some(place) if place.is_elsewhere => break,
-                        Some(place) => current.sheet_name.clone_from(&place.new_name),
-                        None => {}
+                    let Some(place) = place else {
+                        continue;
+                    };
+                    // `Data!A1` means the worksheet of the other workbook from now on.
+                    if place.is_elsewhere {
+                        current.elsewhere = Some(target.clone());
+                    }
+                    current.sheet_name.clone_from(&place.new_name);
+                    if place.is_elsewhere {
+                        break;
                     }
                 }
                 ReferenceChange::Shifted { .. }
@@ -279,12 +297,46 @@ impl Changes<'_> {
         }
         Ok(current)
     }
+
+    /// What a sheet is called now, if it is in the workbook.
+    pub(crate) fn sheet(&self, name: &str) -> Option<String> {
+        let mut current = name.to_string();
+        for change in self.changes {
+            let new = match change {
+                ReferenceChange::Renamed { old, new } if is_same_sheet(old, &current) => new,
+                ReferenceChange::Removed { name, .. } if is_same_sheet(name, &current) => {
+                    return None;
+                }
+                ReferenceChange::Copied { copies } => {
+                    let mut copies = copies.iter();
+                    let copy = copies.find(|(source, _)| is_same_sheet(source, &current));
+                    let Some((_, copy)) = copy else {
+                        continue;
+                    };
+                    copy
+                }
+                ReferenceChange::Departed { departure, .. } => {
+                    let mut places = departure.sheets.iter();
+                    match places.find(|place| is_same_sheet(&place.name, &current)) {
+                        Some(place) if place.is_elsewhere => return None,
+                        Some(place) => &place.new_name,
+                        None => continue,
+                    }
+                }
+                _ => continue,
+            };
+            current.clone_from(new);
+        }
+        Some(current)
+    }
 }
 
 /// A range as an element with a `sheet` and a `ref` states it.
-struct SheetRange {
-    sheet_name: String,
-    reference: Option<String>,
+pub(crate) struct SheetRange {
+    pub(crate) sheet_name: String,
+    pub(crate) reference: Option<String>,
+    /// The file of the workbook with this sheet, as a relationship has it, if it is another one.
+    pub(crate) elsewhere: Option<String>,
 }
 
 fn local(key: &str) -> &str {
@@ -317,7 +369,8 @@ fn shift_chart_references(
         .collect::<Vec<_>>();
     edit_parts(package, &CHART_CONTENT_TYPES, &known, |part_uri, xml| {
         let changes = Changes::of_part(state, part_uri, log);
-        edit_xml(xml, &[b"f", b"sqref"], unchanged, |_, formula| {
+        let xml = follow_pivot_table(xml, &changes)?;
+        edit_xml(&xml, &[b"f", b"sqref"], unchanged, |_, formula| {
             Ok(Some(changes.formula(None, formula)))
         })
     })
@@ -364,10 +417,10 @@ pub(crate) fn shift_opaque_references(
     if !state.reference_changes.is_empty() {
         shift_opaque_ranges(package, state, None)?;
     }
+    if !state.reference_changes.is_empty() || !state.table_source_changes.is_empty() {
+        follow_cache_sources(package, state)?;
+    }
     if !state.table_source_changes.is_empty() {
-        edit_parts(package, &[PIVOT_CACHE_CONTENT_TYPE], &[], |_, xml| {
-            follow_source_tables(xml, state)
-        })?;
         edit_parts(package, &[CONNECTIONS_CONTENT_TYPE], &[], |_, xml| {
             edit_xml(
                 xml,
@@ -379,7 +432,7 @@ pub(crate) fn shift_opaque_references(
                         .flatten()
                         .and_then(|(source, _)| match source {
                             TableSource::Table(name) => Some(name),
-                            TableSource::Cells(..) => None,
+                            TableSource::Cells(..) | TableSource::Elsewhere { .. } => None,
                         }))
                 },
                 no_text,
@@ -390,49 +443,19 @@ pub(crate) fn shift_opaque_references(
 }
 
 /// What became of the table with this name, and how many changes came before.
-fn source_of_table(state: &WorkbookState, name: &str) -> Option<(TableSource, usize)> {
+pub(crate) fn source_of_table(state: &WorkbookState, name: &str) -> Option<(TableSource, usize)> {
     let mut current = None;
     for change in &state.table_source_changes {
         let name = match &current {
             None => name,
             Some((TableSource::Table(name), _)) => name,
-            Some((TableSource::Cells(..), _)) => break,
+            Some((TableSource::Cells(..) | TableSource::Elsewhere { .. }, _)) => break,
         };
         if table_text_key(&change.table) == table_text_key(name) {
             current = Some((change.source.clone(), change.changes_before));
         }
     }
     current
-}
-
-/// Changes a pivot cache whose source is a table that has another name or is no table any more.
-fn follow_source_tables(xml: &[u8], state: &WorkbookState) -> OmResult<Vec<u8>> {
-    let root = parse_node(xml, None)?;
-    let source = root
-        .child("cacheSource")
-        .and_then(|source| source.child("worksheetSource"));
-    let Some((source, name)) = source.and_then(|source| Some((source, source.attribute("name")?)))
-    else {
-        return Ok(xml.to_vec());
-    };
-    let attributes = match source_of_table(state, name) {
-        None => return Ok(xml.to_vec()),
-        Some((TableSource::Table(name), _)) => vec![("name", Some(name))],
-        Some((TableSource::Cells(sheet_name, range), changes_before)) => {
-            let later = Changes {
-                changes: &state.reference_changes[changes_before..],
-                log: None,
-            };
-            let source = later.range(&sheet_name, Some(&rect_reference(&range)))?;
-            vec![
-                ("name", None),
-                ("ref", source.reference),
-                ("sheet", Some(source.sheet_name)),
-            ]
-        }
-    };
-    let tag = with_attributes(&xml[source.open.clone()], &attributes)?;
-    Ok(replace_spans(xml, vec![(source.open.clone(), tag)]))
 }
 
 fn shift_opaque_ranges(
@@ -452,20 +475,6 @@ fn shift_opaque_ranges(
             no_text,
         )
     })?;
-    edit_parts(
-        package,
-        &[PIVOT_CACHE_CONTENT_TYPE],
-        &[],
-        |part_uri, xml| {
-            let changes = Changes::of_part(state, part_uri, log);
-            edit_xml(
-                xml,
-                &[],
-                |element, attributes, key, _| move_sheet_range(&changes, element, attributes, key),
-                no_text,
-            )
-        },
-    )?;
     edit_parts(
         package,
         &[CONNECTIONS_CONTENT_TYPE],
@@ -625,9 +634,7 @@ fn move_sheet_range(
     attributes: &[(String, String)],
     key: &str,
 ) -> OmResult<Option<String>> {
-    if !matches!(element, b"worksheetSource" | b"dataRef" | b"rangeSet")
-        || !matches!(key, "ref" | "sheet")
-    {
+    if element != b"dataRef" || !matches!(key, "ref" | "sheet") {
         return Ok(None);
     }
     let attribute = |name: &str| {
@@ -644,7 +651,9 @@ fn move_sheet_range(
     Ok(if key == "ref" {
         source.reference
     } else {
-        Some(source.sheet_name)
+        // Another workbook has no place in such an element.
+        let is_here = source.elsewhere.is_none();
+        is_here.then_some(source.sheet_name)
     })
 }
 
@@ -702,19 +711,11 @@ pub(crate) fn inventory_pivot_tables(
 ) -> OmResult<()> {
     let mut ranges = BTreeMap::<SheetId, Vec<Rect>>::new();
     for worksheet in state.worksheets() {
-        let Some(part_uri) = worksheet.part_uri.as_deref() else {
-            continue;
-        };
-        for (kind, target) in targets(package, part_uri).unwrap_or_default() {
-            if kind == "pivotTable"
-                && let Some(range) = package
-                    .part(&target)
-                    .and_then(|part| pivot_range(&part.bytes))
-            {
-                ranges.entry(worksheet.id).or_default().push(range);
-            }
+        if let Some(part_uri) = worksheet.part_uri.as_deref() {
+            ranges.insert(worksheet.id, pivot_table_ranges(package, part_uri));
         }
     }
+    ranges.retain(|_, ranges| !ranges.is_empty());
     for (sheet_id, ranges) in ranges {
         state
             .worksheet_data_for_sheet_mut(sheet_id)?
@@ -722,6 +723,14 @@ pub(crate) fn inventory_pivot_tables(
             .pivot_table_ranges = ranges;
     }
     Ok(())
+}
+
+/// Where the pivot tables of a worksheet are, page fields included.
+pub(crate) fn pivot_table_ranges(package: &OpcPackage, part_uri: &str) -> Vec<Rect> {
+    let targets = targets(package, part_uri).unwrap_or_default().into_iter();
+    let pivot_tables = targets.filter(|(kind, _)| kind == "pivotTable");
+    let parts = pivot_tables.filter_map(|(_, target)| package.part(&target));
+    parts.filter_map(|part| pivot_range(&part.bytes)).collect()
 }
 
 fn pivot_range(xml: &[u8]) -> Option<Rect> {

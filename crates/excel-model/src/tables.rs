@@ -177,9 +177,11 @@ pub enum TableSource {
     Table(String),
     /// The name of a worksheet and the cells there that were the table.
     Cells(String, Rect),
+    /// The table's name in another workbook, and its file as a relationship has it.
+    Elsewhere { name: String, target: String },
 }
 
-/// A change of a table that what names it follows.
+/// A change of a table, or of a name that went to another workbook, that what names it follows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableSourceChange {
     /// The table's name until then.

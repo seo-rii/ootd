@@ -52,7 +52,7 @@ A change is made whole or not at all. The model's side is `excel-model/src/table
   calculated columns, and totals. Formulas with a removed column or table show `#REF!`.
 - `Unlist` turns structured references into ordinary ones.
 - Pivot caches and connections of the data model that name the table follow a new name. After
-  `Unlist` a pivot cache names the cells.
+  `Unlist` a pivot cache names the cells, and once the table is in another workbook, its file.
 
 ## What a save writes
 

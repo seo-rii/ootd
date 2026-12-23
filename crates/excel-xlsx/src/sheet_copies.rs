@@ -6,6 +6,8 @@
 
 use super::book_links::{BookPlace, LinkNumbers};
 use super::package_parts::{PartRelationships, add_part, add_part_by_extension, unused_part_uri};
+use super::pivot_caches::require_source_in_cells;
+use super::reference_shift::pivot_table_ranges;
 use super::relationships::{
     RelationshipEntry, dangling_relationship_key, relationship_target_is_location,
     relationships_part_uri_for_part, was_dangling_in_source,
@@ -46,13 +48,14 @@ fn kind_of(relationship_type: &str) -> &str {
     relationship_type.rsplit('/').next().unwrap_or_default()
 }
 
-fn fate(kind: &str) -> OmResult<Fate> {
+fn fate(kind: &str, is_foreign: bool) -> OmResult<Fate> {
     match kind {
-        "pivotCacheDefinition" => Ok(Fate::Shared),
+        // Pivot tables of one workbook can have a cache in common.
+        "pivotCacheDefinition" if !is_foreign => Ok(Fate::Shared),
         // An element of an XML map is in one place of the workbook.
         "tableSingleCells" => Ok(Fate::LeftOut),
         "slicer" | "timeline" => Err(OmError::unsupported(
-            "a worksheet with slicers cannot be copied",
+            "a worksheet with slicers or timelines cannot be copied",
         )),
         _ => Ok(Fate::Copied),
     }
@@ -66,6 +69,8 @@ struct PartCopier<'a> {
     names: BTreeMap<String, String>,
     /// Parts that are there, but whose relationships are not, with what they are.
     pending: Vec<(String, String)>,
+    /// Whether the packages are those of two workbooks.
+    is_foreign: bool,
 }
 
 impl PartCopier<'_> {
@@ -87,6 +92,9 @@ impl PartCopier<'_> {
         })?;
         if let Some(name) = self.names.get(&part.name) {
             return Ok(name.clone());
+        }
+        if kind == "pivotCacheDefinition" {
+            require_source_in_cells(self.source, &part.name)?;
         }
         let content_type = part
             .content_type
@@ -152,7 +160,7 @@ impl PartCopier<'_> {
             }
             let entry_kind = kind_of(&entry.relationship_type);
             let is_mapped = kind == "table" && entry_kind == "tableSingleCells";
-            let target = match fate(entry_kind)? {
+            let target = match fate(entry_kind, self.is_foreign)? {
                 Fate::LeftOut => None,
                 _ if is_mapped => None,
                 // Some templates have a target `NULL` that never was there. It stays, unless
@@ -207,6 +215,7 @@ pub(crate) fn copy_part(
         target,
         names: BTreeMap::new(),
         pending: Vec::new(),
+        is_foreign: true,
     };
     copier.copy(part_uri, kind)
 }
@@ -360,7 +369,12 @@ fn with_sheet_record(
 
 /// The parts with cells, tables, and rules, which have numbers of the workbook in them.
 fn parts_with_numbers(package: &OpcPackage, parts: &[String]) -> Vec<String> {
-    const CONTENT_TYPES: [&str; 2] = ["spreadsheetml.worksheet+xml", "spreadsheetml.table+xml"];
+    const CONTENT_TYPES: [&str; 4] = [
+        "spreadsheetml.worksheet+xml",
+        "spreadsheetml.table+xml",
+        "spreadsheetml.pivotTable+xml",
+        "spreadsheetml.pivotCacheDefinition+xml",
+    ];
     let has_numbers = |part_uri: &&String| {
         let part = package.part(part_uri);
         let content_type = part.and_then(|part| part.content_type.as_deref());
@@ -413,6 +427,9 @@ impl LoadedXlsxWorkbook {
         let source_entries = workbook_relationships(&source.package, &source_document)?;
         let mut links = LinkNumbers::new(source, copies, places.0, places.1);
         let is_foreign = copies.link.is_some();
+        let source_package = &source.package;
+        let mut caches = BTreeMap::new();
+        let mut cache_numbers = BTreeMap::new();
         let mut adopted = Vec::with_capacity(copies.sheets.len());
         for (offset, copy) in copies.sheets.iter().enumerate() {
             let sheet = source
@@ -433,18 +450,31 @@ impl LoadedXlsxWorkbook {
             let mut copier = PartCopier {
                 source: &source.package,
                 target: &mut self.package,
-                names: BTreeMap::new(),
+                names: caches.clone(),
                 pending: Vec::new(),
+                is_foreign,
             };
             let new_part_uri = copier.copy(part_uri, kind_of(relationship_type))?;
             let changes_before = self.state.reference_changes.len();
-            let parts = copier.names.into_values().collect::<Vec<_>>();
+            let mut names = copier.names;
+            names.retain(|source, _| !caches.contains_key(source));
+            // Another sheet may have a pivot table that shows the same cache.
+            let is_cache = |(source, _): &(&String, &String)| {
+                let part = source_package.part(source);
+                let content_type = part.and_then(|part| part.content_type.as_deref());
+                content_type.is_some_and(|name| name.ends_with("pivotCacheDefinition+xml"))
+            };
+            let new_caches = names.iter().filter(is_cache);
+            let new_caches = new_caches.map(|(source, name)| (source.clone(), name.clone()));
+            caches.extend(new_caches.collect::<Vec<_>>());
+            let parts = names.into_values().collect::<Vec<_>>();
             give_ids_to_threads(&mut self.package, &parts)?;
             let mut names = copy.names.clone();
             if is_foreign {
                 let sheet_parts = parts_with_numbers(&self.package, &parts);
                 self.translate_numbers(source, &sheet_parts)?;
                 self.translate_links(&parts, &mut links)?;
+                self.adopt_pivot_caches(&parts, places.0, places.1, &mut cache_numbers)?;
                 if has_threads(&self.package, &parts) {
                     self.adopt_persons(source)?;
                 }
@@ -485,6 +515,7 @@ impl LoadedXlsxWorkbook {
                 )?;
             }
         }
+        self.know_pivot_parts()?;
         Ok(adopted)
     }
 
@@ -585,6 +616,8 @@ impl LoadedXlsxWorkbook {
         let part_uri = sheet.part_uri.clone().unwrap_or_default();
         let mut content = reader.read(&self.package, sheet.kind, &part_uri)?;
         content.data.change_view(|view| view.is_selected = false);
+        content.data.structural_owners.pivot_table_ranges =
+            pivot_table_ranges(&self.package, &part_uri);
         let sheet_id = sheet.id;
         self.state
             .insert_worksheet_with_data(place, sheet, content.data)?;

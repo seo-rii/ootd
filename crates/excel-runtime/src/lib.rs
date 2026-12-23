@@ -17797,18 +17797,6 @@ impl ExcelRuntime {
             .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "unknown workbook handle"))
     }
 
-    fn ensure_pivot_sheet_lifecycle_supported(
-        runtime: &RuntimeWorkbook,
-        operation: &str,
-    ) -> OmResult<()> {
-        if runtime.loaded.support_parts.pivot_inventory.is_empty() {
-            return Ok(());
-        }
-        Err(OmError::unsupported(format!(
-            "{operation} is not supported while preserving a pivot package graph"
-        )))
-    }
-
     fn runtime_workbook_mut(&mut self, workbook: WorkbookHandle) -> OmResult<&mut RuntimeWorkbook> {
         let WorkbookHandle(ObjectHandle(handle_value)) = workbook;
         if self.stale_objects.contains(&handle_value) {
@@ -19769,7 +19757,7 @@ impl ExcelRuntime {
         let placement_target =
             self.worksheet_placement_target(workbook, args.first(), args.get(1), "Worksheet.Move")?;
 
-        self.move_sheets(workbook, &[sheet_id], placement_target, "Worksheet.Move")
+        self.move_sheets(workbook, &[sheet_id], placement_target)
     }
 
     fn delete_worksheet(
@@ -19819,7 +19807,7 @@ impl ExcelRuntime {
                 return Ok(false);
             }
         }
-        let removed_package_graph_part_uris = {
+        let (removed_package_graph_part_uris, removed_pivot_caches) = {
             let (charts, drawings, mut removed_owner_part_uris) = {
                 let runtime = self.runtime_workbook(workbook)?;
                 let state = &runtime.loaded.state;
@@ -19906,14 +19894,22 @@ impl ExcelRuntime {
                 .map(|graph| &graph.parts)
                 .chain(drawing_graphs.iter().map(|graph| &graph.parts))
                 .collect::<Vec<_>>();
-            let package = &self.runtime_workbook(workbook)?.loaded.package;
+            let loaded = &self.runtime_workbook(workbook)?.loaded;
+            let package = &loaded.package;
             let mut part_uris = exclusively_owned_package_graph_part_uris(
                 package,
                 &removed_owner_part_uris,
                 &part_graphs,
             )?;
             let worksheet = self.worksheet_model(workbook, sheet_id)?;
+            let mut pivot_caches = BTreeSet::new();
             if let Some(part_uri) = worksheet.part_uri.as_deref() {
+                if loaded.sheet_may_have_slicers(part_uri)? {
+                    return Err(OmError::unsupported(
+                        "a sheet with slicers or timelines, or with a table that they may filter, cannot be deleted",
+                    ));
+                }
+                pivot_caches = loaded.pivot_caches_of_sheet(part_uri)?;
                 let mut owned = excel_xlsx::parts_owned_by(package, part_uri)?;
                 // Drawings are part of the model, which may use their charts elsewhere.
                 for part_uri in &removed_owner_part_uris {
@@ -19925,7 +19921,7 @@ impl ExcelRuntime {
                 }
                 part_uris.extend(owned);
             }
-            part_uris
+            (part_uris, pivot_caches)
         };
 
         let snapshot = self.begin_runtime_workbook_mutation(workbook)?;
@@ -20116,6 +20112,7 @@ impl ExcelRuntime {
                 )?;
             }
 
+            runtime.loaded.remove_pivot_caches(&removed_pivot_caches)?;
             runtime.mark_semantic_dirty();
             (
                 removed_chart_object_ids.into_iter().collect::<Vec<_>>(),

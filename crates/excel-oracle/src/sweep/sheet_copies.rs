@@ -56,6 +56,7 @@ pub(super) fn belongings(
         format!("conditional formats {}", owners.conditional_formats.len()),
         format!("hyperlinks {}", owners.hyperlinks.len()),
         format!("notes {}", owners.notes.len()),
+        format!("pivot tables {:?}", owners.pivot_table_ranges),
         format!("page setup {:?}", owners.page_setup),
         format!("spills {:?}", spills.collect::<Vec<_>>()),
     ];

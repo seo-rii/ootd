@@ -28,6 +28,7 @@ enum NumberKind {
     CellMetadata,
     ValueMetadata,
     Text,
+    NumberFormat,
 }
 
 const DIFFERENTIAL_ATTRIBUTES: [&str; 7] = [
@@ -45,6 +46,7 @@ fn kind_of_attribute(element: &[u8], name: &str) -> Option<NumberKind> {
         (b"c" | b"row", "s") | (b"col", "style") => Some(NumberKind::CellFormat),
         (b"c", "cm") => Some(NumberKind::CellMetadata),
         (b"c", "vm") => Some(NumberKind::ValueMetadata),
+        (_, "numFmtId") => Some(NumberKind::NumberFormat),
         _ if DIFFERENTIAL_ATTRIBUTES.contains(&name) => Some(NumberKind::DifferentialFormat),
         _ => None,
     }
@@ -347,6 +349,8 @@ impl LoadedXlsxWorkbook {
             .collect::<BTreeMap<_, _>>();
         let formats = used_of(NumberKind::DifferentialFormat).into_keys();
         let formats = self.import_differential_formats(source, &formats.collect())?;
+        let number_formats = used_of(NumberKind::NumberFormat).into_keys();
+        let number_formats = self.import_number_formats(source, &number_formats.collect())?;
         let used_texts = used_of(NumberKind::Text);
         let texts = match SharedTextMerge::of(&source.package, &mut self.package)? {
             Some(merge) if !used_texts.is_empty() => {
@@ -364,6 +368,7 @@ impl LoadedXlsxWorkbook {
                     Some(texts) => texts.get(&number).copied(),
                     None => Some(number),
                 },
+                NumberKind::NumberFormat => number_formats.get(&number).copied(),
                 NumberKind::CellMetadata => array_index.filter(|_| arrays.contains(&number)),
                 // Such a cell has a value for programs that know nothing more about it.
                 NumberKind::ValueMetadata => None,

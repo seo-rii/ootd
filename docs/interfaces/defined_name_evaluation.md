@@ -148,7 +148,9 @@ attribute or text in place and leaves the rest of its part alone:
   the worksheet, the `ctrlProp` part, and the VML drawing;
 - the cell a shape's text is linked to (`textlink`);
 - the range of a consolidation (`dataRef`) and of a pivot cache's worksheet source
-  (`worksheetSource@ref`), which grows when rows are inserted inside it;
+  (`worksheetSource@ref`), which grows when rows are inserted inside it, and the worksheet of the
+  pivot table that a chart shows (`pivotSource`). What becomes of both when worksheets leave the
+  workbook is in [copied_worksheets.md](copied_worksheets.md#pivot-tables);
 - the cell that a query takes a parameter from (`parameter@cell` of the connections part), and the
   input cells of a what-if data table (`f@r1`, `f@r2`). An input cell that is gone keeps its address
   and gets Excel's mark for that (`del1`, `del2`).

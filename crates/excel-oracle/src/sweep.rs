@@ -26,6 +26,7 @@ mod departed_sheets;
 mod filters;
 mod formats;
 mod moved_references;
+mod pivot_tables;
 mod presentation;
 mod shared_formulas;
 mod sheet_copies;
@@ -106,7 +107,7 @@ pub struct SweepFile {
 }
 
 /// The stages in the order a probe runs them.
-pub const SWEEP_STAGES: [&str; 19] = [
+pub const SWEEP_STAGES: [&str; 20] = [
     "open",
     "saveUnchanged",
     "editCells",
@@ -126,6 +127,7 @@ pub const SWEEP_STAGES: [&str; 19] = [
     "copyWorksheets",
     "copyToNewWorkbook",
     "moveToNewWorkbook",
+    "movePivotTables",
 ];
 
 struct Failure {
@@ -246,6 +248,9 @@ pub fn probe_workbook(
     });
     run("moveToNewWorkbook", &mut || {
         departed_sheets::move_to_new_workbook(bytes)
+    });
+    run("movePivotTables", &mut || {
+        pivot_tables::move_pivot_tables(bytes)
     });
 }
 

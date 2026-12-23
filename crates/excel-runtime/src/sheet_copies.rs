@@ -189,7 +189,6 @@ impl ExcelRuntime {
         workbook: WorkbookHandle,
         sheets: &[SheetId],
         target: Option<(WorkbookHandle, usize)>,
-        operation: &str,
     ) -> OmResult<()> {
         let runtime = self.runtime_workbook(workbook)?;
         if runtime.read_only {
@@ -199,14 +198,7 @@ impl ExcelRuntime {
             Some((target, index)) if target == workbook => {
                 self.move_sheets_within(workbook, sheets, index)
             }
-            _ => {
-                Self::ensure_pivot_sheet_lifecycle_supported(runtime, operation)?;
-                if let Some((target, _)) = target {
-                    let target = self.runtime_workbook(target)?;
-                    Self::ensure_pivot_sheet_lifecycle_supported(target, operation)?;
-                }
-                self.move_sheets_out(workbook, sheets, target)
-            }
+            _ => self.move_sheets_out(workbook, sheets, target),
         }
     }
 

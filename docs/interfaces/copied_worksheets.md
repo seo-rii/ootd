@@ -91,6 +91,38 @@ under the name it has there, through a link to the other workbook. That goes for
 as well. Only a 3D reference loses the worksheet from between its ends. A source without other
 worksheets is closed.
 
+## Pivot Tables
+
+A pivot table shows what its cache holds. The cache belongs to the workbook, several pivot tables can
+have it in common, and it knows where its data came from. Nothing here refreshes a cache: the pivot
+table and its cells come along as they are.
+
+| Operation | The cache | Its source |
+|---|---|---|
+| Copy in the same workbook | is that of the copied pivot table | stays, even if the copy has the same data on it |
+| Copy or move to another workbook | goes along once for all worksheets of the operation, with a number that is new there | see below |
+| Move or delete the last worksheet that shows it | leaves the workbook with its records | |
+| Move or delete another worksheet | stays | see below |
+
+Each source is a range of a worksheet, a table, or a name of the workbook:
+
+- When it went to the other workbook too, by the same operation, the cache there refers to it under
+  its new name.
+- When it stayed, the cache in the other workbook refers to the file of the source through a
+  relationship of its own, `<worksheetSource ref="A1:B9" sheet="Data" r:id="rId2"/>`, as Excel
+  writes sources in other files.
+- When only the source moved, the same goes for the cache that it leaves behind.
+- When it was deleted, the cache keeps its name. Excel leaves files like that, and says so when the
+  pivot table is refreshed.
+- A source that was in another file before is still there, wherever the workbook with the cache is.
+
+A pivot chart names its pivot table by the worksheet, `[Book]Sheet!PivotTable1`, and that name
+follows renames and copies. A pivot chart whose pivot table is not in its workbook any more becomes an
+ordinary chart of the same cells.
+
+The formats of numbers and differential formats that a pivot table names are translated into those of
+the other workbook.
+
 ## Relationships That Lead Nowhere
 
 Excel writes the target `NULL` for a picture that it does not have, in themes as well as in drawings.
@@ -99,12 +131,17 @@ worksheet whose drawing names another part that is missing is refused.
 
 ## Refusals
 
-- workbooks with pivot tables, slicers, or timelines, whose caches a copy would have to share;
+- copies of a worksheet with slicers or timelines; and moving out or deleting a worksheet with one, or
+  with a table or pivot table while the workbook has any, for a slicer may be about it;
+- pivot tables of a database or another connection that would go to another workbook, for the
+  connection would have to come along;
 - Strict workbooks, whose list of worksheets cannot be changed yet;
 - a worksheet that refers to parts that are not in its package.
 
 ## Limits
 
+- The styles of pivot tables, like those of tables, do not go to another workbook when it exists
+  already.
 - `Range.Formula` shows a link by its number, `[1]Data!A1`, and not by the name of the file.
 - There are no `LinkSources`, `ChangeLink`, `UpdateLink`, or `BreakLink`. A link keeps the file that
   it was made for when that is saved under another name later, and a link by name alone is right only
@@ -120,11 +157,19 @@ describe them for Excel:
 [names that propagate](https://chandoo.org/forum/threads/why-do-named-ranges-propagate-when-i-copy-a-sheet-solved.10892/post-63697),
 [table names](https://www.mrexcel.com/board/threads/is-there-any-way-to-make-table-names-local.1219379/page-2),
 [digits after table names](https://mrexcel.com/board/threads/processing-four-data-tables-in-a-worksheet-excel-adds-digits-to-the-end-of-the-name-how-do-i-stop-that.1240551).
+That a copied pivot table keeps its source and shares its cache is as people describe it too:
+[the source remains fixed](https://techcommunity.microsoft.com/discussions/excelgeneral/pivot-table-data-source-remains-fixed-when-copying-sheets/2072932),
+[changing the copy changes the original](https://learn.microsoft.com/en-us/answers/questions/4777752/pivot-table-changing-copy-changes-original).
+How sources in other files and sources that are gone are written follows files of the corpus.
+
 These follow no documentation or observation:
 
 - that the number of a table's copy is the one that it has in the file;
 - which of two worksheets that are copied together goes first when both need the same name;
-- that a hidden worksheet becomes visible in a new workbook.
+- that a hidden worksheet becomes visible in a new workbook;
+- that a cache which goes to another workbook with its source refers to the source there, and not to
+  the workbook that both came from;
+- that a pivot chart without its pivot table is an ordinary chart.
 
 That references to worksheets left behind become links, and what `[1]Data!Rate`, `[1]!Total`, and
 `[1]!Sales[Total]` mean, is what Excel does
@@ -132,7 +177,8 @@ That references to worksheets left behind become links, and what `[1]Data!Rate`,
 [workbook links](https://support.microsoft.com/en-au/excel/create-workbook-links)). How links are
 written follows the 25 workbooks of the corpus that have some.
 
-Regressions: `crates/excel-runtime/src/tests/sheet_copies.rs` and `linked_books.rs` beside it, and
+Regressions: `crates/excel-runtime/src/tests/sheet_copies.rs`, with `linked_books.rs` and
+`pivot_sheets.rs` beside it, and
 the tests in `crates/excel-model/src/sheet_copies.rs`, `crates/office-common/src/links.rs`, and
 `crates/excel-xlsx/src/{sheet_translation,book_links}.rs`. How real
 files fare is in the [compatibility plan](../real_world_compatibility_plan.md#measured-state).

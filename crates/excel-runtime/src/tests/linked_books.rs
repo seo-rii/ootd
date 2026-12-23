@@ -20,14 +20,19 @@ fn assert_has(xml: &str, expected: &str) {
 }
 
 /// Two workbooks that are open together. Methods of [`Book`] are for the one that is current.
-struct Pair {
-    book: Book,
-    source: WorkbookHandle,
-    target: WorkbookHandle,
+pub(super) struct Pair {
+    pub(super) book: Book,
+    pub(super) source: WorkbookHandle,
+    pub(super) target: WorkbookHandle,
 }
 
 impl Pair {
-    fn new(source: &OpcPackage, source_path: &str, target: &OpcPackage, target_path: &str) -> Self {
+    pub(super) fn new(
+        source: &OpcPackage,
+        source_path: &str,
+        target: &OpcPackage,
+        target_path: &str,
+    ) -> Self {
         let mut book = Book::open(source.to_bytes().expect("bytes"));
         let source = book.workbook;
         let target = book
@@ -51,18 +56,18 @@ impl Pair {
         }
     }
 
-    fn source(&mut self) -> &mut Book {
+    pub(super) fn source(&mut self) -> &mut Book {
         self.book.workbook = self.source;
         &mut self.book
     }
 
-    fn target(&mut self) -> &mut Book {
+    pub(super) fn target(&mut self) -> &mut Book {
         self.book.workbook = self.target;
         &mut self.book
     }
 
     /// Copies or moves a worksheet to the place before another one in the target.
-    fn send(&mut self, method: &str, sheet: &str, before: &str) {
+    pub(super) fn send(&mut self, method: &str, sheet: &str, before: &str) {
         let before = OmValue::Object(self.target().worksheet(before));
         let sheet = self.source().worksheet(sheet);
         self.book
@@ -72,7 +77,7 @@ impl Pair {
     }
 
     /// Copies or moves a worksheet to a new workbook, which is the target then.
-    fn send_to_new(&mut self, method: &str, sheet: &str) {
+    pub(super) fn send_to_new(&mut self, method: &str, sheet: &str) {
         let sheet = self.source().worksheet(sheet);
         let runtime = &mut self.book.runtime;
         runtime
@@ -164,7 +169,7 @@ fn with_links(mut package: OpcPackage, links: &[(&str, String)]) -> OpcPackage {
 
 const DATA: &str = r#"<sheetData><row r="1"><c r="A1"><v>5</v></c><c r="B1"><v>0.5</v></c><c r="C1"><v>99</v></c></row><row r="2"><c r="A2"><v>7</v></c><c r="B2" t="inlineStr"><is><t>x&amp;y</t></is></c></row></sheetData>"#;
 
-fn plain_target() -> OpcPackage {
+pub(super) fn plain_target() -> OpcPackage {
     package_of("<sheetData/>", "<sheetData/>", "", &[])
 }
 
