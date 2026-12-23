@@ -1,4 +1,5 @@
 use super::super::super::parse_stylesheet_summary;
+use super::super::ColorBase;
 use super::*;
 
 const BOOK: &str = concat!(
@@ -20,6 +21,10 @@ fn derive(
     change: &dyn Fn(&mut CellFormat),
 ) -> (String, Vec<u64>) {
     let summary = parse_stylesheet_summary(xml.as_bytes()).expect("source stylesheet");
+    let first_free = FirstFree {
+        styles: first_free,
+        ..FirstFree::default()
+    };
     let mut editor =
         StylesheetEditor::new(xml.as_bytes(), &summary, first_free).expect("stylesheet editor");
     let derived = styles
@@ -234,9 +239,11 @@ fn a_style_of_another_stylesheet_keeps_its_look() {
     );
     let source_summary = parse_stylesheet_summary(source_xml.as_bytes()).expect("source");
     let source =
-        StylesheetEditor::new(source_xml.as_bytes(), &source_summary, None).expect("source");
+        StylesheetEditor::new(source_xml.as_bytes(), &source_summary, FirstFree::default())
+            .expect("source");
     let summary = parse_stylesheet_summary(BOOK.as_bytes()).expect("target");
-    let mut editor = StylesheetEditor::new(BOOK.as_bytes(), &summary, None).expect("target");
+    let mut editor =
+        StylesheetEditor::new(BOOK.as_bytes(), &summary, FirstFree::default()).expect("target");
     let mut colors = WorkbookColors::default();
     colors.read_palette(&source_summary);
     let mut import = |style| {
@@ -257,4 +264,124 @@ fn a_style_of_another_stylesheet_keeps_its_look() {
     // A cell in the default font takes on the default font here.
     assert_eq!(read(&xml, 3).number_format, NumberFormat::BuiltIn(9));
     assert_eq!(read(&xml, 3).font, read(&xml, 0).font);
+}
+
+#[test]
+fn differential_formats_state_only_what_they_change() {
+    let summary = parse_stylesheet_summary(BOOK.as_bytes()).expect("stylesheet");
+    let count = summary.differential_formats.len() as u32;
+    assert_eq!(
+        summary.differential_formats[0].number_format.as_deref(),
+        Some("0")
+    );
+    let mut editor =
+        StylesheetEditor::new(BOOK.as_bytes(), &summary, FirstFree::default()).expect("editor");
+    let solid = |rgb| CellFill::Pattern {
+        pattern: "solid".to_string(),
+        foreground: Some(StyleColor::rgb(rgb)),
+        background: None,
+    };
+    let looks = |format: &mut DifferentialFormat| {
+        format.font.bold = Some(true);
+        format.font.italic = Some(false);
+        format.font.color = Some(StyleColor::rgb(0x9C0006));
+        format.fill = Some(solid(0xFFC7CE));
+        format.borders.left = Some(BorderLine {
+            style: "thin".to_string(),
+            color: None,
+        });
+    };
+    let first = editor.derive_differential(None, &looks).expect("format");
+    assert_eq!(first, Some(count));
+    // The same again is the same entry, and one that says nothing is none.
+    assert_eq!(editor.derive_differential(None, &looks).unwrap(), first);
+    let back = |format: &mut DifferentialFormat| *format = DifferentialFormat::default();
+    assert_eq!(editor.derive_differential(first, &back).unwrap(), None);
+    let code = |format: &mut DifferentialFormat| format.number_format = Some("0.0\"x\"".into());
+    let second = editor.derive_differential(first, &code).expect("format");
+    assert_eq!(second, Some(count + 1));
+    let output = editor.finish().expect("stylesheet").expect("a change");
+    let output = String::from_utf8(output).expect("UTF-8");
+    let entry = concat!(
+        r#"<dxf><font><b/><i val="0"/><color rgb="FF9C0006"/></font>"#,
+        r#"<fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill>"#,
+        r#"<border><left style="thin"/></border></dxf>"#,
+    );
+    assert!(output.contains(entry), "{output}");
+    let summary = parse_stylesheet_summary(output.as_bytes()).expect("stylesheet");
+    let mut expected = DifferentialFormat::default();
+    looks(&mut expected);
+    assert_eq!(summary.differential_formats[count as usize], expected);
+    code(&mut expected);
+    assert_eq!(summary.differential_formats[count as usize + 1], expected);
+    assert_eq!(summary.dxfs.len() as u32, count + 2);
+}
+
+#[test]
+fn rules_that_name_missing_formats_do_not_get_new_ones() {
+    let summary = parse_stylesheet_summary(BOOK.as_bytes()).expect("stylesheet");
+    let first_free = FirstFree {
+        differential_formats: 4,
+        ..FirstFree::default()
+    };
+    let mut editor = StylesheetEditor::new(BOOK.as_bytes(), &summary, first_free).expect("editor");
+    let bold = |format: &mut DifferentialFormat| format.font.bold = Some(true);
+    assert_eq!(editor.derive_differential(None, &bold).unwrap(), Some(4));
+    let output = editor.finish().expect("stylesheet").expect("a change");
+    let output = String::from_utf8(output).expect("UTF-8");
+    assert!(
+        output.contains("<dxf/><dxf/><dxf/><dxf><font><b/></font></dxf></dxfs>"),
+        "{output}"
+    );
+}
+
+#[test]
+fn a_rule_leaves_the_colors_that_it_does_not_state() {
+    let color = |rgb| Some(StyleColor::rgb(rgb));
+    let fill = |pattern: &str, foreground, background| CellFill::Pattern {
+        pattern: pattern.to_string(),
+        foreground,
+        background,
+    };
+    let (red, blue) = (color(0xFF0000), color(0x0000FF));
+    for (rule, own, expected) in [
+        // The color of a solid fill comes to lie behind the lines, and the other way round.
+        (
+            fill("lightUp", None, None),
+            fill("solid", red, None),
+            fill("lightUp", None, red),
+        ),
+        (
+            fill("solid", None, None),
+            fill("gray125", blue, red),
+            fill("solid", red, blue),
+        ),
+        (
+            fill("lightUp", blue, None),
+            fill("gray125", None, red),
+            fill("lightUp", blue, red),
+        ),
+        (
+            fill("solid", blue, None),
+            fill("solid", red, None),
+            fill("solid", blue, None),
+        ),
+        (
+            fill("solid", blue, None),
+            CellFill::None,
+            fill("solid", blue, None),
+        ),
+        (CellFill::None, fill("solid", red, None), CellFill::None),
+    ] {
+        let mut format = CellFormat {
+            fill: own,
+            ..CellFormat::default()
+        };
+        let rule = DifferentialFormat {
+            fill: Some(rule),
+            ..DifferentialFormat::default()
+        };
+        rule.apply(&mut format);
+        assert_eq!(format.fill, expected);
+    }
 }

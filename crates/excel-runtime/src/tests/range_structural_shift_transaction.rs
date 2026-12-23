@@ -2031,7 +2031,7 @@ fn structural_shifts_retarget_conditional_format_and_validation_formulas() {
                     col_first: 6,
                     col_last: 6,
                 }],
-                vec!["$A$2".to_string()],
+                Vec::new(),
                 false,
             ),
             (
@@ -2047,19 +2047,21 @@ fn structural_shifts_retarget_conditional_format_and_validation_formulas() {
         ],
     );
 
-    // A band through part of a conditional format with relative rules would give its parts
-    // different anchors.
-    let target = range_handle(&mut runtime, worksheet, "B4");
-    assert_structural_failure_is_atomic(
-        &mut runtime,
-        workbook,
-        target,
-        "Insert",
-        XL_SHIFT_TO_RIGHT,
-        OmErrorCode::Unsupported,
-        &["structural conditional-format retarget", "R3C2:R5C2"],
-        "band cutting a conditional format",
-    );
+    // The column that the rules read stays, so a band that moves the cells of one row to the
+    // right leaves each of them one rule.
+    shift(&mut runtime, worksheet, "B4", "Insert", XL_SHIFT_TO_RIGHT);
+    let (_, sheet) = saved_sheet_xml(&runtime, workbook);
+    for expected in [
+        r#"<conditionalFormatting sqref="B3 C4 B5"><cfRule type="expression" dxfId="0" priority="1"><formula>$A3&gt;$A$2</formula>"#,
+        r#"<conditionalFormatting sqref="F3 G4 F5"><cfRule type="colorScale" priority="3">"#,
+        r#"<xm:sqref>D3 E4 D5</xm:sqref></x14:conditionalFormatting>"#,
+        r#"<dataValidation type="custom" sqref="C3 D4 C5"><formula1>$A3&gt;0</formula1>"#,
+    ] {
+        assert!(
+            sheet.contains(expected),
+            "after band insert, missing {expected} in:\n{sheet}"
+        );
+    }
 }
 
 #[test]

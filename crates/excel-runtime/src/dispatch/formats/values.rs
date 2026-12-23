@@ -8,17 +8,17 @@ use excel_xlsx::{
 };
 use office_common::{OmError, OmResult, OmValue};
 
-pub(super) type ChangeRef<'a> = Box<dyn Fn(&mut CellFormat) + 'a>;
-pub(super) type Change = ChangeRef<'static>;
+pub(in crate::dispatch) type ChangeRef<'a> = Box<dyn Fn(&mut CellFormat) + 'a>;
+pub(in crate::dispatch) type Change = ChangeRef<'static>;
 
-pub(super) const XL_NONE: i32 = -4142;
+pub(in crate::dispatch) const XL_NONE: i32 = -4142;
 const XL_AUTOMATIC: i32 = -4105;
 const XL_CONTINUOUS: i32 = 1;
 const XL_DOUBLE: i32 = -4119;
 const XL_SOLID: i32 = 1;
 const XL_LINEAR_GRADIENT: i32 = 4000;
 const XL_RECTANGULAR_GRADIENT: i32 = 4001;
-pub(super) const XL_THIN: i32 = 2;
+pub(in crate::dispatch) const XL_THIN: i32 = 2;
 const XL_GENERAL: i32 = 1;
 const XL_LEFT: i32 = -4131;
 const XL_BOTTOM: i32 = -4107;
@@ -124,7 +124,7 @@ fn system(base: ColorBase) -> StyleColor {
 
 /// `Color`, `ColorIndex`, `ThemeColor`, or `TintAndShade` of a color that may be left to the
 /// system.
-fn color_value(
+pub(in crate::dispatch) fn color_value(
     color: Option<&StyleColor>,
     colors: &WorkbookColors,
     automatic: u32,
@@ -146,14 +146,14 @@ fn color_value(
 
 /// A new value of one of a color's members.
 #[derive(Clone, Copy)]
-enum ColorChange {
+pub(in crate::dispatch) enum ColorChange {
     To(StyleColor),
     Automatic,
     None,
     Tint(f64),
 }
 
-fn color_change(
+pub(in crate::dispatch) fn color_change(
     kind: &str,
     value: &OmValue,
     colors: &WorkbookColors,
@@ -195,7 +195,7 @@ fn color_change(
 }
 
 /// A color after a change, where `automatic` is what a system color is called there.
-fn changed_color(
+pub(in crate::dispatch) fn changed_color(
     color: Option<StyleColor>,
     change: ColorChange,
     automatic: Option<StyleColor>,
@@ -207,14 +207,14 @@ fn changed_color(
     }
 }
 
-fn is_color_member(member: &str) -> bool {
+pub(in crate::dispatch) fn is_color_member(member: &str) -> bool {
     matches!(
         member,
         "Color" | "ColorIndex" | "ThemeColor" | "TintAndShade"
     )
 }
 
-pub(super) fn font_value(
+pub(in crate::dispatch) fn font_value(
     font: &CellFont,
     colors: &WorkbookColors,
     member: &str,
@@ -242,7 +242,7 @@ pub(super) fn font_value(
     })
 }
 
-pub(super) fn font_change(
+pub(in crate::dispatch) fn font_change(
     member: &str,
     value: &OmValue,
     colors: &WorkbookColors,
@@ -359,7 +359,7 @@ fn pattern_fill(
     }
 }
 
-pub(super) fn interior_value(
+pub(in crate::dispatch) fn interior_value(
     fill: &CellFill,
     colors: &WorkbookColors,
     member: &str,
@@ -387,7 +387,7 @@ pub(super) fn interior_value(
     }))
 }
 
-pub(super) fn interior_change(
+pub(in crate::dispatch) fn interior_change(
     member: &str,
     value: &OmValue,
     colors: &WorkbookColors,
@@ -453,7 +453,7 @@ fn line_numbers(line: Option<&BorderLine>) -> (i32, i32) {
         })
 }
 
-pub(super) fn border_value(
+pub(in crate::dispatch) fn border_value(
     line: Option<&BorderLine>,
     colors: &WorkbookColors,
     member: &str,
@@ -469,9 +469,9 @@ pub(super) fn border_value(
     })
 }
 
-pub(super) type LineChange = Box<dyn Fn(Option<&BorderLine>) -> Option<BorderLine>>;
+pub(in crate::dispatch) type LineChange = Box<dyn Fn(Option<&BorderLine>) -> Option<BorderLine>>;
 
-pub(super) fn border_change(
+pub(in crate::dispatch) fn border_change(
     member: &str,
     value: &OmValue,
     colors: &WorkbookColors,
@@ -546,7 +546,7 @@ pub(super) fn border_change(
     }))
 }
 
-pub(super) fn cell_value(format: &CellFormat, member: &str) -> Option<OmValue> {
+pub(in crate::dispatch) fn cell_value(format: &CellFormat, member: &str) -> Option<OmValue> {
     let alignment = &format.alignment;
     Some(match member {
         "HorizontalAlignment" => {
@@ -576,7 +576,7 @@ pub(super) fn cell_value(format: &CellFormat, member: &str) -> Option<OmValue> {
     })
 }
 
-pub(super) fn cell_change(member: &str, value: &OmValue) -> OmResult<Option<Change>> {
+pub(in crate::dispatch) fn cell_change(member: &str, value: &OmValue) -> OmResult<Option<Change>> {
     let label = format!("Range.{member}");
     let align = |change: Box<dyn Fn(&mut CellAlignment)>| -> Change {
         Box::new(move |format| change(&mut format.alignment))

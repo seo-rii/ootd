@@ -183,17 +183,34 @@ fn deleted_ranges_take_extension_rules_along() {
 }
 
 #[test]
-fn rules_that_would_need_another_first_cell_are_refused() {
+fn rules_that_lose_their_first_cell_start_from_the_next_one() {
     let sheet = r#"<sheetData/><conditionalFormatting sqref="B2:D2"><cfRule type="expression" priority="1"><formula>B2&gt;1</formula></cfRule></conditionalFormatting>"#;
     let mut book = Book::new(sheet);
-    assert!(book.edit("Columns", 2.0, "Delete").is_err());
-    book.edit("Columns", 3.0, "Delete")
-        .expect("delete a later column");
-    assert_contains(
-        &book.saved_sheet(),
-        &[r#"sqref="B2:C2""#, "<formula>B2&gt;1</formula>"],
-        &[],
+    for (column, range) in [(2.0, "B2:C2"), (3.0, "B2")] {
+        book.edit("Columns", column, "Delete").expect("delete");
+        assert_contains(
+            &book.saved_sheet(),
+            &[&format!(r#"sqref="{range}""#), "<formula>B2&gt;1</formula>"],
+            &[],
+        );
+    }
+}
+
+#[test]
+fn a_band_splits_the_conditional_formats_it_crosses() {
+    let sheet = r#"<sheetData/><conditionalFormatting sqref="B2:C3"><cfRule type="expression" priority="1"><formula>$A2&gt;B$1</formula></cfRule><cfRule type="cellIs" operator="equal" priority="2"><formula>1</formula></cfRule></conditionalFormatting>"#;
+    let mut book = Book::new(sheet);
+    let band = expect_object_handle(
+        book.runtime
+            .dispatch_invoke(book.sheet, "Range", &[OmValue::Text("B2".to_string())])
+            .expect("Range"),
     );
+    book.runtime
+        .dispatch_invoke(band, "Insert", &[OmValue::Number(-4161.0)])
+        .expect("insert cells");
+    let saved = book.saved_sheet();
+    assert_contains(&saved, &["$A2&gt;B$1", "$A3&gt;B$1"], &["#REF!"]);
+    assert_eq!(saved.matches("operator=\"equal\"").count(), 1, "{saved}");
 }
 
 #[test]

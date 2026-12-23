@@ -1,6 +1,7 @@
 mod cell_metadata;
 mod cell_text;
 mod cells;
+mod conditional_formats;
 mod extensions;
 mod filters;
 mod formula_grammar;

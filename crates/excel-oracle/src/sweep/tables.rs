@@ -221,6 +221,28 @@ pub(super) fn edit_tables(bytes: &[u8]) -> Result<Probe, Failure> {
     })
 }
 
+/// Copies a cell and pastes a part of it. The first cell of an array goes nowhere without the
+/// others, which is noted as a refusal.
+pub(super) fn paste(
+    runtime: &mut ExcelRuntime,
+    source: ObjectHandle,
+    target: ObjectHandle,
+    part: OmValue,
+    refusals: &mut Vec<String>,
+) -> Result<bool, Failure> {
+    runtime.dispatch_invoke(source, "Copy", &[])?;
+    match runtime.dispatch_invoke(target, "PasteSpecial", &[part]) {
+        Err(error) if error.message.starts_with("cannot copy") => {
+            refusals.push(error.message);
+            Ok(false)
+        }
+        result => {
+            result?;
+            Ok(true)
+        }
+    }
+}
+
 /// Whether the object model said no, as Excel does for a change that a table cannot take.
 pub(super) fn is_refusal(failure: &Failure) -> bool {
     failure.status == SweepStatus::Refused || failure.message.starts_with("InvalidArgument")

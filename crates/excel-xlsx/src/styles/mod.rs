@@ -5,9 +5,13 @@
 //! module does not know passes through.
 
 mod colors;
+mod differential;
 mod editor;
 
 pub use colors::{ColorBase, StyleColor, WorkbookColors};
+pub(crate) use colors::{color_attributes, stated_color};
+pub use differential::{DifferentialFont, DifferentialFormat};
+pub(crate) use editor::read_differential_formats;
 
 use super::chart_graph;
 use super::dialect::{OoxmlRelationshipKind, relationship_type};
@@ -15,7 +19,8 @@ use super::{
     BorderSummary, CellFormatSummary, FillSummary, FontSummary, LoadedXlsxWorkbook,
     StylesheetSummary, WorkbookSupportRelationship, parse_stylesheet_summary,
 };
-use editor::StylesheetEditor;
+use editor::{FirstFree, StylesheetEditor};
+use excel_model::RuleFormat;
 use office_common::{OmError, OmResult, StyleId};
 use office_opc::{CompressionMethod, OpcPart};
 use std::collections::{BTreeMap, BTreeSet};
@@ -141,22 +146,7 @@ fn is_true(value: Option<&String>) -> bool {
 }
 
 fn color(attributes: &Attributes) -> Option<StyleColor> {
-    let number = |name: &str| attributes.get(name)?.trim().parse::<u32>().ok();
-    let base = if is_true(attributes.get("auto")) {
-        ColorBase::Automatic
-    } else if let Some(theme) = number("theme") {
-        ColorBase::Theme(theme)
-    } else if let Some(rgb) = attributes.get("rgb") {
-        ColorBase::Rgb(u32::from_str_radix(rgb.trim(), 16).ok()? & 0x00FF_FFFF)
-    } else {
-        ColorBase::Indexed(number("indexed")?)
-    };
-    let tint = attributes
-        .get("tint")
-        .and_then(|tint| tint.trim().parse::<f64>().ok())
-        .filter(|tint| tint.is_finite())
-        .unwrap_or(0.0);
-    Some(StyleColor { base, tint })
+    stated_color(|name| attributes.get(name).map(String::as_str))
 }
 
 fn cell_font(font: &FontSummary) -> CellFont {
@@ -432,6 +422,44 @@ impl LoadedXlsxWorkbook {
         source: &LoadedXlsxWorkbook,
         styles: &BTreeSet<StyleId>,
     ) -> OmResult<BTreeMap<StyleId, StyleId>> {
+        self.edit_styles_from(source, |editor, source, colors| {
+            styles
+                .iter()
+                .map(|&style| Ok((style, editor.import(source, colors, style)?)))
+                .collect()
+        })
+    }
+
+    /// Differential formats of this workbook that say the same as those of another workbook, or
+    /// `None` for one that says nothing.
+    fn import_differential_formats(
+        &mut self,
+        source: &LoadedXlsxWorkbook,
+        formats: &BTreeSet<u32>,
+    ) -> OmResult<BTreeMap<u32, Option<u32>>> {
+        if formats.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        self.edit_styles_from(source, |editor, source, colors| {
+            formats
+                .iter()
+                .map(|&format| {
+                    let new = editor.import_differential(source, colors, format)?;
+                    Ok((format, new))
+                })
+                .collect()
+        })
+    }
+
+    fn edit_styles_from<T>(
+        &mut self,
+        source: &LoadedXlsxWorkbook,
+        edit: impl FnOnce(
+            &mut StylesheetEditor<'_>,
+            &StylesheetEditor<'_>,
+            &WorkbookColors,
+        ) -> OmResult<T>,
+    ) -> OmResult<T> {
         let source_colors = WorkbookColors::new(&source.support_parts);
         let default_xml;
         let source_summary;
@@ -448,13 +476,8 @@ impl LoadedXlsxWorkbook {
                 (&default_xml[..], &source_summary)
             }
         };
-        let source_editor = StylesheetEditor::new(source_xml, source_styles, None)?;
-        self.edit_styles(|editor| {
-            styles
-                .iter()
-                .map(|&style| Ok((style, editor.import(&source_editor, &source_colors, style)?)))
-                .collect()
-        })
+        let source_editor = StylesheetEditor::new(source_xml, source_styles, FirstFree::default())?;
+        self.edit_styles(|editor| edit(editor, &source_editor, &source_colors))
     }
 
     fn edit_styles<T>(
@@ -474,7 +497,7 @@ impl LoadedXlsxWorkbook {
                 (&default_xml[..], &default_summary)
             }
         };
-        let mut editor = StylesheetEditor::new(xml, summary, self.dangling_style_end())?;
+        let mut editor = StylesheetEditor::new(xml, summary, self.first_free_entries())?;
         let result = edit(&mut editor)?;
         let Some(xml) = editor.finish()? else {
             return Ok(result);
@@ -492,13 +515,15 @@ impl LoadedXlsxWorkbook {
         Ok(result)
     }
 
-    /// The first style number that no cell, row, or column uses, when some use one that the
-    /// stylesheet does not have. New styles start there so that those cells keep their look.
-    fn dangling_style_end(&self) -> Option<usize> {
-        let count = self.support_parts.styles_summary.as_ref()?.cell_xfs.len();
-        self.state
-            .worksheet_data()
-            .values()
+    /// The first numbers that no cell, row, column, or rule uses, where some use one that the
+    /// stylesheet does not have. New entries start there so that those cells keep their look.
+    fn first_free_entries(&self) -> FirstFree {
+        let Some(summary) = self.support_parts.styles_summary.as_ref() else {
+            return FirstFree::default();
+        };
+        let worksheets = self.state.worksheet_data().values();
+        let styles = worksheets
+            .clone()
             .flat_map(|data| {
                 let owners = &data.structural_owners;
                 data.cells
@@ -508,9 +533,22 @@ impl LoadedXlsxWorkbook {
                     .chain(owners.column_styles.iter().map(|(_, style)| *style))
             })
             .map(|style| style.0 as usize)
-            .filter(|style| *style >= count)
+            .filter(|style| *style >= summary.cell_xfs.len())
             .max()
-            .map(|style| style + 1)
+            .map(|style| style + 1);
+        let differential_formats = worksheets
+            .flat_map(|data| data.conditional_formats())
+            .filter_map(|rule| match rule.format {
+                RuleFormat::Stylesheet(format) => Some(format as usize),
+                _ => None,
+            })
+            .filter(|format| *format >= summary.dxfs.len())
+            .max()
+            .map_or(0, |format| format.saturating_add(1));
+        FirstFree {
+            styles,
+            differential_formats,
+        }
     }
 
     fn add_styles_part(&mut self, xml: Vec<u8>) -> OmResult<()> {

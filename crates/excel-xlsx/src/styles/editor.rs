@@ -9,9 +9,11 @@ use super::super::xml_tree::{
     Element, parse_root, replace_spans, with_attributes, with_fallback_content,
 };
 use super::super::{CellFormatSummary, StylesheetSummary};
+use super::colors::color_attributes;
+use super::differential::{DifferentialFont, DifferentialFormat};
 use super::{
-    BorderLine, CellAlignment, CellBorders, CellFill, CellFont, CellFormat, ColorBase,
-    NumberFormat, StyleColor, WorkbookColors,
+    BorderLine, CellAlignment, CellBorders, CellFill, CellFont, CellFormat, NumberFormat,
+    StyleColor, WorkbookColors,
 };
 use office_common::{OmError, OmResult, StyleId};
 use quick_xml::events::Event;
@@ -26,13 +28,15 @@ const MAX_CELL_FORMATS: usize = 65_490;
 const FIRST_CUSTOM_FORMAT: u64 = 164;
 
 /// The order of the containers in a stylesheet.
-const CONTAINERS: [&str; 6] = [
+const CONTAINERS: [&str; 8] = [
     "numFmts",
     "fonts",
     "fills",
     "borders",
     "cellStyleXfs",
     "cellXfs",
+    "cellStyles",
+    "dxfs",
 ];
 
 const FONT_CHILDREN: [&str; 15] = [
@@ -103,7 +107,7 @@ enum Content {
 
 /// An element of an entry. Names keep their prefix and values their escapes.
 #[derive(Debug, Clone, PartialEq)]
-struct Node {
+pub(super) struct Node {
     name: String,
     attributes: Vec<(String, String)>,
     content: Vec<Content>,
@@ -219,6 +223,20 @@ impl Node {
         }
     }
 
+    fn child(&self, name: &str) -> Option<&Node> {
+        match &self.content[self.child_place(name)?] {
+            Content::Node(node) => Some(node),
+            Content::Raw(_) => None,
+        }
+    }
+
+    fn attribute(&self, name: &str) -> Option<&str> {
+        self.attributes
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    }
+
     fn child_place(&self, name: &str) -> Option<usize> {
         self.content.iter().position(
             |content| matches!(content, Content::Node(node) if local_name(&node.name) == name),
@@ -316,12 +334,11 @@ impl Container {
         self.defaults
             .get(place)
             .or(self.defaults.first())
-            .map_or(Vec::new(), |xml| {
-                xml.replace("</", "\u{0}")
-                    .replace('<', &format!("<{prefix}"))
-                    .replace('\u{0}', &format!("</{prefix}"))
-                    .into_bytes()
-            })
+            .unwrap_or(&"<dxf/>")
+            .replace("</", "\u{0}")
+            .replace('<', &format!("<{prefix}"))
+            .replace('\u{0}', &format!("</{prefix}"))
+            .into_bytes()
     }
 
     fn entry(&self, place: usize, prefix: &str) -> OmResult<Node> {
@@ -355,7 +372,11 @@ impl Container {
     fn fill_to(&mut self, count: usize, prefix: &str) {
         while self.entries.len() < count {
             let filler = match self.entries.first() {
-                Some(first) if self.entries.len() >= self.defaults.len() => first.clone(),
+                Some(first)
+                    if self.entries.len() >= self.defaults.len() && !self.defaults.is_empty() =>
+                {
+                    first.clone()
+                }
                 _ => self.default_entry(self.entries.len(), prefix),
             };
             self.entries.push(filler);
@@ -367,6 +388,13 @@ impl Container {
     }
 }
 
+/// The first style and the first differential format that nothing uses.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct FirstFree {
+    pub(super) styles: Option<usize>,
+    pub(super) differential_formats: usize,
+}
+
 pub(super) struct StylesheetEditor<'a> {
     xml: &'a [u8],
     summary: &'a StylesheetSummary,
@@ -376,22 +404,9 @@ pub(super) struct StylesheetEditor<'a> {
     fills: Container,
     borders: Container,
     formats: Container,
+    differential: Container,
     new_codes: HashMap<String, u64>,
     next_code: u64,
-}
-
-fn color_attributes(color: &StyleColor) -> Vec<(String, String)> {
-    let (name, value) = match color.base {
-        ColorBase::Automatic => ("auto", "1".to_string()),
-        ColorBase::Rgb(rgb) => ("rgb", format!("FF{:06X}", rgb & 0x00FF_FFFF)),
-        ColorBase::Theme(theme) => ("theme", theme.to_string()),
-        ColorBase::Indexed(index) => ("indexed", index.to_string()),
-    };
-    let mut attributes = vec![(name.to_string(), value)];
-    if color.tint != 0.0 {
-        attributes.push(("tint".to_string(), color.tint.to_string()));
-    }
-    attributes
 }
 
 fn escaped(value: &str) -> String {
@@ -407,11 +422,11 @@ fn number(value: u32) -> Option<String> {
 }
 
 impl<'a> StylesheetEditor<'a> {
-    /// `first_free` is the first style number that new styles may take, when it is past the end.
+    /// `first_free` has the first numbers that new entries may take, where they are past the end.
     pub(super) fn new(
         xml: &'a [u8],
         summary: &'a StylesheetSummary,
-        first_free: Option<usize>,
+        first_free: FirstFree,
     ) -> OmResult<Self> {
         let visible = with_fallback_content(xml)?;
         let root = parse_root(&visible, |name| {
@@ -468,7 +483,8 @@ impl<'a> StylesheetEditor<'a> {
                 after(|format| format.border_id, summary.borders.len()),
                 &[DEFAULT_BORDER],
             ),
-            formats: container("cellXfs", first_free.unwrap_or(0), &[DEFAULT_FORMAT]),
+            formats: container("cellXfs", first_free.styles.unwrap_or(0), &[DEFAULT_FORMAT]),
+            differential: container("dxfs", first_free.differential_formats, &[]),
             number_formats,
             prefix: String::from_utf8_lossy(&root_element_prefix(xml)).into_owned(),
             xml,
@@ -481,6 +497,7 @@ impl<'a> StylesheetEditor<'a> {
             &editor.fills,
             &editor.borders,
             &editor.formats,
+            &editor.differential,
         ] {
             if container.first_free > container.source_len + MAX_CELL_FORMATS {
                 return Err(OmError::unsupported(
@@ -686,6 +703,7 @@ impl<'a> StylesheetEditor<'a> {
             ("fills", &self.fills),
             ("borders", &self.borders),
             ("cellXfs", &self.formats),
+            ("dxfs", &self.differential),
         ];
         if containers
             .iter()
@@ -953,6 +971,341 @@ fn make_colors_portable(node: &mut Node, colors: &WorkbookColors) {
         if let Content::Node(node) = content {
             make_colors_portable(node, colors);
         }
+    }
+}
+
+const DIFFERENTIAL_CHILDREN: [&str; 7] = [
+    "font",
+    "numFmt",
+    "fill",
+    "alignment",
+    "border",
+    "protection",
+    "extLst",
+];
+
+impl StylesheetEditor<'_> {
+    /// The number of the differential format that a change makes of this one, or `None` when it
+    /// says nothing any more.
+    pub(super) fn derive_differential(
+        &mut self,
+        format: Option<u32>,
+        change: &dyn Fn(&mut DifferentialFormat),
+    ) -> OmResult<Option<u32>> {
+        let prefix = self.prefix.clone();
+        let entry = format.and_then(|id| self.differential.entries.get(id as usize));
+        let mut node = match entry {
+            Some(entry) => Node::parse(entry)?,
+            None => Node::new(format!("{prefix}dxf")),
+        };
+        self.change_differential(&mut node, &prefix, change)?;
+        self.add_differential(&node)
+    }
+
+    fn add_differential(&mut self, node: &Node) -> OmResult<Option<u32>> {
+        if node.content.is_empty() {
+            return Ok(None);
+        }
+        let id = self.differential.find_or_add(node, &self.prefix)?;
+        Ok(Some(id as u32))
+    }
+
+    pub(super) fn change_differential(
+        &mut self,
+        node: &mut Node,
+        prefix: &str,
+        change: &dyn Fn(&mut DifferentialFormat),
+    ) -> OmResult<()> {
+        let old = DifferentialFormat::of(node);
+        let mut new = old.clone();
+        change(&mut new);
+        if new.font != old.font {
+            let child = node.child_mut(prefix, "font", &DIFFERENTIAL_CHILDREN);
+            change_differential_font(child, prefix, &old.font, &new.font);
+        }
+        if new.number_format != old.number_format {
+            node.remove_child("numFmt");
+            if let Some(code) = &new.number_format {
+                let id = self.number_of_code(code);
+                let child = node.child_mut(prefix, "numFmt", &DIFFERENTIAL_CHILDREN);
+                child.set("numFmtId", Some(id.to_string()));
+                child.set("formatCode", Some(escaped(code)));
+            }
+        }
+        if new.fill != old.fill {
+            match &new.fill {
+                None => node.remove_child("fill"),
+                Some(fill) => {
+                    let child = node.child_mut(prefix, "fill", &DIFFERENTIAL_CHILDREN);
+                    *child = differential_fill(prefix, fill, child.clone());
+                }
+            }
+        }
+        if new.borders != old.borders {
+            let child = node.child_mut(prefix, "border", &DIFFERENTIAL_CHILDREN);
+            change_borders(child, prefix, &old.borders, &new.borders);
+        }
+        for name in ["font", "border"] {
+            let is_empty = node.child(name).is_some_and(|child| {
+                child.attributes.is_empty()
+                    && child.content.iter().all(|content| {
+                        matches!(content, Content::Node(line)
+                            if name == "border" && line.attributes.is_empty() && line.content.is_empty())
+                    })
+            });
+            if is_empty {
+                node.remove_child(name);
+            }
+        }
+        Ok(())
+    }
+
+    /// The number of a code that a differential format states with it.
+    fn number_of_code(&mut self, code: &str) -> u64 {
+        let known = self
+            .summary
+            .custom_num_fmts
+            .iter()
+            .find(|(_, known)| *known == code)
+            .map(|(id, _)| *id)
+            .or_else(|| self.new_codes.get(code).copied());
+        known.unwrap_or_else(|| {
+            let id = self.next_code;
+            self.next_code += 1;
+            id
+        })
+    }
+
+    /// The number of a differential format like one of another stylesheet.
+    pub(super) fn import_differential(
+        &mut self,
+        source: &StylesheetEditor<'_>,
+        colors: &WorkbookColors,
+        format: u32,
+    ) -> OmResult<Option<u32>> {
+        let Some(entry) = source.differential.entries.get(format as usize) else {
+            return Ok(None);
+        };
+        let mut node = Node::parse(entry)?
+            .with_prefix(&source.prefix, &self.prefix)
+            .ok_or_else(node_error)?;
+        make_colors_portable(&mut node, colors);
+        if let Some(code) = DifferentialFormat::of(&node).number_format {
+            let id = self.number_of_code(&code).to_string();
+            node.child_mut("", "numFmt", &DIFFERENTIAL_CHILDREN)
+                .set("numFmtId", Some(id));
+        }
+        self.add_differential(&node)
+    }
+}
+
+/// What a differential format states between its tags. A prefix that the names have stays.
+pub(super) fn inline_content(node: &Node) -> Vec<u8> {
+    let mut output = Vec::new();
+    for content in &node.content {
+        match content {
+            Content::Node(node) => node.write(&mut output, false),
+            Content::Raw(raw) => output.extend(raw),
+        }
+    }
+    output
+}
+
+pub(super) fn inline_node(content: &[u8]) -> OmResult<Node> {
+    Node::parse(&[b"<dxf>", content, b"</dxf>"].concat())
+}
+
+pub(super) fn portable_inline(content: &[u8], colors: &WorkbookColors) -> OmResult<Vec<u8>> {
+    let mut node = inline_node(content)?;
+    make_colors_portable(&mut node, colors);
+    Ok(inline_content(&node))
+}
+
+/// A differential format of a stylesheet as an extension states it.
+pub(super) fn stated_inline(xml: &[u8], format: u32) -> OmResult<Option<Vec<u8>>> {
+    let xml = with_fallback_content(xml)?;
+    let root = parse_root(&xml, |name| name == b"dxfs")?;
+    let entry = root
+        .as_ref()
+        .and_then(|root| root.child(b"dxfs"))
+        .and_then(|container| container.children.get(format as usize));
+    let Some(entry) = entry else {
+        return Ok(None);
+    };
+    let prefix = String::from_utf8_lossy(&root_element_prefix(&xml)).into_owned();
+    let node = Node::parse(&xml[entry.span.clone()])?
+        .with_prefix(&prefix, "")
+        .ok_or_else(node_error)?;
+    Ok(Some(inline_content(&node)))
+}
+
+impl DifferentialFormat {
+    fn of(node: &Node) -> Self {
+        let text = |value: &str| {
+            quick_xml::escape::unescape(value).map_or_else(|_| value.to_string(), Into::into)
+        };
+        let stated = |node: &Node, name: &str| node.attribute(name).map(text);
+        let color = |node: Option<&Node>| {
+            let node = node?;
+            super::colors::stated_color(|name| node.attribute(name))
+        };
+        let mut format = Self::default();
+        if let Some(font) = node.child("font") {
+            let is_on = |name: &str| {
+                let child = font.child(name)?;
+                Some(
+                    child
+                        .attribute("val")
+                        .is_none_or(|value| matches!(value, "1" | "true")),
+                )
+            };
+            let value = |name: &str| stated(font.child(name)?, "val");
+            format.font = DifferentialFont {
+                name: value("name"),
+                size: value("sz").and_then(|size| size.trim().parse().ok()),
+                bold: is_on("b"),
+                italic: is_on("i"),
+                strikethrough: is_on("strike"),
+                underline: font
+                    .child("u")
+                    .map(|line| stated(line, "val").unwrap_or_else(|| "single".to_string())),
+                vertical_align: value("vertAlign"),
+                color: color(font.child("color")),
+            };
+        }
+        format.number_format = node
+            .child("numFmt")
+            .and_then(|number| stated(number, "formatCode"));
+        if let Some(fill) = node.child("fill") {
+            format.fill = match (fill.child("patternFill"), fill.child("gradientFill")) {
+                (Some(pattern), _) => {
+                    let (foreground, background) = (
+                        color(pattern.child("fgColor")),
+                        color(pattern.child("bgColor")),
+                    );
+                    match pattern.attribute("patternType").unwrap_or("solid") {
+                        "none" => Some(CellFill::None),
+                        // Unlike that of a cell, a solid fill has the background color.
+                        "solid" => background.or(foreground).map(|color| CellFill::Pattern {
+                            pattern: "solid".to_string(),
+                            foreground: Some(color),
+                            background: None,
+                        }),
+                        pattern => Some(CellFill::Pattern {
+                            pattern: text(pattern),
+                            foreground,
+                            background,
+                        }),
+                    }
+                }
+                (None, Some(gradient)) => Some(CellFill::Gradient {
+                    rectangular: gradient.attribute("type") == Some("path"),
+                }),
+                (None, None) => None,
+            };
+        }
+        if let Some(border) = node.child("border") {
+            let line = |names: [&str; 2]| {
+                let line = names.iter().find_map(|name| border.child(name))?;
+                let style = stated(line, "style").filter(|style| style != "none")?;
+                Some(BorderLine {
+                    style,
+                    color: color(line.child("color")),
+                })
+            };
+            let is_on = |name: &str| {
+                border
+                    .attribute(name)
+                    .is_some_and(|value| matches!(value, "1" | "true"))
+            };
+            format.borders = CellBorders {
+                left: line(["left", "start"]),
+                right: line(["right", "end"]),
+                top: line(["top", "top"]),
+                bottom: line(["bottom", "bottom"]),
+                diagonal: line(["diagonal", "diagonal"]),
+                diagonal_up: is_on("diagonalUp"),
+                diagonal_down: is_on("diagonalDown"),
+            };
+        }
+        format
+    }
+}
+
+/// The differential formats of a stylesheet.
+pub(crate) fn read_differential_formats(xml: &[u8]) -> OmResult<Vec<DifferentialFormat>> {
+    let root = parse_root(xml, |name| name == b"dxfs")?;
+    let Some(container) = root.as_ref().and_then(|root| root.child(b"dxfs")) else {
+        return Ok(Vec::new());
+    };
+    container
+        .children
+        .iter()
+        .map(|entry| {
+            Ok(DifferentialFormat::of(&Node::parse(
+                &xml[entry.span.clone()],
+            )?))
+        })
+        .collect()
+}
+
+fn change_differential_font(
+    node: &mut Node,
+    prefix: &str,
+    old: &DifferentialFont,
+    new: &DifferentialFont,
+) {
+    let mut set = |name: &str, value: Option<Option<String>>| match value {
+        Some(value) => node
+            .child_mut(prefix, name, &FONT_CHILDREN)
+            .set("val", value),
+        None => node.remove_child(name),
+    };
+    for (name, old, new) in [
+        ("b", old.bold, new.bold),
+        ("i", old.italic, new.italic),
+        ("strike", old.strikethrough, new.strikethrough),
+    ] {
+        if new != old {
+            set(name, new.map(|on| (!on).then(|| "0".to_string())));
+        }
+    }
+    if new.underline != old.underline {
+        let underline = new.underline.as_deref();
+        set(
+            "u",
+            underline.map(|value| (value != "single").then(|| escaped(value))),
+        );
+    }
+    if new.color != old.color {
+        match &new.color {
+            Some(color) => {
+                node.child_mut(prefix, "color", &FONT_CHILDREN).attributes =
+                    color_attributes(color);
+            }
+            None => node.remove_child("color"),
+        }
+    }
+}
+
+fn differential_fill(prefix: &str, fill: &CellFill, old: Node) -> Node {
+    match fill {
+        CellFill::Pattern {
+            pattern,
+            foreground,
+            ..
+        } if pattern == "solid" => {
+            let mut pattern_node = Node::new(format!("{prefix}patternFill"));
+            pattern_node.content.extend(
+                foreground
+                    .as_ref()
+                    .map(|color| color_node(prefix, "bgColor", color)),
+            );
+            let mut node = Node::new(format!("{prefix}fill"));
+            node.content.push(Content::Node(pattern_node));
+            node
+        }
+        _ => fill_node(prefix, fill, old),
     }
 }
 

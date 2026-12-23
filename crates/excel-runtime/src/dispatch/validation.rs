@@ -252,7 +252,7 @@ impl ExcelRuntime {
             runtime.loaded.support_parts.styles_summary.as_ref(),
             self.calc_context(workbook)?,
         );
-        let meets = FormulaEvaluator::new(&runtime.loaded.state, &context)
+        let meets = FormulaEvaluator::of_rules(&runtime.loaded.state, &context)
             .meets_validation(sheet_id, key, validation, &formats);
         self.commit_calc_context(&context);
         meets.map_err(|_| {

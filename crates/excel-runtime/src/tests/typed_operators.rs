@@ -51,6 +51,12 @@ fn operators_coerce_and_compare_typed_values() {
         ("=\"x\">1", logical(true)),
         ("=TRUE>1", logical(true)),
         ("=TRUE>\"z\"", logical(true)),
+        // Numbers are compared in 15 significant digits.
+        ("=0.1+0.2=0.3", logical(true)),
+        ("=1/3*3<>1-1/2^53", logical(false)),
+        ("=1.00000000000001=1", logical(false)),
+        ("=1.00000000000001>1", logical(true)),
+        ("=-0.1-0.2<-0.3", logical(false)),
         // A blank compares as the empty value of the other operand's type.
         ("=P9=0", logical(true)),
         ("=P9=\"\"", logical(true)),

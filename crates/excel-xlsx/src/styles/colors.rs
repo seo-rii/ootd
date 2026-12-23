@@ -2,31 +2,40 @@
 
 use super::super::{StylesheetSummary, ThemePartSummary, WorkbookSupportParts};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ColorBase {
-    Automatic,
-    /// `0xRRGGBB`.
-    Rgb(u32),
-    /// A place in the theme: the light and dark pairs, six accents, and two hyperlinks.
-    Theme(u32),
-    /// A place in the palette.
-    Indexed(u32),
+pub use excel_model::{ColorBase, StyleColor};
+
+/// The color that the attributes of an element state.
+pub(crate) fn stated_color<'a>(attribute: impl Fn(&str) -> Option<&'a str>) -> Option<StyleColor> {
+    let number = |name: &str| attribute(name)?.trim().parse::<u32>().ok();
+    let base = if attribute("auto").is_some_and(|value| matches!(value, "1" | "true")) {
+        ColorBase::Automatic
+    } else if let Some(theme) = number("theme") {
+        ColorBase::Theme(theme)
+    } else if let Some(rgb) = attribute("rgb") {
+        ColorBase::Rgb(u32::from_str_radix(rgb.trim(), 16).ok()? & 0x00FF_FFFF)
+    } else {
+        ColorBase::Indexed(number("indexed")?)
+    };
+    let tint = attribute("tint")
+        .and_then(|tint| tint.trim().parse::<f64>().ok())
+        .filter(|tint| tint.is_finite())
+        .unwrap_or(0.0);
+    Some(StyleColor { base, tint })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct StyleColor {
-    pub base: ColorBase,
-    /// `-1.0` is black and `1.0` white.
-    pub tint: f64,
-}
-
-impl StyleColor {
-    pub fn rgb(rgb: u32) -> Self {
-        Self {
-            base: ColorBase::Rgb(rgb),
-            tint: 0.0,
-        }
+/// The attributes that state a color.
+pub(crate) fn color_attributes(color: &StyleColor) -> Vec<(String, String)> {
+    let (name, value) = match color.base {
+        ColorBase::Automatic => ("auto", "1".to_string()),
+        ColorBase::Rgb(rgb) => ("rgb", format!("FF{:06X}", rgb & 0x00FF_FFFF)),
+        ColorBase::Theme(theme) => ("theme", theme.to_string()),
+        ColorBase::Indexed(index) => ("indexed", index.to_string()),
+    };
+    let mut attributes = vec![(name.to_string(), value)];
+    if color.tint != 0.0 {
+        attributes.push(("tint".to_string(), color.tint.to_string()));
     }
+    attributes
 }
 
 /// The palette that `indexed` and `ColorIndex` number, from index 8 on. The first eight entries
@@ -191,7 +200,9 @@ fn tinted(rgb: u32, tint: f64) -> u32 {
         lightness as f64 * (1.0 + tint)
     } else {
         lightness as f64 * (1.0 - tint) + STEPS as f64 * tint
-    } as i64;
+    };
+    // Files have tints in steps of 1/32767, so that 0.8 is a little less there.
+    let changed = (changed + 0.01) as i64;
     if range == 0 {
         let gray = ((changed * FULL + STEPS / 2) / STEPS) as u32;
         return gray << 16 | gray << 8 | gray;
@@ -250,6 +261,12 @@ mod tests {
             (0x1F497D, [0xC5D9F1, 0x8DB4E2, 0x538DD5, 0x16365C, 0x0F243E]),
             (0xC0504D, [0xF2DCDB, 0xE6B8B7, 0xDA9694, 0x963634, 0x632523]),
             (0x5B9BD5, [0xDDEBF7, 0xBDD7EE, 0x9BC2E6, 0x2F75B5, 0x1F4E78]),
+            (0x4472C4, [0xD9E1F2, 0xB4C6E7, 0x8EA9DB, 0x305496, 0x203764]),
+            (0xED7D31, [0xFCE4D6, 0xF8CBAD, 0xF4B084, 0xC65911, 0x833C0C]),
+            (0xA5A5A5, [0xEDEDED, 0xDBDBDB, 0xC9C9C9, 0x7B7B7B, 0x525252]),
+            (0xFFC000, [0xFFF2CC, 0xFFE699, 0xFFD966, 0xBF8F00, 0x806000]),
+            (0x70AD47, [0xE2EFDA, 0xC6E0B4, 0xA9D08E, 0x548235, 0x375623]),
+            (0x44546A, [0xD6DCE4, 0xACB9CA, 0x8497B0, 0x333F4F, 0x222B35]),
         ] {
             assert_eq!(TINTS.map(|tint| tinted(base, tint)), shades);
         }

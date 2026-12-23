@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::sha256_hex;
 
+mod conditional_formats;
 mod filters;
 mod formats;
 mod shared_formulas;
@@ -100,7 +101,7 @@ pub struct SweepFile {
 }
 
 /// The stages in the order a probe runs them.
-pub const SWEEP_STAGES: [&str; 12] = [
+pub const SWEEP_STAGES: [&str; 13] = [
     "open",
     "saveUnchanged",
     "editCells",
@@ -113,6 +114,7 @@ pub const SWEEP_STAGES: [&str; 12] = [
     "editTables",
     "filterAndSort",
     "validateCells",
+    "formatConditionally",
 ];
 
 struct Failure {
@@ -209,6 +211,9 @@ pub fn probe_workbook(
     run("editTables", &mut || tables::edit_tables(bytes));
     run("filterAndSort", &mut || filters::filter_and_sort(bytes));
     run("validateCells", &mut || validations::validate_cells(bytes));
+    run("formatConditionally", &mut || {
+        conditional_formats::format_conditionally(bytes)
+    });
 }
 
 #[derive(Default)]

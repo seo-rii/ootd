@@ -11,6 +11,8 @@ use office_common::{
 };
 
 mod charts;
+mod colors;
+mod conditional_formats;
 mod filters;
 mod formats;
 mod names;
@@ -31,6 +33,12 @@ pub use charts::{
     ChartTickLabelPosition, ChartTickMark, ChartType, ChartView3DModel, DrawingModel,
     DrawingObjectModel, LegendModel, SeriesModel, resolve_chart_source_reference,
     resolve_chart_source_reference_with_names,
+};
+pub use colors::{ColorBase, StyleColor};
+pub use conditional_formats::{
+    BarAxis, BarDirection, ColorPoint, ConditionKind, ConditionalFormat, DataBar, DatePeriod,
+    ExtendedBar, IconChoice, IconSet, RuleFormat, TextCondition, Threshold, ThresholdKind,
+    icon_count,
 };
 pub use filters::{
     AutoFilter, DateGroup, FilterColumn, FilterCondition, FilterCriteria, FilterOperator, SortBy,
@@ -231,20 +239,13 @@ pub struct WorksheetStructuralOwners {
     pub sort_state: Option<SortState>,
     /// The sort orders that are put together. Files do not have them.
     pub sort_drafts: BTreeMap<SortPlace, SortDraft>,
-    pub conditional_formats: Vec<ConditionalFormatOwner>,
+    pub conditional_formats: Vec<ConditionalFormat>,
+    /// The key of the newest conditional format.
+    pub last_conditional_format: u32,
     /// Where the worksheet's pivot tables are, page fields included.
     pub pivot_table_ranges: Vec<Rect>,
     /// Whether the worksheet has drawings, notes, or controls that were kept without being decoded.
     pub undecoded_drawings: bool,
-}
-
-/// A conditional format's ranges and rule formulas, from `conditionalFormatting` or, when
-/// `extension` is set, its x14 `extLst` form.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConditionalFormatOwner {
-    pub ranges: Vec<Rect>,
-    pub formulas: Vec<String>,
-    pub extension: bool,
 }
 
 /// The cells a raw drawing anchor covers: `Some(None)` for an `absoluteAnchor`, which is not tied
@@ -300,23 +301,6 @@ fn raw_anchor_cell_rect(raw_anchor_xml: &str) -> Option<Option<Rect>> {
         col_first: from.1.min(to.1),
         col_last: from.1.max(to.1),
     }))
-}
-
-/// Whether a deletion removes the top-left cell that a rule's relative references start from while
-/// other cells of the rule remain, and the rule has relative references the deletion moves. Excel
-/// restates such a rule for its new first cell, which is not modeled.
-fn loses_relative_anchor(shift: StructuralShift, first: Option<&Rect>, formula: &str) -> bool {
-    first.is_some_and(|range| {
-        shift
-            .shift_cell((range.row_first, range.col_first))
-            .is_none()
-            && !shift.insert
-            && shift.shift_rect(*range).is_some()
-            && retarget_formula_references(formula, shift, true, |qualifier| match qualifier {
-                None => SheetMatch::Edited,
-                Some(_) => SheetMatch::Other,
-            }) == Err(RetargetBlocker::RelativeReference)
-    })
 }
 
 /// The rules of a worksheet after cells moved.
@@ -1421,7 +1405,10 @@ impl WorkbookState {
     ) -> OmResult<()> {
         let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
         worksheet.source_xml = source_xml;
-        worksheet.structural_owners = structural_owners;
+        let old = std::mem::replace(&mut worksheet.structural_owners, structural_owners);
+        worksheet
+            .structural_owners
+            .keep_conditional_format_keys(&old);
         worksheet.structural_shifts.clear();
         worksheet.layout_changes = WorksheetLayoutChanges::default();
         Ok(())
@@ -2126,6 +2113,7 @@ impl WorkbookState {
         let mut unshared_groups = BTreeSet::<(SheetId, (u32, u32))>::new();
         let mut name_rewrites = Vec::<(DefinedNameId, FormulaSource)>::new();
         let mut moved_validations = Vec::<(SheetId, MovedRules<DataValidation>)>::new();
+        let mut moved_formats = Vec::<(SheetId, MovedRules<ConditionalFormat>)>::new();
         for (&owner_sheet_id, owner) in &self.worksheet_data {
             for (&(row, col), cell) in &owner.cells {
                 let Some(formula) = &cell.formula else {
@@ -2192,67 +2180,11 @@ impl WorkbookState {
                     .map_err(|index| blocked("data-validation", index))?;
                 moved_validations.push((owner_sheet_id, moved));
             }
-            // Conditional-format formulas on the edited sheet are retargeted when the save rewrites
-            // it, through their unqualified references. A formula elsewhere that would change, an
-            // unknown or 3D reference, or a sheet-qualified reference to the edited sheet that
-            // would move is refused.
-            let owner_formulas = owner
-                .structural_owners
-                .conditional_formats
-                .iter()
-                .flat_map(|format| &format.formulas)
-                .map(|formula| ("conditional-format", formula));
-            for (formula_index, (kind, formula)) in owner_formulas.enumerate() {
-                let refused = match retarget_formula_references(formula, shift, false, |q| {
-                    classify(Some(owner_sheet_id), q)
-                }) {
-                    Err(_) => true,
-                    Ok(rewritten) if rewritten == *formula => false,
-                    Ok(rewritten) => {
-                        owner_sheet_id != sheet_id
-                            || retarget_unqualified_references(formula, shift) != rewritten
-                    }
-                };
-                if refused {
-                    return Err(OmError::unsupported(format!(
-                        "Range.{member} structural {kind} formula retarget is not implemented for worksheet {} formula {}",
-                        owner_sheet_id.0,
-                        formula_index + 1,
-                    )));
-                }
-            }
-            if owner_sheet_id == sheet_id {
-                for format in &owner.structural_owners.conditional_formats {
-                    // A band that splits a conditional format would give its parts different
-                    // anchors for relative rule references.
-                    let splits_references = format.ranges.iter().any(|range| shift.cuts(*range))
-                        && format
-                            .formulas
-                            .iter()
-                            .any(|formula| formula_contains_a1_reference(formula));
-                    if splits_references
-                        || format.formulas.iter().any(|formula| {
-                            loses_relative_anchor(shift, format.ranges.first(), formula)
-                        })
-                    {
-                        return Err(OmError::unsupported(format!(
-                            "Range.{member} structural conditional-format retarget is not implemented for worksheet {} ranges {}",
-                            owner_sheet_id.0,
-                            format
-                                .ranges
-                                .iter()
-                                .map(|range| format!(
-                                    "R{}C{}:R{}C{}",
-                                    range.row_first,
-                                    range.col_first,
-                                    range.row_last,
-                                    range.col_last
-                                ))
-                                .collect::<Vec<_>>()
-                                .join(" "),
-                        )));
-                    }
-                }
+            let formats = &owner.structural_owners.conditional_formats;
+            if !formats.is_empty() {
+                let moved = moved_rules(formats, is_edited.then_some(shift), retarget)
+                    .map_err(|index| blocked("conditional-format", index))?;
+                moved_formats.push((owner_sheet_id, moved));
             }
             owner.ensure_tables_are_read(owner_sheet_id, member)?;
         }
@@ -2554,17 +2486,6 @@ impl WorkbookState {
             .filter_map(|range| shift.shift_rect(*range))
             .filter(|range| range.width() > 1 || range.height() > 1)
             .collect();
-        owners.conditional_formats.retain_mut(|format| {
-            format.ranges = format
-                .ranges
-                .iter()
-                .flat_map(|range| shift.shift_rule_rect_split(*range))
-                .collect();
-            for formula in &mut format.formulas {
-                *formula = retarget_unqualified_references(formula, shift);
-            }
-            !format.ranges.is_empty()
-        });
         for range in &mut owners.pivot_table_ranges {
             *range = shift.shift_rect(*range).unwrap_or(*range);
         }
@@ -2574,6 +2495,14 @@ impl WorkbookState {
             let worksheet = self.worksheet_data_for_sheet_mut(owner)?;
             worksheet.structural_owners.validations = moved.rules;
             worksheet.layout_changes.validations |= moved.must_be_written;
+            worksheet.dirty |= moved.must_be_written;
+        }
+        for (owner, moved) in moved_formats {
+            let worksheet = self.worksheet_data_for_sheet_mut(owner)?;
+            worksheet.structural_owners.conditional_formats = moved.rules;
+            // A part that was split off is a rule of its own.
+            worksheet.structural_owners.number_conditional_formats();
+            worksheet.layout_changes.conditional_formats |= moved.must_be_written;
             worksheet.dirty |= moved.must_be_written;
         }
         self.finish_table_shift(sheet_id, tables)?;
@@ -3168,6 +3097,7 @@ impl WorkbookState {
             changed_any |= worksheet.clear_formats(rect)?;
         }
         changed_any |= worksheet.clear_validations(&rects);
+        changed_any |= worksheet.clear_conditional_formats(&rects);
 
         self.follow_table_cells(sheet_id, ReplacedCells::Areas(&rects))?;
         Ok(changed_any)
@@ -3179,7 +3109,7 @@ impl WorkbookState {
         for rect in &rects {
             worksheet.ensure_restyle_fits(*rect)?;
         }
-        let mut changed_any = false;
+        let mut changed_any = worksheet.clear_conditional_formats(&rects);
         for rect in rects {
             changed_any |= worksheet.clear_formats(rect)?;
         }
@@ -3242,9 +3172,9 @@ fn checked_rect_cell_count_sum(rects: &[Rect]) -> OmResult<usize> {
 mod tests {
     use super::{
         CellData, CellShiftDirection, ChartModel, ChartObjectModel, ChartSheetBinding,
-        ChartSourceExpr, ChartType, ConditionalFormatOwner, DataValidation, DefinedNameTable,
-        DrawingModel, DrawingObjectModel, FormulaGroup, FormulaGroupKind, SeriesModel,
-        ValidationKind, WorkbookState, WorkbookStateParts, WorksheetData,
+        ChartSourceExpr, ChartType, ConditionKind, ConditionalFormat, DataValidation,
+        DefinedNameTable, DrawingModel, DrawingObjectModel, FormulaGroup, FormulaGroupKind,
+        SeriesModel, ValidationKind, WorkbookState, WorkbookStateParts, WorksheetData,
         WorksheetStructuralOwners,
     };
     use std::collections::{BTreeMap, BTreeSet};
@@ -4572,11 +4502,11 @@ mod tests {
             .worksheet_data_for_sheet_mut(SheetId(3))
             .expect("worksheet data")
             .structural_owners = WorksheetStructuralOwners {
-            conditional_formats: vec![ConditionalFormatOwner {
-                ranges: vec![Rect::single_cell(6, 4)],
-                formulas: vec!["D6>$D$4".to_string()],
-                extension: false,
-            }],
+            conditional_formats: vec![ConditionalFormat::new(
+                vec![Rect::single_cell(6, 4)],
+                ConditionKind::Expression,
+                vec!["D6>$D$4".to_string()],
+            )],
             ..WorksheetStructuralOwners::default()
         };
         assert!(insert(&mut moved).expect("own-sheet rule references retarget"));
@@ -4584,10 +4514,13 @@ mod tests {
             moved.worksheet_data[&SheetId(3)]
                 .structural_owners
                 .conditional_formats,
-            vec![ConditionalFormatOwner {
-                ranges: vec![Rect::single_cell(7, 4)],
-                formulas: vec!["D7>$D$5".to_string()],
-                extension: false,
+            vec![ConditionalFormat {
+                key: 1,
+                ..ConditionalFormat::new(
+                    vec![Rect::single_cell(7, 4)],
+                    ConditionKind::Expression,
+                    vec!["D7>$D$5".to_string()],
+                )
             }],
         );
     }

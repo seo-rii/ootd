@@ -29,13 +29,19 @@ impl ExcelRuntime {
         args: &[OmValue],
     ) -> OmResult<OmValue> {
         self.focus_member_supported("Workbook", member, false)?;
-        if !args.is_empty() && !matches!(member, "Worksheets" | "Sheets" | "Charts" | "Names") {
+        if !args.is_empty()
+            && !matches!(
+                member,
+                "Worksheets" | "Sheets" | "Charts" | "Names" | "IconSets"
+            )
+        {
             return Err(OmError::invalid_argument(format!(
                 "Workbook.{member} does not accept index arguments"
             )));
         }
 
         match member {
+            "IconSets" => self.workbook_icon_sets(workbook, args),
             "Name" => Ok(OmValue::Text(
                 self.workbook_model(workbook)?.display_name.clone(),
             )),

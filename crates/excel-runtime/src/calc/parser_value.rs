@@ -58,17 +58,30 @@ pub(super) fn formula_compare_values(
     };
     Ok(match (left, right) {
         (Blank, Blank) => Ordering::Equal,
-        (Blank, Number(number)) => 0.0_f64.total_cmp(number),
-        (Number(number), Blank) => number.total_cmp(&0.0),
+        (Blank, Number(number)) => compare_numbers(0.0, *number),
+        (Number(number), Blank) => compare_numbers(*number, 0.0),
         (Blank, Text(text)) => "".cmp(text.as_str()),
         (Text(text), Blank) => text.as_str().cmp(""),
         (Blank, Bool(value)) => false.cmp(value),
         (Bool(value), Blank) => value.cmp(&false),
-        (Number(left), Number(right)) => left.partial_cmp(right).unwrap_or(Ordering::Equal),
+        (Number(left), Number(right)) => compare_numbers(*left, *right),
         (Text(left), Text(right)) => left.to_lowercase().cmp(&right.to_lowercase()),
         (Bool(left), Bool(right)) => left.cmp(right),
         _ => rank(left).cmp(&rank(right)),
     })
+}
+
+/// The order of two numbers in the 15 significant digits that Excel compares.
+fn compare_numbers(left: f64, right: f64) -> Ordering {
+    let order = left.partial_cmp(&right).unwrap_or(Ordering::Equal);
+    // Only numbers that are next to each other may be the same in those digits.
+    if order == Ordering::Equal || (left - right).abs() > 1e-14 * left.abs().max(right.abs()) {
+        return order;
+    }
+    let rounded = |number: f64| format!("{number:.14e}").parse::<f64>().unwrap_or(number);
+    rounded(left)
+        .partial_cmp(&rounded(right))
+        .unwrap_or(Ordering::Equal)
 }
 
 /// An evaluation error as a value, so the expression around it keeps parsing and functions such

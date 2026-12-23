@@ -137,3 +137,53 @@ pub(super) fn rule_formula(text: &str, label: &str) -> OmResult<String> {
     }
     Ok(formula.to_string())
 }
+
+/// Whether the formula of a rule names a worksheet. A conditional format that does has to be one of
+/// the extensions, and no rule that does may go to another workbook.
+pub(super) fn names_worksheet(formula: &str) -> bool {
+    let mut quote = None;
+    for (index, ch) in formula.char_indices() {
+        match (quote, ch) {
+            (Some(open), ch) if ch == open => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(ch),
+            (None, '!') => {
+                // Error values such as #REF! end so as well.
+                let before = formula[..index]
+                    .trim_end_matches(|ch: char| ch.is_ascii_uppercase() || ch == '/' || ch == '0');
+                if !before.ends_with('#') {
+                    return true;
+                }
+            }
+            (None, _) => {}
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::names_worksheet;
+
+    #[test]
+    fn formulas_name_worksheets_outside_of_texts_and_errors() {
+        for formula in [
+            "Sheet1!A1",
+            "'it''s \"5\"'!A1>0",
+            "A1=\"a\"&Sheet1!$A$1",
+            "Sheet1!#REF!",
+            "IF(#REF!=1,Sheet1!A1)",
+        ] {
+            assert!(names_worksheet(formula), "{formula}");
+        }
+        for formula in [
+            "A1=\"Sheet1!A1\"",
+            "#REF!",
+            "#REF!$A$1=\"it's\"",
+            "IF(A1=#DIV/0!,#NUM!,#VALUE!)",
+            "'a!b'",
+        ] {
+            assert!(!names_worksheet(formula), "{formula}");
+        }
+    }
+}

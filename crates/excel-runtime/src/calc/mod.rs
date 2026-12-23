@@ -17,6 +17,7 @@ use std::rc::Rc;
 
 mod aggregate_functions;
 mod cell_text;
+mod conditional_formats;
 mod context;
 mod criteria;
 mod date_time;
@@ -52,6 +53,7 @@ mod validations;
 
 use aggregate_functions::*;
 pub(crate) use cell_text::CellFormats;
+pub(crate) use conditional_formats::{RuleLook, RuleMeasures};
 pub(super) use context::CalcContext;
 #[cfg(test)]
 pub(super) use context::formula_current_excel_serial;

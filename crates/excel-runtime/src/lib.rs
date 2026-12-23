@@ -8,7 +8,7 @@ pub use environment::{RuntimeClock, RuntimeDateOrder, RuntimeEnvironment, Runtim
 pub use recalculation::{CalculationCell, CalculationCellError, CalculationReport};
 
 use dispatch::{
-    CellFormatPart, CellPlace, CopiedFormats, CopiedRules, CopyRequest, FilterPart, SortPart, TablePart,
+    CellFormatPart, CellPlace, CopiedFormats, CopiedRules, CopyRequest, FilterPart, RulePart, RulePlace, SortPart, TablePart,
     WORKSHEET_LIST_MEMBERS,
 };
 use calc::{
@@ -1175,10 +1175,29 @@ enum RuntimeObjectKind {
         workbook: WorkbookHandle,
         range: RangeSet,
         part: CellFormatPart,
+        /// Whether it is what the cells show, conditional formats included.
+        is_displayed: bool,
+    },
+    DisplayFormat {
+        workbook: WorkbookHandle,
+        range: RangeSet,
     },
     Validation {
         workbook: WorkbookHandle,
         range: RangeSet,
+    },
+    FormatConditions {
+        workbook: WorkbookHandle,
+        range: RangeSet,
+    },
+    FormatCondition {
+        place: RulePlace,
+        part: RulePart,
+    },
+    /// `IconSets`, or one of its sets by its `XlIconSet`. The custom one has no number.
+    IconSets {
+        workbook: WorkbookHandle,
+        set: Option<Option<u8>>,
     },
     Table {
         workbook: WorkbookHandle,
@@ -2662,6 +2681,11 @@ impl ExcelRuntime {
                 workbook, range, ..
             } if member == "Validation" => self.range_validation(workbook, &range, args),
             RuntimeObjectKind::Range {
+                workbook, range, ..
+            } if member == "FormatConditions" => {
+                self.range_format_conditions(workbook, &range, args)
+            }
+            RuntimeObjectKind::Range {
                 workbook,
                 range,
                 projection,
@@ -2675,7 +2699,22 @@ impl ExcelRuntime {
                 workbook,
                 range,
                 part,
-            } => self.dispatch_get_cell_format(workbook, &range, part, member, args),
+                is_displayed,
+            } => {
+                self.dispatch_get_cell_format(workbook, &range, part, is_displayed, member, args)
+            }
+            RuntimeObjectKind::DisplayFormat { workbook, range } => {
+                self.dispatch_get_display_format(workbook, &range, member, args)
+            }
+            RuntimeObjectKind::FormatConditions { workbook, range } => {
+                self.dispatch_get_format_conditions(workbook, &range, member, args)
+            }
+            RuntimeObjectKind::FormatCondition { place, part } => {
+                self.dispatch_get_rule(place, part, member, args)
+            }
+            RuntimeObjectKind::IconSets { workbook, set } => {
+                self.dispatch_get_icon_sets(workbook, set, member, args)
+            }
             RuntimeObjectKind::Validation { workbook, range } => {
                 self.dispatch_get_validation(workbook, &range, member, args)
             }
@@ -4218,7 +4257,19 @@ impl ExcelRuntime {
                 workbook,
                 range,
                 part,
+                is_displayed: false,
             } => self.dispatch_set_cell_format(workbook, &range, part, member, &value, args),
+            RuntimeObjectKind::CellFormat { .. } | RuntimeObjectKind::DisplayFormat { .. } => Err(
+                OmError::unsupported(format!("DisplayFormat is read-only: {member}")),
+            ),
+            RuntimeObjectKind::FormatCondition { place, part } => {
+                self.dispatch_set_rule(place, part, member, &value, args)
+            }
+            RuntimeObjectKind::FormatConditions { .. } | RuntimeObjectKind::IconSets { .. } => {
+                Err(OmError::unsupported(format!(
+                    "FormatConditions and IconSets have no writable {member}"
+                )))
+            }
             RuntimeObjectKind::Validation { workbook, range } => {
                 self.dispatch_set_validation(workbook, &range, member, &value, args)
             }
@@ -11125,7 +11176,22 @@ impl ExcelRuntime {
                 workbook,
                 range,
                 part,
-            } => self.dispatch_invoke_cell_format(workbook, &range, part, member, args),
+                is_displayed,
+            } => {
+                self.dispatch_invoke_cell_format(workbook, &range, part, is_displayed, member, args)
+            }
+            RuntimeObjectKind::DisplayFormat { workbook, range } => {
+                self.dispatch_get_display_format(workbook, &range, member, args)
+            }
+            RuntimeObjectKind::FormatConditions { workbook, range } => {
+                self.dispatch_invoke_format_conditions(workbook, &range, member, args)
+            }
+            RuntimeObjectKind::FormatCondition { place, part } => {
+                self.dispatch_invoke_rule(place, part, member, args)
+            }
+            RuntimeObjectKind::IconSets { workbook, set } => {
+                self.dispatch_get_icon_sets(workbook, set, member, args)
+            }
             RuntimeObjectKind::Validation { workbook, range } => {
                 self.dispatch_invoke_validation(workbook, &range, member, args)
             }
@@ -17912,6 +17978,7 @@ impl ExcelRuntime {
                 (surface, member),
                 ("Application" | "Workbook" | "Worksheet", "Names")
                     | ("Application", "WorksheetFunction")
+                    | ("Workbook", "IconSets")
                     | (
                         "Workbook" | "Worksheet",
                         "PrintPreview" | "PrintOut" | "CheckSpelling" | "ExportAsFixedFormat"
@@ -27268,11 +27335,24 @@ impl ExcelRuntime {
                     range: object_range,
                     ..
                 }
+                | RuntimeObjectKind::DisplayFormat {
+                    workbook: object_workbook,
+                    range: object_range,
+                }
+                | RuntimeObjectKind::FormatConditions {
+                    workbook: object_workbook,
+                    range: object_range,
+                }
                 | RuntimeObjectKind::Validation {
                     workbook: object_workbook,
                     range: object_range,
                 } if *object_workbook == workbook
                     && Self::range_set_targets_sheet(object_range, sheet_id) =>
+                {
+                    Some(object_id)
+                }
+                RuntimeObjectKind::FormatCondition { place, .. }
+                    if (place.workbook, place.sheet_id) == (workbook, sheet_id) =>
                 {
                     Some(object_id)
                 }
@@ -31932,7 +32012,14 @@ fn runtime_object_owner(object: RuntimeObjectKind) -> Option<WorkbookHandle> {
         | RuntimeObjectKind::Range { workbook, .. }
         | RuntimeObjectKind::Areas { workbook, .. }
         | RuntimeObjectKind::CellFormat { workbook, .. }
+        | RuntimeObjectKind::DisplayFormat { workbook, .. }
         | RuntimeObjectKind::Validation { workbook, .. }
+        | RuntimeObjectKind::FormatConditions { workbook, .. }
+        | RuntimeObjectKind::FormatCondition {
+            place: RulePlace { workbook, .. },
+            ..
+        }
+        | RuntimeObjectKind::IconSets { workbook, .. }
         | RuntimeObjectKind::Table { workbook, .. }
         | RuntimeObjectKind::Filter { workbook, .. }
         | RuntimeObjectKind::Sort { workbook, .. }

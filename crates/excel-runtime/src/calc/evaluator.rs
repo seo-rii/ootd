@@ -72,6 +72,9 @@ pub(crate) struct FormulaEvaluator<'a> {
     /// Whether a range operand is an array of its cells. An ordinary formula instead reads the one
     /// cell of the range in its own row or column, except in arguments that take arrays.
     pub(super) range_operands_are_arrays: bool,
+    /// Whether formula cells have the values of the last calculation. Rules of a worksheet look
+    /// at what its cells show.
+    reads_stored_values: bool,
 }
 
 impl<'a> FormulaEvaluator<'a> {
@@ -82,6 +85,15 @@ impl<'a> FormulaEvaluator<'a> {
             visiting: BTreeSet::new(),
             resolving_names: BTreeSet::new(),
             range_operands_are_arrays: true,
+            reads_stored_values: false,
+        }
+    }
+
+    /// An evaluator for validations and conditional formats, which depend on what the cells show.
+    pub(crate) fn of_rules(state: &'a WorkbookState, context: &'a CalcContext) -> Self {
+        Self {
+            reads_stored_values: true,
+            ..Self::new(state, context)
         }
     }
 
@@ -346,6 +358,9 @@ impl<'a> FormulaEvaluator<'a> {
         let Some(formula) = cell.formula.as_ref() else {
             return Ok(cell.value.clone());
         };
+        if self.reads_stored_values && !matches!(cell.value, CellValue::Blank) {
+            return Ok(cell.value.clone());
+        }
         // The value a cube, a feed, or a pivot table returned stays until its provider answers
         // again. Only a formula that has no value yet is given a fallback.
         if !matches!(cell.value, CellValue::Blank)

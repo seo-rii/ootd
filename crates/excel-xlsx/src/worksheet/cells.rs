@@ -15,6 +15,7 @@ use super::super::{
 
 use super::cell_metadata::WorkbookCellMetadata;
 use super::cell_text::{decode_cell_text, encode_cell_text, text_needs_space_preserved};
+use super::conditional_formats::read_conditional_formats;
 use super::filters::read_worksheet_filters;
 use super::formula_grammar::{file_formula_to_model, model_formula_to_file};
 use super::frame::outside_sheet_data;
@@ -22,8 +23,8 @@ use super::prune::prune_emptied_containers;
 use super::validations::read_validations;
 use crate::xml_tree::parse_node_without;
 use excel_model::{
-    CellData, ColumnLayout, ConditionalFormatOwner, DEFAULT_STYLE, FormulaGroup, FormulaGroupKind,
-    RowLayout, SheetFormat, WorksheetData, WorksheetStructuralOwners,
+    CellData, ColumnLayout, DEFAULT_STYLE, FormulaGroup, FormulaGroupKind, RowLayout, SheetFormat,
+    WorksheetData, WorksheetStructuralOwners,
 };
 use office_common::{
     CellError, CellValue, ExcelLimits, FormulaSource, IsoDateTime, OmError, OmErrorCode, OmResult,
@@ -1687,46 +1688,9 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
     let mut row_layouts = BTreeMap::new();
     let mut column_layouts = Vec::new();
     let mut sheet_format = SheetFormat::default();
-    let mut conditional_format_depth = None;
-    let mut conditional_format_text_depth = None;
-    let mut current_conditional_format: Option<ConditionalFormatOwner> = None;
-    let mut current_conditional_format_text = String::new();
-    let mut conditional_formats = Vec::new();
     loop {
         match metadata_reader.read_resolved_event_into(&mut metadata_buffer) {
             Ok((namespace, Event::Start(element))) => {
-                let is_standard_conditional_format = resolved_element_is(
-                    &namespace,
-                    element.local_name(),
-                    spreadsheet_namespace.as_bytes(),
-                    b"conditionalFormatting",
-                );
-                let is_conditional_format = is_standard_conditional_format
-                    || resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_2010_SPREADSHEET_NAMESPACE,
-                        b"conditionalFormatting",
-                    );
-                let is_conditional_format_sqref = resolved_element_is(
-                    &namespace,
-                    element.local_name(),
-                    EXCEL_MAIN_NAMESPACE,
-                    b"sqref",
-                );
-                let is_conditional_format_text = is_conditional_format_sqref
-                    || resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"formula",
-                    )
-                    || resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_MAIN_NAMESPACE,
-                        b"f",
-                    );
                 let is_merge_cells = resolved_element_is(
                     &namespace,
                     element.local_name(),
@@ -1843,49 +1807,9 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                 {
                     merged_ranges.push(parse_merged_range(&element, metadata_reader.decoder())?);
                 }
-                // Conditional formats, standard or x14, keep their ranges and rule formulas.
-                if conditional_format_depth.is_none() && is_conditional_format {
-                    let mut ranges = Vec::new();
-                    for attr in element.attributes() {
-                        let attr = attr.map_err(xml_error)?;
-                        if attr.key.as_ref() == b"sqref" {
-                            let sqref = attr
-                                .decode_and_unescape_value(metadata_reader.decoder())
-                                .map_err(xml_error)?;
-                            for reference in sqref.split_ascii_whitespace() {
-                                ranges.push(parse_bounded_a1_rect(
-                                    reference,
-                                    worksheet_part_uri,
-                                    "conditional-format",
-                                )?);
-                            }
-                        }
-                    }
-                    current_conditional_format = Some(ConditionalFormatOwner {
-                        ranges,
-                        formulas: Vec::new(),
-                        extension: !is_standard_conditional_format,
-                    });
-                    conditional_format_depth = Some(element_depth + 1);
-                } else if conditional_format_depth.is_some()
-                    && conditional_format_text_depth.is_none()
-                    && is_conditional_format_text
-                {
-                    conditional_format_text_depth =
-                        Some((element_depth + 1, is_conditional_format_sqref));
-                    current_conditional_format_text.clear();
-                }
                 element_depth += 1;
             }
             Ok((namespace, Event::Empty(element))) => {
-                // Threshold values of colour scales, data bars, and icon sets may be formulas.
-                let is_conditional_format_threshold = conditional_format_depth.is_some()
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"cfvo",
-                    );
                 if element_depth == 1 && element.local_name().as_ref() == b"sheetFormatPr" {
                     sheet_format = parse_sheet_format(&element)?;
                 }
@@ -1976,26 +1900,8 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                 {
                     merged_ranges.push(parse_merged_range(&element, metadata_reader.decoder())?);
                 }
-                if is_conditional_format_threshold
-                    && let Some(format) = current_conditional_format.as_mut()
-                {
-                    for attr in element.attributes() {
-                        let attr = attr.map_err(xml_error)?;
-                        if attr.key.as_ref() == b"val" {
-                            format.formulas.push(
-                                attr.decode_and_unescape_value(metadata_reader.decoder())
-                                    .map_err(xml_error)?
-                                    .into_owned(),
-                            );
-                        }
-                    }
-                }
             }
             Ok((_, Event::Text(text))) => {
-                if conditional_format_text_depth.is_some_and(|(depth, _)| depth == element_depth) {
-                    current_conditional_format_text
-                        .push_str(&text.xml_content().map_err(xml_error)?);
-                }
                 if row_depth == Some(element_depth)
                     && let Some((_, has_metadata)) = current_row_metadata.as_mut()
                     && !text.xml_content().map_err(xml_error)?.trim().is_empty()
@@ -2004,10 +1910,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                 }
             }
             Ok((_, Event::CData(text))) => {
-                if conditional_format_text_depth.is_some_and(|(depth, _)| depth == element_depth) {
-                    current_conditional_format_text
-                        .push_str(&text.xml_content().map_err(xml_error)?);
-                }
                 if row_depth == Some(element_depth)
                     && let Some((_, has_metadata)) = current_row_metadata.as_mut()
                     && !text.xml_content().map_err(xml_error)?.trim().is_empty()
@@ -2016,10 +1918,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                 }
             }
             Ok((_, Event::GeneralRef(reference))) => {
-                let value = decode_general_reference(&reference, worksheet_part_uri)?;
-                if conditional_format_text_depth.is_some_and(|(depth, _)| depth == element_depth) {
-                    current_conditional_format_text.push_str(&value);
-                }
+                decode_general_reference(&reference, worksheet_part_uri)?;
                 if row_depth == Some(element_depth)
                     && let Some((_, has_metadata)) = current_row_metadata.as_mut()
                 {
@@ -2091,29 +1990,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                 {
                     table_parts_depth = None;
                 }
-                if let Some((depth, is_sqref)) = conditional_format_text_depth
-                    && depth == element_depth
-                {
-                    let value = std::mem::take(&mut current_conditional_format_text);
-                    if let Some(format) = current_conditional_format.as_mut() {
-                        if is_sqref {
-                            for reference in value.split_ascii_whitespace() {
-                                format.ranges.push(parse_bounded_a1_rect(
-                                    reference,
-                                    worksheet_part_uri,
-                                    "conditional-format",
-                                )?);
-                            }
-                        } else {
-                            format.formulas.push(value);
-                        }
-                    }
-                    conditional_format_text_depth = None;
-                }
-                if conditional_format_depth == Some(element_depth) {
-                    conditional_formats.extend(current_conditional_format.take());
-                    conditional_format_depth = None;
-                }
                 element_depth = element_depth.saturating_sub(1);
             }
             Ok((_, Event::Eof)) => break,
@@ -2171,7 +2047,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
         column_layouts,
         sheet_format,
         table_relationship_ids,
-        conditional_formats,
         ..WorksheetStructuralOwners::default()
     };
     read_worksheet_filters(worksheet_xml, &mut structural_owners);
@@ -2194,11 +2069,13 @@ fn read_worksheet_rules(
 ) -> OmResult<()> {
     let xml = outside_sheet_data(xml);
     let has = |name: &[u8]| xml.windows(name.len()).any(|part| part == name);
-    if !has(b"dataValidation") {
+    if !has(b"dataValidation") && !has(b"conditionalFormatting") {
         return Ok(());
     }
     let root = parse_node_without(&xml, None, b"sheetData")?;
     owners.validations = read_validations(&root, &xml, part_uri)?;
+    owners.conditional_formats = read_conditional_formats(&root, &xml, part_uri)?;
+    owners.number_conditional_formats();
     Ok(())
 }
 

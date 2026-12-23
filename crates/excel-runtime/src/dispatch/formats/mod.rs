@@ -7,8 +7,9 @@
 
 mod borders;
 mod copies;
+mod displayed;
 mod sizes;
-mod values;
+pub(super) mod values;
 
 use super::super::calc::CellFormats;
 use super::super::{
@@ -125,6 +126,11 @@ impl ExcelRuntime {
         member: &str,
         args: &[OmValue],
     ) -> OmResult<Option<OmValue>> {
+        if member == "DisplayFormat" {
+            areas(range)?;
+            no_arguments("Range.DisplayFormat", args)?;
+            return Ok(Some(self.display_format(workbook, range)));
+        }
         let part = match member {
             "Font" => Some(CellFormatPart::Font),
             "Interior" => Some(CellFormatPart::Interior),
@@ -134,10 +140,10 @@ impl ExcelRuntime {
         if let Some(part) = part {
             areas(range)?;
             if part == CellFormatPart::Borders && !args.is_empty() {
-                return self.border_item(workbook, range, args).map(Some);
+                return self.border_item(workbook, range, args, false).map(Some);
             }
             no_arguments(&format!("Range.{member}"), args)?;
-            return Ok(Some(self.cell_format_object(workbook, range, part)));
+            return Ok(Some(self.cell_format_object(workbook, range, part, false)));
         }
         let is_known = is_format_member(member)
             || matches!(
@@ -327,12 +333,13 @@ impl ExcelRuntime {
         workbook: WorkbookHandle,
         range: &RangeSet,
         part: CellFormatPart,
+        is_displayed: bool,
         member: &str,
         args: &[OmValue],
     ) -> OmResult<OmValue> {
         let label = format!("{}.{member}", part.name());
         if part == CellFormatPart::Borders && matches!(member, "Item" | "_Default") {
-            return self.border_item(workbook, range, args);
+            return self.border_item(workbook, range, args, is_displayed);
         }
         no_arguments(&label, args)?;
         match member {
@@ -343,6 +350,7 @@ impl ExcelRuntime {
                 return Ok(OmValue::Object(range.0));
             }
             "Count" if part == CellFormatPart::Borders => return Ok(OmValue::Number(6.0)),
+            _ if is_displayed => return self.displayed_member(workbook, range, part, member),
             _ => {}
         }
         let areas = areas(range)?;
@@ -414,11 +422,12 @@ impl ExcelRuntime {
         workbook: WorkbookHandle,
         range: &RangeSet,
         part: CellFormatPart,
+        is_displayed: bool,
         member: &str,
         args: &[OmValue],
     ) -> OmResult<OmValue> {
         if part == CellFormatPart::Borders && matches!(member, "Item" | "_Default") {
-            return self.border_item(workbook, range, args);
+            return self.border_item(workbook, range, args, is_displayed);
         }
         Err(OmError::unsupported(format!(
             "{}.{member} is not implemented as a method",
@@ -431,11 +440,13 @@ impl ExcelRuntime {
         workbook: WorkbookHandle,
         range: &RangeSet,
         part: CellFormatPart,
+        is_displayed: bool,
     ) -> OmValue {
         OmValue::Object(self.register_object(RuntimeObjectKind::CellFormat {
             workbook,
             range: range.clone(),
             part,
+            is_displayed,
         }))
     }
 
@@ -444,6 +455,7 @@ impl ExcelRuntime {
         workbook: WorkbookHandle,
         range: &RangeSet,
         args: &[OmValue],
+        is_displayed: bool,
     ) -> OmResult<OmValue> {
         let [index] = args else {
             return Err(OmError::invalid_argument(
@@ -452,7 +464,8 @@ impl ExcelRuntime {
         };
         let place = BorderPlace::from_index(integer_arg(index, "Borders.Item Index")?)
             .ok_or_else(|| refused("Borders.Item Index", "does not have that value"))?;
-        Ok(self.cell_format_object(workbook, range, CellFormatPart::Border(place)))
+        let part = CellFormatPart::Border(place);
+        Ok(self.cell_format_object(workbook, range, part, is_displayed))
     }
 
     /// Changes the format of every cell of some areas.

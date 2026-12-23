@@ -5,7 +5,7 @@ use excel_runtime::ExcelRuntime;
 use office_common::{ObjectHandle, OmResult, OmValue, SheetKind, WorkbookHandle};
 
 use super::formats::worksheet_object;
-use super::tables::{is_refusal, object, text};
+use super::tables::{is_refusal, object, paste, text};
 use super::{Failure, Probe, a1, cells, failed, first_difference, open, save};
 
 const READ: [&str; 11] = [
@@ -158,8 +158,10 @@ pub(super) fn validate_cells(bytes: &[u8]) -> Result<Probe, Failure> {
         // A cell far from the others gets the validation of this one.
         let source = range(&mut runtime, sheet, &address)?;
         let target = range(&mut runtime, sheet, "XFA1048570")?;
-        runtime.dispatch_invoke(source, "Copy", &[])?;
-        runtime.dispatch_invoke(target, "PasteSpecial", &[OmValue::Number(6.0)])?;
+        let rules = OmValue::Number(6.0);
+        if !paste(&mut runtime, source, target, rules, &mut refusals)? {
+            continue;
+        }
         let validation = object(runtime.dispatch_get(target, "Validation", &[])?)?;
         if runtime.dispatch_get(validation, "InputTitle", &[])? != text("A & B") {
             return Err(failed(format!("{address} was not copied")));

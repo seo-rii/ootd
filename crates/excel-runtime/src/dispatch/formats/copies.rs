@@ -5,12 +5,14 @@
 //! column, and whichever stylesheet the other workbook has.
 
 use super::super::super::{
-    EXCEL_MAX_COLUMN_INDEX, EXCEL_MAX_ROW_INDEX, ExcelRuntime, shift_formula_a1_references,
+    EXCEL_MAX_COLUMN_INDEX, EXCEL_MAX_ROW_INDEX, ExcelRuntime, RuntimeWorkbook,
+    shift_formula_a1_references,
 };
+use super::super::arguments::names_worksheet;
 use super::values;
 use excel_model::{
-    CellData, CellRule, ColumnLayout, DEFAULT_STYLE, DataValidation, RowLayout, WorkbookState,
-    WorksheetData, add_range,
+    CellData, CellRule, ColumnLayout, ConditionalFormat, DEFAULT_STYLE, DataValidation, RowLayout,
+    WorkbookState, WorksheetData, add_range,
 };
 use excel_xlsx::{CellFill, CellFormat, NumberFormat, StyleRequest};
 use office_common::{
@@ -35,13 +37,26 @@ pub(crate) enum CopiedFormats {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CopiedRules {
     validations: bool,
+    conditional_formats: bool,
 }
 
 impl CopiedRules {
-    pub(crate) const ALL: Self = Self { validations: true };
-    pub(crate) const VALIDATIONS: Self = Self { validations: true };
-    pub(crate) const FORMATS: Self = Self { validations: false };
-    pub(crate) const NONE: Self = Self { validations: false };
+    pub(crate) const ALL: Self = Self {
+        validations: true,
+        conditional_formats: true,
+    };
+    pub(crate) const VALIDATIONS: Self = Self {
+        validations: true,
+        conditional_formats: false,
+    };
+    pub(crate) const FORMATS: Self = Self {
+        validations: false,
+        conditional_formats: true,
+    };
+    pub(crate) const NONE: Self = Self {
+        validations: false,
+        conditional_formats: false,
+    };
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -125,6 +140,7 @@ pub(crate) struct CellCopy {
     columns: Vec<CopiedLine<Option<ColumnLayout>>>,
     merges: Option<Vec<Rect>>,
     validations: Option<Vec<DataValidation>>,
+    conditional_formats: Option<Vec<ConditionalFormat>>,
 }
 
 /// A copy in the styles of the destination.
@@ -136,6 +152,7 @@ struct PlacedCopy {
     /// The areas that get the rules of the source.
     areas: Vec<Rect>,
     validations: Option<Vec<DataValidation>>,
+    conditional_formats: Option<Vec<ConditionalFormat>>,
 }
 
 impl PlacedCopy {
@@ -160,6 +177,9 @@ impl PlacedCopy {
         }
         if let Some(validations) = self.validations {
             changed |= worksheet.put_validations(&self.areas, validations);
+        }
+        if let Some(rules) = self.conditional_formats {
+            changed |= worksheet.put_conditional_formats(&self.areas, rules);
         }
         Ok(changed)
     }
@@ -253,6 +273,7 @@ pub(crate) fn fill_rules(worksheet: &mut WorksheetData, rects: &[Rect], member: 
         }
         if target.row_first <= target.row_last && target.col_first <= target.col_last {
             changed |= worksheet.fill_validations(source, target);
+            changed |= worksheet.fill_conditional_formats(source, target);
         }
     }
     changed
@@ -392,7 +413,7 @@ fn uneven_rows(
 fn ensure_rules_stay_inside<'r, R: CellRule + 'r>(
     mut rules: impl Iterator<Item = &'r R>,
 ) -> OmResult<()> {
-    if rules.any(|rule| rule.formulas().iter().any(|formula| formula.contains('!'))) {
+    if rules.any(|rule| rule.formulas().into_iter().any(names_worksheet)) {
         return Err(OmError::unsupported(
             "copying a rule that refers to another worksheet to another workbook is not supported",
         ));
@@ -516,8 +537,13 @@ impl ExcelRuntime {
             .rules
             .validations
             .then(|| source.copied_validations(way.source, way.target, request.transpose));
+        let conditional_formats = request
+            .rules
+            .conditional_formats
+            .then(|| source.copied_conditional_formats(way.source, way.target, request.transpose));
         if from.workbook != to.workbook {
             ensure_rules_stay_inside(validations.iter().flatten())?;
+            ensure_rules_stay_inside(conditional_formats.iter().flatten())?;
         }
 
         let cells = keys
@@ -591,6 +617,7 @@ impl ExcelRuntime {
             columns,
             merges,
             validations,
+            conditional_formats,
         })
     }
 
@@ -644,6 +671,7 @@ impl ExcelRuntime {
         let worksheet = source_state.worksheet_data_for_sheet_mut(source.sheet_id)?;
         source_changed |= worksheet.clear_formats(source.rect)?;
         source_changed |= worksheet.clear_validations(&[source.rect]);
+        source_changed |= worksheet.clear_conditional_formats(&[source.rect]);
         if is_one_workbook {
             source_changed |= placed.write(&mut source_state, target, cuts)?;
             source_state.put_down_tables(
@@ -711,6 +739,17 @@ impl ExcelRuntime {
             )
             .collect();
         let new_styles = self.combined_styles(from.workbook, to.workbook, formats, pairs)?;
+        let mut conditional_formats = copy.conditional_formats;
+        if let Some(rules) = &mut conditional_formats
+            && from.workbook != to.workbook
+            && !rules.is_empty()
+        {
+            self.with_two_workbooks(from.workbook, to.workbook, |source, target| {
+                target
+                    .loaded
+                    .import_conditional_formats(&source.loaded, rules)
+            })?;
+        }
         let rows = copy
             .rows
             .iter()
@@ -785,7 +824,28 @@ impl ExcelRuntime {
             merges: copy.merges,
             areas,
             validations: copy.validations,
+            conditional_formats,
         })
+    }
+
+    /// Reads from one workbook while another one changes.
+    fn with_two_workbooks<T>(
+        &mut self,
+        source: WorkbookHandle,
+        target: WorkbookHandle,
+        change: impl FnOnce(&RuntimeWorkbook, &mut RuntimeWorkbook) -> OmResult<T>,
+    ) -> OmResult<T> {
+        self.editable_workbook(target)?;
+        let WorkbookHandle(ObjectHandle(target)) = target;
+        let mut workbook = self
+            .workbooks
+            .remove(&target)
+            .ok_or_else(|| OmError::invalid_state("unknown workbook handle"))?;
+        let result = self
+            .runtime_workbook(source)
+            .and_then(|source| change(source, &mut workbook));
+        self.workbooks.insert(target, workbook);
+        result
     }
 
     /// The style of the destination for each style of it that a copied style meets.
@@ -804,17 +864,9 @@ impl ExcelRuntime {
             if source == target {
                 return Ok(pairs.into_iter().map(|pair| (pair, pair.1)).collect());
             }
-            self.editable_workbook(target)?;
-            let WorkbookHandle(ObjectHandle(target)) = target;
-            let mut workbook = self
-                .workbooks
-                .remove(&target)
-                .ok_or_else(|| OmError::invalid_state("unknown workbook handle"))?;
-            let imported = self
-                .runtime_workbook(source)
-                .and_then(|source| workbook.loaded.import_styles(&source.loaded, &copied));
-            self.workbooks.insert(target, workbook);
-            let imported = imported?;
+            let imported = self.with_two_workbooks(source, target, |source, target| {
+                target.loaded.import_styles(&source.loaded, &copied)
+            })?;
             return Ok(pairs
                 .into_iter()
                 .map(|pair| (pair, imported[&pair.1]))

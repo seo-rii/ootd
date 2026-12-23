@@ -57,6 +57,7 @@
     mod sorting;
     mod tables;
     mod typed_operators;
+    mod conditional_formats;
     mod validations;
 
     mod encrypted_ooxml_fixture {

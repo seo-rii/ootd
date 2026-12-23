@@ -85,7 +85,8 @@ use state_validation::{
 };
 pub use styles::{
     BorderLine, CellAlignment, CellBorders, CellFill, CellFont, CellFormat, CellProtection,
-    ColorBase, NumberFormat, StyleColor, StyleRequest, WorkbookColors,
+    ColorBase, DifferentialFont, DifferentialFormat, NumberFormat, StyleColor, StyleRequest,
+    WorkbookColors,
 };
 pub use worksheet::{DEFAULT_ROW_HEIGHT, WorkbookCellMetadata, WorksheetLayout};
 use worksheet::{
@@ -471,6 +472,7 @@ pub struct StylesheetSummary {
     /// Dangling references, wrong counts, duplicate names, and empty number formats, as messages.
     pub inconsistencies: Vec<String>,
     pub(crate) derived: styles::DerivedStyles,
+    pub(crate) differential_formats: Vec<styles::DifferentialFormat>,
     pub root_attr_map: BTreeMap<String, String>,
     pub root_text: Option<String>,
     pub root_child_names: Vec<String>,
@@ -13957,6 +13959,7 @@ fn parse_stylesheet_summary(styles_xml: &[u8]) -> OmResult<StylesheetSummary> {
 
     Ok(StylesheetSummary {
         derived: styles::DerivedStyles::default(),
+        differential_formats: styles::read_differential_formats(styles_xml)?,
         inconsistencies,
         root_attr_map,
         root_text,
