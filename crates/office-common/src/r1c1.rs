@@ -15,7 +15,7 @@ fn column_letters(mut col: u32) -> String {
 }
 
 /// The column index of A1 column letters, or `None` outside the worksheet grid.
-fn column_index(letters: &str) -> Option<u32> {
+pub(crate) fn column_index(letters: &str) -> Option<u32> {
     if letters.is_empty() || !letters.bytes().all(|byte| byte.is_ascii_alphabetic()) {
         return None;
     }
@@ -30,7 +30,7 @@ fn column_index(letters: &str) -> Option<u32> {
         .then_some(col)
 }
 
-fn format_column_address(col: u32, column_absolute: bool) -> String {
+pub(crate) fn format_column_address(col: u32, column_absolute: bool) -> String {
     format!(
         "{}{}",
         if column_absolute { "$" } else { "" },
@@ -38,11 +38,16 @@ fn format_column_address(col: u32, column_absolute: bool) -> String {
     )
 }
 
-fn format_row_address(row: u32, row_absolute: bool) -> String {
+pub(crate) fn format_row_address(row: u32, row_absolute: bool) -> String {
     format!("{}{row}", if row_absolute { "$" } else { "" })
 }
 
-fn format_cell_address(row: u32, col: u32, row_absolute: bool, column_absolute: bool) -> String {
+pub(crate) fn format_cell_address(
+    row: u32,
+    col: u32,
+    row_absolute: bool,
+    column_absolute: bool,
+) -> String {
     format!(
         "{}{}",
         format_column_address(col, column_absolute),

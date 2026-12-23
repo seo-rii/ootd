@@ -109,3 +109,31 @@ impl ExcelRuntime {
         Ok(())
     }
 }
+
+/// The formula of a validation or a conditional format, without its equals sign. Like Excel, it
+/// refuses references to tables and other workbooks and array constants.
+pub(super) fn rule_formula(text: &str, label: &str) -> OmResult<String> {
+    let formula = text.strip_prefix('=').unwrap_or(text).trim();
+    let (mut quote, mut depth) = (None, 0_i32);
+    for ch in formula.chars() {
+        match (quote, ch) {
+            (Some(open), ch) if ch == open => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(ch),
+            (None, '(') => depth += 1,
+            (None, ')') if depth > 0 => depth -= 1,
+            (None, ')') => return Err(refused(label, "is not a formula")),
+            (None, '[' | '{') => {
+                return Err(refused(
+                    label,
+                    "must not refer to a table or another workbook or have an array constant",
+                ));
+            }
+            (None, _) => {}
+        }
+    }
+    if formula.is_empty() || quote.is_some() || depth != 0 {
+        return Err(refused(label, "is not a formula"));
+    }
+    Ok(formula.to_string())
+}

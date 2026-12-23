@@ -621,7 +621,6 @@ impl ExcelRuntime {
                         &range,
                         "Application.Range",
                     )?;
-                    self.remember_range_selection(workbook, &range, "Application.Range")?;
                     Ok(OmValue::Object(
                         self.register_range_set_handle(workbook, range).0,
                     ))

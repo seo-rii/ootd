@@ -57,6 +57,7 @@
     mod sorting;
     mod tables;
     mod typed_operators;
+    mod validations;
 
     mod encrypted_ooxml_fixture {
         include!(concat!(
@@ -2760,7 +2761,7 @@
                     .dispatch_get(selection_after_range, "Address", &[])
                     .expect("Selection after Range address")
             ),
-            "$B$1:$C$1"
+            "$A$1"
         );
         assert_eq!(
             expect_text(
@@ -2768,7 +2769,7 @@
                     .dispatch_get(active_cell_after_range, "Address", &[])
                     .expect("ActiveCell after Range address")
             ),
-            "$B$1"
+            "$A$1"
         );
         assert_eq!(
             expect_text(
@@ -2789,7 +2790,7 @@
                     .dispatch_get(selection_after_cells_handle, "Address", &[])
                     .expect("Selection after Cells address")
             ),
-            "$B$2"
+            "$A$1"
         );
     }
 
@@ -29594,6 +29595,9 @@
                 )
                 .expect("Range(C1,A1:B1)"),
         );
+        runtime
+            .dispatch_invoke(range, "Select", &[])
+            .expect("Range.Select");
         let selection = expect_object_handle(
             runtime
                 .dispatch_get(runtime.root_application(), "Selection", &[])
@@ -29839,7 +29843,7 @@
                     .dispatch_get(cross_sheet_selection, "Address", &[])
                     .expect("Selection after cross-sheet Application.Range address")
             ),
-            "$C$1"
+            "$A$1"
         );
         assert_eq!(
             runtime
@@ -36748,7 +36752,7 @@
                     .dispatch_get(selection_after_multi_area_object, "Address", &[])
                     .expect("Selection after Range(multi_area_source) Address")
             ),
-            "$A$1:$A$2,$C$1:$C$2"
+            "$A$1"
         );
         assert_eq!(
             expect_text(
@@ -38168,6 +38172,9 @@
                 .dispatch_invoke(active_sheet, "Range", &[OmValue::Text("A1:C1".to_string())])
                 .expect("Range(A1:C1)"),
         );
+        runtime
+            .dispatch_invoke(range, "Select", &[])
+            .expect("Range.Select");
         let formula_cell = expect_object_handle(
             runtime
                 .dispatch_invoke(range, "Item", &[OmValue::Number(1.0), OmValue::Number(2.0)])
@@ -38312,6 +38319,9 @@
                 .dispatch_invoke(active_sheet, "Range", &[OmValue::Text("A1:C1".to_string())])
                 .expect("Range(A1:C1)"),
         );
+        runtime
+            .dispatch_invoke(range, "Select", &[])
+            .expect("Range.Select");
         let formula_cell = expect_object_handle(
             runtime
                 .dispatch_invoke(range, "Item", &[OmValue::Number(1.0), OmValue::Number(2.0)])
@@ -40148,12 +40158,6 @@
                 super::XL_PASTE_COMMENTS,
                 "xlPasteComments",
                 "keep-comments-destination",
-            ),
-            (
-                "E3",
-                super::XL_PASTE_VALIDATION,
-                "xlPasteValidation",
-                "keep-validation-destination",
             ),
             (
                 "F3",
@@ -42360,7 +42364,7 @@
                     .dispatch_get(selection, "Address", &[])
                     .expect("Selection after Application.Range address")
             ),
-            "$B$1:$C$1"
+            "$A$1"
         );
         assert_eq!(
             expect_text(
@@ -42368,7 +42372,7 @@
                     .dispatch_get(active_cell, "Address", &[])
                     .expect("ActiveCell after Application.Range address")
             ),
-            "$B$1"
+            "$A$1"
         );
 
         let mut empty_runtime = ExcelRuntime::new();
@@ -42474,7 +42478,7 @@
                     .dispatch_get(active_sheet, "Name", &[])
                     .expect("ActiveSheet after qualified Application.Range name")
             ),
-            "Quarter 1's Data"
+            "FirstSheet"
         );
         assert_eq!(
             expect_text(
@@ -42482,7 +42486,7 @@
                     .dispatch_get(selection, "Address", &[])
                     .expect("Selection after qualified Application.Range address")
             ),
-            "$C$4:$D$5"
+            "$A$1"
         );
 
         let external_range = expect_object_handle(
@@ -42591,6 +42595,9 @@
                 .dispatch_invoke(application, "Range", &[OmValue::Text("B1:B5".to_string())])
                 .expect("Application.Range(B1:B5)"),
         );
+        runtime
+            .dispatch_invoke(range3, "Select", &[])
+            .expect("Range.Select");
         let overlap = expect_object_handle(
             runtime
                 .dispatch_invoke(
@@ -42816,6 +42823,9 @@
                 .dispatch_invoke(application, "Range", &[OmValue::Text("B1:C2".to_string())])
                 .expect("Application.Range(B1:C2)"),
         );
+        runtime
+            .dispatch_invoke(range2, "Select", &[])
+            .expect("Range.Select");
         let union = expect_object_handle(
             runtime
                 .dispatch_invoke(
@@ -43088,7 +43098,7 @@
                     .dispatch_get(selection, "Address", &[])
                     .expect("Selection after Application.Cells address")
             ),
-            "$B$2"
+            "$A$1"
         );
         assert_eq!(
             expect_text(
@@ -43096,7 +43106,7 @@
                     .dispatch_get(active_cell, "Address", &[])
                     .expect("ActiveCell after Application.Cells address")
             ),
-            "$B$2"
+            "$A$1"
         );
 
         let mut empty_runtime = ExcelRuntime::new();
@@ -43175,6 +43185,9 @@
                 .dispatch_invoke(application, "Range", &[OmValue::Text("D5".to_string())])
                 .expect("Application.Range(D5)"),
         );
+        runtime
+            .dispatch_invoke(seed_selection, "Select", &[])
+            .expect("Range.Select");
         let full_rows = expect_object_handle(
             runtime
                 .dispatch_get(application, "Rows", &[])

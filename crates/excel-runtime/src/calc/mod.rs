@@ -48,6 +48,7 @@ mod scalar_functions;
 mod structured;
 mod text;
 mod text_order;
+mod validations;
 
 use aggregate_functions::*;
 pub(crate) use cell_text::CellFormats;

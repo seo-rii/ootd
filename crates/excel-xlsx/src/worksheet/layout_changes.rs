@@ -6,7 +6,9 @@
 use super::super::xml_error;
 use super::super::xml_tree::{parse_root, replace_spans, with_attributes};
 use super::cells::{default_column_width, rect_reference};
+use super::extensions::extension_edit;
 use super::filters::write_worksheet_filters;
+use super::validations::write_validations;
 use excel_model::{ColumnLayout, WorksheetData};
 use office_common::{ExcelLimits, OmError, OmResult, StyleId};
 use quick_xml::Reader;
@@ -177,6 +179,13 @@ pub(crate) fn write_layout_changes(xml: Vec<u8>, worksheet: &WorksheetData) -> O
             &BEFORE_MERGES,
             element,
         ));
+    }
+    let extensions = [write_validations(
+        &xml, &children, worksheet, prefix, &mut edits,
+    )?];
+    let extensions = extensions.into_iter().flatten().collect::<Vec<_>>();
+    if !extensions.is_empty() {
+        edits.extend(extension_edit(&xml, &children, prefix, &extensions)?);
     }
     Ok(replace_spans(&xml, edits))
 }

@@ -14,9 +14,11 @@ mod charts;
 mod filters;
 mod formats;
 mod names;
+mod rules;
 mod shared_formulas;
 mod structured_references;
 mod tables;
+mod validations;
 
 pub use charts::{
     AxisModel, ChartAxisCrosses, ChartAxisDisplayUnit, ChartAxisGroup, ChartAxisKind,
@@ -36,6 +38,11 @@ pub use filters::{
 };
 pub use formats::{ColumnLayout, DEFAULT_STYLE, RowLayout, SheetFormat, WorksheetLayoutChanges};
 pub use names::DefinedNameTable;
+pub use rules::{
+    CellRule, add_range, copied_rules, formulas_agree, intersection, rule_anchor, rule_formula_at,
+    set_rule_ranges, within, without,
+};
+use rules::{retargeted_rule, shifted_rule};
 use shared_formulas::ReplacedCells;
 pub use structured_references::{
     StructuredReference, TableArea, TableSpecifier, file_structured_references,
@@ -44,6 +51,9 @@ pub use structured_references::{
 pub use tables::{
     ColumnTotals, ShiftCheck, Table, TableColumn, TableFormula, TableHeaders, TableKind,
     TableSource, TableSourceChange, TableStyle, TotalsCalculation,
+};
+pub use validations::{
+    DataValidation, RangeValidation, RuleOperator, ValidationAlert, ValidationKind, ValidationTexts,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -201,8 +211,7 @@ impl FormulaGroup {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct WorksheetStructuralOwners {
     pub merged_ranges: Vec<Rect>,
-    pub data_validation_ranges: Vec<Rect>,
-    pub data_validation_formulas: Vec<String>,
+    pub validations: Vec<DataValidation>,
     pub row_metadata_ranges: Vec<Rect>,
     pub column_metadata_ranges: Vec<Rect>,
     /// The styles that whole rows and columns give to the cells they do not store.
@@ -308,6 +317,59 @@ fn loses_relative_anchor(shift: StructuralShift, first: Option<&Rect>, formula: 
                 Some(_) => SheetMatch::Other,
             }) == Err(RetargetBlocker::RelativeReference)
     })
+}
+
+/// The rules of a worksheet after cells moved.
+struct MovedRules<R> {
+    rules: Vec<R>,
+    /// Whether the rules differ from what moving the worksheet's source gives.
+    must_be_written: bool,
+}
+
+/// Moves the rules of the worksheet that `shift` edits, or of another without one. A formula that
+/// cannot be moved is counted from zero among all of them.
+fn moved_rules<R: CellRule + PartialEq>(
+    rules: &[R],
+    shift: Option<StructuralShift>,
+    retarget: impl Fn(&str) -> Result<String, RetargetBlocker>,
+) -> Result<MovedRules<R>, usize> {
+    let mut moved = MovedRules {
+        rules: Vec::with_capacity(rules.len()),
+        must_be_written: false,
+    };
+    let mut formula_count = 0;
+    for rule in rules {
+        let blocked = |(index, _)| formula_count + index;
+        let Some(shift) = shift else {
+            let new = retargeted_rule(rule, &retarget).map_err(blocked)?;
+            moved.must_be_written |= new != *rule;
+            moved.rules.push(new);
+            formula_count += rule.formulas().len();
+            continue;
+        };
+        let new = shifted_rule(rule, shift, &retarget).map_err(blocked)?;
+        // The save moves the ranges and formulas of the source one by one.
+        let ranges = rule
+            .ranges()
+            .iter()
+            .flat_map(|range| shift.shift_rule_rect_split(*range))
+            .collect::<Vec<_>>();
+        moved.must_be_written |= match new.as_slice() {
+            [] => !ranges.is_empty(),
+            [new] => {
+                new.ranges() != ranges
+                    || new
+                        .formulas()
+                        .iter()
+                        .zip(rule.formulas())
+                        .any(|(new, old)| *new != retarget_unqualified_references(old, shift))
+            }
+            _ => true,
+        };
+        moved.rules.extend(new);
+        formula_count += rule.formulas().len();
+    }
+    Ok(moved)
 }
 
 /// A dynamic or fixed-size array taken off its cells while they move.
@@ -2063,6 +2125,7 @@ impl WorkbookState {
         // Shared-formula groups that the shift moves or rewrites become ordinary formulas.
         let mut unshared_groups = BTreeSet::<(SheetId, (u32, u32))>::new();
         let mut name_rewrites = Vec::<(DefinedNameId, FormulaSource)>::new();
+        let mut moved_validations = Vec::<(SheetId, MovedRules<DataValidation>)>::new();
         for (&owner_sheet_id, owner) in &self.worksheet_data {
             for (&(row, col), cell) in &owner.cells {
                 let Some(formula) = &cell.formula else {
@@ -2110,23 +2173,35 @@ impl WorkbookState {
                     formula_rewrites.push((owner_sheet_id, (row, col), rewritten));
                 }
             }
-            // Validation and conditional-format formulas on the edited sheet are retargeted when
-            // the save rewrites it, through their unqualified references. A formula elsewhere
-            // that would change, an unknown or 3D reference, or a sheet-qualified reference to the
-            // edited sheet that would move is refused.
+            let is_edited = owner_sheet_id == sheet_id;
+            let retarget = |formula: &str| {
+                retarget_formula_references(formula, shift, false, |q| {
+                    classify(Some(owner_sheet_id), q)
+                })
+            };
+            let blocked = |kind: &str, index: usize| {
+                OmError::unsupported(format!(
+                    "Range.{member} structural {kind} formula retarget is not implemented for worksheet {} formula {}",
+                    owner_sheet_id.0,
+                    index + 1,
+                ))
+            };
+            let validations = &owner.structural_owners.validations;
+            if !validations.is_empty() {
+                let moved = moved_rules(validations, is_edited.then_some(shift), retarget)
+                    .map_err(|index| blocked("data-validation", index))?;
+                moved_validations.push((owner_sheet_id, moved));
+            }
+            // Conditional-format formulas on the edited sheet are retargeted when the save rewrites
+            // it, through their unqualified references. A formula elsewhere that would change, an
+            // unknown or 3D reference, or a sheet-qualified reference to the edited sheet that
+            // would move is refused.
             let owner_formulas = owner
                 .structural_owners
-                .data_validation_formulas
+                .conditional_formats
                 .iter()
-                .map(|formula| ("data-validation", formula))
-                .chain(
-                    owner
-                        .structural_owners
-                        .conditional_formats
-                        .iter()
-                        .flat_map(|format| &format.formulas)
-                        .map(|formula| ("conditional-format", formula)),
-                );
+                .flat_map(|format| &format.formulas)
+                .map(|formula| ("conditional-format", formula));
             for (formula_index, (kind, formula)) in owner_formulas.enumerate() {
                 let refused = match retarget_formula_references(formula, shift, false, |q| {
                     classify(Some(owner_sheet_id), q)
@@ -2227,9 +2302,8 @@ impl WorkbookState {
                 classify(None, qualifier)
             })?;
         let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
-        // Merged ranges, validation ranges, and row and column metadata move, and the ones on
-        // deleted cells go. A band that cuts through a merged range is refused, and so are rules
-        // whose relative references would need a new starting cell.
+        // Merged ranges and row and column metadata move, and the ones on deleted cells go. A band
+        // that cuts through a merged range is refused.
         if worksheet.structural_owners.undecoded_drawings {
             return Err(OmError::unsupported(format!(
                 "Range.{member} structural retarget is not implemented for the undecoded drawings of worksheet {}",
@@ -2267,28 +2341,6 @@ impl WorkbookState {
                 merged_range.col_first,
                 merged_range.row_last,
                 merged_range.col_last,
-            )));
-        }
-        let validation_formulas = &worksheet.structural_owners.data_validation_formulas;
-        let validation_blocks = |range: &&Rect| {
-            validation_formulas.iter().any(|formula| {
-                (shift.cuts(**range) && formula_contains_a1_reference(formula))
-                    || loses_relative_anchor(shift, Some(range), formula)
-            })
-        };
-        if let Some(validation_range) = worksheet
-            .structural_owners
-            .data_validation_ranges
-            .iter()
-            .find(validation_blocks)
-        {
-            return Err(OmError::unsupported(format!(
-                "Range.{member} structural data-validation retarget is not implemented for worksheet {} range R{}C{}:R{}C{}",
-                sheet_id.0,
-                validation_range.row_first,
-                validation_range.col_first,
-                validation_range.row_last,
-                validation_range.col_last,
             )));
         }
         // Excel lets no edit change the size of a pivot table.
@@ -2502,14 +2554,6 @@ impl WorkbookState {
             .filter_map(|range| shift.shift_rect(*range))
             .filter(|range| range.width() > 1 || range.height() > 1)
             .collect();
-        owners.data_validation_ranges = owners
-            .data_validation_ranges
-            .iter()
-            .flat_map(|range| shift.shift_rule_rect_split(*range))
-            .collect();
-        for formula in &mut owners.data_validation_formulas {
-            *formula = retarget_unqualified_references(formula, shift);
-        }
         owners.conditional_formats.retain_mut(|format| {
             format.ranges = format
                 .ranges
@@ -2526,6 +2570,12 @@ impl WorkbookState {
         }
         worksheet.structural_shifts.push(shift);
         worksheet.dirty = true;
+        for (owner, moved) in moved_validations {
+            let worksheet = self.worksheet_data_for_sheet_mut(owner)?;
+            worksheet.structural_owners.validations = moved.rules;
+            worksheet.layout_changes.validations |= moved.must_be_written;
+            worksheet.dirty |= moved.must_be_written;
+        }
         self.finish_table_shift(sheet_id, tables)?;
         if let Some(sheet_name) = self
             .worksheets
@@ -3117,6 +3167,7 @@ impl WorkbookState {
             }
             changed_any |= worksheet.clear_formats(rect)?;
         }
+        changed_any |= worksheet.clear_validations(&rects);
 
         self.follow_table_cells(sheet_id, ReplacedCells::Areas(&rects))?;
         Ok(changed_any)
@@ -3191,9 +3242,10 @@ fn checked_rect_cell_count_sum(rects: &[Rect]) -> OmResult<usize> {
 mod tests {
     use super::{
         CellData, CellShiftDirection, ChartModel, ChartObjectModel, ChartSheetBinding,
-        ChartSourceExpr, ChartType, ConditionalFormatOwner, DefinedNameTable, DrawingModel,
-        DrawingObjectModel, FormulaGroup, FormulaGroupKind, SeriesModel, WorkbookState,
-        WorkbookStateParts, WorksheetData, WorksheetStructuralOwners,
+        ChartSourceExpr, ChartType, ConditionalFormatOwner, DataValidation, DefinedNameTable,
+        DrawingModel, DrawingObjectModel, FormulaGroup, FormulaGroupKind, SeriesModel,
+        ValidationKind, WorkbookState, WorkbookStateParts, WorksheetData,
+        WorksheetStructuralOwners,
     };
     use std::collections::{BTreeMap, BTreeSet};
 
@@ -4379,124 +4431,147 @@ mod tests {
         );
     }
 
+    fn validation(ranges: &[Rect], formula: &str) -> DataValidation {
+        DataValidation {
+            ranges: ranges.to_vec(),
+            kind: ValidationKind::Custom,
+            first: Some(formula.to_string()),
+            ..DataValidation::default()
+        }
+    }
+
+    fn with_validations(validations: Vec<DataValidation>) -> WorkbookState {
+        let mut state = sample_state();
+        let mut second = state.worksheets[0].clone();
+        second.id = SheetId(4);
+        second.name = "Sheet2".to_string();
+        state.worksheets.push(second);
+        state
+            .worksheet_data
+            .insert(SheetId(4), WorksheetData::default());
+        state
+            .worksheet_data_for_sheet_mut(SheetId(3))
+            .expect("worksheet data")
+            .structural_owners
+            .validations = validations;
+        state
+    }
+
     #[test]
-    fn structural_cell_shifts_reject_only_intersecting_data_validation_ranges() {
-        let validation_range = Rect {
+    fn structural_cell_shifts_split_the_validations_they_cut() {
+        let range = Rect {
             row_first: 4,
             row_last: 5,
             col_first: 4,
             col_last: 5,
         };
-        let mut blocked = sample_state();
-        blocked
-            .worksheet_data_for_sheet_mut(SheetId(3))
-            .expect("worksheet data")
-            .structural_owners = WorksheetStructuralOwners {
-            data_validation_ranges: vec![validation_range],
-            data_validation_formulas: vec!["$A$9".to_string()],
-            ..WorksheetStructuralOwners::default()
-        };
-        let before = blocked.clone();
-
-        let error = blocked
-            .shift_cells_with_change(
-                SheetId(3),
-                Rect {
-                    row_first: 1,
-                    row_last: 1,
-                    col_first: 5,
-                    col_last: 6,
-                },
-                CellShiftDirection::Down,
-            )
-            .expect_err("intersecting data validation must fail closed");
-
-        assert_eq!(error.code, OmErrorCode::Unsupported);
-        assert_eq!(
-            error.message,
-            "Range.Insert structural data-validation retarget is not implemented for worksheet 3 range R4C4:R5C5",
-        );
-        assert_eq!(blocked, before);
-
-        let mut allowed = sample_state();
-        allowed
-            .worksheet_data_for_sheet_mut(SheetId(3))
-            .expect("worksheet data")
-            .structural_owners = WorksheetStructuralOwners {
-            data_validation_ranges: vec![validation_range],
-            ..WorksheetStructuralOwners::default()
-        };
-        assert!(
-            allowed
+        let shift = |state: &mut WorkbookState| {
+            state
                 .shift_cells_with_change(
                     SheetId(3),
-                    Rect::single_cell(1, 1),
+                    Rect {
+                        row_first: 1,
+                        row_last: 1,
+                        col_first: 5,
+                        col_last: 6,
+                    },
                     CellShiftDirection::Down,
                 )
-                .expect("non-intersecting data validation must remain eligible"),
-        );
+                .expect("validations follow their cells")
+        };
+        let column = |col, row_first| Rect {
+            row_first,
+            row_last: row_first + 1,
+            col_first: col,
+            col_last: col,
+        };
+
+        // Moving the source gives the same, so the save need not write it anew.
+        let mut state = with_validations(vec![validation(&[range], "$A$9>0")]);
+        assert!(shift(&mut state));
+        let worksheet = &state.worksheet_data[&SheetId(3)];
         assert_eq!(
-            allowed
-                .worksheet_data_for_sheet(SheetId(3))
-                .expect("worksheet data after shift")
-                .structural_owners
-                .data_validation_ranges,
-            vec![validation_range],
+            worksheet.validations(),
+            [validation(&[column(4, 4), column(5, 5)], "$A$9>0")]
         );
+        assert!(!worksheet.layout_changes.validations);
+
+        let mut state = with_validations(vec![validation(&[range], "$A4>D4")]);
+        assert!(shift(&mut state));
+        let worksheet = &state.worksheet_data[&SheetId(3)];
+        assert_eq!(
+            worksheet.validations(),
+            [
+                validation(&[column(4, 4)], "$A4>D4"),
+                validation(&[column(5, 5)], "$A4>E5"),
+            ]
+        );
+        assert!(worksheet.layout_changes.validations);
     }
 
     #[test]
-    fn structural_cell_shifts_reject_data_validation_reference_formulas() {
-        let mut blocked = sample_state();
-        blocked
-            .worksheet_data_for_sheet_mut(SheetId(3))
-            .expect("worksheet data")
-            .structural_owners = WorksheetStructuralOwners {
-            data_validation_formulas: vec!["=Sheet1!$D$4>0".to_string()],
-            ..WorksheetStructuralOwners::default()
-        };
-        let before = blocked.clone();
-
-        let error = blocked
-            .shift_cells_with_change(
+    fn structural_cell_shifts_move_the_references_of_rules() {
+        let cell = Rect::single_cell(9, 9);
+        // References that name their own worksheet move too, which the save cannot do alone.
+        let mut state = with_validations(vec![validation(&[cell], "Sheet1!$D$4>$D$4")]);
+        let before = state.clone();
+        let insert = |state: &mut WorkbookState| {
+            state.shift_cells_with_change(
                 SheetId(3),
                 Rect::single_cell(1, 4),
                 CellShiftDirection::Down,
             )
-            .expect_err("a self-qualified data-validation reference must fail closed");
+        };
+        assert!(insert(&mut state).expect("own references move"));
+        let worksheet = &state.worksheet_data[&SheetId(3)];
+        assert_eq!(
+            worksheet.validations(),
+            [validation(&[cell], "Sheet1!$D$5>$D$5")]
+        );
+        assert!(worksheet.layout_changes.validations);
+        // So do those of a rule on another worksheet.
+        let mut state = before.clone();
+        state
+            .shift_cells_with_change(
+                SheetId(4),
+                Rect::single_cell(1, 4),
+                CellShiftDirection::Down,
+            )
+            .expect("a rule that is not about the worksheet stays");
+        assert!(!state.worksheet_data[&SheetId(3)].layout_changes.validations);
+        let mut state = with_validations(vec![validation(&[cell], "Sheet2!$D$4>$D$4")]);
+        state
+            .shift_cells_with_change(
+                SheetId(4),
+                Rect::single_cell(1, 4),
+                CellShiftDirection::Down,
+            )
+            .expect("references to another worksheet move");
+        let worksheet = &state.worksheet_data[&SheetId(3)];
+        assert_eq!(
+            worksheet.validations(),
+            [validation(&[cell], "Sheet2!$D$5>$D$4")]
+        );
+        assert!(worksheet.layout_changes.validations && worksheet.dirty);
 
+        let mut blocked = with_validations(vec![
+            validation(&[cell], "1"),
+            validation(&[cell], "SUM(Sheet1:Sheet2!$D$4)>0"),
+        ]);
+        let before = blocked.clone();
+        let error = insert(&mut blocked).expect_err("a 3D reference must fail closed");
         assert_eq!(error.code, OmErrorCode::Unsupported);
         assert_eq!(
             error.message,
-            "Range.Insert structural data-validation formula retarget is not implemented for worksheet 3 formula 1",
+            "Range.Insert structural data-validation formula retarget is not implemented for worksheet 3 formula 2",
         );
         assert_eq!(blocked, before);
 
-        let mut allowed = sample_state();
-        allowed
-            .worksheet_data_for_sheet_mut(SheetId(3))
-            .expect("worksheet data")
-            .structural_owners = WorksheetStructuralOwners {
-            data_validation_formulas: vec!["1".to_string(), r#""A1""#.to_string()],
-            ..WorksheetStructuralOwners::default()
-        };
-        assert!(
-            allowed
-                .shift_cells_with_change(
-                    SheetId(3),
-                    Rect::single_cell(1, 1),
-                    CellShiftDirection::Down,
-                )
-                .expect("reference-free data-validation formulas must remain eligible"),
-        );
-
-        // Unqualified references in the edited sheet's own rules move with the cells.
         let mut moved = sample_state();
         moved
             .worksheet_data_for_sheet_mut(SheetId(3))
             .expect("worksheet data")
             .structural_owners = WorksheetStructuralOwners {
-            data_validation_formulas: vec!["=$D$4>0".to_string()],
             conditional_formats: vec![ConditionalFormatOwner {
                 ranges: vec![Rect::single_cell(6, 4)],
                 formulas: vec!["D6>$D$4".to_string()],
@@ -4504,19 +4579,11 @@ mod tests {
             }],
             ..WorksheetStructuralOwners::default()
         };
-        assert!(
-            moved
-                .shift_cells_with_change(
-                    SheetId(3),
-                    Rect::single_cell(1, 4),
-                    CellShiftDirection::Down,
-                )
-                .expect("own-sheet rule references retarget"),
-        );
-        let owners = &moved.worksheet_data[&SheetId(3)].structural_owners;
-        assert_eq!(owners.data_validation_formulas, vec!["=$D$5>0".to_string()]);
+        assert!(insert(&mut moved).expect("own-sheet rule references retarget"));
         assert_eq!(
-            owners.conditional_formats,
+            moved.worksheet_data[&SheetId(3)]
+                .structural_owners
+                .conditional_formats,
             vec![ConditionalFormatOwner {
                 ranges: vec![Rect::single_cell(7, 4)],
                 formulas: vec!["D7>$D$5".to_string()],

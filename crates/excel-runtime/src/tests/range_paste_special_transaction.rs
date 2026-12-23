@@ -1,8 +1,7 @@
 use super::*;
 use crate::{
     XL_COPY, XL_CUT, XL_PASTE_COLUMN_WIDTHS, XL_PASTE_COMMENTS, XL_PASTE_SPECIAL_OPERATION_ADD,
-    XL_PASTE_SPECIAL_OPERATION_DIVIDE, XL_PASTE_SPECIAL_OPERATION_MULTIPLY, XL_PASTE_VALIDATION,
-    XL_PASTE_VALUES,
+    XL_PASTE_SPECIAL_OPERATION_DIVIDE, XL_PASTE_SPECIAL_OPERATION_MULTIPLY, XL_PASTE_VALUES,
 };
 
 fn open_clean_workbook(runtime: &mut ExcelRuntime) -> WorkbookHandle {
@@ -200,7 +199,6 @@ fn assert_custom_paste_failure_preserves_workbooks_and_session(
 fn range_metadata_only_paste_special_is_fail_closed_and_atomic() {
     for (paste_type, paste_name) in [
         (XL_PASTE_COMMENTS, "xlPasteComments"),
-        (XL_PASTE_VALIDATION, "xlPasteValidation"),
         (XL_PASTE_COLUMN_WIDTHS, "xlPasteColumnWidths"),
     ] {
         for clipboard_member in ["Copy", "Cut"] {
@@ -244,7 +242,6 @@ fn range_metadata_only_paste_special_is_fail_closed_and_atomic() {
 fn range_metadata_only_paste_special_is_stably_unsupported_for_read_only_destination() {
     for (paste_type, paste_name) in [
         (XL_PASTE_COMMENTS, "xlPasteComments"),
-        (XL_PASTE_VALIDATION, "xlPasteValidation"),
         (XL_PASTE_COLUMN_WIDTHS, "xlPasteColumnWidths"),
     ] {
         for clipboard_member in ["Copy", "Cut"] {
@@ -292,7 +289,6 @@ fn range_metadata_only_paste_special_is_stably_unsupported_for_read_only_destina
 fn range_metadata_only_paste_special_reports_capability_before_clipboard_state() {
     for (paste_type, paste_name) in [
         (XL_PASTE_COMMENTS, "xlPasteComments"),
-        (XL_PASTE_VALIDATION, "xlPasteValidation"),
         (XL_PASTE_COLUMN_WIDTHS, "xlPasteColumnWidths"),
     ] {
         let mut runtime = ExcelRuntime::new();

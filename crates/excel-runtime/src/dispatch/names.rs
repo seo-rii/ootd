@@ -416,7 +416,7 @@ impl ExcelRuntime {
 
     /// The cell Excel reads relative name references against: the workbook's active cell, or A1
     /// when nothing in the workbook is selected.
-    fn name_reference_anchor(&self, workbook: WorkbookHandle) -> (u32, u32) {
+    pub(super) fn name_reference_anchor(&self, workbook: WorkbookHandle) -> (u32, u32) {
         self.selection
             .filter(|selection| selection.workbook == workbook)
             .map(|selection| (selection.rect.row_first, selection.rect.col_first))

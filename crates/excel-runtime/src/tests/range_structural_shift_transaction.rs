@@ -632,362 +632,141 @@ fn range_structural_shifts_reject_intersecting_merged_cells_atomically() {
     }
 }
 
-#[test]
-fn range_structural_shifts_reject_intersecting_data_validations_atomically() {
-    let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("base package");
-    let source_xml = String::from_utf8(
-        package
-            .part("xl/worksheets/sheet1.xml")
-            .expect("source worksheet")
-            .bytes
-            .clone(),
-    )
-    .expect("worksheet utf8");
-    let validation_xml = source_xml.replace(
-        "</sheetData>",
-        "</sheetData>\n  <dataValidations count=\"1\"><dataValidation type=\"whole\" sqref=\"D4:E5 F8\"><formula1>$A$9</formula1><formula2>10</formula2></dataValidation></dataValidations>",
-    );
-    assert_ne!(
-        validation_xml, source_xml,
-        "data-validation fixture replacement"
-    );
-    package
-        .replace_part_bytes("xl/worksheets/sheet1.xml", validation_xml.into_bytes())
-        .expect("replace worksheet");
-    let input = package.to_bytes().expect("data-validation workbook bytes");
-
-    for (member, target_address, shift, label) in [
-        (
-            "Insert",
-            "E1:F1",
-            XL_SHIFT_DOWN,
-            "insert band cutting through data validation",
-        ),
-        (
-            "Delete",
-            "E4:F4",
-            XL_SHIFT_UP,
-            "delete band cutting through data validation",
-        ),
-    ] {
-        let mut runtime = ExcelRuntime::new();
-        let workbook = runtime
-            .open_workbook(OpenWorkbookSpec {
-                bytes: input.clone(),
-                format_hint: Some(FileFormat::Xlsx),
-                profile: ExcelProfile::Excel365,
-                read_only: false,
-            })
-            .unwrap_or_else(|error| panic!("{label}: open: {error:?}"));
-        let worksheet = worksheet_handle(&mut runtime, workbook);
-        let target = range_handle(&mut runtime, worksheet, target_address);
-
-        assert_structural_failure_is_atomic(
-            &mut runtime,
-            workbook,
-            target,
-            member,
-            shift,
-            OmErrorCode::Unsupported,
-            &[
-                "structural data-validation retarget",
-                "worksheet 1",
-                "R4C4:R5C5",
-            ],
-            label,
-        );
-    }
-
-    let mut runtime = ExcelRuntime::new();
-    let workbook = runtime
-        .open_workbook(OpenWorkbookSpec {
-            bytes: input,
-            format_hint: Some(FileFormat::Xlsx),
-            profile: ExcelProfile::Excel365,
-            read_only: false,
-        })
-        .expect("open non-intersecting data-validation fixture");
-    let worksheet = worksheet_handle(&mut runtime, workbook);
-    let target = range_handle(&mut runtime, worksheet, "A1");
-    runtime
-        .dispatch_invoke(
-            target,
-            "Insert",
-            &[OmValue::Number(f64::from(XL_SHIFT_DOWN))],
-        )
-        .expect("non-intersecting data validation must remain eligible");
-
-    let mut saved = Vec::new();
-    runtime
-        .save_workbook_to_writer(
-            workbook,
-            SaveWorkbookSpec {
-                format: FileFormat::Xlsx,
-                profile: ExcelProfile::Excel365,
-                lossless: true,
-            },
-            &mut saved,
-        )
-        .expect("save non-intersecting data-validation shift");
-    let reopened = runtime
+/// The validations of the first worksheet: where they apply and their first formulas.
+fn saved_validations(runtime: &ExcelRuntime, saved: &[u8]) -> Vec<(Vec<Rect>, String)> {
+    let loaded = runtime
         .codec
-        .load(&saved, LoadOptions::default())
-        .expect("reopen non-intersecting data-validation shift");
-    let reopened_sheet_id = reopened.state.worksheets()[0].id;
-    assert_eq!(
-        reopened
-            .state
-            .worksheet_data_for_sheet(reopened_sheet_id)
-            .expect("reopened worksheet data")
-            .structural_owners
-            .data_validation_ranges,
-        vec![
-            Rect {
-                row_first: 4,
-                row_last: 5,
-                col_first: 4,
-                col_last: 5,
-            },
-            Rect::single_cell(8, 6),
-        ],
-    );
-    let reopened_package = OpcPackage::from_bytes(&saved).expect("reopened package");
-    let reopened_xml = std::str::from_utf8(
-        &reopened_package
-            .part("xl/worksheets/sheet1.xml")
-            .expect("reopened worksheet")
-            .bytes,
-    )
-    .expect("reopened worksheet utf8");
-    assert!(reopened_xml.contains(r#"sqref="D4:E5 F8""#));
-}
-
-#[test]
-fn range_structural_shifts_reject_data_validation_formula_owners_atomically() {
-    let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("base package");
-    let source_xml = String::from_utf8(
-        package
-            .part("xl/worksheets/sheet1.xml")
-            .expect("source worksheet")
-            .bytes
-            .clone(),
-    )
-    .expect("worksheet utf8");
-    let validation_xml = source_xml.replace(
-        "</sheetData>",
-        "</sheetData>\n  <dataValidations count=\"1\"><dataValidation type=\"custom\" sqref=\"D4:E5\"><formula1>=Sheet1!$A$1&gt;0</formula1></dataValidation></dataValidations>",
-    );
-    assert_ne!(
-        validation_xml, source_xml,
-        "data-validation formula fixture replacement"
-    );
-    package
-        .replace_part_bytes("xl/worksheets/sheet1.xml", validation_xml.into_bytes())
-        .expect("replace worksheet");
-    let input = package
-        .to_bytes()
-        .expect("data-validation formula workbook bytes");
-
-    for (member, shift, label) in [
-        (
-            "Insert",
-            XL_SHIFT_DOWN,
-            "insert moves a data-validation formula precedent",
-        ),
-        (
-            "Delete",
-            XL_SHIFT_UP,
-            "delete moves a data-validation formula precedent",
-        ),
-    ] {
-        let mut runtime = ExcelRuntime::new();
-        let workbook = runtime
-            .open_workbook(OpenWorkbookSpec {
-                bytes: input.clone(),
-                format_hint: Some(FileFormat::Xlsx),
-                profile: ExcelProfile::Excel365,
-                read_only: false,
-            })
-            .unwrap_or_else(|error| panic!("{label}: open: {error:?}"));
-        let worksheet = worksheet_handle(&mut runtime, workbook);
-        let target = range_handle(&mut runtime, worksheet, "A1");
-
-        assert_structural_failure_is_atomic(
-            &mut runtime,
-            workbook,
-            target,
-            member,
-            shift,
-            OmErrorCode::Unsupported,
-            &[
-                "structural data-validation formula retarget",
-                "worksheet 1",
-                "formula 1",
-            ],
-            label,
-        );
-    }
-}
-
-#[test]
-fn range_structural_shifts_inventory_x14_data_validation_owners() {
-    let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("base package");
-    let source_xml = String::from_utf8(
-        package
-            .part("xl/worksheets/sheet1.xml")
-            .expect("source worksheet")
-            .bytes
-            .clone(),
-    )
-    .expect("worksheet utf8");
-    let range_xml = source_xml.replace(
-        "</worksheet>",
-        r#"  <extLst><ext uri="{CCE6A557-97BC-4B89-ADB6-D9C93CAAB3DF}"><x14:dataValidations xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main" count="1"><x14:dataValidation><x14:formula1><xm:f>$A$9</xm:f></x14:formula1><xm:sqref>D4:E5 F8</xm:sqref></x14:dataValidation></x14:dataValidations></ext></extLst>
-</worksheet>"#,
-    );
-    assert_ne!(range_xml, source_xml, "x14 range fixture replacement");
-    package
-        .replace_part_bytes("xl/worksheets/sheet1.xml", range_xml.into_bytes())
-        .expect("replace worksheet");
-    let range_input = package.to_bytes().expect("x14 range workbook bytes");
-
-    for (member, target_address, shift, label) in [
-        (
-            "Insert",
-            "E1:F1",
-            XL_SHIFT_DOWN,
-            "insert band cutting through x14 validation",
-        ),
-        (
-            "Delete",
-            "E4:F4",
-            XL_SHIFT_UP,
-            "delete band cutting through x14 validation",
-        ),
-    ] {
-        let mut runtime = ExcelRuntime::new();
-        let workbook = runtime
-            .open_workbook(OpenWorkbookSpec {
-                bytes: range_input.clone(),
-                format_hint: Some(FileFormat::Xlsx),
-                profile: ExcelProfile::Excel365,
-                read_only: false,
-            })
-            .unwrap_or_else(|error| panic!("{label}: open: {error:?}"));
-        let worksheet = worksheet_handle(&mut runtime, workbook);
-        let target = range_handle(&mut runtime, worksheet, target_address);
-
-        assert_structural_failure_is_atomic(
-            &mut runtime,
-            workbook,
-            target,
-            member,
-            shift,
-            OmErrorCode::Unsupported,
-            &[
-                "structural data-validation retarget",
-                "worksheet 1",
-                "R4C4:R5C5",
-            ],
-            label,
-        );
-    }
-
-    let mut runtime = ExcelRuntime::new();
-    let workbook = runtime
-        .open_workbook(OpenWorkbookSpec {
-            bytes: range_input,
-            format_hint: Some(FileFormat::Xlsx),
-            profile: ExcelProfile::Excel365,
-            read_only: false,
-        })
-        .expect("open non-intersecting x14 validation fixture");
-    let worksheet = worksheet_handle(&mut runtime, workbook);
-    let target = range_handle(&mut runtime, worksheet, "A1");
-    runtime
-        .dispatch_invoke(
-            target,
-            "Insert",
-            &[OmValue::Number(f64::from(XL_SHIFT_DOWN))],
-        )
-        .expect("non-intersecting x14 validation must remain eligible");
-    let mut saved = Vec::new();
-    runtime
-        .save_workbook_to_writer(
-            workbook,
-            SaveWorkbookSpec {
-                format: FileFormat::Xlsx,
-                profile: ExcelProfile::Excel365,
-                lossless: true,
-            },
-            &mut saved,
-        )
-        .expect("save non-intersecting x14 validation shift");
-    let reopened = runtime
-        .codec
-        .load(&saved, LoadOptions::default())
-        .expect("reopen non-intersecting x14 validation shift");
-    let reopened_sheet_id = reopened.state.worksheets()[0].id;
-    let reopened_owners = &reopened
+        .load(saved, LoadOptions::default())
+        .expect("reopen validations");
+    loaded
         .state
-        .worksheet_data_for_sheet(reopened_sheet_id)
-        .expect("reopened worksheet data")
-        .structural_owners;
-    assert_eq!(
-        reopened_owners.data_validation_ranges,
-        vec![
-            Rect {
-                row_first: 4,
-                row_last: 5,
-                col_first: 4,
-                col_last: 5,
-            },
-            Rect::single_cell(8, 6),
-        ],
-    );
-    assert_eq!(
-        reopened_owners.data_validation_formulas,
-        vec!["$A$10".to_string()],
-    );
-
-    let mut formula_package =
-        OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("formula base package");
-    let formula_xml = source_xml.replace(
-        "</worksheet>",
-        r#"  <extLst><ext uri="{CCE6A557-97BC-4B89-ADB6-D9C93CAAB3DF}"><x14:dataValidations xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main" count="1"><x14:dataValidation type="custom"><x14:formula1><xm:f>=Sheet1!$A$1&gt;0</xm:f></x14:formula1><xm:sqref>D4:E5</xm:sqref></x14:dataValidation></x14:dataValidations></ext></extLst>
-</worksheet>"#,
-    );
-    formula_package
-        .replace_part_bytes("xl/worksheets/sheet1.xml", formula_xml.into_bytes())
-        .expect("replace formula worksheet");
-    let formula_input = formula_package
-        .to_bytes()
-        .expect("x14 formula workbook bytes");
-    let mut formula_runtime = ExcelRuntime::new();
-    let formula_workbook = formula_runtime
-        .open_workbook(OpenWorkbookSpec {
-            bytes: formula_input,
-            format_hint: Some(FileFormat::Xlsx),
-            profile: ExcelProfile::Excel365,
-            read_only: false,
+        .worksheet_data_for_sheet(loaded.state.worksheets()[0].id)
+        .expect("worksheet data")
+        .validations()
+        .iter()
+        .map(|validation| {
+            (
+                validation.ranges.clone(),
+                validation.first.clone().unwrap_or_default(),
+            )
         })
-        .expect("open x14 formula fixture");
-    let formula_worksheet = worksheet_handle(&mut formula_runtime, formula_workbook);
-    let formula_target = range_handle(&mut formula_runtime, formula_worksheet, "A1");
-    assert_structural_failure_is_atomic(
-        &mut formula_runtime,
-        formula_workbook,
-        formula_target,
-        "Insert",
-        XL_SHIFT_DOWN,
-        OmErrorCode::Unsupported,
-        &[
-            "structural data-validation formula retarget",
-            "worksheet 1",
-            "formula 1",
-        ],
-        "x14 validation formula owner",
-    );
+        .collect()
+}
+
+#[test]
+fn range_structural_shifts_move_and_split_validations() {
+    let standard = |formula: &str, ranges: &str| {
+        format!(
+            r#"</sheetData><dataValidations count="1"><dataValidation type="custom" sqref="{ranges}"><formula1>{formula}</formula1></dataValidation></dataValidations></worksheet>"#
+        )
+    };
+    let extension = |formula: &str, ranges: &str| {
+        format!(
+            r#"</sheetData><extLst><ext uri="{{CCE6A557-97BC-4B89-ADB6-D9C93CAAB3DF}}"><x14:dataValidations xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main" count="1"><x14:dataValidation type="custom"><x14:formula1><xm:f>{formula}</xm:f></x14:formula1><xm:sqref>{ranges}</xm:sqref></x14:dataValidation></x14:dataValidations></ext></extLst></worksheet>"#
+        )
+    };
+    let rect = |row_first, row_last, col_first, col_last| Rect {
+        row_first,
+        row_last,
+        col_first,
+        col_last,
+    };
+    let elements: [&dyn Fn(&str, &str) -> String; 2] = [&standard, &extension];
+    for tail in elements {
+        for (formula, member, address, direction, expected) in [
+            // Cells beside the moving ones keep the rule as it is.
+            (
+                "$A$9",
+                "Insert",
+                "A1",
+                XL_SHIFT_DOWN,
+                vec![(vec![rect(4, 5, 4, 5), rect(8, 8, 6, 6)], "$A$10")],
+            ),
+            (
+                "$A$9",
+                "Insert",
+                "E1:F1",
+                XL_SHIFT_DOWN,
+                vec![(
+                    vec![rect(4, 5, 4, 4), rect(5, 6, 5, 5), rect(9, 9, 6, 6)],
+                    "$A$9",
+                )],
+            ),
+            (
+                "$A$9",
+                "Delete",
+                "E4:F4",
+                XL_SHIFT_UP,
+                vec![(
+                    vec![rect(4, 5, 4, 4), rect(4, 4, 5, 5), rect(7, 7, 6, 6)],
+                    "$A$9",
+                )],
+            ),
+            // A relative reference is no longer the same for the part that moves.
+            (
+                "$A4",
+                "Insert",
+                "E1:F1",
+                XL_SHIFT_DOWN,
+                vec![
+                    (vec![rect(4, 5, 4, 4)], "$A4"),
+                    (vec![rect(5, 6, 5, 5), rect(9, 9, 6, 6)], "$A4"),
+                ],
+            ),
+            // The rule names its own worksheet.
+            (
+                "=Sheet1!$A$1&gt;0",
+                "Insert",
+                "A1",
+                XL_SHIFT_DOWN,
+                vec![(vec![rect(4, 5, 4, 5), rect(8, 8, 6, 6)], "Sheet1!$A$2>0")],
+            ),
+            (
+                "=Sheet1!$A$1&gt;0",
+                "Delete",
+                "A1",
+                XL_SHIFT_UP,
+                vec![(vec![rect(4, 5, 4, 5), rect(8, 8, 6, 6)], "Sheet1!#REF!>0")],
+            ),
+        ] {
+            let label = format!("{member} {address} with {formula}");
+            let mut package =
+                OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("base package");
+            let part = package.part("xl/worksheets/sheet1.xml").expect("worksheet");
+            let source = String::from_utf8(part.bytes.clone()).expect("worksheet utf8");
+            let start = source.find("</sheetData>").expect("sheet data");
+            let xml = format!("{}{}", &source[..start], tail(formula, "D4:E5 F8"));
+            package
+                .replace_part_bytes("xl/worksheets/sheet1.xml", xml.into_bytes())
+                .expect("replace worksheet");
+            let mut runtime = ExcelRuntime::new();
+            let workbook = runtime
+                .open_workbook(OpenWorkbookSpec {
+                    bytes: package.to_bytes().expect("workbook bytes"),
+                    format_hint: Some(FileFormat::Xlsx),
+                    profile: ExcelProfile::Excel365,
+                    read_only: false,
+                })
+                .unwrap_or_else(|error| panic!("{label}: open: {error:?}"));
+            let worksheet = worksheet_handle(&mut runtime, workbook);
+            shift(&mut runtime, worksheet, address, member, direction);
+            let (saved, xml) = saved_sheet_xml(&runtime, workbook);
+            let expected = expected
+                .into_iter()
+                .map(|(ranges, formula)| (ranges, formula.to_string()))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                saved_validations(&runtime, &saved),
+                expected,
+                "{label}:\n{xml}"
+            );
+            assert_eq!(
+                xml.matches("dataValidation>").count(),
+                expected.len(),
+                "{label}:\n{xml}"
+            );
+        }
+    }
 }
 
 #[test]

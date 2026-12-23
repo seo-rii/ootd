@@ -3109,8 +3109,11 @@
         )
         .expect("worksheet data-validation inventory");
 
+        let [validation] = parsed.structural_owners.validations.as_slice() else {
+            panic!("one validation expected");
+        };
         assert_eq!(
-            parsed.structural_owners.data_validation_ranges,
+            validation.ranges,
             vec![
                 Rect {
                     row_first: 4,
@@ -3121,10 +3124,10 @@
                 Rect::single_cell(8, 6),
             ],
         );
-        assert_eq!(
-            parsed.structural_owners.data_validation_formulas,
-            vec!["1".to_string(), "=$A$1>0".to_string()],
-        );
+        assert_eq!(validation.kind, excel_model::ValidationKind::Whole);
+        assert_eq!(validation.first.as_deref(), Some("1"));
+        assert_eq!(validation.second.as_deref(), Some("$A$1>0"));
+        assert_eq!(validation.extension, false);
     }
 
     #[test]
@@ -3184,8 +3187,11 @@
         )
         .expect("worksheet x14 data-validation inventory");
 
+        let [validation] = parsed.structural_owners.validations.as_slice() else {
+            panic!("one validation expected");
+        };
         assert_eq!(
-            parsed.structural_owners.data_validation_ranges,
+            validation.ranges,
             vec![
                 Rect {
                     row_first: 4,
@@ -3196,10 +3202,10 @@
                 Rect::single_cell(8, 6),
             ],
         );
-        assert_eq!(
-            parsed.structural_owners.data_validation_formulas,
-            vec!["1".to_string(), "=$A$1>0".to_string()],
-        );
+        assert_eq!(validation.kind, excel_model::ValidationKind::Whole);
+        assert_eq!(validation.first.as_deref(), Some("1"));
+        assert_eq!(validation.second.as_deref(), Some("$A$1>0"));
+        assert_eq!(validation.extension, true);
     }
 
     #[test]

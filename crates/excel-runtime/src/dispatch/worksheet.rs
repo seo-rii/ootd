@@ -877,7 +877,6 @@ impl ExcelRuntime {
                 self.ensure_grid_worksheet(workbook, sheet_id, "Worksheet.Range")?;
                 if let [OmValue::Text(reference)] = args {
                     let range = self.resolve_worksheet_range_text(workbook, sheet_id, reference)?;
-                    self.remember_range_selection(workbook, &range, "Worksheet.Range")?;
                     return Ok(OmValue::Object(
                         self.register_range_set_handle(workbook, range).0,
                     ));
@@ -896,11 +895,6 @@ impl ExcelRuntime {
                                     "Worksheet.Range object argument must belong to the same worksheet",
                                 ));
                             }
-                            self.remember_range_selection(
-                                workbook,
-                                &object_range,
-                                "Worksheet.Range",
-                            )?;
                             return Ok(OmValue::Object(
                                 self.register_range_set_handle(workbook, object_range).0,
                             ));
@@ -995,7 +989,6 @@ impl ExcelRuntime {
                         ));
                     }
                 };
-                self.remember_selection(workbook, sheet_id, rect);
                 Ok(OmValue::Object(
                     self.register_range_handle(workbook, sheet_id, rect).0,
                 ))
@@ -1243,7 +1236,6 @@ impl ExcelRuntime {
                 self.ensure_grid_worksheet(workbook, sheet_id, "Worksheet.Cells")?;
                 let (row, col) = parse_cells_args(args)?;
                 let rect = Rect::single_cell(row, col);
-                self.remember_selection(workbook, sheet_id, rect);
                 Ok(OmValue::Object(
                     self.register_range_handle(workbook, sheet_id, rect).0,
                 ))

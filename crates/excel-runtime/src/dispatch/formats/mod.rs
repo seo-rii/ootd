@@ -17,7 +17,9 @@ use super::super::{
 };
 use super::arguments::{bool_arg, integer_arg, no_arguments, refused};
 pub(crate) use borders::BorderPlace;
-pub(crate) use copies::{CellPlace, CopiedFormats, CopyRequest, filled_cells};
+pub(crate) use copies::{
+    CellPlace, CopiedFormats, CopiedRules, CopyRequest, fill_rules, filled_cells,
+};
 use excel_model::WorksheetData;
 use excel_xlsx::{CellFill, CellFormat, StyleRequest, WorkbookColors};
 use office_common::{

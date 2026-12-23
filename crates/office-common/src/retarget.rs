@@ -742,11 +742,27 @@ impl StructuralShift {
         rect: crate::Rect,
         shift_rect: impl Fn(Self, crate::Rect) -> Option<crate::Rect>,
     ) -> Vec<crate::Rect> {
+        self.parts(rect)
+            .into_iter()
+            .filter_map(|part| shift_rect(self, part))
+            .collect()
+    }
+
+    /// The parts of a rectangle that move as a whole or stay as a whole: the rectangle itself
+    /// unless a banded shift cuts it.
+    pub fn parts(self, rect: crate::Rect) -> Vec<crate::Rect> {
         let Some((band_first, band_last)) = self.band.filter(|_| self.cuts(rect)) else {
-            return shift_rect(self, rect).into_iter().collect();
+            return vec![rect];
         };
         let (cross_first, cross_last) = self.cross_span(rect);
-        let with_cross = |first: u32, last: u32| match self.axis {
+        [
+            (cross_first, band_first - 1),
+            (cross_first.max(band_first), cross_last.min(band_last)),
+            (band_last + 1, cross_last),
+        ]
+        .into_iter()
+        .filter(|(first, last)| first <= last)
+        .map(|(first, last)| match self.axis {
             StructuralAxis::Rows => crate::Rect {
                 col_first: first,
                 col_last: last,
@@ -757,19 +773,8 @@ impl StructuralShift {
                 row_last: last,
                 ..rect
             },
-        };
-        let mut parts = Vec::new();
-        if cross_first < band_first {
-            parts.push(with_cross(cross_first, band_first - 1));
-        }
-        parts.extend(shift_rect(
-            self,
-            with_cross(cross_first.max(band_first), cross_last.min(band_last)),
-        ));
-        if cross_last > band_last {
-            parts.push(with_cross(band_last + 1, cross_last));
-        }
-        parts
+        })
+        .collect()
     }
 
     /// Whether a deletion removes part, but not all, of the rectangle's span on this axis.

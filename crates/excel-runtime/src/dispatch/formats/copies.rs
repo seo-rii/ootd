@@ -8,7 +8,10 @@ use super::super::super::{
     EXCEL_MAX_COLUMN_INDEX, EXCEL_MAX_ROW_INDEX, ExcelRuntime, shift_formula_a1_references,
 };
 use super::values;
-use excel_model::{CellData, ColumnLayout, DEFAULT_STYLE, RowLayout, WorkbookState, WorksheetData};
+use excel_model::{
+    CellData, CellRule, ColumnLayout, DEFAULT_STYLE, DataValidation, RowLayout, WorkbookState,
+    WorksheetData, add_range,
+};
 use excel_xlsx::{CellFill, CellFormat, NumberFormat, StyleRequest};
 use office_common::{
     CellValue, FormulaSource, ObjectHandle, OmError, OmResult, Rect, SheetId, StyleId,
@@ -28,6 +31,19 @@ pub(crate) enum CopiedFormats {
     Nothing,
 }
 
+/// Which rules of the copied cells go to the destination, in place of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CopiedRules {
+    validations: bool,
+}
+
+impl CopiedRules {
+    pub(crate) const ALL: Self = Self { validations: true };
+    pub(crate) const VALIDATIONS: Self = Self { validations: true };
+    pub(crate) const FORMATS: Self = Self { validations: false };
+    pub(crate) const NONE: Self = Self { validations: false };
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CellPlace {
     pub(crate) workbook: WorkbookHandle,
@@ -43,6 +59,7 @@ pub(crate) struct CopyRequest {
     pub(crate) transpose: bool,
     pub(crate) skips_blanks: bool,
     pub(crate) formats: CopiedFormats,
+    pub(crate) rules: CopiedRules,
     /// Whether the source is left empty.
     pub(crate) cuts: bool,
 }
@@ -107,6 +124,7 @@ pub(crate) struct CellCopy {
     rows: Vec<CopiedLine<RowLayout>>,
     columns: Vec<CopiedLine<Option<ColumnLayout>>>,
     merges: Option<Vec<Rect>>,
+    validations: Option<Vec<DataValidation>>,
 }
 
 /// A copy in the styles of the destination.
@@ -115,6 +133,9 @@ struct PlacedCopy {
     rows: Vec<(u32, Option<StyleId>, Option<RowLayout>)>,
     columns: Vec<(u32, Option<StyleId>, Option<ColumnLayout>)>,
     merges: Option<Vec<Rect>>,
+    /// The areas that get the rules of the source.
+    areas: Vec<Rect>,
+    validations: Option<Vec<DataValidation>>,
 }
 
 impl PlacedCopy {
@@ -136,6 +157,9 @@ impl PlacedCopy {
         }
         if let Some(merges) = &self.merges {
             changed |= worksheet.replace_merges(target.rect, merges);
+        }
+        if let Some(validations) = self.validations {
+            changed |= worksheet.put_validations(&self.areas, validations);
         }
         Ok(changed)
     }
@@ -201,6 +225,53 @@ pub(crate) fn filled_cells(
         }
     }
     (source_keys, filled)
+}
+
+/// Gives the cells that `FillDown`, `FillRight`, `FillUp`, or `FillLeft` fills the rules of those
+/// that it copies.
+pub(crate) fn fill_rules(worksheet: &mut WorksheetData, rects: &[Rect], member: &str) -> bool {
+    let mut changed = false;
+    for rect in rects {
+        let (mut source, mut target) = (*rect, *rect);
+        match member {
+            "FillDown" => {
+                source.row_last = rect.row_first;
+                target.row_first += 1;
+            }
+            "FillRight" => {
+                source.col_last = rect.col_first;
+                target.col_first += 1;
+            }
+            "FillUp" => {
+                source.row_first = rect.row_last;
+                target.row_last -= 1;
+            }
+            _ => {
+                source.col_first = rect.col_last;
+                target.col_last -= 1;
+            }
+        }
+        if target.row_first <= target.row_last && target.col_first <= target.col_last {
+            changed |= worksheet.fill_validations(source, target);
+        }
+    }
+    changed
+}
+
+/// The cells as few rectangles.
+fn cell_areas<'k>(keys: impl Iterator<Item = &'k Key>) -> Vec<Rect> {
+    let mut runs = Vec::<Rect>::new();
+    for &(row, col) in keys {
+        match runs.last_mut() {
+            Some(run) if run.row_first == row && run.col_last + 1 == col => run.col_last = col,
+            _ => runs.push(Rect::single_cell(row, col)),
+        }
+    }
+    let mut areas = Vec::new();
+    for run in runs {
+        add_range(&mut areas, run);
+    }
+    areas
 }
 
 fn has_whole_rows(rect: Rect) -> bool {
@@ -317,6 +388,18 @@ fn uneven_rows(
     styled.into_iter().filter(|row| !is_even(row)).collect()
 }
 
+/// Refuses to take a rule to another workbook when its formulas name a worksheet.
+fn ensure_rules_stay_inside<'r, R: CellRule + 'r>(
+    mut rules: impl Iterator<Item = &'r R>,
+) -> OmResult<()> {
+    if rules.any(|rule| rule.formulas().iter().any(|formula| formula.contains('!'))) {
+        return Err(OmError::unsupported(
+            "copying a rule that refers to another worksheet to another workbook is not supported",
+        ));
+    }
+    Ok(())
+}
+
 fn too_large() -> OmError {
     OmError::unsupported(format!(
         "copying more than {MAX_COPIED_CELLS} cells one by one is not supported"
@@ -429,6 +512,14 @@ impl ExcelRuntime {
             target.ensure_merges_replaceable(way.target, merges, leaving)?;
         }
 
+        let validations = request
+            .rules
+            .validations
+            .then(|| source.copied_validations(way.source, way.target, request.transpose));
+        if from.workbook != to.workbook {
+            ensure_rules_stay_inside(validations.iter().flatten())?;
+        }
+
         let cells = keys
             .into_iter()
             .map(|key| {
@@ -499,6 +590,7 @@ impl ExcelRuntime {
             rows,
             columns,
             merges,
+            validations,
         })
     }
 
@@ -549,9 +641,9 @@ impl ExcelRuntime {
             .map(|key| (key, None))
             .collect();
         let mut source_changed = source_state.cut_cells_with_change(source.sheet_id, emptied)?;
-        source_changed |= source_state
-            .worksheet_data_for_sheet_mut(source.sheet_id)?
-            .clear_formats(source.rect)?;
+        let worksheet = source_state.worksheet_data_for_sheet_mut(source.sheet_id)?;
+        source_changed |= worksheet.clear_formats(source.rect)?;
+        source_changed |= worksheet.clear_validations(&[source.rect]);
         if is_one_workbook {
             source_changed |= placed.write(&mut source_state, target, cuts)?;
             source_state.put_down_tables(
@@ -593,6 +685,12 @@ impl ExcelRuntime {
             ..
         } = copy.request;
         let is_all = formats == CopiedFormats::All;
+        // Blank cells that are skipped keep their rules.
+        let areas = if copy.request.skips_blanks {
+            cell_areas(contents.keys())
+        } else {
+            vec![to.rect]
+        };
         let or_default = |style: Option<StyleId>| style.unwrap_or(DEFAULT_STYLE);
         // A row that states no style shows those of the columns. Where only one of the two rows
         // states one, the cells have their own.
@@ -685,6 +783,8 @@ impl ExcelRuntime {
             rows,
             columns,
             merges: copy.merges,
+            areas,
+            validations: copy.validations,
         })
     }
 

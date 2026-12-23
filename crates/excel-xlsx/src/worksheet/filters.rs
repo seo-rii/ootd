@@ -291,34 +291,34 @@ pub(crate) fn parse_sort_state(node: &Node, part_uri: &str) -> OmResult<SortStat
 }
 
 /// An element as it is put together.
-struct Tag(String);
+pub(super) struct Tag(String);
 
 impl Tag {
-    fn new(prefix: &str, name: &str) -> Self {
+    pub(super) fn new(prefix: &str, name: &str) -> Self {
         Self(format!("<{prefix}{name}"))
     }
 
-    fn with(mut self, name: &str, value: impl AsRef<str>) -> Self {
+    pub(super) fn with(mut self, name: &str, value: impl AsRef<str>) -> Self {
         let _ = write!(self.0, " {name}=\"{}\"", escape(value.as_ref()));
         self
     }
 
-    fn with_some(self, name: &str, value: Option<impl ToString>) -> Self {
+    pub(super) fn with_some(self, name: &str, value: Option<impl ToString>) -> Self {
         match value {
             Some(value) => self.with(name, value.to_string()),
             None => self,
         }
     }
 
-    fn with_flag(self, name: &str, value: bool) -> Self {
+    pub(super) fn with_flag(self, name: &str, value: bool) -> Self {
         if value { self.with(name, "1") } else { self }
     }
 
-    fn closed(self) -> String {
+    pub(super) fn closed(self) -> String {
         self.0 + "/>"
     }
 
-    fn around(self, prefix: &str, name: &str, content: &str) -> String {
+    pub(super) fn around(self, prefix: &str, name: &str, content: &str) -> String {
         if content.is_empty() {
             return self.closed();
         }

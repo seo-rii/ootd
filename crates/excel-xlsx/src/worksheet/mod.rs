@@ -1,6 +1,7 @@
 mod cell_metadata;
 mod cell_text;
 mod cells;
+mod extensions;
 mod filters;
 mod formula_grammar;
 mod frame;
@@ -9,6 +10,7 @@ mod layout_changes;
 mod normalize;
 mod prune;
 mod table;
+mod validations;
 
 pub use cell_metadata::WorkbookCellMetadata;
 pub(super) use cell_metadata::{

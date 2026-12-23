@@ -8,7 +8,7 @@ pub use environment::{RuntimeClock, RuntimeDateOrder, RuntimeEnvironment, Runtim
 pub use recalculation::{CalculationCell, CalculationCellError, CalculationReport};
 
 use dispatch::{
-    CellFormatPart, CellPlace, CopiedFormats, CopyRequest, FilterPart, SortPart, TablePart,
+    CellFormatPart, CellPlace, CopiedFormats, CopiedRules, CopyRequest, FilterPart, SortPart, TablePart,
     WORKSHEET_LIST_MEMBERS,
 };
 use calc::{
@@ -1175,6 +1175,10 @@ enum RuntimeObjectKind {
         workbook: WorkbookHandle,
         range: RangeSet,
         part: CellFormatPart,
+    },
+    Validation {
+        workbook: WorkbookHandle,
+        range: RangeSet,
     },
     Table {
         workbook: WorkbookHandle,
@@ -2655,6 +2659,9 @@ impl ExcelRuntime {
                 self.table_of_range(workbook, sheet_id, rects[0], args)
             }
             RuntimeObjectKind::Range {
+                workbook, range, ..
+            } if member == "Validation" => self.range_validation(workbook, &range, args),
+            RuntimeObjectKind::Range {
                 workbook,
                 range,
                 projection,
@@ -2669,6 +2676,9 @@ impl ExcelRuntime {
                 range,
                 part,
             } => self.dispatch_get_cell_format(workbook, &range, part, member, args),
+            RuntimeObjectKind::Validation { workbook, range } => {
+                self.dispatch_get_validation(workbook, &range, member, args)
+            }
             RuntimeObjectKind::Areas { workbook, range } => {
                 self.dispatch_get_areas(workbook, range, member, args)
             }
@@ -4209,6 +4219,9 @@ impl ExcelRuntime {
                 range,
                 part,
             } => self.dispatch_set_cell_format(workbook, &range, part, member, &value, args),
+            RuntimeObjectKind::Validation { workbook, range } => {
+                self.dispatch_set_validation(workbook, &range, member, &value, args)
+            }
             RuntimeObjectKind::Table {
                 workbook,
                 sheet_id,
@@ -11113,6 +11126,9 @@ impl ExcelRuntime {
                 range,
                 part,
             } => self.dispatch_invoke_cell_format(workbook, &range, part, member, args),
+            RuntimeObjectKind::Validation { workbook, range } => {
+                self.dispatch_invoke_validation(workbook, &range, member, args)
+            }
             RuntimeObjectKind::Range {
                 workbook,
                 range,
@@ -11515,12 +11531,11 @@ impl ExcelRuntime {
                     };
                     {
                         let runtime = self.runtime_workbook_mut(workbook)?;
-                        let changed = runtime.loaded.state.fill_cells_with_change(
-                            sheet_id,
-                            source_keys,
-                            replacements,
-                        )?;
-                        if changed {
+                        let state = &mut runtime.loaded.state;
+                        let changed =
+                            state.fill_cells_with_change(sheet_id, source_keys, replacements)?;
+                        let worksheet = state.worksheet_data_for_sheet_mut(sheet_id)?;
+                        if dispatch::fill_rules(worksheet, &rects, member) || changed {
                             runtime.mark_semantic_dirty();
                         }
                     }
@@ -12537,6 +12552,7 @@ impl ExcelRuntime {
                             transpose: false,
                             skips_blanks: false,
                             formats: CopiedFormats::All,
+                            rules: CopiedRules::ALL,
                             cuts: false,
                         })?;
                         let contents = copy
@@ -12668,6 +12684,7 @@ impl ExcelRuntime {
                             transpose: false,
                             skips_blanks: false,
                             formats: CopiedFormats::All,
+                            rules: CopiedRules::ALL,
                             cuts: true,
                         })?;
                         let contents = copy
@@ -12710,15 +12727,13 @@ impl ExcelRuntime {
                                     | XL_PASTE_VALUES
                                     | XL_PASTE_FORMULAS
                                     | XL_PASTE_FORMATS
+                                    | XL_PASTE_VALIDATION
                                     | XL_PASTE_VALUES_AND_NUMBER_FORMATS
                                     | XL_PASTE_FORMULAS_AND_NUMBER_FORMATS => paste_type,
-                                    XL_PASTE_COLUMN_WIDTHS
-                                    | XL_PASTE_COMMENTS
-                                    | XL_PASTE_VALIDATION => {
+                                    XL_PASTE_COLUMN_WIDTHS | XL_PASTE_COMMENTS => {
                                         let paste_name = match paste_type {
                                             XL_PASTE_COLUMN_WIDTHS => "xlPasteColumnWidths",
                                             XL_PASTE_COMMENTS => "xlPasteComments",
-                                            XL_PASTE_VALIDATION => "xlPasteValidation",
                                             _ => unreachable!(
                                                 "metadata-only paste type match is exhaustive"
                                             ),
@@ -12820,6 +12835,11 @@ impl ExcelRuntime {
                         if !matches!(clipboard.mode, XL_COPY | XL_CUT) {
                             return Err(OmError::invalid_state(
                                 "Range.PasteSpecial clipboard mode is invalid",
+                            ));
+                        }
+                        if clipboard.mode == XL_CUT && paste_type == XL_PASTE_VALIDATION {
+                            return Err(OmError::unsupported(
+                                "Range.PasteSpecial Paste xlPasteValidation needs copied cells",
                             ));
                         }
                         if clipboard.range.areas().len() != 1 {
@@ -12940,16 +12960,28 @@ impl ExcelRuntime {
                             transpose,
                             skips_blanks: skip_blanks,
                             formats: match paste_type {
-                                XL_PASTE_VALUES | XL_PASTE_FORMULAS => CopiedFormats::Nothing,
+                                XL_PASTE_VALUES | XL_PASTE_FORMULAS | XL_PASTE_VALIDATION => {
+                                    CopiedFormats::Nothing
+                                }
                                 XL_PASTE_VALUES_AND_NUMBER_FORMATS
                                 | XL_PASTE_FORMULAS_AND_NUMBER_FORMATS => CopiedFormats::Number,
                                 XL_PASTE_ALL_EXCEPT_BORDERS => CopiedFormats::ExceptBorders,
                                 _ => CopiedFormats::All,
                             },
+                            rules: match paste_type {
+                                XL_PASTE_VALIDATION => CopiedRules::VALIDATIONS,
+                                XL_PASTE_FORMATS => CopiedRules::FORMATS,
+                                _ if paste_type_is_all_like => CopiedRules::ALL,
+                                _ => CopiedRules::NONE,
+                            },
                             cuts: clipboard.mode == XL_CUT,
                         })?;
                         let mut contents = BTreeMap::new();
-                        for cell in &copy.cells {
+                        for cell in copy
+                            .cells
+                            .iter()
+                            .filter(|_| paste_type != XL_PASTE_VALIDATION)
+                        {
                             let source_is_blank = cell.source.as_ref().is_none_or(|source| {
                                 let has_style = source.style_id.is_some();
                                 let has_content =
@@ -26961,37 +26993,6 @@ impl ExcelRuntime {
         Ok(())
     }
 
-    fn remember_selection(&mut self, workbook: WorkbookHandle, sheet_id: SheetId, rect: Rect) {
-        let target_visible = self
-            .worksheet_model(workbook, sheet_id)
-            .map(|worksheet| worksheet.visibility == SheetVisibility::Visible)
-            .unwrap_or(false);
-        if self.active_workbook == Some(workbook) && target_visible {
-            self.set_selection(workbook, sheet_id, rect);
-        }
-    }
-
-    fn remember_range_selection(
-        &mut self,
-        workbook: WorkbookHandle,
-        range: &RangeSet,
-        operation: &str,
-    ) -> OmResult<()> {
-        let (sheet_id, rect) = Self::range_set_first_area(range)?;
-        let target_visible = self
-            .worksheet_model(workbook, sheet_id)
-            .map(|worksheet| worksheet.visibility == SheetVisibility::Visible)
-            .unwrap_or(false);
-        if self.active_workbook == Some(workbook) && target_visible {
-            if Self::range_set_single_sheet_rects(range).is_ok() {
-                self.set_range_selection(workbook, range.clone(), operation)?;
-            } else {
-                self.set_selection(workbook, sheet_id, rect);
-            }
-        }
-        Ok(())
-    }
-
     fn current_region_rect(
         &self,
         workbook: WorkbookHandle,
@@ -27266,6 +27267,10 @@ impl ExcelRuntime {
                     workbook: object_workbook,
                     range: object_range,
                     ..
+                }
+                | RuntimeObjectKind::Validation {
+                    workbook: object_workbook,
+                    range: object_range,
                 } if *object_workbook == workbook
                     && Self::range_set_targets_sheet(object_range, sheet_id) =>
                 {
@@ -31927,6 +31932,7 @@ fn runtime_object_owner(object: RuntimeObjectKind) -> Option<WorkbookHandle> {
         | RuntimeObjectKind::Range { workbook, .. }
         | RuntimeObjectKind::Areas { workbook, .. }
         | RuntimeObjectKind::CellFormat { workbook, .. }
+        | RuntimeObjectKind::Validation { workbook, .. }
         | RuntimeObjectKind::Table { workbook, .. }
         | RuntimeObjectKind::Filter { workbook, .. }
         | RuntimeObjectKind::Sort { workbook, .. }

@@ -1,6 +1,7 @@
 //! Elements of an XML part as spans of its bytes, for edits that keep everything else.
 
 use super::{xml_error, xml_local_name};
+use crate::dialect::{STRICT_SPREADSHEETML_NAMESPACE, TRANSITIONAL_SPREADSHEETML_NAMESPACE};
 use crate::xml::decode_general_reference;
 use office_common::{OmError, OmResult};
 use quick_xml::events::{BytesStart, Event};
@@ -91,9 +92,40 @@ pub(crate) fn parse_root(xml: &[u8], wanted: impl Fn(&[u8]) -> bool) -> OmResult
     }
 }
 
+/// The namespace of the names that Excel 2010 added to worksheets.
+pub(crate) const X14_NAMESPACE: &str =
+    "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+/// The namespace of the formulas and ranges in extensions.
+pub(crate) const XM_NAMESPACE: &str = "http://schemas.microsoft.com/office/excel/2006/main";
+
+/// The namespaces that worksheets have rules in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Space {
+    /// SpreadsheetML, transitional or strict.
+    Main,
+    X14,
+    Xm,
+    Other,
+}
+
+impl Space {
+    fn of(namespace: &ResolveResult<'_>) -> Self {
+        let ResolveResult::Bound(namespace) = namespace else {
+            return Self::Other;
+        };
+        match std::str::from_utf8(namespace.as_ref()) {
+            Ok(TRANSITIONAL_SPREADSHEETML_NAMESPACE | STRICT_SPREADSHEETML_NAMESPACE) => Self::Main,
+            Ok(X14_NAMESPACE) => Self::X14,
+            Ok(XM_NAMESPACE) => Self::Xm,
+            _ => Self::Other,
+        }
+    }
+}
+
 /// An element with its attributes and its text decoded, for elements that are read as a whole.
 pub(crate) struct Node {
     pub(crate) local_name: Vec<u8>,
+    space: Space,
     /// Whether the element is in the namespace that was asked for.
     pub(crate) is_known: bool,
     /// The attributes without a prefix.
@@ -123,6 +155,7 @@ impl Node {
         }
         Ok(Self {
             local_name: element.local_name().as_ref().to_vec(),
+            space: Space::of(namespace),
             is_known: wanted.is_none_or(|wanted| {
                 matches!(namespace, ResolveResult::Bound(found) if found.as_ref() == wanted.as_bytes())
             }),
@@ -136,6 +169,12 @@ impl Node {
 
     pub(crate) fn is(&self, local_name: &str) -> bool {
         self.is_known && self.local_name == local_name.as_bytes()
+    }
+
+    /// Whether the element has this name in one of the namespaces that rules are in, for documents
+    /// that declare their prefixes.
+    pub(crate) fn is_in(&self, space: Space, local_name: &str) -> bool {
+        self.space == space && self.local_name == local_name.as_bytes()
     }
 
     pub(crate) fn child(&self, local_name: &str) -> Option<&Node> {
@@ -163,6 +202,15 @@ impl Node {
 /// Reads a document or a fragment with one root. Elements are looked up in `namespace`, or in any
 /// when a fragment does not have the declarations of its prefixes.
 pub(crate) fn parse_node(xml: &[u8], namespace: Option<&str>) -> OmResult<Node> {
+    parse_node_without(xml, namespace, b"")
+}
+
+/// `parse_node` that leaves out what is inside the root's children with a certain name.
+pub(crate) fn parse_node_without(
+    xml: &[u8],
+    namespace: Option<&str>,
+    skipped: &[u8],
+) -> OmResult<Node> {
     let mut reader = NsReader::from_reader(xml);
     let mut root = None;
     let mut open = Vec::<Node>::new();
@@ -180,7 +228,14 @@ pub(crate) fn parse_node(xml: &[u8], namespace: Option<&str>) -> OmResult<Node> 
                 let mut node = Node::new(&element, &found, namespace, start..start)?;
                 node.open.end = usize::try_from(reader.buffer_position()).unwrap_or(xml.len());
                 node.span.end = node.open.end;
-                if is_empty {
+                if !is_empty && open.len() == 1 && node.local_name == skipped {
+                    let name = element.name().as_ref().to_vec();
+                    reader
+                        .read_to_end(quick_xml::name::QName(&name))
+                        .map_err(xml_error)?;
+                    node.span.end = usize::try_from(reader.buffer_position()).unwrap_or(xml.len());
+                    closed = Some(node);
+                } else if is_empty {
                     closed = Some(node);
                 } else {
                     open.push(node);
@@ -239,7 +294,8 @@ pub(crate) fn start_tag_end(xml: &[u8]) -> OmResult<usize> {
 
 /// Replaces spans, which must not overlap.
 pub(crate) fn replace_spans(xml: &[u8], mut edits: Vec<(Range<usize>, Vec<u8>)>) -> Vec<u8> {
-    edits.sort_by_key(|(span, _)| span.start);
+    // What is put in at a place comes before what replaces the element there.
+    edits.sort_by_key(|(span, _)| (span.start, span.end));
     let mut output = Vec::with_capacity(xml.len());
     let mut copied = 0;
     for (span, replacement) in edits {

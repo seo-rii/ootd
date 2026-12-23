@@ -17,7 +17,10 @@ use super::cell_metadata::WorkbookCellMetadata;
 use super::cell_text::{decode_cell_text, encode_cell_text, text_needs_space_preserved};
 use super::filters::read_worksheet_filters;
 use super::formula_grammar::{file_formula_to_model, model_formula_to_file};
+use super::frame::outside_sheet_data;
 use super::prune::prune_emptied_containers;
+use super::validations::read_validations;
+use crate::xml_tree::parse_node_without;
 use excel_model::{
     CellData, ColumnLayout, ConditionalFormatOwner, DEFAULT_STYLE, FormulaGroup, FormulaGroupKind,
     RowLayout, SheetFormat, WorksheetData, WorksheetStructuralOwners,
@@ -1497,40 +1500,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
             })?;
             parse_bounded_a1_rect(&reference, worksheet_part_uri, "merged-cell")
         };
-    let parse_sqref_ranges = |sqref: &str, owner: &str| -> OmResult<Vec<Rect>> {
-        let ranges = sqref
-            .split_ascii_whitespace()
-            .map(|reference| {
-                parse_bounded_a1_rect(reference, worksheet_part_uri, "data-validation")
-            })
-            .collect::<OmResult<Vec<_>>>()?;
-        if ranges.is_empty() {
-            return Err(OmError::parse(format!(
-                "{worksheet_part_uri}: {owner} has an empty sqref range list"
-            )));
-        }
-        Ok(ranges)
-    };
-    let parse_data_validation_ranges =
-        |element: &BytesStart<'_>, decoder: quick_xml::encoding::Decoder| -> OmResult<Vec<Rect>> {
-            let mut sqref = None;
-            for attr in element.attributes() {
-                let attr = attr.map_err(xml_error)?;
-                if attr.key.as_ref() == b"sqref" {
-                    sqref = Some(
-                        attr.decode_and_unescape_value(decoder)
-                            .map_err(xml_error)?
-                            .into_owned(),
-                    );
-                }
-            }
-            let sqref = sqref.ok_or_else(|| {
-                OmError::parse(format!(
-                    "{worksheet_part_uri}: worksheet dataValidation is missing an sqref range list"
-                ))
-            })?;
-            parse_sqref_ranges(&sqref, "worksheet dataValidation")
-        };
     let office_document_relationships_namespace =
         if spreadsheet_namespace == STRICT_SPREADSHEETML_NAMESPACE {
             STRICT_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE
@@ -1707,25 +1676,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
     let mut cols_depth = None;
     let mut merge_cells_depth = None;
     let mut table_parts_depth = None;
-    let mut data_validations_depth = None;
-    let mut data_validation_depth = None;
-    let mut data_validation_formula_depth = None;
-    let mut current_data_validation_formula = None;
-    let mut worksheet_ext_lst_depth = None;
-    let mut worksheet_ext_depth = None;
-    let mut x14_data_validations_depth = None;
-    let mut x14_data_validation_depth = None;
-    let mut x14_formula_wrapper_depth = None;
-    let mut x14_formula_value_depth = None;
-    let mut x14_sqref_depth = None;
-    let mut current_x14_formula = None;
-    let mut current_x14_sqref = None;
-    let mut x14_data_validations_has_owner = false;
-    let mut x14_formula_has_value = false;
-    let mut x14_data_validation_has_sqref = false;
     let mut merged_ranges = Vec::new();
-    let mut data_validation_ranges = Vec::new();
-    let mut data_validation_formulas = Vec::new();
     let mut table_relationship_ids = Vec::new();
     let mut seen_table_relationship_ids = BTreeSet::new();
     let mut seen_row_indices = BTreeSet::new();
@@ -1782,23 +1733,11 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     spreadsheet_namespace.as_bytes(),
                     b"mergeCells",
                 );
-                let is_data_validations = resolved_element_is(
-                    &namespace,
-                    element.local_name(),
-                    spreadsheet_namespace.as_bytes(),
-                    b"dataValidations",
-                );
                 let is_table_parts = resolved_element_is(
                     &namespace,
                     element.local_name(),
                     spreadsheet_namespace.as_bytes(),
                     b"tableParts",
-                );
-                let is_ext_lst = resolved_element_is(
-                    &namespace,
-                    element.local_name(),
-                    spreadsheet_namespace.as_bytes(),
-                    b"extLst",
                 );
                 let is_sheet_data = resolved_element_is(
                     &namespace,
@@ -1873,97 +1812,8 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     }
                 } else if element_depth == 1 && is_merge_cells {
                     merge_cells_depth = Some(element_depth + 1);
-                } else if element_depth == 1 && is_data_validations {
-                    data_validations_depth = Some(element_depth + 1);
                 } else if element_depth == 1 && is_table_parts {
                     table_parts_depth = Some(element_depth + 1);
-                } else if element_depth == 1 && is_ext_lst {
-                    worksheet_ext_lst_depth = Some(element_depth + 1);
-                } else if worksheet_ext_lst_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"ext",
-                    )
-                {
-                    worksheet_ext_depth = Some(element_depth + 1);
-                } else if worksheet_ext_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_2010_SPREADSHEET_NAMESPACE,
-                        b"dataValidations",
-                    )
-                {
-                    x14_data_validations_depth = Some(element_depth + 1);
-                    x14_data_validations_has_owner = false;
-                } else if x14_data_validations_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_2010_SPREADSHEET_NAMESPACE,
-                        b"dataValidation",
-                    )
-                {
-                    x14_data_validation_depth = Some(element_depth + 1);
-                    x14_data_validations_has_owner = true;
-                    x14_data_validation_has_sqref = false;
-                } else if x14_data_validation_depth == Some(element_depth)
-                    && (resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_2010_SPREADSHEET_NAMESPACE,
-                        b"formula1",
-                    ) || resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_2010_SPREADSHEET_NAMESPACE,
-                        b"formula2",
-                    ))
-                {
-                    x14_formula_wrapper_depth = Some(element_depth + 1);
-                    x14_formula_has_value = false;
-                } else if x14_formula_wrapper_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_MAIN_NAMESPACE,
-                        b"f",
-                    )
-                {
-                    if x14_formula_has_value {
-                        return Err(OmError::parse(format!(
-                            "{worksheet_part_uri}: worksheet x14:dataValidation formula has duplicate xm:f values"
-                        )));
-                    }
-                    x14_formula_value_depth = Some(element_depth + 1);
-                    current_x14_formula = Some(String::new());
-                } else if x14_data_validation_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_MAIN_NAMESPACE,
-                        b"sqref",
-                    )
-                {
-                    if x14_data_validation_has_sqref {
-                        return Err(OmError::parse(format!(
-                            "{worksheet_part_uri}: worksheet x14:dataValidation has duplicate xm:sqref values"
-                        )));
-                    }
-                    x14_sqref_depth = Some(element_depth + 1);
-                    current_x14_sqref = Some(String::new());
-                } else if x14_formula_value_depth == Some(element_depth)
-                    || x14_sqref_depth == Some(element_depth)
-                {
-                    return Err(OmError::parse(format!(
-                        "{worksheet_part_uri}: worksheet x14:dataValidation value contains nested XML"
-                    )));
-                } else if x14_formula_wrapper_depth == Some(element_depth) {
-                    return Err(OmError::parse(format!(
-                        "{worksheet_part_uri}: worksheet x14:dataValidation formula contains a non-xm:f child"
-                    )));
                 } else if table_parts_depth == Some(element_depth)
                     && resolved_element_is(
                         &namespace,
@@ -1992,38 +1842,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     )
                 {
                     merged_ranges.push(parse_merged_range(&element, metadata_reader.decoder())?);
-                } else if data_validations_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"dataValidation",
-                    )
-                {
-                    data_validation_ranges.extend(parse_data_validation_ranges(
-                        &element,
-                        metadata_reader.decoder(),
-                    )?);
-                    data_validation_depth = Some(element_depth + 1);
-                } else if data_validation_depth == Some(element_depth)
-                    && (resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"formula1",
-                    ) || resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"formula2",
-                    ))
-                {
-                    data_validation_formula_depth = Some(element_depth + 1);
-                    current_data_validation_formula = Some(String::new());
-                } else if data_validation_formula_depth == Some(element_depth) {
-                    return Err(OmError::parse(format!(
-                        "{worksheet_part_uri}: worksheet dataValidation formula contains nested XML"
-                    )));
                 }
                 // Conditional formats, standard or x14, keep their ranges and rule formulas.
                 if conditional_format_depth.is_none() && is_conditional_format {
@@ -2129,85 +1947,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     if layout != ColumnLayout::default() {
                         column_layouts.push((range, layout));
                     }
-                } else if worksheet_ext_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_2010_SPREADSHEET_NAMESPACE,
-                        b"dataValidations",
-                    )
-                {
-                    return Err(OmError::parse(format!(
-                        "{worksheet_part_uri}: worksheet x14:dataValidations has no dataValidation owners"
-                    )));
-                } else if x14_data_validations_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_2010_SPREADSHEET_NAMESPACE,
-                        b"dataValidation",
-                    )
-                {
-                    return Err(OmError::parse(format!(
-                        "{worksheet_part_uri}: worksheet x14:dataValidation is missing an xm:sqref range list"
-                    )));
-                } else if x14_data_validation_depth == Some(element_depth)
-                    && (resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_2010_SPREADSHEET_NAMESPACE,
-                        b"formula1",
-                    ) || resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_2010_SPREADSHEET_NAMESPACE,
-                        b"formula2",
-                    ))
-                {
-                    return Err(OmError::parse(format!(
-                        "{worksheet_part_uri}: worksheet x14:dataValidation formula is missing an xm:f value"
-                    )));
-                } else if x14_formula_wrapper_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_MAIN_NAMESPACE,
-                        b"f",
-                    )
-                {
-                    if x14_formula_has_value {
-                        return Err(OmError::parse(format!(
-                            "{worksheet_part_uri}: worksheet x14:dataValidation formula has duplicate xm:f values"
-                        )));
-                    }
-                    data_validation_formulas.push(String::new());
-                    x14_formula_has_value = true;
-                } else if x14_data_validation_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_MAIN_NAMESPACE,
-                        b"sqref",
-                    )
-                {
-                    if x14_data_validation_has_sqref {
-                        return Err(OmError::parse(format!(
-                            "{worksheet_part_uri}: worksheet x14:dataValidation has duplicate xm:sqref values"
-                        )));
-                    }
-                    return Err(OmError::parse(format!(
-                        "{worksheet_part_uri}: worksheet x14:dataValidation has an empty sqref range list"
-                    )));
-                } else if x14_formula_value_depth == Some(element_depth)
-                    || x14_sqref_depth == Some(element_depth)
-                {
-                    return Err(OmError::parse(format!(
-                        "{worksheet_part_uri}: worksheet x14:dataValidation value contains nested XML"
-                    )));
-                } else if x14_formula_wrapper_depth == Some(element_depth) {
-                    return Err(OmError::parse(format!(
-                        "{worksheet_part_uri}: worksheet x14:dataValidation formula contains a non-xm:f child"
-                    )));
                 } else if table_parts_depth == Some(element_depth)
                     && resolved_element_is(
                         &namespace,
@@ -2236,36 +1975,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     )
                 {
                     merged_ranges.push(parse_merged_range(&element, metadata_reader.decoder())?);
-                } else if data_validations_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"dataValidation",
-                    )
-                {
-                    data_validation_ranges.extend(parse_data_validation_ranges(
-                        &element,
-                        metadata_reader.decoder(),
-                    )?);
-                } else if data_validation_depth == Some(element_depth)
-                    && (resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"formula1",
-                    ) || resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"formula2",
-                    ))
-                {
-                    data_validation_formulas.push(String::new());
-                } else if data_validation_formula_depth == Some(element_depth) {
-                    return Err(OmError::parse(format!(
-                        "{worksheet_part_uri}: worksheet dataValidation formula contains nested XML"
-                    )));
                 }
                 if is_conditional_format_threshold
                     && let Some(format) = current_conditional_format.as_mut()
@@ -2287,19 +1996,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     current_conditional_format_text
                         .push_str(&text.xml_content().map_err(xml_error)?);
                 }
-                if x14_formula_value_depth == Some(element_depth)
-                    && let Some(formula) = current_x14_formula.as_mut()
-                {
-                    formula.push_str(&text.xml_content().map_err(xml_error)?);
-                } else if x14_sqref_depth == Some(element_depth)
-                    && let Some(sqref) = current_x14_sqref.as_mut()
-                {
-                    sqref.push_str(&text.xml_content().map_err(xml_error)?);
-                } else if data_validation_formula_depth == Some(element_depth)
-                    && let Some(formula) = current_data_validation_formula.as_mut()
-                {
-                    formula.push_str(&text.xml_content().map_err(xml_error)?);
-                } else if row_depth == Some(element_depth)
+                if row_depth == Some(element_depth)
                     && let Some((_, has_metadata)) = current_row_metadata.as_mut()
                     && !text.xml_content().map_err(xml_error)?.trim().is_empty()
                 {
@@ -2311,19 +2008,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     current_conditional_format_text
                         .push_str(&text.xml_content().map_err(xml_error)?);
                 }
-                if x14_formula_value_depth == Some(element_depth)
-                    && let Some(formula) = current_x14_formula.as_mut()
-                {
-                    formula.push_str(&text.xml_content().map_err(xml_error)?);
-                } else if x14_sqref_depth == Some(element_depth)
-                    && let Some(sqref) = current_x14_sqref.as_mut()
-                {
-                    sqref.push_str(&text.xml_content().map_err(xml_error)?);
-                } else if data_validation_formula_depth == Some(element_depth)
-                    && let Some(formula) = current_data_validation_formula.as_mut()
-                {
-                    formula.push_str(&text.xml_content().map_err(xml_error)?);
-                } else if row_depth == Some(element_depth)
+                if row_depth == Some(element_depth)
                     && let Some((_, has_metadata)) = current_row_metadata.as_mut()
                     && !text.xml_content().map_err(xml_error)?.trim().is_empty()
                 {
@@ -2335,19 +2020,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                 if conditional_format_text_depth.is_some_and(|(depth, _)| depth == element_depth) {
                     current_conditional_format_text.push_str(&value);
                 }
-                if x14_formula_value_depth == Some(element_depth)
-                    && let Some(formula) = current_x14_formula.as_mut()
-                {
-                    formula.push_str(&value);
-                } else if x14_sqref_depth == Some(element_depth)
-                    && let Some(sqref) = current_x14_sqref.as_mut()
-                {
-                    sqref.push_str(&value);
-                } else if data_validation_formula_depth == Some(element_depth)
-                    && let Some(formula) = current_data_validation_formula.as_mut()
-                {
-                    formula.push_str(&value);
-                } else if row_depth == Some(element_depth)
+                if row_depth == Some(element_depth)
                     && let Some((_, has_metadata)) = current_row_metadata.as_mut()
                 {
                     *has_metadata = true;
@@ -2398,132 +2071,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                 {
                     cols_depth = None;
                 }
-                if x14_formula_value_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_MAIN_NAMESPACE,
-                        b"f",
-                    )
-                {
-                    data_validation_formulas.push(current_x14_formula.take().unwrap_or_default());
-                    x14_formula_value_depth = None;
-                    x14_formula_has_value = true;
-                }
-                if x14_sqref_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_MAIN_NAMESPACE,
-                        b"sqref",
-                    )
-                {
-                    let sqref = current_x14_sqref.take().unwrap_or_default();
-                    data_validation_ranges
-                        .extend(parse_sqref_ranges(&sqref, "worksheet x14:dataValidation")?);
-                    x14_sqref_depth = None;
-                    x14_data_validation_has_sqref = true;
-                }
-                if x14_formula_wrapper_depth == Some(element_depth)
-                    && (resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_2010_SPREADSHEET_NAMESPACE,
-                        b"formula1",
-                    ) || resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_2010_SPREADSHEET_NAMESPACE,
-                        b"formula2",
-                    ))
-                {
-                    if !x14_formula_has_value {
-                        return Err(OmError::parse(format!(
-                            "{worksheet_part_uri}: worksheet x14:dataValidation formula is missing an xm:f value"
-                        )));
-                    }
-                    x14_formula_wrapper_depth = None;
-                    x14_formula_has_value = false;
-                }
-                if x14_data_validation_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_2010_SPREADSHEET_NAMESPACE,
-                        b"dataValidation",
-                    )
-                {
-                    if !x14_data_validation_has_sqref {
-                        return Err(OmError::parse(format!(
-                            "{worksheet_part_uri}: worksheet x14:dataValidation is missing an xm:sqref range list"
-                        )));
-                    }
-                    x14_data_validation_depth = None;
-                    x14_data_validation_has_sqref = false;
-                }
-                if x14_data_validations_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        EXCEL_2010_SPREADSHEET_NAMESPACE,
-                        b"dataValidations",
-                    )
-                {
-                    if !x14_data_validations_has_owner {
-                        return Err(OmError::parse(format!(
-                            "{worksheet_part_uri}: worksheet x14:dataValidations has no dataValidation owners"
-                        )));
-                    }
-                    x14_data_validations_depth = None;
-                    x14_data_validations_has_owner = false;
-                }
-                if worksheet_ext_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"ext",
-                    )
-                {
-                    worksheet_ext_depth = None;
-                }
-                if worksheet_ext_lst_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"extLst",
-                    )
-                {
-                    worksheet_ext_lst_depth = None;
-                }
-                if data_validation_formula_depth == Some(element_depth)
-                    && (resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"formula1",
-                    ) || resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"formula2",
-                    ))
-                {
-                    data_validation_formulas
-                        .push(current_data_validation_formula.take().unwrap_or_default());
-                    data_validation_formula_depth = None;
-                }
-                if data_validation_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"dataValidation",
-                    )
-                {
-                    data_validation_depth = None;
-                }
                 if merge_cells_depth == Some(element_depth)
                     && resolved_element_is(
                         &namespace,
@@ -2533,16 +2080,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     )
                 {
                     merge_cells_depth = None;
-                }
-                if data_validations_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"dataValidations",
-                    )
-                {
-                    data_validations_depth = None;
                 }
                 if table_parts_depth == Some(element_depth)
                     && resolved_element_is(
@@ -2626,8 +2163,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
 
     let mut structural_owners = WorksheetStructuralOwners {
         merged_ranges,
-        data_validation_ranges,
-        data_validation_formulas,
         row_metadata_ranges,
         column_metadata_ranges,
         row_styles,
@@ -2640,6 +2175,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
         ..WorksheetStructuralOwners::default()
     };
     read_worksheet_filters(worksheet_xml, &mut structural_owners);
+    read_worksheet_rules(worksheet_xml, worksheet_part_uri, &mut structural_owners)?;
     Ok(ParsedWorksheetCells {
         cells,
         dynamic_array_formulas,
@@ -2648,6 +2184,22 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
         formula_groups,
         structural_owners,
     })
+}
+
+/// Reads the rules for cells that a worksheet has around its cells and among its extensions.
+fn read_worksheet_rules(
+    xml: &[u8],
+    part_uri: &str,
+    owners: &mut WorksheetStructuralOwners,
+) -> OmResult<()> {
+    let xml = outside_sheet_data(xml);
+    let has = |name: &[u8]| xml.windows(name.len()).any(|part| part == name);
+    if !has(b"dataValidation") {
+        return Ok(());
+    }
+    let root = parse_node_without(&xml, None, b"sheetData")?;
+    owners.validations = read_validations(&root, &xml, part_uri)?;
+    Ok(())
 }
 
 /// The style that a row or column names, unless it is no style number.

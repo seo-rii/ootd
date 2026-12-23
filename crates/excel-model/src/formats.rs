@@ -65,6 +65,7 @@ pub struct WorksheetLayoutChanges {
     pub filter: bool,
     /// The order in which cells were last sorted.
     pub sort: bool,
+    pub validations: bool,
 }
 
 impl WorksheetLayoutChanges {
@@ -76,6 +77,7 @@ impl WorksheetLayoutChanges {
             && !self.sheet_format
             && !self.filter
             && !self.sort
+            && !self.validations
     }
 }
 

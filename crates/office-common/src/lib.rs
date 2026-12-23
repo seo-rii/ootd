@@ -11,6 +11,7 @@ mod name;
 pub mod r1c1;
 mod reference;
 mod retarget;
+mod translate;
 
 pub use name::{
     BuiltinName, DefinedName, DefinedNameId, DefinedNameKind, DefinedNameMetadata, NameKey,
@@ -23,6 +24,9 @@ pub use reference::{
 pub use retarget::{
     RetargetBlocker, SheetMatch, StructuralAxis, StructuralShift, new_table_column_names,
     retarget_formula_references, retarget_unqualified_references,
+};
+pub use translate::{
+    move_formula_references, shift_formula_a1_references, shift_formula_a1_references_wrapping,
 };
 
 pub type OmResult<T> = Result<T, OmError>;
