@@ -19936,50 +19936,47 @@ impl ExcelRuntime {
         result
     }
 
-    fn spawn_single_sheet_workbook_from_source(
-        &mut self,
-        workbook: WorkbookHandle,
-        sheet_id: SheetId,
-    ) -> OmResult<WorkbookHandle> {
-        let (detected_format, source_sheet_ids) = {
-            let runtime = self.runtime_workbook(workbook)?;
-            (
-                runtime.loaded.detected_format,
-                runtime
-                    .loaded
-                    .state
-                    .worksheets()
-                    .iter()
-                    .map(|worksheet| worksheet.id)
-                    .collect::<Vec<_>>(),
-            )
-        };
-        let source_bytes = self.save_workbook(
+    /// Opens what a workbook would be saved as, so that its parts have all changes.
+    fn open_saved_copy(&mut self, workbook: WorkbookHandle) -> OmResult<WorkbookHandle> {
+        let format = self.runtime_workbook(workbook)?.loaded.detected_format;
+        let bytes = self.save_workbook(
             workbook,
             SaveWorkbookSpec {
-                format: detected_format,
+                format,
                 profile: ExcelProfile::Excel365,
                 lossless: true,
             },
         )?;
-
         let workbook_name = format!("Book{}", self.next_created_workbook_index);
         self.next_created_workbook_index += 1;
-        let copied_workbook = self.open_workbook_with_display_name(
+        self.open_workbook_with_display_name(
             OpenWorkbookSpec {
-                bytes: source_bytes,
-                format_hint: Some(detected_format),
+                bytes,
+                format_hint: Some(format),
                 profile: ExcelProfile::Excel365,
                 read_only: false,
             },
             Some(workbook_name),
             None,
-        )?;
-        for other_sheet_id in source_sheet_ids
+        )
+    }
+
+    fn spawn_single_sheet_workbook_from_source(
+        &mut self,
+        workbook: WorkbookHandle,
+        sheet_id: SheetId,
+    ) -> OmResult<WorkbookHandle> {
+        let copied_workbook = self.open_saved_copy(workbook)?;
+        let other_sheet_ids = self
+            .runtime_workbook(copied_workbook)?
+            .loaded
+            .state
+            .worksheets()
             .iter()
-            .copied()
+            .map(|worksheet| worksheet.id)
             .filter(|other_sheet_id| *other_sheet_id != sheet_id)
-        {
+            .collect::<Vec<_>>();
+        for other_sheet_id in other_sheet_ids {
             self.delete_worksheet(copied_workbook, other_sheet_id, false)?;
         }
         self.runtime_workbook_mut(copied_workbook)?
@@ -20866,7 +20863,7 @@ impl ExcelRuntime {
                 ))
             })
             .collect::<OmResult<BTreeMap<_, _>>>()?;
-        let snapshot = self.spawn_single_sheet_workbook_from_source(workbook, sheet_id)?;
+        let snapshot = self.open_saved_copy(workbook)?;
         let result = (|| {
             let (
                 source_name,
@@ -21901,11 +21898,26 @@ impl ExcelRuntime {
                 .map(|graph| &graph.parts)
                 .chain(drawing_graphs.iter().map(|graph| &graph.parts))
                 .collect::<Vec<_>>();
-            exclusively_owned_package_graph_part_uris(
-                &self.runtime_workbook(workbook)?.loaded.package,
+            let package = &self.runtime_workbook(workbook)?.loaded.package;
+            let mut part_uris = exclusively_owned_package_graph_part_uris(
+                package,
                 &removed_owner_part_uris,
                 &part_graphs,
-            )?
+            )?;
+            let worksheet = self.worksheet_model(workbook, sheet_id)?;
+            if let Some(part_uri) = worksheet.part_uri.as_deref() {
+                let mut owned = excel_xlsx::parts_owned_by(package, part_uri)?;
+                // Drawings are part of the model, which may use their charts elsewhere.
+                for part_uri in &removed_owner_part_uris {
+                    if owned.remove(part_uri) {
+                        for part_uri in excel_xlsx::parts_owned_by(package, part_uri)? {
+                            owned.remove(&part_uri);
+                        }
+                    }
+                }
+                part_uris.extend(owned);
+            }
+            part_uris
         };
 
         let snapshot = self.begin_runtime_workbook_mutation(workbook)?;

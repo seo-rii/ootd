@@ -1681,6 +1681,7 @@ impl WorkbookState {
         Ok(())
     }
 
+    /// Takes a worksheet out of the workbook. What refers to it refers to nothing from then on.
     pub fn remove_worksheet_with_data(
         &mut self,
         sheet_id: SheetId,
@@ -1708,12 +1709,15 @@ impl WorkbookState {
             ));
         }
 
+        let sheets = self.worksheets.iter().map(|sheet| sheet.name.clone());
+        let sheets = sheets.collect::<Vec<_>>();
         let worksheet = self.worksheets.remove(worksheet_index);
         let worksheet_data = self
             .worksheet_data
             .remove(&sheet_id)
             .expect("worksheet data presence was checked before mutation");
         self.leave_sheet(sheet_id, worksheet_index)?;
+        self.follow_removed_worksheet(&worksheet, &worksheet_data, sheets)?;
         Ok((worksheet_index, worksheet, worksheet_data))
     }
 
@@ -5991,6 +5995,11 @@ mod tests {
         assert_eq!(index, 1);
         assert_eq!(removed_worksheet, worksheet);
         assert_eq!(removed_data, worksheet_data);
+        // What refers to the worksheet in other parts of the package is changed when it is saved.
+        assert!(matches!(
+            state.reference_changes.pop(),
+            Some(crate::ReferenceChange::Removed { name, .. }) if name == "Sheet2"
+        ));
         assert_eq!(state, original);
     }
 

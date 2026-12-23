@@ -63,6 +63,7 @@ mod xml_tree;
 use encryption::is_encrypted_ooxml_compound_file;
 use external_data::collect_external_data_inventory;
 pub use dialect::OoxmlDialect;
+pub use package_parts::parts_owned_by;
 use dialect::{
     OoxmlRelationshipKind, classify_relationship_type, relationship_type,
     relationship_type_is, validate_known_relationship_dialect, validate_xml_root_namespace,
@@ -2229,9 +2230,15 @@ impl XlsxCodec {
                 "Strict OOXML worksheet collection mutation is not implemented",
             ));
         }
+        // A name states its worksheet by the place, and that may have changed.
+        let scopes = |names: &DefinedNameTable| {
+            names.iter().map(|name| name.scope).collect::<Vec<_>>()
+        };
+        let defined_names_changed = workbook.state.defined_names.is_dirty()
+            || scopes(&saved_workbook.defined_names) != scopes(&workbook.state.defined_names);
         let calculation_inputs_changed = has_dirty_worksheets
             || saved_workbook.date1904 != workbook.state.model().date1904
-            || workbook.state.defined_names.is_dirty()
+            || defined_names_changed
             || worksheet_structure_changed;
         let effective_calculation_state = workbook
             .calculation_properties
@@ -2245,7 +2252,7 @@ impl XlsxCodec {
             || effective_calculation_state.is_some();
         if saved_workbook.date1904 != workbook.state.model().date1904
             || saved_workbook.is_addin != workbook.state.model().is_addin
-            || workbook.state.defined_names.is_dirty()
+            || defined_names_changed
             || worksheet_structure_changed
             || rewrite_calculation_properties
         {
@@ -2253,7 +2260,7 @@ impl XlsxCodec {
             reader.config_mut().trim_text(false);
             let mut writer = Writer::new(Cursor::new(Vec::new()));
             let mut buffer = Vec::new();
-            let rewrite_defined_names = workbook.state.defined_names.is_dirty();
+            let rewrite_defined_names = defined_names_changed;
             let mut skip_defined_names_depth = 0usize;
             let mut wrote_defined_names = false;
             let mut wrote_calc_pr = false;
@@ -4413,6 +4420,13 @@ fn parse_workbook_with_mode(
             })?);
         let scope = match record.local_sheet_id {
             None => NameScope::Workbook,
+            // The worksheet may be deleted, and the name with it.
+            Some(local_sheet_id)
+                if mode == WorkbookParseMode::PendingSaveRewrite
+                    && local_sheet_id as usize >= sheet_positions.len() =>
+            {
+                continue;
+            }
             Some(local_sheet_id) => {
                 let position = sheet_positions.get(local_sheet_id as usize).ok_or_else(|| {
                     OmError::parse(format!(

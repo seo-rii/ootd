@@ -6,7 +6,7 @@ use super::*;
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 /// The text of a part, with plain apostrophes in its attributes.
-fn part_text(package: &OpcPackage, part: &str) -> String {
+pub(super) fn part_text(package: &OpcPackage, part: &str) -> String {
     structural_edits::part_text(package, part).replace("&apos;", "'")
 }
 
@@ -15,7 +15,12 @@ fn t(text: &str) -> OmValue {
 }
 
 /// A package with the worksheets Sheet1 and Data, the defined names, and further parts.
-fn package_of(first: &str, second: &str, names: &str, parts: &[(&str, &str, &str)]) -> OpcPackage {
+pub(super) fn package_of(
+    first: &str,
+    second: &str,
+    names: &str,
+    parts: &[(&str, &str, &str)],
+) -> OpcPackage {
     let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
     let worksheet = |content: &str| {
         format!(r#"<worksheet xmlns="{MAIN}" xmlns:r="{OFFICE}">{content}</worksheet>"#)
@@ -67,19 +72,19 @@ fn package_of(first: &str, second: &str, names: &str, parts: &[(&str, &str, &str
     package
 }
 
-fn book_of(first: &str, second: &str, names: &str) -> Book {
+pub(super) fn book_of(first: &str, second: &str, names: &str) -> Book {
     let package = package_of(first, second, names, &[]);
     Book::open(package.to_bytes().expect("bytes"))
 }
 
-fn relationships(kind: &str, target: &str) -> String {
+pub(super) fn relationships(kind: &str, target: &str) -> String {
     format!(
         r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{OFFICE}/{kind}" Target="{target}"/></Relationships>"#
     )
 }
 
 /// Worksheet content with these formulas in cells, one to a row in the given column.
-fn formulas(column: &str, formulas: &[&str]) -> String {
+pub(super) fn formulas(column: &str, formulas: &[&str]) -> String {
     let rows = formulas
         .iter()
         .enumerate()
@@ -92,7 +97,7 @@ fn formulas(column: &str, formulas: &[&str]) -> String {
 }
 
 impl Book {
-    fn worksheet(&mut self, name: &str) -> ObjectHandle {
+    pub(super) fn worksheet(&mut self, name: &str) -> ObjectHandle {
         let sheets = self
             .runtime
             .dispatch_get(self.workbook.0, "Worksheets", &[t(name)])
@@ -100,7 +105,7 @@ impl Book {
         expect_object_handle(sheets)
     }
 
-    fn cells(&mut self, sheet: &str, address: &str) -> ObjectHandle {
+    pub(super) fn cells(&mut self, sheet: &str, address: &str) -> ObjectHandle {
         let sheet = self.worksheet(sheet);
         expect_object_handle(
             self.runtime
@@ -109,27 +114,27 @@ impl Book {
         )
     }
 
-    fn formula(&mut self, sheet: &str, address: &str) -> String {
+    pub(super) fn formula(&mut self, sheet: &str, address: &str) -> String {
         let cell = self.cells(sheet, address);
         let formula = self.runtime.dispatch_get(cell, "Formula", &[]);
         expect_text(formula.expect("Formula"))
     }
 
     /// The formulas of the cells of one column from the first row on.
-    fn column(&mut self, sheet: &str, column: &str, count: usize) -> Vec<String> {
+    pub(super) fn column(&mut self, sheet: &str, column: &str, count: usize) -> Vec<String> {
         (1..=count)
             .map(|row| self.formula(sheet, &format!("{column}{row}")))
             .collect()
     }
 
-    fn rename(&mut self, sheet: &str, name: &str) {
+    pub(super) fn rename(&mut self, sheet: &str, name: &str) {
         let sheet = self.worksheet(sheet);
         self.runtime
             .dispatch_set(sheet, "Name", t(name), &[])
             .expect("rename worksheet");
     }
 
-    fn refers_to(&mut self, name: &str) -> String {
+    pub(super) fn refers_to(&mut self, name: &str) -> String {
         let names = self.runtime.dispatch_get(self.workbook.0, "Names", &[]);
         let names = expect_object_handle(names.expect("Names"));
         let name = self.runtime.dispatch_invoke(names, "Item", &[t(name)]);
@@ -138,7 +143,7 @@ impl Book {
         expect_text(text.expect("RefersTo"))
     }
 
-    fn calculate(&mut self) {
+    pub(super) fn calculate(&mut self) {
         self.runtime
             .calculate_workbook_with_report(self.workbook)
             .expect("calculate");
@@ -276,7 +281,7 @@ fn table_formulas_follow_a_renamed_worksheet() {
 }
 
 /// References that no command reads: a sparkline, a control, a text box, and a pivot cache.
-fn book_with_preserved_parts() -> Book {
+pub(super) fn book_with_preserved_parts() -> Book {
     let sheet = r#"<sheetData/><drawing r:id="rId1"/><extLst><ext uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:sparklineGroups xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:sparklineGroup><x14:sparklines><x14:sparkline><xm:f>Data!A2:C2</xm:f><xm:sqref>E9</xm:sqref></x14:sparkline></x14:sparklines></x14:sparklineGroup></x14:sparklineGroups></ext></extLst>"#;
     let drawing = r#"<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="1" cy="1"/><xdr:sp macro="" textlink="Data!$A$2"><xdr:nvSpPr><xdr:cNvPr id="2" name="Box"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr/></xdr:sp><xdr:clientData/></xdr:absoluteAnchor></xdr:wsDr>"#;
     let pivot = format!(

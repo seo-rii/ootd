@@ -14,7 +14,7 @@ use crate::xml_tree::{parse_node, replace_spans, with_attributes};
 use excel_model::{ReferenceChange, TableSource, WorkbookState, table_text_key};
 use office_common::{
     FormulaReader, MoveSide, MovedRange, OmError, OmResult, Rect, SheetId, SheetMatch,
-    rename_sheet_in_formula, retarget_formula_references,
+    remove_sheet_from_formula, rename_sheet_in_formula, retarget_formula_references,
 };
 use office_opc::OpcPackage;
 use quick_xml::Reader;
@@ -158,6 +158,9 @@ impl Changes<'_> {
                 ReferenceChange::Cut(cut) => cut
                     .rewrite(&formula, host, false, FormulaReader::Cell, &|_| false)
                     .into_owned(),
+                ReferenceChange::Removed { name, sheets } => {
+                    remove_sheet_from_formula(&formula, name, sheets).into_owned()
+                }
             })
     }
 
@@ -209,7 +212,15 @@ impl Changes<'_> {
                         }
                     }
                 }
-                ReferenceChange::Shifted { .. } | ReferenceChange::Renamed { .. } => {}
+                // What comes later is about another worksheet with this name.
+                ReferenceChange::Removed { name, .. }
+                    if is_same_sheet(name, &current.sheet_name) =>
+                {
+                    break;
+                }
+                ReferenceChange::Shifted { .. }
+                | ReferenceChange::Renamed { .. }
+                | ReferenceChange::Removed { .. } => {}
             }
         }
         Ok(current)

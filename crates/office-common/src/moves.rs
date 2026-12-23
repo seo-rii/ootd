@@ -7,6 +7,8 @@ use crate::{ExcelLimits, Rect};
 use std::borrow::Cow;
 use std::convert::Infallible;
 
+const REF_ERROR: &str = "#REF!";
+
 /// Whether a sheet name stands in quotes before a reference. A name that reads as a number or a
 /// cell address needs them too: `'2024'!A1`, `'Q1'!A1`, `'R1C1'!A1`.
 pub fn sheet_name_needs_quotes(name: &str) -> bool {
@@ -50,29 +52,111 @@ pub fn rename_sheet_in_formula<'f>(formula: &'f str, old: &str, new: &str) -> Co
             name.to_string()
         }
     };
-    let result = rewrite_references::<Infallible>(formula, |found| {
-        let qualifier = match &found.qualifier {
-            Some(Qualifier::Sheet(name)) if !found.is_external && is_same_sheet(name, old) => {
-                sheet_qualifier_text(new)
-            }
-            Some(Qualifier::Span(first, last))
-                if !found.is_external && [first, last].iter().any(|n| is_same_sheet(n, old)) =>
-            {
-                let (first, last) = (renamed(first), renamed(last));
-                if sheet_name_needs_quotes(&first) || sheet_name_needs_quotes(&last) {
-                    format!("'{}'!", format!("{first}:{last}").replace('\'', "''"))
-                } else {
-                    format!("{first}:{last}!")
+    changed(
+        formula,
+        rewrite_references::<Infallible>(formula, |found| {
+            let qualifier = match &found.qualifier {
+                Some(Qualifier::Sheet(name)) if !found.is_external && is_same_sheet(name, old) => {
+                    sheet_qualifier_text(new)
                 }
-            }
-            _ => return Ok(None),
-        };
-        Ok(Some(format!("{qualifier}{}", found.item_text)))
-    });
+                Some(Qualifier::Span(first, last))
+                    if !found.is_external
+                        && [first, last].iter().any(|n| is_same_sheet(n, old)) =>
+                {
+                    span_qualifier_text(&renamed(first), &renamed(last))
+                }
+                _ => return Ok(None),
+            };
+            Ok(Some(format!("{qualifier}{}", found.item_text)))
+        }),
+    )
+}
+
+/// The rewritten formula, or the old one where nothing changed.
+fn changed(formula: &str, result: Result<String, Infallible>) -> Cow<'_, str> {
     match result {
         Ok(text) if text != formula => Cow::Owned(text),
         _ => Cow::Borrowed(formula),
     }
+}
+
+/// The first and the last sheet of a 3D reference as they stand before it. One that is both is
+/// a sheet like any other.
+fn span_qualifier_text(first: &str, last: &str) -> String {
+    if is_same_sheet(first, last) {
+        sheet_qualifier_text(first)
+    } else if sheet_name_needs_quotes(first) || sheet_name_needs_quotes(last) {
+        format!("'{}'!", format!("{first}:{last}").replace('\'', "''"))
+    } else {
+        format!("{first}:{last}!")
+    }
+}
+
+/// Rewrites a formula for a worksheet that goes out of its workbook. References to it become
+/// `#REF!`. A 3D reference that starts or ends at it starts or ends at its neighbour from then
+/// on. `sheets` are the worksheets in their order, with the one that goes.
+pub fn remove_sheet_from_formula<'f>(
+    formula: &'f str,
+    name: &str,
+    sheets: &[String],
+) -> Cow<'f, str> {
+    if !formula.contains('!') {
+        return Cow::Borrowed(formula);
+    }
+    let place = |name: &str| sheets.iter().position(|sheet| is_same_sheet(sheet, name));
+    changed(
+        formula,
+        rewrite_references::<Infallible>(formula, |found| {
+            if found.is_external {
+                return Ok(None);
+            }
+            match &found.qualifier {
+                Some(Qualifier::Sheet(sheet)) if is_same_sheet(sheet, name) => {}
+                Some(Qualifier::Span(first, last)) => {
+                    let ends = [first, last].map(|end| is_same_sheet(end, name));
+                    if ends == [false, false] {
+                        return Ok(None);
+                    }
+                    if ends != [true, true]
+                        && let (Some(from), Some(to)) = (place(first), place(last))
+                    {
+                        let next = |from: usize, to: usize| {
+                            &sheets[if from < to { from + 1 } else { from - 1 }]
+                        };
+                        let qualifier = match ends {
+                            [true, _] => span_qualifier_text(next(from, to), last),
+                            _ => span_qualifier_text(first, next(to, from)),
+                        };
+                        return Ok(Some(format!("{qualifier}{}", found.item_text)));
+                    }
+                }
+                _ => return Ok(None),
+            }
+            // An error stands behind the sheet of a reference whose cells are gone.
+            let is_error = found.item_text.is_empty();
+            Ok(Some(if is_error { "" } else { REF_ERROR }.to_string()))
+        }),
+    )
+}
+
+/// Rewrites a formula of a worksheet that is copied. References to one of the sheets that are
+/// copied mean its copy then. 3D references keep the sheets that they have.
+pub fn copy_sheets_in_formula<'f>(formula: &'f str, copies: &[(String, String)]) -> Cow<'f, str> {
+    if !formula.contains('!') {
+        return Cow::Borrowed(formula);
+    }
+    changed(
+        formula,
+        rewrite_references::<Infallible>(formula, |found| {
+            let Some(Qualifier::Sheet(name)) = &found.qualifier else {
+                return Ok(None);
+            };
+            let copy = copies
+                .iter()
+                .find(|(source, _)| !found.is_external && is_same_sheet(source, name));
+            Ok(copy.map(|(_, copy)| format!("{}{}", sheet_qualifier_text(copy), found.item_text)))
+        }),
+    )
 }
 
 /// Cells that are cut and pasted elsewhere, on their worksheet or on another one.
@@ -320,7 +404,7 @@ impl FormulaMove<'_> {
                     moves_to(),
                     reference.with_rect(range).render()
                 )),
-                MovedRange::Gone => Some(format!("{}#REF!", found.qualifier_text)),
+                MovedRange::Gone => Some(format!("{}{REF_ERROR}", found.qualifier_text)),
             })
         });
         match result {
@@ -369,7 +453,7 @@ pub fn transpose_formula_references(formula: &str, from: (u32, u32), to: (u32, u
         let turned = reference.transposed(from, to);
         Ok(Some(match turned {
             Some(reference) => format!("{}{}", found.qualifier_text, reference.render()),
-            None => format!("{}#REF!", found.qualifier_text),
+            None => format!("{}{REF_ERROR}", found.qualifier_text),
         }))
     });
     result.unwrap_or_else(|never| match never {})
@@ -548,6 +632,48 @@ mod tests {
                 col + source.width() - 1,
             ),
             is_one_sheet,
+        }
+    }
+
+    #[test]
+    fn references_to_a_sheet_that_is_gone_become_errors() {
+        let sheets = ["First", "Second", "My Sheet", "Last"].map(str::to_string);
+        for (formula, name, expected) in [
+            ("Second!A1+First!A1", "Second", "#REF!+First!A1"),
+            ("SUM(second!$A$1:B2)*2", "Second", "SUM(#REF!)*2"),
+            ("SUM('My Sheet'!A:A)", "My Sheet", "SUM(#REF!)"),
+            ("Second!A1:Second!B2", "Second", "#REF!:#REF!"),
+            ("Second!Total+Second!#REF!", "Second", "#REF!+#REF!"),
+            ("\"Second!A1\"&A1", "Second", "\"Second!A1\"&A1"),
+            ("[1]Second!A1", "Second", "[1]Second!A1"),
+            ("SUM(First:Last!A1)", "Second", "SUM(First:Last!A1)"),
+            ("SUM(First:Last!A1)", "First", "SUM(Second:Last!A1)"),
+            ("SUM(First:Last!A1)", "Last", "SUM('First:My Sheet'!A1)"),
+            ("SUM(Last:First!A1)", "Last", "SUM('My Sheet:First'!A1)"),
+            ("SUM(First:Second!A1)", "Second", "SUM(First!A1)"),
+            ("SUM(Second:Second!A1)", "Second", "SUM(#REF!)"),
+            // An end that is no sheet leaves nothing to go by.
+            ("SUM(First:Gone!A1)", "First", "SUM(#REF!)"),
+        ] {
+            let rewritten = remove_sheet_from_formula(formula, name, &sheets);
+            assert_eq!(rewritten, expected, "{formula} without {name}");
+        }
+    }
+
+    #[test]
+    fn a_copied_sheet_means_itself() {
+        let copies = [("Data", "Data (2)"), ("It's", "It's (2)")]
+            .map(|(source, copy)| (source.to_string(), copy.to_string()));
+        for (formula, expected) in [
+            ("data!A1+A1+Other!A1", "'Data (2)'!A1+A1+Other!A1"),
+            (
+                "'It''s'!Rate*Data!#REF!",
+                "'It''s (2)'!Rate*'Data (2)'!#REF!",
+            ),
+            ("SUM(Data:Other!A1)", "SUM(Data:Other!A1)"),
+            ("[1]Data!A1&\"Data!A1\"", "[1]Data!A1&\"Data!A1\""),
+        ] {
+            assert_eq!(copy_sheets_in_formula(formula, &copies), expected);
         }
     }
 

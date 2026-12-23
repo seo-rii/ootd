@@ -57,6 +57,7 @@
     mod real_file_shapes;
     mod runtime_environment;
     mod shared_formula_calculation;
+    mod sheet_copies;
     mod sorting;
     mod tables;
     mod typed_operators;

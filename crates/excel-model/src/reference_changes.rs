@@ -1,12 +1,16 @@
 //! Keeping references right when a worksheet gets another name and when cells are cut and pasted.
 
+use super::structured_references::TableChange;
 use super::tables::Table;
-use super::{CellRule, ChartSourceExpr, FormulaGroup, WorkbookState, WorksheetData, rule_anchor};
+use super::{
+    CellRule, ChartSourceExpr, FormulaGroup, WorkbookState, WorksheetData, WorksheetModel,
+    rule_anchor,
+};
 use office_common::r1c1::{convert_formula_a1_to_r1c1, convert_formula_r1c1_to_a1};
 use office_common::{
     BuiltinName, CellMove, FormulaMove, FormulaReader, FormulaSource, MoveSide, MovedRange,
     NameScope, OmError, OmResult, RangeSet, Rect, ReferenceTarget, SheetId, SheetScope,
-    StructuralShift, rename_sheet_in_formula,
+    StructuralShift, remove_sheet_from_formula, rename_sheet_in_formula,
 };
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -28,6 +32,11 @@ pub enum ReferenceChange {
         new: String,
     },
     Cut(CutCells),
+    /// A worksheet went out of the workbook, whose worksheets had this order before.
+    Removed {
+        name: String,
+        sheets: Vec<String>,
+    },
 }
 
 /// Cells that are cut and pasted in their workbook.
@@ -212,6 +221,56 @@ impl WorkbookState {
         self.rewrite_chart_sources(|formula| rename(formula), |_| Ok(false))?;
         self.reference_changes
             .push(ReferenceChange::Renamed { old, new });
+        Ok(())
+    }
+
+    /// Makes errors of the references to a worksheet that is gone, and of those to its tables.
+    /// The names of that worksheet go with it.
+    pub(crate) fn follow_removed_worksheet(
+        &mut self,
+        removed: &WorksheetModel,
+        data: &WorksheetData,
+        sheets: Vec<String>,
+    ) -> OmResult<()> {
+        let own_names = self
+            .defined_names
+            .iter()
+            .filter(|name| name.scope == NameScope::Worksheet(removed.id))
+            .map(|name| name.id)
+            .collect::<Vec<_>>();
+        for id in own_names {
+            self.defined_names.remove_by_id(id)?;
+        }
+        for table in &data.structural_owners.tables {
+            self.change_table_references(removed.id, table, &TableChange::Deleted)?;
+        }
+        let remove =
+            |formula: &str| owned(remove_sheet_from_formula(formula, &removed.name, &sheets));
+        for data in self.worksheet_data.values_mut() {
+            data.rewrite_formulas(true, |key, formula| {
+                rewritten_source(formula, key, key, remove)
+            });
+            data.rewrite_rule_formulas(|_, formula| remove(formula));
+            data.rewrite_table_formulas(|_, _, formula| remove(formula));
+        }
+        self.rewrite_names(|_, _, formula| remove(formula))?;
+        self.rewrite_chart_sources(remove, |target| {
+            let Some(ReferenceTarget::Range(range)) = target else {
+                return Ok(false);
+            };
+            let is_gone = range
+                .areas()
+                .iter()
+                .any(|area| area.scope == SheetScope::Single(removed.id));
+            if is_gone {
+                *target = None;
+            }
+            Ok(is_gone)
+        })?;
+        self.reference_changes.push(ReferenceChange::Removed {
+            name: removed.name.clone(),
+            sheets,
+        });
         Ok(())
     }
 

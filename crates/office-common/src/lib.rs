@@ -15,8 +15,9 @@ mod retarget;
 mod translate;
 
 pub use moves::{
-    CellMove, FormulaMove, FormulaReader, MoveSide, MovedRange, rename_sheet_in_formula,
-    sheet_name_needs_quotes, sheet_qualifier_text, transpose_formula_references,
+    CellMove, FormulaMove, FormulaReader, MoveSide, MovedRange, copy_sheets_in_formula,
+    remove_sheet_from_formula, rename_sheet_in_formula, sheet_name_needs_quotes,
+    sheet_qualifier_text, transpose_formula_references,
 };
 pub use name::{
     BuiltinName, DefinedName, DefinedNameId, DefinedNameKind, DefinedNameMetadata, NameKey,

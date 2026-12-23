@@ -262,11 +262,26 @@ A **transposed** `PasteSpecial` turns relative references over with the cells: a
 the cell two to the left reads the one two above. References with a `$`, and those to whole rows or
 columns, move as in any copy. The formulas of rules follow the same rule.
 
+A worksheet that is **deleted** leaves `#REF!` in all of that:
+
+- `Data!A1`, `SUM(Data!A1:B2)`, `Data!Local`, and `Data!#REF!` each become `#REF!` without the name
+  of the worksheet, which is how real files have them. References to its tables do too.
+- A 3D reference of which it is one end ends at the next worksheet inside:
+  `SUM(Jan:Dec!A1)` becomes `SUM(Feb:Dec!A1)`, and a reference to the last worksheet left is an
+  ordinary one. One whose ends both stay is as before.
+- The names that belong to it go, and so do the parts that only it needs (its tables, printer
+  settings, pictures, controls), with their content types.
+- A new worksheet that gets the name of the deleted one is another one. Nothing refers to it.
+
+A name states its worksheet by the place (`localSheetId`). When worksheets are added, moved, or
+deleted, the names are written again with the new places.
+
 Changes are recorded in their order (`WorkbookState::reference_changes`), shifts among them, and the
 save replays them onto the parts that keep their source text. The rules live in
 `office_common::moves` and `excel_model::reference_changes`; the regressions are the tests of the
-first and `crates/excel-runtime/src/tests/moved_references.rs`. The sweep stage `moveReferences`
-renames and cuts in real files and requires every formula to give what it gave before.
+first, `crates/excel-runtime/src/tests/moved_references.rs`, and `sheet_copies.rs` beside it. The
+sweep stage `moveReferences` renames and cuts in real files and requires every formula to give what
+it gave before.
 
 Not confirmed against Excel: what a transposed paste makes of references with one `$`, and that
 relative references of a rule that is cut keep their distance.

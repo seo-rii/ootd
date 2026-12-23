@@ -4,6 +4,7 @@ use super::chart_graph::{
     append_content_type_override_if_missing, empty_relationships_xml, next_relationship_id,
     relationship_ids, relative_relationship_target,
 };
+use super::relationship_target_mode_is_external;
 use super::relationships::{
     RelationshipEntry, parse_relationship_entries_with_options,
     relationship_base_segments_for_part, relationships_part_uri_for_part,
@@ -13,7 +14,7 @@ use super::xml_tree::{Node, appended, parse_node, replace_spans};
 use office_common::{OmError, OmResult};
 use office_opc::{CompressionMethod, OpcPackage, OpcPart};
 use quick_xml::escape::escape;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 const RELATIONSHIPS_CONTENT_TYPE: &str = "application/vnd.openxmlformats-package.relationships+xml";
@@ -197,6 +198,54 @@ pub(crate) fn remove_part(package: &mut OpcPackage, part_uri: &str) -> OmResult<
     package.replace_part_bytes(CONTENT_TYPES, xml)
 }
 
+/// The parts that these need, directly or through others, and these themselves.
+fn reachable<'p>(
+    targets: &BTreeMap<&'p str, Vec<&'p str>>,
+    mut pending: Vec<&'p str>,
+    is_wanted: impl Fn(&str) -> bool,
+) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    while let Some(part) = pending.pop() {
+        if is_wanted(part) && found.insert(part.to_string()) {
+            pending.extend(targets.get(part).into_iter().flatten());
+        }
+    }
+    found
+}
+
+/// The parts that only this one needs, directly or through others.
+pub fn parts_owned_by<'p>(package: &'p OpcPackage, owner: &'p str) -> OmResult<BTreeSet<String>> {
+    let mut targets = BTreeMap::<&'p str, Vec<&'p str>>::new();
+    let owners = package.parts().iter().map(|part| {
+        let relationships = relationships_part_uri_for_part(&part.name);
+        (part.name.as_str(), relationships)
+    });
+    for (name, relationships) in owners.chain([("", Some("_rels/.rels".to_string()))]) {
+        let Some(relationships) = relationships.and_then(|part_uri| package.part(&part_uri)) else {
+            continue;
+        };
+        let base = relationship_base_segments_for_part(name);
+        let entries = parse_relationship_entries_with_options(&relationships.bytes, &base, true)?;
+        let found = entries
+            .iter()
+            .filter(|entry| !relationship_target_mode_is_external(entry.target_mode.as_deref()))
+            .filter_map(|entry| package.part(&entry.target))
+            .map(|target| target.name.as_str())
+            .collect();
+        targets.insert(name, found);
+    }
+    let mut owned = reachable(&targets, vec![owner], |_| true);
+    let others = targets
+        .iter()
+        .filter(|(part, _)| !owned.contains(**part))
+        .flat_map(|(_, targets)| targets.iter().copied())
+        .filter(|target| *target != owner)
+        .collect();
+    let shared = reachable(&targets, others, |part| owned.contains(part));
+    owned.retain(|part| part != owner && !shared.contains(part));
+    Ok(owned)
+}
+
 /// The edits that take out the children of an element whose attribute has a certain value.
 fn without_children(
     parent: &Node,
@@ -304,5 +353,42 @@ mod tests {
         assert!(!types.contains("Override"), "{types}");
         add_part_by_extension(&mut package, "xl/b.vml", "urn:other", vec![]).unwrap();
         assert!(text(&package, CONTENT_TYPES).contains(r#"PartName="/xl/b.vml""#));
+    }
+
+    #[test]
+    fn a_part_owns_what_nothing_else_needs() {
+        let mut package = package(TYPES);
+        let mut add = |name: &str, targets: &[&str]| {
+            add_part(&mut package, name, "application/xml", b"<x/>".to_vec()).unwrap();
+            let mut relationships = PartRelationships::of(&package, name).unwrap();
+            for target in targets {
+                relationships.add_part("urn:part", target);
+            }
+            relationships.add_external("urn:link", "http://x/");
+            relationships.save(&mut package).unwrap();
+        };
+        let sheet = "xl/worksheets/sheet9.xml";
+        add(
+            sheet,
+            &["xl/tables/table1.xml", "xl/drawing.xml", "xl/none.xml"],
+        );
+        add("xl/tables/table1.xml", &["xl/query.xml", sheet]);
+        add("xl/query.xml", &[]);
+        add("xl/drawing.xml", &["xl/image.png", "xl/chart.xml"]);
+        add("xl/image.png", &[]);
+        add("xl/chart.xml", &["xl/style.xml"]);
+        add("xl/style.xml", &[]);
+        add("xl/other.xml", &["xl/chart.xml", sheet]);
+        let owned = parts_owned_by(&package, sheet).unwrap();
+        assert_eq!(
+            owned.iter().map(String::as_str).collect::<Vec<_>>(),
+            [
+                "xl/drawing.xml",
+                "xl/image.png",
+                "xl/query.xml",
+                "xl/tables/table1.xml"
+            ]
+        );
+        assert!(parts_owned_by(&package, "xl/style.xml").unwrap().is_empty());
     }
 }
