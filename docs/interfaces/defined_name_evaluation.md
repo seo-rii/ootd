@@ -164,8 +164,8 @@ Charts follow too:
 
 References that only the package holds follow as well (`reference_shift.rs`). The save edits the
 attribute or text in place and leaves the rest of its part alone:
-- sparklines (`xm:f`, `xm:sqref`), row and column page breaks, `protectedRange`, `ignoredError`,
-  `sortState`, scenario input cells, and `cellWatch` of the worksheet;
+- row and column page breaks, `protectedRange`, `ignoredError`, `sortState`, scenario input cells, and
+  `cellWatch` of the worksheet;
 - form-control and OLE-object anchors, their `linkedCell`/`listFillRange` and `fmla*` cells in
   the worksheet, the `ctrlProp` part, and the VML drawing;
 - the cell a shape's text is linked to (`textlink`);

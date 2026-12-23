@@ -22,6 +22,7 @@ use super::formula_grammar::{file_formula_to_model, model_formula_to_file};
 use super::frame::outside_sheet_data;
 use super::prune::prune_emptied_containers;
 use super::read_presentation;
+use super::sparklines::read_sparklines;
 use super::validations::read_validations;
 use crate::xml_tree::parse_node_without;
 use excel_model::{
@@ -2080,7 +2081,8 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
     })
 }
 
-/// Reads the rules for cells that a worksheet has around its cells and among its extensions.
+/// Reads the rules for cells, and the sparklines, that a worksheet has around its cells and among
+/// its extensions.
 fn read_worksheet_rules(
     xml: &[u8],
     part_uri: &str,
@@ -2088,13 +2090,14 @@ fn read_worksheet_rules(
 ) -> OmResult<()> {
     let xml = outside_sheet_data(xml);
     let has = |name: &[u8]| xml.windows(name.len()).any(|part| part == name);
-    if !has(b"dataValidation") && !has(b"conditionalFormatting") {
+    if !has(b"dataValidation") && !has(b"conditionalFormatting") && !has(b"sparklineGroup") {
         return Ok(());
     }
     let root = parse_node_without(&xml, None, b"sheetData")?;
     owners.validations = read_validations(&root, &xml, part_uri)?;
     owners.conditional_formats = read_conditional_formats(&root, &xml, part_uri)?;
     owners.number_conditional_formats();
+    owners.sparkline_groups = read_sparklines(&root, &xml);
     Ok(())
 }
 
@@ -3920,7 +3923,7 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
                         if namespace.as_ref() == EXCEL_2010_SPREADSHEET_NAMESPACE
                 ) && matches!(
                     element.local_name().as_ref(),
-                    b"dataValidation" | b"conditionalFormatting" | b"sparkline" | b"ignoredError"
+                    b"dataValidation" | b"conditionalFormatting" | b"ignoredError"
                 );
                 match shift_worksheet_element(&element, local_name, worksheet)? {
                     Some(element) => {

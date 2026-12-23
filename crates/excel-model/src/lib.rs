@@ -26,6 +26,7 @@ mod row_deletions;
 mod rules;
 mod shared_formulas;
 mod sheet_copies;
+mod sparklines;
 mod structured_references;
 mod tables;
 mod threads;
@@ -72,6 +73,8 @@ pub use rules::{
 use rules::{retargeted_rule, shifted_rule};
 use shared_formulas::ReplacedCells;
 pub use sheet_copies::{SheetCopies, SheetCopy};
+use sparklines::moved_groups;
+pub use sparklines::{Sparkline, SparklineGroup, SparklineLook};
 pub use structured_references::{
     StructuredReference, TableArea, TableSpecifier, file_structured_references,
     structured_references, table_column_reference, table_text_key,
@@ -274,6 +277,7 @@ pub struct WorksheetStructuralOwners {
     pub conditional_formats: Vec<ConditionalFormat>,
     /// The key of the newest conditional format.
     pub last_conditional_format: u32,
+    pub sparkline_groups: Vec<SparklineGroup>,
     pub hyperlinks: Vec<Hyperlink>,
     /// The notes by row and column.
     pub notes: Vec<Note>,
@@ -2315,6 +2319,7 @@ impl WorkbookState {
         let mut name_rewrites = Vec::<(DefinedNameId, FormulaSource)>::new();
         let mut moved_validations = Vec::<(SheetId, MovedRules<DataValidation>)>::new();
         let mut moved_formats = Vec::<(SheetId, MovedRules<ConditionalFormat>)>::new();
+        let mut moved_sparklines = Vec::<(SheetId, Vec<SparklineGroup>)>::new();
         for (&owner_sheet_id, owner) in &self.worksheet_data {
             let is_edited = owner_sheet_id == sheet_id;
             let retarget = |formula: &str| {
@@ -2340,6 +2345,13 @@ impl WorkbookState {
                 let moved = moved_rules(formats, is_edited.then_some(shift), retarget)
                     .map_err(|index| blocked("conditional-format", index))?;
                 moved_formats.push((owner_sheet_id, moved));
+            }
+            let groups = owner.sparkline_groups();
+            let moved = moved_groups(groups, is_edited.then_some(shift), |formula| {
+                retarget(formula).ok()
+            });
+            if moved != groups {
+                moved_sparklines.push((owner_sheet_id, moved));
             }
             owner.ensure_tables_are_read(owner_sheet_id, member)?;
         }
@@ -2653,6 +2665,11 @@ impl WorkbookState {
             worksheet.structural_owners.number_conditional_formats();
             worksheet.layout_changes.conditional_formats |= moved.must_be_written;
             worksheet.dirty |= moved.must_be_written;
+        }
+        for (owner, groups) in moved_sparklines {
+            let worksheet = self.worksheet_data_for_sheet_mut(owner)?;
+            worksheet.structural_owners.sparkline_groups = groups;
+            worksheet.sparklines_changed(true);
         }
         self.finish_table_shift(sheet_id, tables)?;
         self.worksheet_data_for_sheet_mut(sheet_id)?

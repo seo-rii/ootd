@@ -1,5 +1,5 @@
 //! Replaying shifts, cuts, and new sheet names onto the references that parts outside the edited
-//! cells hold: chart sources, sparklines, text links, form controls, and pivot tables.
+//! cells hold: chart sources, text links, form controls, and pivot tables.
 //!
 //! Only the references change. Every other byte of a part stays as it is.
 
@@ -35,18 +35,16 @@ const CONNECTIONS_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml";
 
 /// Rewrites attribute values and element text in place. `attribute` sees the element's local name
-/// and its attributes, and `text` the local name of the parent and the content of each element of
-/// `text_elements`.
+/// and its attributes, and `text` the content of each element of `text_elements`.
 pub(crate) fn edit_xml(
     xml: &[u8],
     text_elements: &[&[u8]],
     attribute: impl Fn(&[u8], &[(String, String)], &str, &str) -> OmResult<Option<String>>,
-    text: impl Fn(&[u8], &str) -> OmResult<Option<String>>,
+    text: impl Fn(&str) -> OmResult<Option<String>>,
 ) -> OmResult<Vec<u8>> {
     let mut reader = Reader::from_reader(xml);
     let mut output = Vec::with_capacity(xml.len());
     let mut copied = 0usize;
-    let mut parents = Vec::<Vec<u8>>::new();
     let position =
         |reader: &Reader<&[u8]>| usize::try_from(reader.buffer_position()).unwrap_or(xml.len());
     loop {
@@ -55,10 +53,6 @@ pub(crate) fn edit_xml(
         let (element, empty) = match &event {
             Event::Start(element) => (element, false),
             Event::Empty(element) => (element, true),
-            Event::End(_) => {
-                parents.pop();
-                continue;
-            }
             Event::Eof => break,
             _ => continue,
         };
@@ -109,16 +103,13 @@ pub(crate) fn edit_xml(
                 continue;
             }
             let value = quick_xml::escape::unescape(&content).map_err(xml_error)?;
-            let parent = parents.last().map_or(b"".as_slice(), Vec::as_slice);
-            if let Some(replacement) = text(parent, &value)?.filter(|new| *new != value) {
+            if let Some(replacement) = text(&value)?.filter(|new| *new != value) {
                 output.extend_from_slice(&xml[copied..end]);
                 output.extend_from_slice(
                     quick_xml::escape::partial_escape(replacement.as_str()).as_bytes(),
                 );
                 copied = end + content.len();
             }
-        } else if !empty {
-            parents.push(local_name.to_vec());
         }
     }
     output.extend_from_slice(&xml[copied..]);
@@ -352,7 +343,7 @@ pub(crate) fn unchanged(
     Ok(None)
 }
 
-fn no_text(_: &[u8], _: &str) -> OmResult<Option<String>> {
+fn no_text(_: &str) -> OmResult<Option<String>> {
     Ok(None)
 }
 
@@ -370,7 +361,7 @@ fn shift_chart_references(
     edit_parts(package, &CHART_CONTENT_TYPES, &known, |part_uri, xml| {
         let changes = Changes::of_part(state, part_uri, log);
         let xml = follow_pivot_table(xml, &changes)?;
-        edit_xml(&xml, &[b"f", b"sqref"], unchanged, |_, formula| {
+        edit_xml(&xml, &[b"f", b"sqref"], unchanged, |formula| {
             Ok(Some(changes.formula(None, formula)))
         })
     })
@@ -501,8 +492,7 @@ fn shift_opaque_ranges(
         let changes = &Changes::of_part(state, part_uri, log);
         if let Some(part) = package.part(part_uri)
             && [
-                b"sparkline".as_slice(),
-                b"linkedCell",
+                b"linkedCell".as_slice(),
                 b"listFillRange",
                 b"dataRef",
                 b"dataTable",
@@ -514,11 +504,9 @@ fn shift_opaque_ranges(
                     .any(|window| window == *needle)
             })
         {
-            // The formulas of cells and rules, which have the same name as those of sparklines,
-            // come from the model and have been moved.
             let edited = edit_xml(
                 &part.bytes,
-                &[b"f"],
+                &[],
                 |element, attributes, key, value| match local(key) {
                     "linkedCell" | "listFillRange" => Ok(Some(changes.formula(host, value))),
                     // The cells whose values a data table replaces.
@@ -531,11 +519,7 @@ fn shift_opaque_ranges(
                     }
                     _ => move_sheet_range(changes, element, attributes, key),
                 },
-                |parent, formula| {
-                    // The data of a sparkline, and the dates of a group of them.
-                    Ok(matches!(parent, b"sparkline" | b"sparklineGroup")
-                        .then(|| changes.formula(host, formula)))
-                },
+                no_text,
             )?;
             package.replace_part_bytes(part_uri, edited)?;
         }
@@ -562,7 +546,7 @@ fn shift_opaque_ranges(
                     &part.bytes,
                     &[b"FmlaLink", b"FmlaRange", b"FmlaTxbx", b"FmlaGroup"],
                     unchanged,
-                    |_, formula| Ok(Some(changes.formula(host, formula))),
+                    |formula| Ok(Some(changes.formula(host, formula))),
                 )
                 .unwrap_or_else(|_| part.bytes.clone()),
                 "pivotTable" | "tableSingleCells" => {

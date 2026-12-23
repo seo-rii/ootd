@@ -26,6 +26,7 @@ Some detailed implementation notes currently remain in Korean because they were 
 - [Working with tables](interfaces/tables.md): `ListObjects`, how formulas and pivot caches follow a changed table, and what a save writes.
 - [Validation and conditional formats](interfaces/cell_rules.md): `Range.Validation`, `Range.FormatConditions`, and `Range.DisplayFormat`, how rules move and copy, and what a save writes.
 - [Links and notes](interfaces/links_and_notes.md): `Hyperlinks`, `Comments`, and `CommentsThreaded`, where they go with their cells, and what a save writes.
+- [Sparklines](interfaces/sparklines.md): what becomes of them when the cells that they are in or show are edited, copied, or cut.
 - [Windows and page setup](interfaces/windows_and_page_setup.md): the active sheet, selections, frozen panes, and zoom (`Window`), and paper, margins, headers, print areas, and titles (`PageSetup`).
 - [Copied worksheets](interfaces/copied_worksheets.md): what a copy brings along, what it and its tables and names are called, what refers to it, and the links that a copy or a move to another workbook leaves.
 - [Filters and sorting](interfaces/filters_and_sorting.md): `AutoFilter`, `Range.Sort`, and `Sort` objects, what they select and order, and what a save writes.

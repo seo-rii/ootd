@@ -10,8 +10,8 @@ use office_common::OmResult;
 use quick_xml::events::BytesStart;
 use std::ops::Range;
 
-/// Drops the containers that a deletion emptied, extension rules and sparklines without ranges,
-/// and the extension elements that held only them, and corrects `count` attributes.
+/// Drops the containers that a deletion emptied, extension rules without ranges, and the extension
+/// elements that held only them, and corrects `count` attributes.
 pub(super) fn prune_emptied_containers(xml: Vec<u8>) -> OmResult<Vec<u8>> {
     let worksheet = parse_root(&xml, |local_name| {
         matches!(
@@ -50,20 +50,16 @@ fn collect_edits(
     let mut remaining = 0;
     let mut manual = 0;
     let mut lost_ranges = false;
-    let mut lost_sparklines = false;
     for child in &element.children {
         if collect_edits(xml, child, edits)? {
             remaining += 1;
             manual += usize::from(is_manual(&xml[child.open.clone()]));
-        } else {
-            lost_sparklines |= child.local_name == b"sparklines";
         }
         lost_ranges |= child.local_name == b"sqref" && child.children.is_empty() && !child.has_text;
     }
     let removed = match element.local_name.as_slice() {
-        b"dataValidation" | b"conditionalFormatting" | b"sparkline" => lost_ranges,
+        b"dataValidation" | b"conditionalFormatting" => lost_ranges,
         b"ignoredError" => lost_ranges,
-        b"sparklineGroup" => lost_sparklines,
         b"cols"
         | b"protectedRanges"
         | b"scenario"
@@ -75,9 +71,7 @@ fn collect_edits(
         | b"colBreaks"
         | b"cellWatches"
         | b"ignoredErrors"
-        | b"conditionalFormattings"
-        | b"sparklines"
-        | b"sparklineGroups" => remaining == 0,
+        | b"conditionalFormattings" => remaining == 0,
         // Extensions that never had such content stay as they are.
         b"ext" | b"extLst" => remaining == 0 && !element.children.is_empty(),
         _ => false,

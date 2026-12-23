@@ -12,7 +12,8 @@ use super::super::arguments::names_worksheet;
 use super::values;
 use excel_model::{
     CellData, CellRule, ColumnLayout, ConditionalFormat, CopyPath, CutCells, DEFAULT_STYLE,
-    DataValidation, Hyperlink, Note, RowLayout, WorkbookState, WorksheetData, ranges_of_cells,
+    DataValidation, Hyperlink, Note, RowLayout, SparklineGroup, WorkbookState, WorksheetData,
+    ranges_of_cells,
 };
 use excel_xlsx::{CellFill, CellFormat, NumberFormat, StyleRequest};
 use office_common::r1c1::{convert_formula_a1_to_r1c1, convert_formula_r1c1_to_a1};
@@ -34,13 +35,15 @@ pub(crate) enum CopiedFormats {
     Nothing,
 }
 
-/// Which rules, links, and notes of the copied cells go to the destination, in place of its own.
+/// Which rules, links, notes, and sparklines of the copied cells go to the destination, in place of
+/// its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CopiedRules {
     validations: bool,
     conditional_formats: bool,
     hyperlinks: bool,
     notes: bool,
+    sparklines: bool,
 }
 
 impl CopiedRules {
@@ -49,12 +52,14 @@ impl CopiedRules {
         conditional_formats: false,
         hyperlinks: false,
         notes: false,
+        sparklines: false,
     };
     pub(crate) const ALL: Self = Self {
         validations: true,
         conditional_formats: true,
         hyperlinks: true,
         notes: true,
+        sparklines: true,
     };
     pub(crate) const VALIDATIONS: Self = Self {
         validations: true,
@@ -168,6 +173,7 @@ pub(crate) struct CellCopy {
     conditional_formats: Option<Vec<ConditionalFormat>>,
     hyperlinks: Option<Vec<Hyperlink>>,
     notes: Option<Vec<Note>>,
+    sparklines: Option<Vec<SparklineGroup>>,
 }
 
 /// A copy in the styles of the destination.
@@ -176,12 +182,13 @@ struct PlacedCopy {
     rows: Vec<(u32, Option<StyleId>, Option<RowLayout>)>,
     columns: Vec<(u32, Option<StyleId>, Option<ColumnLayout>)>,
     merges: Option<Vec<Rect>>,
-    /// The areas that get the rules, links, and notes of the source.
+    /// The areas that get the rules, links, notes, and sparklines of the source.
     areas: Vec<Rect>,
     validations: Option<Vec<DataValidation>>,
     conditional_formats: Option<Vec<ConditionalFormat>>,
     hyperlinks: Option<Vec<Hyperlink>>,
     notes: Option<Vec<Note>>,
+    sparklines: Option<Vec<SparklineGroup>>,
 }
 
 impl PlacedCopy {
@@ -240,6 +247,9 @@ impl PlacedCopy {
         }
         if let Some(notes) = self.notes {
             changed |= worksheet.put_notes(&self.areas, notes);
+        }
+        if let Some(sparklines) = self.sparklines {
+            changed |= worksheet.put_sparklines(&self.areas, sparklines);
         }
         Ok(changed)
     }
@@ -358,17 +368,26 @@ pub(crate) fn filled_cells(
     (source_keys, filled)
 }
 
-/// Gives the cells that `FillDown`, `FillRight`, `FillUp`, or `FillLeft` fills the rules of those
-/// that it copies.
+/// Gives the cells that `FillDown`, `FillRight`, `FillUp`, or `FillLeft` fills the rules and
+/// sparklines of those that it copies.
 pub(crate) fn fill_rules(worksheet: &mut WorksheetData, rects: &[Rect], member: &str) -> bool {
     let mut changed = false;
     for rect in rects {
         for (source, target) in fill_parts(worksheet, *rect, member) {
             changed |= worksheet.fill_validations(source, target);
             changed |= worksheet.fill_conditional_formats(source, target);
+            changed |= worksheet.fill_sparklines(source, target);
         }
     }
     changed
+}
+
+/// Sparklines for the worksheet that they come from, or as new ones for another worksheet.
+fn placed_sparklines(groups: Vec<SparklineGroup>, is_one_sheet: bool) -> Vec<SparklineGroup> {
+    if is_one_sheet {
+        return groups;
+    }
+    groups.into_iter().map(SparklineGroup::detached).collect()
 }
 
 fn has_whole_rows(rect: Rect) -> bool {
@@ -561,6 +580,11 @@ impl ExcelRuntime {
                     "cutting threaded comments that the file has no text of is only supported within a worksheet",
                 ));
             }
+            if from.workbook != to.workbook && source.has_sparklines_in(from.rect) {
+                return Err(OmError::unsupported(
+                    "cutting sparklines and pasting them in another workbook is not supported",
+                ));
+            }
         } else {
             source_state.validate_copy_source_cells(from.sheet_id, &source_keys)?;
         }
@@ -613,6 +637,17 @@ impl ExcelRuntime {
                 note.renew_thread(&mut new_id);
             }
         }
+        // The formula of a sparkline names its worksheet. In another workbook it would have to
+        // name this one as well, so a copy goes without.
+        let sparklines = request.rules.sparklines.then(|| {
+            let copied = if from.workbook == to.workbook {
+                source.copied_sparklines(path)
+            } else {
+                Vec::new()
+            };
+            let is_one_sheet = from.sheet_id == to.sheet_id;
+            placed_sparklines(copied, is_one_sheet)
+        });
         if from.workbook != to.workbook {
             ensure_rules_stay_inside(validations.iter().flatten())?;
             ensure_rules_stay_inside(conditional_formats.iter().flatten())?;
@@ -696,6 +731,7 @@ impl ExcelRuntime {
             conditional_formats,
             hyperlinks,
             notes,
+            sparklines,
         })
     }
 
@@ -770,6 +806,11 @@ impl ExcelRuntime {
         source_changed |= worksheet.clear_formats(source.rect)?;
         source_changed |= worksheet.clear_validations(&[source.rect]);
         source_changed |= worksheet.clear_conditional_formats(&[source.rect]);
+        if follows && placed.sparklines.is_some() {
+            let cut = worksheet.sparklines_of_cut(source.rect, target.rect);
+            placed.sparklines = Some(placed_sparklines(cut, is_one_sheet));
+        }
+        source_changed |= worksheet.clear_sparklines(&[source.rect]);
         if follows && is_one_sheet {
             // Links and notes stay what they are, only elsewhere.
             source_changed |= worksheet.cut_hyperlinks(source.rect, target.rect);
@@ -1000,6 +1041,7 @@ impl ExcelRuntime {
             conditional_formats,
             hyperlinks: copy.hyperlinks,
             notes: copy.notes,
+            sparklines: copy.sparklines,
         })
     }
 

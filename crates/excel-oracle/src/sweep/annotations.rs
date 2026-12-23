@@ -1,5 +1,5 @@
 //! Reading, changing, moving, copying, and deleting the links, notes, and threaded comments that a
-//! workbook has, and giving cells of every workbook new ones.
+//! workbook has, and giving cells of every workbook new ones. Sparklines go with their cells, too.
 
 use excel_runtime::ExcelRuntime;
 use office_common::{ObjectHandle, OmErrorCode, OmResult, OmValue, SheetKind, WorkbookHandle};
@@ -22,13 +22,13 @@ const THREAD_MEMBERS: [&str; 8] = [
     "Author", "Date", "Next", "Parent", "Previous", "Replies", "Resolved", "Text",
 ];
 
-/// The most links, notes, and threads of a worksheet that are tried one by one.
+/// The most links, notes, threads, and sparklines of a worksheet that are tried one by one.
 const MOST_TRIED: usize = 40;
 
 /// A cell that is far from all others.
 const FAR_CELL: &str = "XFA1048570";
 
-/// The links, notes, and threads of all worksheets, as far as saving keeps them.
+/// The links, notes, threads, and sparklines of all worksheets, as far as saving keeps them.
 fn annotations(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> OmResult<Vec<String>> {
     let state = runtime.workbook_state(workbook)?;
     let mut found = Vec::new();
@@ -50,6 +50,15 @@ fn annotations(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> OmResult<Vec
             found.push(format!(
                 "sheet {}: {range:?} leads to {address:?} at {place:?} with {tip:?}",
                 index + 1
+            ));
+        }
+        for group in worksheet.sparkline_groups() {
+            found.push(format!(
+                "sheet {}: {:?} with dates {:?} for {:?}",
+                index + 1,
+                group.sparklines,
+                group.dates,
+                group.look
             ));
         }
         for note in notes {
@@ -264,6 +273,53 @@ fn try_thread(
     Ok(())
 }
 
+/// Copies the cell of a sparkline beside it and to another place. Every third one is cut then.
+fn try_sparkline(
+    runtime: &mut ExcelRuntime,
+    workbook: WorkbookHandle,
+    sheet: ObjectHandle,
+    place: (usize, (u32, u32)),
+    refusals: &mut Vec<String>,
+) -> Result<(), Failure> {
+    let (index, (row, column)) = place;
+    let count = |runtime: &ExcelRuntime| -> OmResult<usize> {
+        let state = runtime.workbook_state(workbook)?;
+        let worksheets = state.worksheets().iter();
+        let worksheets =
+            worksheets.filter_map(|sheet| state.worksheet_data_for_sheet(sheet.id).ok());
+        let groups = worksheets.flat_map(|worksheet| worksheet.sparkline_groups());
+        Ok(groups.map(|group| group.sparklines.len()).sum())
+    };
+    let cell = range(runtime, sheet, &a1(row, column))?;
+    let before = count(runtime)?;
+    let far = 1_047_000 + index as u32;
+    let mut copies = 0;
+    for target in [a1(far, column), format!("XEV{far}:XEW{far}")] {
+        let target = range(runtime, sheet, &target)?;
+        let size = runtime.dispatch_get(target, "Count", &[])?;
+        if paste(runtime, cell, target, OmValue::Number(-4104.0), refusals)? {
+            copies += if size == OmValue::Number(1.0) { 1 } else { 2 };
+        }
+    }
+    if index.is_multiple_of(3) {
+        let target = range(runtime, sheet, &format!("XEU{far}"))?;
+        if let Err(error) = runtime.dispatch_invoke(cell, "Cut", &[OmValue::Object(target)]) {
+            let failure = Failure::from(error);
+            if !is_refusal(&failure) {
+                return Err(failure);
+            }
+            refusals.push(failure.message);
+        }
+    }
+    let after = count(runtime)?;
+    if after != before + copies {
+        return Err(failed(format!(
+            "{copies} copies made {after} sparklines of {before}"
+        )));
+    }
+    Ok(())
+}
+
 /// Gives a cell without them a link and a note, and the cell beside it a threaded comment.
 fn annotate(
     runtime: &mut ExcelRuntime,
@@ -290,8 +346,8 @@ fn annotate(
     Ok(())
 }
 
-/// Tries the links, notes, and threads of all worksheets, and new ones, with a row inserted in
-/// between. The saved file must read back alike.
+/// Tries the links, notes, threads, and sparklines of all worksheets, and new ones, with a row
+/// inserted in between. The saved file must read back alike.
 pub(super) fn annotate_cells(bytes: &[u8]) -> Result<Probe, Failure> {
     let (mut runtime, workbook) = open(bytes)?;
     let mut refusals = Vec::new();
@@ -312,13 +368,19 @@ pub(super) fn annotate_cells(bytes: &[u8]) -> Result<Probe, Failure> {
             .threads()
             .map(|(note, _)| a1(note.cell.0, note.cell.1))
             .collect::<Vec<_>>();
-        if places.is_empty() || links + worksheet.notes().len() > 0 {
-            places.push((index, links, notes, threads));
+        let groups = worksheet.sparkline_groups().iter();
+        let sparklines = groups.flat_map(|group| &group.sparklines);
+        let sparklines = sparklines
+            .map(|sparkline| sparkline.cell)
+            .collect::<Vec<_>>();
+        let has_any = links + worksheet.notes().len() + sparklines.len() > 0;
+        if places.is_empty() || has_any {
+            places.push((index, links, notes, threads, sparklines));
         }
     }
     let application = runtime.root_application();
     runtime.dispatch_set(application, "UserName", text("Ann & Bob"), &[])?;
-    for (index, links, notes, threads) in places {
+    for (index, links, notes, threads, sparklines) in places {
         let on_sheet = |failure: Failure| Failure {
             message: format!("sheet {}: {}", index + 1, failure.message),
             ..failure
@@ -335,6 +397,12 @@ pub(super) fn annotate_cells(bytes: &[u8]) -> Result<Probe, Failure> {
         for (position, address) in threads.iter().take(MOST_TRIED).enumerate() {
             try_thread(&mut runtime, sheet, address, position, &mut refusals)
                 .map_err(|failure| failed(format!("{address}: {}", failure.message)))
+                .map_err(on_sheet)?;
+        }
+        for (position, cell) in sparklines.into_iter().take(MOST_TRIED).enumerate() {
+            let place = (position, cell);
+            try_sparkline(&mut runtime, workbook, sheet, place, &mut refusals)
+                .map_err(|failure| failed(format!("{cell:?}: {}", failure.message)))
                 .map_err(on_sheet)?;
         }
         annotate(&mut runtime, sheet, "XEX1048001", "XEY1048001").map_err(on_sheet)?;

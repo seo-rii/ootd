@@ -505,11 +505,15 @@ fn a_loaded_chart_follows_a_renamed_worksheet() {
 }
 
 impl Book {
-    fn cut(&mut self, from: (&str, &str), to: (&str, &str)) {
+    pub(super) fn cut(&mut self, from: (&str, &str), to: (&str, &str)) {
         self.try_cut(from, to).expect("cut");
     }
 
-    fn try_cut(&mut self, from: (&str, &str), to: (&str, &str)) -> office_common::OmResult<()> {
+    pub(super) fn try_cut(
+        &mut self,
+        from: (&str, &str),
+        to: (&str, &str),
+    ) -> office_common::OmResult<()> {
         let (source, target) = (self.cells(from.0, from.1), self.cells(to.0, to.1));
         let arguments = [OmValue::Object(target)];
         self.runtime
@@ -517,14 +521,14 @@ impl Book {
             .map(|_| ())
     }
 
-    fn paste_special(&mut self, (sheet, address): (&str, &str), arguments: &[OmValue]) {
+    pub(super) fn paste_special(&mut self, (sheet, address): (&str, &str), arguments: &[OmValue]) {
         let target = self.cells(sheet, address);
         self.runtime
             .dispatch_invoke(target, "PasteSpecial", arguments)
             .expect("PasteSpecial");
     }
 
-    fn arm(&mut self, method: &str, (sheet, address): (&str, &str)) {
+    pub(super) fn arm(&mut self, method: &str, (sheet, address): (&str, &str)) {
         let source = self.cells(sheet, address);
         self.runtime
             .dispatch_invoke(source, method, &[])

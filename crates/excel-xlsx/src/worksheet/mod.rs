@@ -15,6 +15,7 @@ mod normalize;
 mod notes;
 mod page_setup;
 mod prune;
+mod sparklines;
 mod table;
 mod threads;
 mod validations;

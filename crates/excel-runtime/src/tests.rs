@@ -65,6 +65,7 @@
     mod sheet_copies;
     mod sheet_groups;
     mod sorting;
+    mod sparklines;
     mod special_cells;
     mod threads;
     mod tables;

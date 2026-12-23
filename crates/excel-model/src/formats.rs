@@ -69,6 +69,7 @@ pub struct WorksheetLayoutChanges {
     pub sort: bool,
     pub validations: bool,
     pub conditional_formats: bool,
+    pub sparklines: bool,
     pub hyperlinks: bool,
     pub notes: bool,
     /// What the window shows of the sheet.
@@ -88,6 +89,7 @@ impl WorksheetLayoutChanges {
             && !self.sort
             && !self.validations
             && !self.conditional_formats
+            && !self.sparklines
             && !self.hyperlinks
             && !self.notes
     }

@@ -369,14 +369,12 @@ fn edit_formulas(
                 Ok(None)
             }
         },
-        |_, text| formula(text),
+        formula,
     )?;
     if !edited.windows(9).any(|window| window == b"FmlaMacro") {
         return Ok(edited);
     }
-    edit_xml(&edited, &[b"FmlaMacro"], unchanged, |_, text| {
-        macro_name(text)
-    })
+    edit_xml(&edited, &[b"FmlaMacro"], unchanged, macro_name)
 }
 
 impl LoadedXlsxWorkbook {

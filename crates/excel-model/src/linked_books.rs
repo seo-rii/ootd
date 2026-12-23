@@ -94,6 +94,12 @@ impl Reads {
         }
         self.add_rules(&data.structural_owners.validations);
         self.add_rules(&data.structural_owners.conditional_formats);
+        for group in data.sparkline_groups() {
+            let shown = group.sparklines.iter().map(|sparkline| &sparkline.data);
+            for formula in shown.chain([&group.dates]).flatten() {
+                self.add(formula, FormulaReader::Cell);
+            }
+        }
         for table in &data.structural_owners.tables {
             for (_, _, formula) in table.clone().formulas_mut() {
                 self.add(&formula.text, FormulaReader::Cell);

@@ -494,7 +494,7 @@ Active order:
    the cached values and names in `externalLink` parts. 3D and relative-name owners, bands that reach tables,
    drawings, or part of a merge, deletions of table headers or of structurally referenced table
    columns still fail closed. References that only the package
-   holds (sparklines, page breaks, protected ranges, form controls, linked shapes, pivot cache
+   holds (page breaks, protected ranges, form controls, linked shapes, pivot cache
    sources) move in their own parts, and pivot tables move whole or refuse. The
    contract is `docs/interfaces/defined_name_evaluation.md`.
 72. **Active local:** real files. The corpus sweep (`excel-oracle corpus-sweep`) measures how many

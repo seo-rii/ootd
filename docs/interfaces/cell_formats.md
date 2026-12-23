@@ -148,9 +148,10 @@ once, that formulas of several areas stay formulas, and what hidden columns do t
 - `Range.Style` and the named cell styles, `BorderAround`, gradients, `Font.ThemeFont`, and
   `Range.Width`, `Height`, `Left`, and `Top` are not implemented. Fonts of single characters are
   preserved and not changed.
-- Sparklines and protected or ignored ranges do not come along with cells that are copied or cut, as
-  [links and notes](links_and_notes.md#where-they-go) do. One copy looks at 2,097,152 cells at
-  most, those of whole rows and columns that store nothing aside.
+- Protected and ignored ranges do not come along with cells that are copied or cut, as
+  [links and notes](links_and_notes.md#where-they-go) and
+  [sparklines](sparklines.md#where-they-go) do. One copy looks at 2,097,152 cells at most, those of
+  whole rows and columns that store nothing aside.
 - Protected worksheets do not refuse a change of format.
 
 Regressions: `crates/excel-runtime/src/tests/cell_format_changes.rs`,

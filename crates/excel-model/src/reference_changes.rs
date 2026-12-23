@@ -232,6 +232,7 @@ impl WorkbookState {
         for data in self.worksheet_data.values_mut() {
             data.rewrite_formulas(true, |_, formula| rename(&formula.text));
             data.rewrite_rule_formulas(|_, formula| rename(formula));
+            data.rewrite_sparklines(|_, formula| rename(formula));
             data.rewrite_table_formulas(|_, _, formula| rename(formula));
         }
         self.rewrite_names(|_, _, formula| rename(formula))?;
@@ -268,6 +269,7 @@ impl WorkbookState {
                 rewritten_source(formula, key, key, remove)
             });
             data.rewrite_rule_formulas(|_, formula| remove(formula));
+            data.rewrite_sparklines(|_, formula| remove(formula));
             data.rewrite_table_formulas(|_, _, formula| remove(formula));
         }
         self.rewrite_names(|_, _, formula| remove(formula))?;
@@ -327,6 +329,12 @@ impl WorkbookState {
                 let goes_along = cut.takes(sheet, (range.row_first, range.col_first))
                     && cut.takes(sheet, (range.row_last, range.col_last));
                 let reader = FormulaReader::Cells { rows, columns: 0 };
+                let text = cut.rewrite(formula, Some(sheet), goes_along, reader, &is_local);
+                noted(owned(text), goes_along)
+            });
+            data.rewrite_sparklines(|cell, formula| {
+                let goes_along = cell.is_some_and(|cell| cut.takes(sheet, cell));
+                let reader = FormulaReader::Cell;
                 let text = cut.rewrite(formula, Some(sheet), goes_along, reader, &is_local);
                 noted(owned(text), goes_along)
             });

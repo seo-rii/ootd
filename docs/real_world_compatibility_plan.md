@@ -240,7 +240,7 @@ The contracts are [Tables](interfaces/tables.md),
 | Worksheets are copied, moved, and deleted, one or several at once: references follow, become links to the other workbook, or become `#REF!`, and pivot tables take their caches along (done) | L |
 | Renaming a sheet updates every reference that only the package holds (done) | S |
 | Links and notes come along with cells that are cut or copied (done) | S |
-| Sparklines come along with cells that are cut or copied | S |
+| Sparklines come along with cells that are cut or copied (done) | S |
 
 ### Phase 4 — The other files
 

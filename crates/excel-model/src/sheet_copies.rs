@@ -330,6 +330,7 @@ impl WorkbookState {
                 rewritten_source(formula, key, key, rewrite)
             });
             data.rewrite_rule_formulas(|_, formula| rewrite(formula));
+            data.rewrite_sparklines(|_, formula| rewrite(formula));
             data.rewrite_table_formulas(|_, _, formula| rewrite(formula));
         }
         self.rewrite_names(|_, _, formula| rewrite(formula))?;
@@ -412,6 +413,7 @@ impl WorkbookState {
                 rewritten_source(formula, key, key, own)
             });
             data.rewrite_rule_formulas(|_, formula| own(formula));
+            data.rewrite_sparklines(|_, formula| own(formula));
             data.rewrite_table_formulas(|_, _, formula| own(formula));
         }
         self.rewrite_names(|_, _, formula| own(formula))?;

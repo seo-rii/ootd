@@ -9,6 +9,7 @@ use super::cells::{default_column_width, rect_reference};
 use super::conditional_formats::write_conditional_formats;
 use super::extensions::extension_edit;
 use super::filters::write_worksheet_filters;
+use super::sparklines::write_sparklines;
 use super::validations::write_validations;
 use excel_model::{ColumnLayout, WorksheetData};
 use office_common::{ExcelLimits, OmError, OmResult, StyleId};
@@ -185,6 +186,7 @@ pub(crate) fn write_layout_changes(xml: Vec<u8>, worksheet: &WorksheetData) -> O
     let extensions = [
         write_conditional_formats(&children, worksheet, prefix, &mut edits)?,
         write_validations(&xml, &children, worksheet, prefix, &mut edits)?,
+        write_sparklines(&xml, &children, worksheet),
     ];
     let extensions = extensions.into_iter().flatten().collect::<Vec<_>>();
     if !extensions.is_empty() {
