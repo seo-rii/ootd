@@ -201,6 +201,19 @@ impl Changes<'_> {
             })
     }
 
+    /// Moves a range as the rows, columns, and cells of its own worksheet moved.
+    pub(crate) fn shifted(&self, sheet: SheetId, range: Rect) -> Rect {
+        let shifts = self.changes.iter().filter_map(|change| match change {
+            ReferenceChange::Shifted {
+                sheet_id, shift, ..
+            } if *sheet_id == sheet => Some(shift),
+            _ => None,
+        });
+        shifts.fold(range, |range, shift| {
+            shift.shift_rect(range).unwrap_or(range)
+        })
+    }
+
     /// Changes a range of a named sheet. A range that is gone stays, as a source to choose anew.
     pub(crate) fn range(&self, sheet_name: &str, reference: Option<&str>) -> OmResult<SheetRange> {
         let mut current = SheetRange {

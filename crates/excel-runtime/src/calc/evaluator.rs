@@ -1,6 +1,9 @@
 //! The formula evaluator: cell evaluation, memoization, dependency ordering, and range reads.
 
 use super::*;
+use crate::RuntimeWorkbook;
+use crate::pivots::PivotReport;
+use excel_model::PivotSource;
 
 /// Whether `&` appears outside string literals, quoted sheet names, and bracketed references.
 fn formula_has_top_level_concatenation(formula: &str) -> bool {
@@ -79,6 +82,8 @@ pub(crate) struct FormulaEvaluator<'a> {
     /// Whether formula cells have the values of the last calculation. Rules of a worksheet look
     /// at what its cells show.
     reads_stored_values: bool,
+    /// The workbook with the pivot tables that `GETPIVOTDATA` reads.
+    pivots: Option<&'a RuntimeWorkbook>,
 }
 
 impl<'a> FormulaEvaluator<'a> {
@@ -90,7 +95,45 @@ impl<'a> FormulaEvaluator<'a> {
             resolving_names: BTreeSet::new(),
             range_operands_are_arrays: true,
             reads_stored_values: false,
+            pivots: None,
         }
+    }
+
+    pub(crate) fn with_pivots(mut self, workbook: &'a RuntimeWorkbook) -> Self {
+        self.pivots = Some(workbook);
+        self
+    }
+
+    /// The pivot table that a cell belongs to. An error where the workbook cannot tell.
+    pub(super) fn pivot_report(
+        &self,
+        cell: (SheetId, u32, u32),
+    ) -> Result<Option<PivotReport>, FormulaEvalError> {
+        let workbook = self.pivots.ok_or(FormulaEvalError::Unsupported)?;
+        self.context.pivot_report(cell, || {
+            let (sheet_id, row, column) = cell;
+            let unsupported = |_| FormulaEvalError::Unsupported;
+            let table = workbook.pivot_table_over(sheet_id, row, column);
+            let Some(table) = table.map_err(unsupported)? else {
+                // One that was not translated from another format is missing, but only here.
+                let is_complete = workbook.left_out().is_empty();
+                return is_complete
+                    .then_some(None)
+                    .ok_or(FormulaEvalError::Unsupported);
+            };
+            let report = workbook.pivot_report(table).map_err(unsupported)?;
+            let report = report.ok_or(FormulaEvalError::Unsupported)?;
+            let has_hierarchies = report.cache.source == PivotSource::External
+                && report
+                    .cache
+                    .fields
+                    .iter()
+                    .any(|field| field.name.starts_with('['));
+            if has_hierarchies {
+                return Err(FormulaEvalError::Unsupported);
+            }
+            Ok(Some(report))
+        })
     }
 
     /// An evaluator for validations and conditional formats, which depend on what the cells show.
@@ -330,7 +373,7 @@ impl<'a> FormulaEvaluator<'a> {
         if self.reads_stored_values && !matches!(cell.value, CellValue::Blank) {
             return Ok(cell.value.clone());
         }
-        // The value a cube, a feed, or a pivot table returned stays until its provider answers
+        // The value that a cube or a feed returned stays until its provider answers
         // again. Only a formula that has no value yet is given a fallback.
         if !matches!(cell.value, CellValue::Blank)
             && formula_calls_any(&formula.text, &PROVIDER_FUNCTION_NAMES)

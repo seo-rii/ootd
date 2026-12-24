@@ -295,6 +295,13 @@ pub(super) fn formula_wildcard_find(
     None
 }
 
+/// Whether a whole text fits a pattern with `*`, `?`, and `~`.
+pub(crate) fn text_fits(text: &str, pattern: &str) -> bool {
+    let tokens = formula_wildcard_tokens(&pattern.to_lowercase(), true);
+    let text = formula_wildcard_chars(&text.to_lowercase(), true);
+    formula_wildcard_tokens_match(&tokens, &text, false)
+}
+
 pub(super) fn formula_wildcard_tokens(
     pattern: &str,
     case_insensitive: bool,

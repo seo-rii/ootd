@@ -1,6 +1,7 @@
 //! Formula parser methods for conditional aggregates, statistical tests, regression and forecasting, GROUPBY/PIVOTBY, and cube stubs.
 
 use super::*;
+use crate::pivots::{item_named, value_cell};
 
 impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     pub(super) fn parse_forecast_ets_function(
@@ -495,34 +496,51 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         &mut self,
     ) -> Result<FormulaValueProbe, FormulaEvalError> {
         let data_field = self.parse_text_value_argument()?;
-        if data_field.trim().is_empty() {
-            return Err(FormulaEvalError::Value);
-        }
         self.skip_whitespace();
         if !self.consume_char(',') {
             return Err(FormulaEvalError::Unsupported);
         }
-        let (pivot_sheet_id, pivot_rect) = self.parse_reference_argument()?;
+        self.skip_whitespace();
+        // Before Excel 2002 a text that named all items came after the pivot table.
+        if self.peek_char() == Some('"') {
+            return Err(FormulaEvalError::Unsupported);
+        }
+        let (sheet_id, rect) = self.parse_reference_argument()?;
+        let mut pairs = Vec::new();
         loop {
             self.skip_whitespace();
             if self.consume_char(')') {
-                let value = self.evaluator.cell_value_or_blank(
-                    pivot_sheet_id,
-                    pivot_rect.row_first,
-                    pivot_rect.col_first,
-                )?;
-                return Ok(formula_value_probe_from_cell_value(value));
+                break;
             }
             if !self.consume_char(',') {
                 return Err(FormulaEvalError::Unsupported);
             }
-            self.parse_value_probe_argument()?;
+            let field = self.parse_text_value_argument()?;
             self.skip_whitespace();
             if !self.consume_char(',') {
                 return Err(FormulaEvalError::Value);
             }
-            self.parse_value_probe_argument()?;
+            let item = self.parse_value_probe_argument()?;
+            let item = match item {
+                FormulaValueProbe::Error(error) => return Err(error),
+                item => formula_cell_value_from_probe(item).ok_or(FormulaEvalError::Value)?,
+            };
+            pairs.push((field, item));
         }
+        let cell = (sheet_id, rect.row_first, rect.col_first);
+        let report = self.evaluator.pivot_report(cell)?;
+        let report = report.ok_or(FormulaEvalError::Ref)?;
+        let context = self.evaluator.context;
+        let number_of = |text: &str| match entered_value(text, context, context.locale()).value {
+            CellValue::Number(number) => Some(number),
+            _ => None,
+        };
+        let item_of = |field: usize, item: &CellValue| item_named(&report, field, item, &number_of);
+        let found = value_cell(&report, &data_field, &pairs, &item_of);
+        let found = found.map_err(|_| FormulaEvalError::Unsupported)?;
+        let (row, column) = found.ok_or(FormulaEvalError::Ref)?;
+        let value = self.evaluator.cell_value_or_blank(sheet_id, row, column)?;
+        Ok(formula_value_probe_from_cell_value(value))
     }
 
     pub(super) fn parse_cube_caption_text_function(

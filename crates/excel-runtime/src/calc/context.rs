@@ -2,6 +2,7 @@
 //! formula results.
 
 use super::*;
+use crate::pivots::PivotReport;
 use excel_model::WorksheetData;
 use std::collections::HashSet;
 
@@ -31,7 +32,10 @@ pub(crate) struct CalcContext {
     settled_areas: std::cell::RefCell<HashSet<(SheetId, Rect)>>,
     layouts: std::cell::RefCell<HashMap<SheetId, Rc<excel_xlsx::WorksheetLayout>>>,
     workbook_path: Option<std::path::PathBuf>,
+    pivot_reports: std::cell::RefCell<HashMap<(SheetId, u32, u32), PivotReportResult>>,
 }
+
+type PivotReportResult = Result<Option<PivotReport>, FormulaEvalError>;
 
 pub(super) type CalcCellResults = HashMap<(SheetId, u32, u32), CalcCellResult>;
 pub(super) type CalcCellResult = Result<CellValue, FormulaEvalError>;
@@ -86,7 +90,22 @@ impl CalcContext {
             settled_areas: Default::default(),
             layouts: Default::default(),
             workbook_path: None,
+            pivot_reports: Default::default(),
         }
+    }
+
+    /// The pivot table of a cell, which is looked up once in a cycle.
+    pub(super) fn pivot_report(
+        &self,
+        cell: (SheetId, u32, u32),
+        look_up: impl FnOnce() -> PivotReportResult,
+    ) -> PivotReportResult {
+        if let Some(known) = self.pivot_reports.borrow().get(&cell) {
+            return known.clone();
+        }
+        let found = look_up();
+        self.pivot_reports.borrow_mut().insert(cell, found.clone());
+        found
     }
 
     /// Replaces the locale's digit separators, as `Application.UseSystemSeparators = False` does

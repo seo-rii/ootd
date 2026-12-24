@@ -422,8 +422,8 @@ fn names_may_use_any_letters_and_hold_escaped_text() {
     );
 }
 
-/// A saved workbook holds what its cube, linked data type, or pivot table last answered. Without
-/// the provider that stays, and dependents read it.
+/// A saved workbook holds what its cube or linked data type last answered. Without the provider that
+/// stays, and dependents read it. Pivot tables are in the workbook, so their values are looked up.
 #[test]
 fn provider_functions_keep_the_values_the_file_was_saved_with() {
     let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
@@ -434,7 +434,7 @@ fn provider_functions_keep_the_values_the_file_was_saved_with() {
     let report = runtime
         .calculate_workbook_with_report(workbook)
         .expect("calculate");
-    assert_eq!(report.external.len(), 3, "{report:?}");
+    assert_eq!(report.external.len(), 2, "{report:?}");
     assert!(report.unsupported.is_empty(), "{report:?}");
     assert_values(
         &mut runtime,
@@ -443,7 +443,7 @@ fn provider_functions_keep_the_values_the_file_was_saved_with() {
             ("A1", OmValue::Text("North".to_string())),
             ("B1", OmValue::Number(12.5)),
             ("C1", OmValue::Number(25.0)),
-            ("D1", OmValue::Number(7.0)),
+            ("D1", OmValue::from(CellValue::Error(CellError::Ref))),
             // Without a saved value there is nothing to keep.
             ("E1", OmValue::from(CellValue::Error(CellError::NA))),
         ],

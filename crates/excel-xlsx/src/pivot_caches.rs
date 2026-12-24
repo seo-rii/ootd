@@ -6,6 +6,7 @@
 use super::book_links::{BookPlace, PATH_RELATIONSHIP};
 use super::package_parts::{PartRelationships, parts_owned_by, remove_part};
 use super::pivot::{PivotPackagePartKind, collect_pivot_package_inventory};
+use super::pivot_reading::source as source_kind;
 use super::reference_shift::{Changes, SheetRange, source_of_table};
 use super::relationships::RelationshipEntry;
 use super::sheet_reading::workbook_relationships;
@@ -13,7 +14,7 @@ use super::worksheet::{rect_reference, worksheet_children};
 use super::xml::root_element_prefix;
 use super::xml_tree::{Node, appended, parse_node, replace_spans, with_attributes};
 use super::{LoadedXlsxWorkbook, discover_workbook_main_document};
-use excel_model::{TableSource, WorkbookState};
+use excel_model::{PivotSource, TableSource, WorkbookState};
 use office_common::{OmError, OmResult};
 use office_opc::OpcPackage;
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,16 +49,16 @@ fn has_type(package: &OpcPackage, part_uri: &str, kind: &str) -> bool {
     })
 }
 
-fn is_cache(package: &OpcPackage, part_uri: &str) -> bool {
+pub(crate) fn is_cache(package: &OpcPackage, part_uri: &str) -> bool {
     has_type(package, part_uri, "spreadsheetml.pivotCacheDefinition")
 }
 
-fn is_pivot_table(package: &OpcPackage, part_uri: &str) -> bool {
+pub(crate) fn is_pivot_table(package: &OpcPackage, part_uri: &str) -> bool {
     has_type(package, part_uri, "spreadsheetml.pivotTable")
 }
 
 /// The caches that a pivot table is made from. There should be one.
-fn caches_of(package: &OpcPackage, pivot_table: &str) -> OmResult<Vec<String>> {
+pub(crate) fn caches_of(package: &OpcPackage, pivot_table: &str) -> OmResult<Vec<String>> {
     let entries = PartRelationships::of(package, pivot_table)?.entries()?;
     let is_cache = |entry: &RelationshipEntry| {
         entry.relationship_type.ends_with("/pivotCacheDefinition")
@@ -201,6 +202,46 @@ pub(crate) fn follow_cache_sources(
     Ok(())
 }
 
+/// The source of a cache as it is after the changes that its part does not have yet.
+fn current_source(
+    package: &OpcPackage,
+    state: &WorkbookState,
+    part_uri: &str,
+) -> OmResult<PivotSource> {
+    let part = package.part(part_uri).ok_or_else(|| {
+        OmError::invalid_state(format!("the part {part_uri} of a pivot cache is missing"))
+    })?;
+    let Some(source) = source_of(&part.bytes)? else {
+        return Ok(PivotSource::Unknown);
+    };
+    let found = source_kind(&parse_node(&part.bytes[source.span.clone()], None)?);
+    let (PivotSource::Cells { .. } | PivotSource::Name { .. }, [range]) =
+        (&found, source.ranges.as_slice())
+    else {
+        return Ok(found);
+    };
+    let changes = Changes::of_part(state, &part.name, None);
+    let Some(new) = new_source(range, &changes, state)? else {
+        return Ok(found);
+    };
+    if new.elsewhere.is_some() {
+        return Ok(PivotSource::OtherWorkbook);
+    }
+    let attribute = |name: &str| {
+        let changed = new.attributes.iter().find(|(other, _)| *other == name);
+        changed.map_or_else(
+            || range.attribute(name).map(str::to_string),
+            |(_, value)| value.clone(),
+        )
+    };
+    let place = (attribute("name"), attribute("sheet"), attribute("ref"));
+    Ok(match place {
+        (Some(name), sheet, _) => PivotSource::Name { name, sheet },
+        (None, Some(sheet), Some(reference)) => PivotSource::Cells { sheet, reference },
+        _ => PivotSource::Unknown,
+    })
+}
+
 /// Makes a chart follow the worksheet of the pivot table that it shows, `[Book]Sheet!Pivot`. One
 /// whose pivot table is not in the workbook any more is a chart like others.
 pub(crate) fn follow_pivot_table(xml: &[u8], changes: &Changes<'_>) -> OmResult<Vec<u8>> {
@@ -333,6 +374,11 @@ pub(crate) fn require_source_in_cells(package: &OpcPackage, part_uri: &str) -> O
 }
 
 impl LoadedXlsxWorkbook {
+    /// Where the data of a pivot cache is now.
+    pub fn current_pivot_source(&self, part_uri: &str) -> OmResult<PivotSource> {
+        current_source(&self.package, &self.state, part_uri)
+    }
+
     /// Enters the caches that came with a copied sheet from another workbook, whose file is at
     /// `source_place`, and gives the pivot tables among the parts of the sheet their numbers.
     /// `numbers` has those of the caches that are entered.

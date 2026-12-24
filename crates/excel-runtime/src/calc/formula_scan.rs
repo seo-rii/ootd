@@ -14,8 +14,8 @@ pub(crate) const VOLATILE_FUNCTION_NAMES: [&str; 9] = [
 ];
 
 /// Functions whose result comes from outside the workbook's cells: OLAP cubes, linked data types,
-/// real-time feeds, Python, and pivot table reports.
-pub(crate) const PROVIDER_FUNCTION_NAMES: [&str; 14] = [
+/// real-time feeds, and Python.
+pub(crate) const PROVIDER_FUNCTION_NAMES: [&str; 13] = [
     "_FV",
     "COPILOT",
     "CUBEKPIMEMBER",
@@ -26,7 +26,6 @@ pub(crate) const PROVIDER_FUNCTION_NAMES: [&str; 14] = [
     "CUBESETCOUNT",
     "CUBEVALUE",
     "FIELDVALUE",
-    "GETPIVOTDATA",
     "PY",
     "RTD",
     "STOCKHISTORY",

@@ -1,8 +1,8 @@
 //! Workbooks in formats that can be read and not written. They are translated into the XML format
 //! when they are opened, and can be saved in it.
 
-use super::ExcelRuntime;
 use super::passwords::{WorkbookPassword, decrypted};
+use super::{ExcelRuntime, RuntimeWorkbook};
 use excel_binary::{Converted, OldWorkbook};
 use office_common::{FileFormat, OmError, OmResult, WorkbookHandle};
 use office_opc::{EncryptedPackage, OpcPackage};
@@ -77,6 +77,14 @@ impl OtherFormat {
     }
 }
 
+impl RuntimeWorkbook {
+    /// What the workbook's file has and the workbook does not.
+    pub(crate) fn left_out(&self) -> &[String] {
+        let other = self.other_format.as_ref();
+        other.map_or(&[], |other| &other.left_out)
+    }
+}
+
 impl ExcelRuntime {
     /// The format of the file that a workbook was opened from or saved to.
     pub(crate) fn file_format(&self, workbook: WorkbookHandle) -> OmResult<FileFormat> {
@@ -91,8 +99,7 @@ impl ExcelRuntime {
     /// What a workbook had in its file and has no longer, because it was in a format that is not
     /// read completely. The list is empty for the XML formats, and once the workbook was saved.
     pub fn left_out_when_opened(&self, workbook: WorkbookHandle) -> OmResult<&[String]> {
-        let other = self.runtime_workbook(workbook)?.other_format.as_ref();
-        Ok(other.map_or(&[], |other| &other.left_out))
+        Ok(self.runtime_workbook(workbook)?.left_out())
     }
 
     /// Refuses formats that cannot be written, and files that have less than the one before them,

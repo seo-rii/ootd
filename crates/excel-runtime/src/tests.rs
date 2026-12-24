@@ -59,6 +59,7 @@
     mod page_setup;
     mod passwords;
     mod pivot_sheets;
+    mod pivots;
     mod range_copy_spill;
     mod range_cut_spill;
     mod range_fill_spill;
@@ -25245,8 +25246,9 @@
                 OmValue::Number(4.0),
                 OmValue::Number(6.0),
                 OmValue::Number(2.0),
-                OmValue::Number(42.0),
-                OmValue::Text("ready".to_string()),
+                // There is no pivot table in these cells.
+                OmValue::from(CellValue::Error(CellError::Ref)),
+                OmValue::from(CellValue::Error(CellError::Ref)),
             ]
         );
     }

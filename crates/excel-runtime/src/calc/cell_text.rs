@@ -37,7 +37,7 @@ impl<'a> CellFormats<'a> {
             .map_or(0, |format| format.num_fmt_id)
     }
 
-    fn code(&self, number: u64) -> &'a str {
+    pub(crate) fn code(&self, number: u64) -> &'a str {
         self.styles
             .and_then(|styles| styles.custom_num_fmts.get(&number))
             .map_or_else(|| built_in_number_format(number), String::as_str)
@@ -83,15 +83,19 @@ impl<'a> CellFormats<'a> {
         let Some(cell) = worksheet.cells.get(&key) else {
             return String::new();
         };
-        if let CellValue::Error(error) = &cell.value {
+        self.value_text(&cell.value, self.number(worksheet, key))
+    }
+
+    /// A value as the number format with a number shows it.
+    pub(crate) fn value_text(&self, value: &CellValue, number: u64) -> String {
+        if let CellValue::Error(error) = value {
             return formula_cell_error_text(error).to_string();
         }
-        let value = match formula_value_probe_from_cell_value(cell.value.clone()) {
+        let value = match formula_value_probe_from_cell_value(value.clone()) {
             FormulaValueProbe::Blank => return String::new(),
             FormulaValueProbe::Bool(value) => return if value { "TRUE" } else { "FALSE" }.into(),
             value => value,
         };
-        let number = self.number(worksheet, key);
         let defined = self
             .styles
             .is_some_and(|styles| styles.custom_num_fmts.contains_key(&number));

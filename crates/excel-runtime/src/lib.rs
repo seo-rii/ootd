@@ -4,17 +4,19 @@ mod environment;
 mod other_formats;
 mod passwords;
 mod persistence;
+mod pivots;
 mod recalculation;
 mod selection;
 mod sheet_copies;
 
 pub use environment::{RuntimeClock, RuntimeDateOrder, RuntimeEnvironment, RuntimeLocale};
+pub use pivots::PivotLayout;
 pub use recalculation::{CalculationCell, CalculationCellError, CalculationReport};
 
 use other_formats::{OpenedFile, OtherFormat};
 use dispatch::{
     AnnotationPart, CellFormatPart, FilterPart,
-    PagePart, RulePart, RulePlace, RuntimeSheets, SortPart, TablePart,
+    PagePart, PivotPart, RulePart, RulePlace, RuntimeSheets, SortPart, TablePart,
     RANGE_ANNOTATION_MEMBERS, WORKSHEET_ANNOTATION_MEMBERS, WORKSHEET_LIST_MEMBERS,
     undecoded_chart_sheet,
 };
@@ -719,6 +721,7 @@ struct RuntimeWorkbook {
     package_graph_dirty: bool,
     external_refresh_dirty: bool,
     calculation_snapshot: Option<RuntimeCalculationSnapshot>,
+    pivots: pivots::PivotParts,
 }
 
 #[derive(Debug)]
@@ -1185,6 +1188,11 @@ enum RuntimeObjectKind {
     Signatures {
         workbook: WorkbookHandle,
         signature: Option<String>,
+    },
+    /// A pivot table, a pivot cache, or something of one.
+    Pivot {
+        workbook: WorkbookHandle,
+        part: PivotPart,
     },
     Table {
         workbook: WorkbookHandle,
@@ -1771,6 +1779,7 @@ impl ExcelRuntime {
                 package_graph_dirty: false,
                 external_refresh_dirty: false,
                 calculation_snapshot: None,
+                pivots: pivots::PivotParts::default(),
             },
         );
         self.objects.insert(
@@ -2660,6 +2669,9 @@ impl ExcelRuntime {
         if let Some(value) = self.presentation_member(&object, member, args, false) {
             return value;
         }
+        if let Some(value) = self.pivot_member(&object, member, args, false) {
+            return value;
+        }
         let focus_surface = Self::runtime_object_focus_surface(&object);
         if let Some(surface) = focus_surface
             && self.focus_member_declared(surface, member)
@@ -2671,7 +2683,8 @@ impl ExcelRuntime {
             // These have no members besides those above.
             RuntimeObjectKind::PageSetup { .. }
             | RuntimeObjectKind::Window { .. }
-            | RuntimeObjectKind::Windows { .. } => {
+            | RuntimeObjectKind::Windows { .. }
+            | RuntimeObjectKind::Pivot { .. } => {
                 Err(OmError::unsupported(format!("{member} is not implemented")))
             }
             RuntimeObjectKind::Application => self.dispatch_get_application(member, args),
@@ -3449,7 +3462,8 @@ impl ExcelRuntime {
             // These have no members besides those above.
             RuntimeObjectKind::PageSetup { .. }
             | RuntimeObjectKind::Window { .. }
-            | RuntimeObjectKind::Windows { .. } => {
+            | RuntimeObjectKind::Windows { .. }
+            | RuntimeObjectKind::Pivot { .. } => {
                 Err(OmError::unsupported(format!("{member} is not implemented")))
             }
             RuntimeObjectKind::Application => {
@@ -11061,6 +11075,9 @@ impl ExcelRuntime {
         if let Some(value) = self.presentation_member(&object, member, args, true) {
             return value;
         }
+        if let Some(value) = self.pivot_member(&object, member, args, true) {
+            return value;
+        }
         let focus_surface = Self::runtime_object_focus_surface(&object);
         if let Some(surface) = focus_surface
             && self.focus_member_declared(surface, member)
@@ -11072,7 +11089,8 @@ impl ExcelRuntime {
             // These have no members besides those above.
             RuntimeObjectKind::PageSetup { .. }
             | RuntimeObjectKind::Window { .. }
-            | RuntimeObjectKind::Windows { .. } => {
+            | RuntimeObjectKind::Windows { .. }
+            | RuntimeObjectKind::Pivot { .. } => {
                 Err(OmError::unsupported(format!("{member} is not implemented")))
             }
             RuntimeObjectKind::Application => self.dispatch_invoke_application(member, args),
@@ -18088,8 +18106,9 @@ impl ExcelRuntime {
         context: &str,
     ) -> OmResult<OmValue> {
         let calc_context = self.calc_context(workbook)?;
-        let state = &self.runtime_workbook(workbook)?.loaded.state;
-        let mut evaluator = FormulaEvaluator::new(state, &calc_context);
+        let runtime = self.runtime_workbook(workbook)?;
+        let mut evaluator =
+            FormulaEvaluator::new(&runtime.loaded.state, &calc_context).with_pivots(runtime);
         let result = evaluator.evaluate_formula_text(sheet_id, expression, None);
         self.commit_calc_context(&calc_context);
         match result {
@@ -24326,6 +24345,12 @@ impl ExcelRuntime {
                 } if *object_workbook == workbook && *object_sheet_id == sheet_id => {
                     Some(object_id)
                 }
+                RuntimeObjectKind::Pivot {
+                    workbook: object_workbook,
+                    part,
+                } if *object_workbook == workbook && part.sheet_id() == Some(sheet_id) => {
+                    Some(object_id)
+                }
                 RuntimeObjectKind::Range {
                     workbook: object_workbook,
                     range: object_range,
@@ -28657,6 +28682,7 @@ fn runtime_object_owner(object: RuntimeObjectKind) -> Option<WorkbookHandle> {
         }
         | RuntimeObjectKind::IconSets { workbook, .. }
         | RuntimeObjectKind::Signatures { workbook, .. }
+        | RuntimeObjectKind::Pivot { workbook, .. }
         | RuntimeObjectKind::Table { workbook, .. }
         | RuntimeObjectKind::Filter { workbook, .. }
         | RuntimeObjectKind::Sort { workbook, .. }

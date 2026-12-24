@@ -21,6 +21,7 @@ mod linked_books;
 mod names;
 mod notes;
 mod page_setup;
+mod pivots;
 mod reference_changes;
 mod row_deletions;
 mod rules;
@@ -64,6 +65,13 @@ pub use notes::{Note, NoteRun, NoteRunProperty, text_length, text_part};
 pub use page_setup::{
     HeadersFooters, PageKind, PageMargins, PageSection, PageSetup, PageTexts, PrintedErrors,
     PrintedNotes, page_sections, with_page_section,
+};
+pub use pivots::{
+    PIVOT_VALUES_FIELD, PivotAxis, PivotBaseItem, PivotCache, PivotCacheField, PivotDataField,
+    PivotField, PivotFieldGroup, PivotFilter, PivotFunction, PivotGroupUnit, PivotGrouping,
+    PivotItem, PivotItemKind, PivotLine, PivotLineKind, PivotLocation, PivotOptions,
+    PivotPageField, PivotRecordValue, PivotShowAs, PivotSort, PivotSource, PivotSubtotal,
+    PivotTable, PivotTop, PivotTopKind, PivotValue,
 };
 pub use reference_changes::{CutCells, ReferenceChange};
 pub use rules::{
