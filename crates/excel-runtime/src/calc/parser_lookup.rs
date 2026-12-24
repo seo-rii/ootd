@@ -6,6 +6,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     pub(super) fn parse_cell_value_function(
         &mut self,
     ) -> Result<FormulaValueProbe, FormulaEvalError> {
+        // The formats of cells are not among what a formula is known to read.
+        self.evaluator.context.note_other_source();
         let info_type = self.parse_text_value_argument()?.to_ascii_lowercase();
         self.skip_whitespace();
         let (target_sheet_id, row, col) = if self.consume_char(')') {

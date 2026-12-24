@@ -1,4 +1,5 @@
 mod calc;
+mod calculation_memory;
 mod dispatch;
 mod environment;
 mod other_formats;
@@ -73,6 +74,7 @@ use regex::RegexBuilder;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Cursor, Write};
+use std::sync::Arc;
 use std::path::{Path, PathBuf};
 
 const ROOT_APPLICATION_HANDLE_VALUE: u64 = 0;
@@ -698,9 +700,9 @@ pub struct WorkbookDirtyDomains {
     pub external_refresh_dirty: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 struct RuntimeCalculationSnapshot {
-    input_digest: [u8; 32],
+    inputs: Arc<calculation_memory::CalculationInputs>,
     state: WorkbookCalculationState,
 }
 
@@ -721,6 +723,8 @@ struct RuntimeWorkbook {
     package_graph_dirty: bool,
     external_refresh_dirty: bool,
     calculation_snapshot: Option<RuntimeCalculationSnapshot>,
+    /// What the next calculation continues from.
+    calculation_memory: Option<Arc<calculation_memory::CalculationMemory>>,
     pivots: pivots::PivotParts,
 }
 
@@ -1779,6 +1783,7 @@ impl ExcelRuntime {
                 package_graph_dirty: false,
                 external_refresh_dirty: false,
                 calculation_snapshot: None,
+                calculation_memory: None,
                 pivots: pivots::PivotParts::default(),
             },
         );
@@ -1971,9 +1976,10 @@ impl ExcelRuntime {
         let runtime = self.runtime_workbook(workbook)?;
         let mut loaded = self.loaded_workbook_for_save_format(runtime, spec.format)?;
         loaded = materialize_state_only_chart_graphs(loaded)?;
-        if let Some(calculation_snapshot) = runtime.calculation_snapshot
-            && calculation_snapshot.input_digest
-                == recalculation::calculation_input_digest(&runtime.loaded.state)
+        if let Some(calculation_snapshot) = &runtime.calculation_snapshot
+            && calculation_snapshot
+                .inputs
+                .are_those_of(&runtime.loaded.state)
         {
             loaded
                 .calculation_properties

@@ -178,6 +178,7 @@ impl FormulaEvaluator<'_> {
             rect.row_last,
             rect.col_last,
         );
+        self.context.note_area(sheet_id, rect);
         if let Some(values) = self.context.ranges().borrow().ranges.get(&key) {
             return Ok(Rc::clone(values));
         }
@@ -185,31 +186,15 @@ impl FormulaEvaluator<'_> {
             .state
             .formula_sheet_data(sheet_id)
             .ok_or(FormulaEvalError::Ref)?;
-        let columns = rect.col_first..=rect.col_last;
-        let height = rect.height() as usize;
-        // Rows are read one by one unless walking every cell of the rows in between is less work.
-        let stored: Vec<(u32, u32)> = if height.saturating_mul(8) < worksheet.cells.len() {
-            (rect.row_first..=rect.row_last)
-                .flat_map(|row| {
-                    worksheet
-                        .cells
-                        .range((row, rect.col_first)..=(row, rect.col_last))
-                })
-                .map(|(coordinates, _)| *coordinates)
-                .collect()
-        } else {
-            worksheet
-                .cells
-                .range((rect.row_first, rect.col_first)..=(rect.row_last, rect.col_last))
-                .map(|(coordinates, _)| *coordinates)
-                .filter(|(_, col)| columns.contains(col))
-                .collect()
-        };
         let width = u64::from(rect.width());
-        let mut offsets = Vec::with_capacity(stored.len());
-        let mut values = Vec::with_capacity(stored.len());
-        for (row, col) in stored {
-            let value = match self.cell_value_or_blank(sheet_id, row, col) {
+        let mut offsets = Vec::new();
+        let mut values = Vec::new();
+        for (&(row, col), cell) in worksheet.cells.within(rect) {
+            let value = match cell.formula {
+                None => Ok(cell.value.clone()),
+                Some(_) => self.cell_value_or_blank(sheet_id, row, col),
+            };
+            let value = match value {
                 Ok(CellValue::Blank) => continue,
                 Ok(value) => value,
                 Err(FormulaEvalError::Circular) => return Err(FormulaEvalError::Circular),

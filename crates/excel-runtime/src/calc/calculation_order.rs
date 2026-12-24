@@ -146,10 +146,13 @@ impl FormulaEvaluator<'_> {
         root: CellKey,
         calculate: impl Fn(&mut Self) -> Result<T, FormulaEvalError>,
     ) -> Result<T, FormulaEvalError> {
+        if self.context.has_cell_result(root) {
+            return calculate(self);
+        }
         let outer = std::mem::take(&mut self.walk);
+        // Most formulas read few others, which are calculated on the way. Only when that is not
+        // enough, the references say what comes first.
         let mut steps = Vec::new();
-        self.walk.visited.insert(root);
-        self.visit_precedents(root, &mut steps);
         let result = loop {
             self.walk.put_aside(root);
             self.run_steps(steps);
@@ -161,7 +164,9 @@ impl FormulaEvaluator<'_> {
                 break result;
             };
             steps = vec![Step::Calculate(needed)];
-            if self.walk.visited.insert(needed) {
+            if self.walk.visited.insert(root) {
+                self.visit_precedents(root, &mut steps);
+            } else if self.walk.visited.insert(needed) {
                 self.visit_precedents(needed, &mut steps);
             }
         };

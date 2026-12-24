@@ -309,14 +309,15 @@ in the [real-world compatibility plan](docs/real_world_compatibility_plan.md).
 - Calculation order: each cycle memoizes every formula cell result. References in a formula's text say
   what to calculate first, and a formula that then reads a cell without a result waits for it, so
   references computed at run time (`INDIRECT`/`OFFSET`) need no more stack, and only formulas that
-  really read each other are circular. There is no persistent dependency index yet. With `calcPr@iterate` enabled, workbook calculation
-  iterates circular references up to `iterateCount` passes or until results move by at most
+  really read each other are circular. What each formula read is kept, so that the next
+  `Application.Calculate` calculates only the formulas that a change concerns. With
+  `calcPr@iterate` enabled, workbook calculation iterates circular references up to `iterateCount` passes or until results move by at most
   `iterateDelta`. The contract is `docs/interfaces/calculation_order.md`.
 - Calculation metadata lifecycle: `calcPr` mode, source `calcId`, and cache-completion state are
   parsed into typed codec state. A complete workbook calculation records completed caches; partial
-  or uncomputed inputs set `calcId=0` and force full recalculation on load. A SHA-256 digest of
-  formula inputs prevents a completed snapshot from surviving later cell/name/sheet/date-system
-  mutations. Rewritten calculation state removes calc-chain part/relationship/content-type
+  or uncomputed inputs set `calcId=0` and force full recalculation on load. A comparison with the
+  formula inputs of the calculation prevents a completed snapshot from surviving later
+  cell/name/sheet/date-system mutations. Rewritten calculation state removes calc-chain part/relationship/content-type
   artifacts, preserves unknown `calcPr` attributes, and inserts a missing element before later
   workbook extension children.
 - M5 pivot preservation: the codec inventories seven known pivot package kinds plus their internal

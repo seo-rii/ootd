@@ -31,6 +31,7 @@ stages run with `DisplayAlerts` off, so such a workbook can be saved
 | `saveUnchanged` | saving without edits keeps every part, and the result opens with the same cells |
 | `editCells` | a number written below the cells of the first worksheet and one written over its first constant survive a save and reopen, and no other cell or unrelated part changes |
 | `calculate` | a full recalculation finishes; its results are counted separately |
+| `recalculate` | 40 cells all over the workbook change in four steps, with a calculation of the changed formulas after each; then every cell has what a full recalculation gives |
 | `insertRow`, `deleteColumn` | a structural edit is applied and saved, or refused before it changes anything |
 | `formatCells` | a fill, a number format, an alignment, borders, a font, a row height, a column width, and a merge on the first worksheet read back before and after a save, and no other format, cell, merge, or unrelated part changes |
 | `copyCells` | the first 60 rows and 20 columns of the first worksheet look the same after a copy into a new workbook and a save, without the rows that a filter hides; cells in the default format of the source take that of the new workbook |

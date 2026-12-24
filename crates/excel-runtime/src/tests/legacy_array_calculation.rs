@@ -3,7 +3,7 @@ use super::*;
 const LEGACY_ARRAY_SHEET: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>3</v></c><c r="J1"><f t="array" ref="J1:J2">SORT(A1:A2,1,-1)</f><v>2</v></c><c r="K1"><f t="array" ref="K1:L2">SUM(A1:A2)</f><v>3</v></c><c r="L1"><v>3</v></c><c r="M1"><f t="array" ref="M1:M3">SORT(A1:A2)</f><v>1</v></c><c r="N1"><f t="array" ref="N1:O2">TRANSPOSE(A1:A2)</f><v>1</v></c><c r="O1"><v>2</v></c></row><row r="2"><c r="A2"><v>2</v></c><c r="J2"><v>1</v></c><c r="K2"><v>3</v></c><c r="L2"><v>3</v></c><c r="M2"><v>2</v></c><c r="N2"><v>1</v></c><c r="O2"><v>2</v></c></row><row r="3"><c r="M3"><v>0</v></c></row></sheetData></worksheet>"#;
 
-fn open_legacy_array_workbook() -> (ExcelRuntime, WorkbookHandle, ObjectHandle) {
+pub(super) fn open_legacy_array_workbook() -> (ExcelRuntime, WorkbookHandle, ObjectHandle) {
     let mut package =
         OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("base legacy array package");
     package

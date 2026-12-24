@@ -1,15 +1,25 @@
+use super::calc::dependencies::Dependencies;
 use super::calc::{
-    CalcContext, FormulaEvalError, PROVIDER_FUNCTION_NAMES, VOLATILE_FUNCTION_NAMES,
-    formula_calls_any,
+    CalcContext, ChangedFormulas, FormulaEvalError, PROVIDER_FUNCTION_NAMES,
+    VOLATILE_FUNCTION_NAMES, formula_calls_any,
 };
+use super::calculation_memory::{CalculationFindings, CalculationInputs, CalculationMemory};
 use super::{
     EXCEL_MAX_COLUMN_INDEX, EXCEL_MAX_ROW_INDEX, ExcelRuntime, FormulaArrayResult,
-    FormulaEvaluator, RuntimeCalculationSnapshot, WorkbookCalculationState,
+    FormulaEvaluator, RuntimeCalculationSnapshot, WorkbookCalculationState, WorkbookIteration,
 };
-use excel_model::{FormulaGroupKind, WorkbookState, WorksheetData};
+use excel_model::{FormulaGroupKind, WorksheetData};
 use office_common::{CellError, CellValue, ObjectHandle, OmResult, Rect, SheetId, WorkbookHandle};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
+use std::sync::Arc;
+
+/// Which formulas a calculation of a workbook is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CalculationScope {
+    /// Those that a change since the last calculation concerns.
+    Changed,
+    All,
+}
 
 /// Whether an iterative pass changed no formula result by more than `max_change`. A change of type
 /// (for example, a number becoming an error) always counts as unconverged.
@@ -196,152 +206,20 @@ impl CalculationReport {
     }
 }
 
-pub(super) fn calculation_input_digest(state: &WorkbookState) -> [u8; 32] {
-    let mut digest = Sha256::new();
-    let update_bytes = |digest: &mut Sha256, value: &[u8]| {
-        digest.update(u64::try_from(value.len()).unwrap_or(u64::MAX).to_le_bytes());
-        digest.update(value);
-    };
-
-    digest.update([u8::from(state.model().date1904)]);
-    digest.update(
-        u64::try_from(state.worksheets().len())
-            .unwrap_or(u64::MAX)
-            .to_le_bytes(),
-    );
-    for worksheet in state.worksheets() {
-        digest.update(worksheet.id.0.to_le_bytes());
-        update_bytes(&mut digest, worksheet.name.as_bytes());
-        digest.update([match worksheet.kind {
-            office_common::SheetKind::Worksheet => 0,
-            office_common::SheetKind::ChartSheet => 1,
-            office_common::SheetKind::MacroSheet => 2,
-            office_common::SheetKind::DialogSheet => 3,
-        }]);
-        digest.update([match worksheet.visibility {
-            office_common::SheetVisibility::Visible => 0,
-            office_common::SheetVisibility::Hidden => 1,
-            office_common::SheetVisibility::VeryHidden => 2,
-        }]);
-    }
-    digest.update(
-        u64::try_from(state.worksheet_data().len())
-            .unwrap_or(u64::MAX)
-            .to_le_bytes(),
-    );
-    for (sheet_id, worksheet) in state.worksheet_data() {
-        digest.update(sheet_id.0.to_le_bytes());
-        digest.update(
-            u64::try_from(worksheet.cells.len())
-                .unwrap_or(u64::MAX)
-                .to_le_bytes(),
-        );
-        for (&(row, column), cell) in &worksheet.cells {
-            digest.update(row.to_le_bytes());
-            digest.update(column.to_le_bytes());
-            match &cell.value {
-                CellValue::Blank => digest.update([0]),
-                CellValue::Number(value) => {
-                    digest.update([1]);
-                    digest.update(value.to_bits().to_le_bytes());
-                }
-                CellValue::Text(value) => {
-                    digest.update([2]);
-                    update_bytes(&mut digest, value.as_bytes());
-                }
-                CellValue::Bool(value) => digest.update([3, u8::from(*value)]),
-                CellValue::Error(value) => {
-                    digest.update([4]);
-                    update_bytes(&mut digest, value.as_lexical_str().as_bytes());
-                }
-                CellValue::IsoDateTime(value) => {
-                    digest.update([5]);
-                    update_bytes(&mut digest, value.as_str().as_bytes());
-                }
-                CellValue::RichText(value) => {
-                    digest.update([6]);
-                    update_bytes(&mut digest, value.as_str().as_bytes());
-                    update_bytes(&mut digest, value.phonetic_text().as_bytes());
-                }
-            }
-            if let Some(formula) = &cell.formula {
-                digest.update([1, u8::from(formula.is_r1c1)]);
-                update_bytes(&mut digest, formula.text.as_bytes());
-            } else {
-                digest.update([0]);
-            }
-        }
-        digest.update(
-            u64::try_from(worksheet.dynamic_array_formulas.len())
-                .unwrap_or(u64::MAX)
-                .to_le_bytes(),
-        );
-        for &(row, column) in &worksheet.dynamic_array_formulas {
-            digest.update(row.to_le_bytes());
-            digest.update(column.to_le_bytes());
-        }
-        digest.update(
-            u64::try_from(worksheet.spill_ranges.len())
-                .unwrap_or(u64::MAX)
-                .to_le_bytes(),
-        );
-        for (&(row, column), spill) in &worksheet.spill_ranges {
-            digest.update(row.to_le_bytes());
-            digest.update(column.to_le_bytes());
-            digest.update(spill.row_first.to_le_bytes());
-            digest.update(spill.row_last.to_le_bytes());
-            digest.update(spill.col_first.to_le_bytes());
-            digest.update(spill.col_last.to_le_bytes());
-        }
-        digest.update(
-            u64::try_from(worksheet.spill_owners.len())
-                .unwrap_or(u64::MAX)
-                .to_le_bytes(),
-        );
-        for (&(row, column), &(owner_row, owner_column)) in &worksheet.spill_owners {
-            digest.update(row.to_le_bytes());
-            digest.update(column.to_le_bytes());
-            digest.update(owner_row.to_le_bytes());
-            digest.update(owner_column.to_le_bytes());
-        }
-    }
-    digest.update(
-        u64::try_from(state.defined_names.len())
-            .unwrap_or(u64::MAX)
-            .to_le_bytes(),
-    );
-    for defined_name in state.defined_names.iter() {
-        digest.update(defined_name.id.0.to_le_bytes());
-        match defined_name.scope {
-            office_common::NameScope::Workbook => digest.update([0]),
-            office_common::NameScope::Worksheet(sheet_id) => {
-                digest.update([1]);
-                digest.update(sheet_id.0.to_le_bytes());
-            }
-        }
-        update_bytes(&mut digest, defined_name.display_name.as_bytes());
-        digest.update([u8::from(defined_name.refers_to.is_r1c1)]);
-        update_bytes(&mut digest, defined_name.refers_to.text.as_bytes());
-    }
-    digest.finalize().into()
-}
-
 impl ExcelRuntime {
+    /// Notes which state the results of the workbook have, for as long as it stays as it is.
     pub(super) fn record_calculation_snapshot(
         &mut self,
         workbook: WorkbookHandle,
         state: WorkbookCalculationState,
     ) -> OmResult<()> {
-        let input_digest = calculation_input_digest(&self.runtime_workbook(workbook)?.loaded.state);
-        self.runtime_workbook_mut(workbook)?.calculation_snapshot =
-            Some(RuntimeCalculationSnapshot {
-                input_digest,
-                state,
-            });
+        let runtime = self.runtime_workbook_mut(workbook)?;
+        let inputs = Arc::new(CalculationInputs::of(&runtime.loaded.state));
+        runtime.calculation_snapshot = Some(RuntimeCalculationSnapshot { inputs, state });
         Ok(())
     }
 
-    pub(super) fn calculate_all_open_workbooks(&mut self) -> OmResult<()> {
+    pub(super) fn calculate_all_open_workbooks(&mut self, scope: CalculationScope) -> OmResult<()> {
         let workbooks = self
             .workbooks
             .keys()
@@ -349,23 +227,144 @@ impl ExcelRuntime {
             .map(|handle| WorkbookHandle(ObjectHandle(handle)))
             .collect::<Vec<_>>();
         for workbook in workbooks {
-            self.calculate_workbook_formulas(workbook)?;
+            self.calculate_workbook_formulas(workbook, scope)?;
         }
         Ok(())
     }
 
     /// Calculates one workbook and returns address-level outcomes for every formula in scope.
+    /// Formulas keep their results when nothing that they read has changed since the last
+    /// calculation.
     pub fn calculate_workbook_with_report(
         &mut self,
         workbook: WorkbookHandle,
     ) -> OmResult<CalculationReport> {
-        self.calculate_workbook_formulas(workbook)
+        self.calculate_workbook_formulas(workbook, CalculationScope::Changed)?;
+        let runtime = self.runtime_workbook(workbook)?;
+        let memory = runtime.calculation_memory.as_ref();
+        Ok(memory
+            .map(|memory| memory.report(&runtime.loaded.state))
+            .unwrap_or_default())
     }
 
     pub(super) fn calculate_workbook_formulas(
         &mut self,
         workbook: WorkbookHandle,
-    ) -> OmResult<CalculationReport> {
+        scope: CalculationScope,
+    ) -> OmResult<()> {
+        let known = self
+            .runtime_workbook_mut(workbook)?
+            .calculation_memory
+            .take();
+        let runtime = self.runtime_workbook(workbook)?;
+        let iteration = runtime.loaded.calculation_properties.iteration();
+        let locale = self.calc_context(workbook)?.locale();
+        let continues = scope == CalculationScope::Changed && !iteration.enabled;
+        let mut known = known.filter(|_| continues).map(Arc::unwrap_or_clone);
+        let changes = known
+            .as_mut()
+            .and_then(|memory| memory.changed_formulas(&runtime.loaded.state, locale));
+        let mut memory = None;
+        if let (Some(mut known), Some(changes)) = (known, changes)
+            && self.calculate_changed_formulas(workbook, &mut known, changes)?
+        {
+            #[cfg(test)]
+            self.check_changed_formulas(workbook, &known)?;
+            memory = Some(known);
+        }
+        let memory = match memory {
+            Some(memory) => memory,
+            None => {
+                let context = self
+                    .calc_context(workbook)?
+                    .with_iteration(iteration.enabled)
+                    .with_dependencies(Dependencies::default());
+                let mut findings = self.calculate_in_passes(workbook, &context, iteration)?;
+                (findings.dependencies, _) = context.into_parts();
+                let state = &self.runtime_workbook(workbook)?.loaded.state;
+                CalculationMemory::new(state, locale, findings)
+            }
+        };
+        let runtime = self.runtime_workbook_mut(workbook)?;
+        runtime.calculation_snapshot = Some(RuntimeCalculationSnapshot {
+            inputs: Arc::clone(&memory.inputs),
+            state: if memory.is_complete() {
+                WorkbookCalculationState::FullyCalculated
+            } else {
+                WorkbookCalculationState::PartiallyCalculated
+            },
+        });
+        runtime.calculation_memory = Some(Arc::new(memory));
+        Ok(())
+    }
+
+    /// Calculates the formulas that a change concerns. Returns `false` when it concerns others as
+    /// well, because an array formula now has more or fewer values.
+    fn calculate_changed_formulas(
+        &mut self,
+        workbook: WorkbookHandle,
+        memory: &mut CalculationMemory,
+        changes: ChangedFormulas,
+    ) -> OmResult<bool> {
+        let array_ranges = |runtime: &Self| -> OmResult<Vec<_>> {
+            let state = &runtime.runtime_workbook(workbook)?.loaded.state;
+            let sheets = state.worksheet_data().iter();
+            let sheets = sheets.filter(|(_, data)| !data.spill_ranges.is_empty());
+            Ok(sheets
+                .map(|(sheet_id, data)| (*sheet_id, data.spill_ranges.clone()))
+                .collect())
+        };
+        let ranges = array_ranges(self)?;
+        let iteration = WorkbookIteration::default();
+        let context = self
+            .calc_context(workbook)?
+            .with_dependencies(memory.take_dependencies())
+            .with_changes(Some(changes));
+        let mut findings = self.calculate_in_passes(workbook, &context, iteration)?;
+        if array_ranges(self)? != ranges {
+            return Ok(false);
+        }
+        let changes;
+        (findings.dependencies, changes) = context.into_parts();
+        let state = &self.runtime_workbook(workbook)?.loaded.state;
+        memory.update(state, &changes.unwrap_or_default().formulas, findings);
+        Ok(true)
+    }
+
+    /// Checks that the workbook has the results that a calculation of all formulas gives. Those
+    /// that depend on the time or on random numbers cannot be compared.
+    #[cfg(test)]
+    fn check_changed_formulas(
+        &mut self,
+        workbook: WorkbookHandle,
+        memory: &CalculationMemory,
+    ) -> OmResult<()> {
+        let random_state = self.random_state.load(std::sync::atomic::Ordering::Relaxed);
+        let kept = self.runtime_workbook(workbook)?.clone();
+        let context = self
+            .calc_context(workbook)?
+            .with_dependencies(Dependencies::default());
+        let mut findings =
+            self.calculate_in_passes(workbook, &context, WorkbookIteration::default())?;
+        let locale = context.locale();
+        (findings.dependencies, _) = context.into_parts();
+        let all = std::mem::replace(self.runtime_workbook_mut(workbook)?, kept);
+        self.random_state
+            .store(random_state, std::sync::atomic::Ordering::Relaxed);
+        let state = &self.runtime_workbook(workbook)?.loaded.state;
+        let all_memory = CalculationMemory::new(&all.loaded.state, locale, findings);
+        memory.assert_same_results(state, &all_memory, &all.loaded.state);
+        Ok(())
+    }
+
+    /// Calculates the formulas that a context is about, again and again until arrays and circles
+    /// have settled.
+    fn calculate_in_passes(
+        &mut self,
+        workbook: WorkbookHandle,
+        context: &CalcContext,
+        iteration: WorkbookIteration,
+    ) -> OmResult<CalculationFindings> {
         let sheet_ids = self
             .runtime_workbook(workbook)?
             .loaded
@@ -374,16 +373,7 @@ impl ExcelRuntime {
             .iter()
             .map(|worksheet| worksheet.id)
             .collect::<Vec<_>>();
-        let iteration = self
-            .runtime_workbook(workbook)?
-            .loaded
-            .calculation_properties
-            .iteration();
-        let context = self
-            .calc_context(workbook)?
-            .with_iteration(iteration.enabled);
         let first_random_state = context.random_state();
-        let mut report;
         let mut pass = 0;
         loop {
             pass += 1;
@@ -392,25 +382,23 @@ impl ExcelRuntime {
                 .enabled
                 .then(|| self.formula_cell_values(workbook, &sheet_ids))
                 .transpose()?;
-            report = CalculationReport::default();
+            let mut findings = CalculationFindings::default();
             let mut arrays = ArrayOutcome::default();
             for &sheet_id in &sheet_ids {
-                let sheet_report =
-                    self.calculate_sheet_formulas_in_context(workbook, sheet_id, None, &context);
-                self.commit_calc_context(&context);
-                let (sheet_report, sheet_arrays) = sheet_report?;
-                arrays.add(sheet_arrays);
-                report.evaluated.extend(sheet_report.evaluated);
-                report.unsupported.extend(sheet_report.unsupported);
-                report.external.extend(sheet_report.external);
-                report.circular.extend(sheet_report.circular);
-                report.volatile.extend(sheet_report.volatile);
-                report.errors.extend(sheet_report.errors);
+                let sheet_arrays = self.calculate_sheet_formulas_in_context(
+                    workbook,
+                    sheet_id,
+                    None,
+                    context,
+                    &mut findings,
+                );
+                self.commit_calc_context(context);
+                arrays.add(sheet_arrays?);
             }
             context.forget_cell_results();
             let Some(before) = before else {
                 if arrays.is_settled(pass) {
-                    break;
+                    return Ok(findings);
                 }
                 continue;
             };
@@ -418,40 +406,37 @@ impl ExcelRuntime {
             if pass >= iteration.max_iterations
                 || formula_values_converged(&before, &after, iteration.max_change)
             {
-                break;
+                return Ok(findings);
             }
         }
-        self.record_calculation_snapshot(
-            workbook,
-            if report.is_complete() {
-                WorkbookCalculationState::FullyCalculated
-            } else {
-                WorkbookCalculationState::PartiallyCalculated
-            },
-        )?;
-        Ok(report)
     }
 
+    /// Calculates the formulas of a worksheet, or of a part of it.
     pub(super) fn calculate_sheet_formulas(
         &mut self,
         workbook: WorkbookHandle,
         sheet_id: SheetId,
         scope: Option<Rect>,
-    ) -> OmResult<CalculationReport> {
+    ) -> OmResult<()> {
         let context = self.calc_context(workbook)?;
         let first_random_state = context.random_state();
         let mut pass = 0;
         loop {
             pass += 1;
             context.set_random_state(first_random_state);
-            let result =
-                self.calculate_sheet_formulas_in_context(workbook, sheet_id, scope, &context);
+            let mut findings = CalculationFindings::default();
+            let sheet_arrays = self.calculate_sheet_formulas_in_context(
+                workbook,
+                sheet_id,
+                scope,
+                &context,
+                &mut findings,
+            );
             self.commit_calc_context(&context);
-            let (report, sheet_arrays) = result?;
             let mut arrays = ArrayOutcome::default();
-            arrays.add(sheet_arrays);
+            arrays.add(sheet_arrays?);
             if arrays.is_settled(pass) {
-                return Ok(report);
+                return Ok(());
             }
             context.forget_cell_results();
         }
@@ -511,35 +496,21 @@ impl ExcelRuntime {
         sheet_id: SheetId,
         scope: Option<Rect>,
         context: &CalcContext,
-    ) -> OmResult<(CalculationReport, ArrayOutcome)> {
+        findings: &mut CalculationFindings,
+    ) -> OmResult<ArrayOutcome> {
         let runtime = self.runtime_workbook(workbook)?;
         let state = &runtime.loaded.state;
         let worksheet = state.worksheet_data_for_sheet(sheet_id)?;
-        let formula_cells = worksheet
-            .cells
-            .iter()
-            .filter_map(|(&(row, col), cell)| {
-                let formula = cell.formula.as_ref()?;
-                scope
-                    .is_none_or(|rect| {
-                        (rect.row_first..=rect.row_last).contains(&row)
-                            && (rect.col_first..=rect.col_last).contains(&col)
-                    })
-                    .then(|| {
-                        (
-                            row,
-                            col,
-                            formula.text.clone(),
-                            worksheet.dynamic_array_formulas.contains(&(row, col)),
-                            worksheet
-                                .formula_groups
-                                .get(&(row, col))
-                                .filter(|group| group.kind == FormulaGroupKind::LegacyArray)
-                                .map(|group| group.range),
-                        )
-                    })
-            })
-            .collect::<Vec<_>>();
+        let formula_cells = match context.changes() {
+            Some(changes) => changes.cells.get(&sheet_id).cloned().unwrap_or_default(),
+            None => worksheet
+                .cells
+                .iter()
+                .filter(|(_, cell)| cell.formula.is_some())
+                .map(|(key, _)| *key)
+                .filter(|(row, col)| scope.is_none_or(|rect| rect.contains(*row, *col)))
+                .collect::<Vec<_>>(),
+        };
         if formula_cells.is_empty() {
             return Ok(Default::default());
         }
@@ -583,7 +554,9 @@ impl ExcelRuntime {
             }
             false
         };
-        let mut report = CalculationReport::default();
+        let CalculationFindings {
+            report, failures, ..
+        } = findings;
         let mut formula_cache_changed = false;
         let mut dynamic_updates = Vec::<((u32, u32), FormulaArrayResult)>::new();
         let mut legacy_array_updates = Vec::<(Rect, FormulaArrayResult)>::new();
@@ -593,20 +566,31 @@ impl ExcelRuntime {
             formulas: formula_cells.len(),
             ..ArrayOutcome::default()
         };
-        for (row, col, formula, is_dynamic, legacy_array_range) in formula_cells {
+        for (row, col) in formula_cells {
+            let cell = worksheet.cells.get(&(row, col));
+            let Some(formula) = cell.and_then(|cell| cell.formula.as_ref()) else {
+                continue;
+            };
+            let formula = formula.text.as_str();
+            let is_dynamic = worksheet.dynamic_array_formulas.contains(&(row, col));
+            let legacy_array_range = worksheet
+                .formula_groups
+                .get(&(row, col))
+                .filter(|group| group.kind == FormulaGroupKind::LegacyArray)
+                .map(|group| group.range);
             let calculation_cell = CalculationCell {
                 sheet_id,
                 row,
                 column: col,
             };
-            if formula_calls_any(&formula, &VOLATILE_FUNCTION_NAMES) {
+            if formula_calls_any(formula, &VOLATILE_FUNCTION_NAMES) {
                 report.volatile.push(calculation_cell);
             }
             // External references read the link caches. A formula they leave unresolved, and one
             // that calls a provider such as a cube, keeps its cached value and is reported as
             // external rather than unsupported.
-            if formula_has_external_workbook_reference(&formula)
-                || formula_calls_any(&formula, &PROVIDER_FUNCTION_NAMES)
+            if formula_has_external_workbook_reference(formula)
+                || formula_calls_any(formula, &PROVIDER_FUNCTION_NAMES)
             {
                 external_cells.insert((row, col));
             }
@@ -770,7 +754,11 @@ impl ExcelRuntime {
                     column: col,
                 };
                 let mut evaluator = FormulaEvaluator::new(state, context).with_pivots(runtime);
-                match evaluator.evaluate_formula_cell_result(sheet_id, row, col) {
+                let result = evaluator.evaluate_formula_cell_result(sheet_id, row, col);
+                if let Err(error) = &result {
+                    failures.insert((sheet_id, row, col), *error);
+                }
+                match result {
                     Ok(CellValue::Error(error)) => {
                         report.errors.push(CalculationCellError {
                             cell: calculation_cell,
@@ -826,12 +814,6 @@ impl ExcelRuntime {
         if formula_cache_changed {
             self.runtime_workbook_mut(workbook)?.formula_cache_dirty = true;
         }
-        report.evaluated.sort_unstable();
-        report.unsupported.sort_unstable();
-        report.external.sort_unstable();
-        report.circular.sort_unstable();
-        report.volatile.sort_unstable();
-        report.errors.sort_by_key(|outcome| outcome.cell);
-        Ok((report, arrays))
+        Ok(arrays)
     }
 }

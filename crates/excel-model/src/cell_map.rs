@@ -5,6 +5,7 @@
 //! versions of a worksheet are compared the same way: blocks that they share are equal.
 
 use super::CellData;
+use office_common::Rect;
 use std::cmp::Ordering;
 use std::fmt;
 use std::ops::{Bound, Index, RangeBounds};
@@ -280,6 +281,16 @@ impl CellMap {
         }
     }
 
+    /// The cells of a rectangle, row by row.
+    pub fn within(&self, rect: Rect) -> CellsWithin<'_> {
+        let (block, position) = self.first_from((rect.row_first, rect.col_first), false);
+        CellsWithin {
+            blocks: &self.blocks[block..],
+            position,
+            rect,
+        }
+    }
+
     /// The block and position of the first cell from `key` on, or after it.
     fn first_from(&self, key: Key, after: bool) -> (usize, usize) {
         let Some(index) = self.block_of(key) else {
@@ -440,6 +451,75 @@ impl DoubleEndedIterator for Cells<'_> {
             match self.blocks.next_back() {
                 Some(block) => self.back = block.cells.iter(),
                 None => return self.front.next_back().map(|(key, cell)| (key, cell)),
+            }
+        }
+    }
+}
+
+/// The cells of a rectangle, row by row.
+///
+/// The cells right and left of it are passed over, without looking at each of them where there are
+/// many.
+#[derive(Clone)]
+pub struct CellsWithin<'a> {
+    /// The blocks from the one of the next cell on.
+    blocks: &'a [Block],
+    position: usize,
+    rect: Rect,
+}
+
+impl CellsWithin<'_> {
+    /// Goes on to the first cell from `key` on.
+    fn seek(&mut self, key: Key) {
+        const NEAR: usize = 8;
+        let Some(block) = self.blocks.first() else {
+            return;
+        };
+        let rest = &block.cells[self.position..];
+        if rest.last().is_some_and(|(last, _)| *last >= key) {
+            let near = rest.iter().take(NEAR).position(|(cell, _)| *cell >= key);
+            self.position += near.unwrap_or_else(|| rest.partition_point(|(cell, _)| *cell < key));
+            return;
+        }
+        // The last block that begins before the key may have it, or the one after that.
+        let near = self.blocks.iter().take(NEAR);
+        let after = match near.skip(1).position(|block| block.first > key) {
+            Some(place) => place + 1,
+            None => self.blocks.partition_point(|block| block.first <= key),
+        };
+        self.blocks = &self.blocks[after - 1..];
+        self.position = match self.blocks[0].position(key) {
+            Ok(position) | Err(position) => position,
+        };
+        if self.position == self.blocks[0].cells.len() {
+            self.blocks = &self.blocks[1..];
+            self.position = 0;
+        }
+    }
+}
+
+impl<'a> Iterator for CellsWithin<'a> {
+    type Item = (&'a Key, &'a CellData);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            let block = self.blocks.first()?;
+            let Some((key, cell)) = block.cells.get(self.position) else {
+                self.blocks = &self.blocks[1..];
+                self.position = 0;
+                continue;
+            };
+            let (row, column) = *key;
+            if row > self.rect.row_last {
+                return None;
+            }
+            if column < self.rect.col_first {
+                self.seek((row, self.rect.col_first));
+            } else if column > self.rect.col_last {
+                self.seek((row.saturating_add(1), self.rect.col_first));
+            } else {
+                self.position += 1;
+                return Some((key, cell));
             }
         }
     }
@@ -642,6 +722,19 @@ mod tests {
             assert!(map.range(..to).eq(expected.range(..to)));
         }
 
+        for _ in 0..2_000 {
+            let (row, column) = (draws.below(62), draws.below(42));
+            let rect = Rect {
+                row_first: row,
+                row_last: row + draws.below(30),
+                col_first: column,
+                col_last: column + draws.below(5) * draws.below(9),
+            };
+            let expected = expected.iter();
+            let expected = expected.filter(|((row, column), _)| rect.contains(*row, *column));
+            assert!(map.within(rect).eq(expected), "{rect:?}");
+        }
+
         map.retain(|key, _| key.0 % 3 == 0 && key.1 != 5);
         expected.retain(|key, _| key.0 % 3 == 0 && key.1 != 5);
         check(&map, &expected);
@@ -670,6 +763,36 @@ mod tests {
         assert_eq!(inserted.blocks.len(), map.blocks.len());
         assert_eq!(map.last_key_value(), Some((&(999, 0), &cell(999))));
         assert_eq!(map[&(500, 0)], cell(500));
+    }
+
+    #[test]
+    fn a_rectangle_of_a_wide_worksheet_is_found() {
+        let cells =
+            (1..40).flat_map(|row| (1..1_000).map(move |column| ((row, column), cell(row))));
+        let map = cells.collect::<CellMap>();
+        for (columns, rows) in [
+            ((3, 3), (1, 39)),
+            ((998, 1_200), (2, 90)),
+            ((400, 700), (5, 6)),
+        ] {
+            let rect = Rect {
+                row_first: rows.0,
+                row_last: rows.1,
+                col_first: columns.0,
+                col_last: columns.1,
+            };
+            let found = map.within(rect).map(|(key, _)| *key);
+            let expected = map.keys().copied();
+            assert!(found.eq(expected.filter(|(row, column)| rect.contains(*row, *column))));
+        }
+        let outside = Rect {
+            row_first: 50,
+            row_last: 60,
+            col_first: 1,
+            col_last: 1,
+        };
+        assert_eq!(map.within(outside).count(), 0);
+        assert_eq!(CellMap::new().within(outside).count(), 0);
     }
 
     #[test]

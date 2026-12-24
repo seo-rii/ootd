@@ -39,6 +39,7 @@
     mod cell_formats;
     mod everyday_formulas;
     mod filters;
+    mod changed_formulas;
     mod chart_fidelity;
     mod structural_edits;
     mod moved_references;
@@ -126398,7 +126399,7 @@
             formula_cache_dirty: runtime_workbook.formula_cache_dirty,
             package_graph_dirty: runtime_workbook.package_graph_dirty,
             external_refresh_dirty: runtime_workbook.external_refresh_dirty,
-            calculation_snapshot: runtime_workbook.calculation_snapshot,
+            calculation_snapshot: runtime_workbook.calculation_snapshot.clone(),
         }
     }
 

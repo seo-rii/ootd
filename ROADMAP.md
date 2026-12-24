@@ -34,7 +34,7 @@ Active order:
    external, circular, volatile, and Excel-error formula cells by address while preserving
    unresolved cached values.
 9. `OOTD-009` complete (2026-07-27): typed `calcPr` state now distinguishes complete,
-   partial, and uncomputed caches; calculation-input digests prevent reuse after later edits,
+   partial, and uncomputed caches; a comparison of the inputs prevents reuse after later edits,
    manual/automatic mode is synchronized, and every rewritten calculation state removes stale
    calc-chain artifacts.
 10. `OOTD-046` complete (2026-07-27): typed prompt, semantic, serialization, formula-cache,
@@ -438,9 +438,10 @@ Active order:
    values that operators and catching functions see. Ranges, array constants, and spill
    functions are array values: operators broadcast element by element, `IF` selects per element,
    aggregates, `SUMPRODUCT`, logical functions, and `CONCAT`/`TEXTJOIN` read them, and
-   dynamic-array formulas spill computed arrays. Lifting scalar functions over arrays, array
-   arguments for reference functions (`INDEX`, `ROWS`, `MMULT`), and a persistent dependency index
-   with dirty propagation remain open under the same IDs. The contract is
+   dynamic-array formulas spill computed arrays. Since 2026-12-24 the runtime keeps what each
+   formula read, and `Application.Calculate` calculates only the formulas that a change concerns;
+   tests and the `recalculate` stage of the corpus sweep compare every such calculation with a full
+   one. The contract is
    `docs/interfaces/calculation_order.md`.
 68. Dynamic-array cell metadata is complete (2026-09-30, synthetic, part of
    `OOTD-075`/`OOTD-076`/`OOTD-077`): load resolves the workbook `sheetMetadata` part, and a

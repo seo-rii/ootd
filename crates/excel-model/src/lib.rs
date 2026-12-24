@@ -36,7 +36,7 @@ mod threads;
 mod validations;
 mod views;
 
-pub use cell_map::{CellDifference, CellMap, Cells};
+pub use cell_map::{CellDifference, CellMap, Cells, CellsWithin};
 pub use charts::{
     AxisModel, ChartAxisCrosses, ChartAxisDisplayUnit, ChartAxisGroup, ChartAxisKind,
     ChartAxisScaleType, ChartAxisTimeUnit, ChartBarShape, ChartBuiltInDisplayUnit, ChartCacheKind,

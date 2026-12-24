@@ -4,8 +4,9 @@ Status: synthetic contract (`OOTD-050`). Desktop Excel evidence has not been cap
 below.
 
 A calculation cycle is one `CalcContext` (see `docs/interfaces/runtime_environment.md`). Within a
-cycle the runtime evaluates every formula cell at most once and orders evaluation by the lexical
-dependency graph, so deep or cyclic workbooks cannot exhaust the native stack.
+cycle the runtime evaluates every formula cell at most once and orders evaluation by what formulas
+read, so deep or cyclic workbooks cannot exhaust the native stack. The next cycle evaluates only
+the formulas that a change concerns.
 
 ## Memoization
 
@@ -19,21 +20,54 @@ dependency graph, so deep or cyclic workbooks cannot exhaust the native stack.
 
 ## What Comes First
 
-Before calculating a formula cell, the evaluator scans the formula for lexical references
-(A1 and sheet-qualified areas, 3D references, and defined names). It skips string literals and
-tokens followed by `(`, so `LOG10(` is a function call rather than a cell. The formula cells inside
-these areas are calculated first, with an explicit heap stack (`calc/calculation_order.rs`), so
-native recursion stays shallow however long the chain is.
+A formula that reads a cell without a result calculates that cell on the way, up to eight formulas
+deep. Beyond that, the formula is set aside, and what it depends on is calculated first, with an
+explicit heap stack (`calc/calculation_order.rs`), so native recursion stays shallow however long
+the chain is.
 
-This order is a guess. `ROWS(A1:A9)` and `OFFSET(A5,-1,0)` name cells that they do not read, `IF`
-reads one of its branches, and `INDIRECT` reads cells that it does not name. So a formula can still
-come across a cell that has no result yet:
-
-- The cell is calculated on the way, up to eight formulas deep.
-- Beyond that, the formula is set aside. The cell is calculated first, and then the formula again.
+The lexical references of a formula (A1 and sheet-qualified areas, 3D references, and defined
+names) say what comes first. String literals and tokens followed by `(` are skipped, so `LOG10(` is
+a function call rather than a cell. This order is a guess: `ROWS(A1:A9)` and `OFFSET(A5,-1,0)` name
+cells that they do not read, `IF` reads one of its branches, and `INDIRECT` reads cells that it does
+not name. A formula that still comes across a cell without a result is set aside once more.
 
 Dynamic arrays that depend on other arrays settle within one calculation: it repeats while the
 spill ranges change, and random numbers stay the same meanwhile.
+
+## What Is Calculated Again
+
+`Application.Calculate` and `ExcelRuntime::calculate_workbook_with_report` calculate the formulas
+that a change since the last calculation concerns; the others keep their results. The first
+calculation of a workbook, `CalculateFull`, and `CalculateFullRebuild` calculate all formulas.
+
+No edit has to report what it changed. The last calculation left a copy of the cells, which shares
+its storage with the workbook, and a comparison with it finds the changed values and formulas
+(`calculation_memory.rs`). Formats are no change.
+
+What a formula depends on is what it read when it was last calculated, not what its text names
+(`calc/dependencies.rs`): a branch that `IF` did not take is no reason to calculate it, and
+`INDIRECT` and `OFFSET` need no special case. As long as none of the cells that it read changes, a
+formula takes the same way through them to the same result. Cells below each other whose formulas
+read the same cells as seen from their own share one entry, so that a formula filled down 100,000
+rows takes no more room than one.
+
+- Formulas are always calculated if their result can change while all cells stay as they are: those
+  that use the clock, random numbers, hidden rows, column widths, `CELL`, or a pivot table, and
+  array formulas that show `#SPILL!`.
+- An array formula and the cells that show its results change as one.
+- All formulas are calculated when something else that formulas read has changed: a worksheet's
+  name, order, or visibility, a defined name, a table, the values of a linked workbook, the date
+  system, a separator, or which cells an array fills. So they are after a calculation that found a
+  cycle, with iteration, and when a change concerns more than half of the formulas.
+- `Worksheet.Calculate` and `Range.Calculate` calculate all formulas of their cells.
+
+Excel keeps the stored values of a file until something changes. OOTD calculates all formulas the
+first time, as it does not know whether the program that stored the values knew them.
+
+In tests, every calculation of a part is compared with one of all formulas. The regressions are in
+`crates/excel-runtime/src/tests/changed_formulas.rs`, and the `recalculate` stage of the
+[corpus sweep](../test-protocols/real_file_corpus_sweep.md) makes the same comparison with real
+files.
 
 ## Cycles
 
@@ -77,7 +111,5 @@ The regressions are in `crates/excel-runtime/src/tests/iterative_calculation.rs`
   API.
 - Passes evaluate sheets in collection order, so the iteration count Excel needs to converge may
   differ from this runtime's.
-- The graph is rebuilt per cycle. There is no persistent dependency index or dirty-set
-  propagation yet.
-- A full-column or full-row reference scans every materialized cell in the covered rows for each
-  referencing formula.
+- The memory of the last calculation is not stored in files, so the first calculation after opening
+  visits every formula.

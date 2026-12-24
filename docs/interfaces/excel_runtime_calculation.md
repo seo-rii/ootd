@@ -5,7 +5,9 @@ This is not full Excel parity, but it is no longer accurate to describe the runt
 
 ## Entry Points
 
-- `Application.Calculate`: recalculates supported in-cell formulas.
+- `Application.Calculate`: recalculates the supported in-cell formulas that a change since the last
+  calculation concerns ([which ones](calculation_order.md#what-is-calculated-again)).
+- `Application.CalculateFull` and `CalculateFullRebuild`: recalculate all of them.
 - `Application.Evaluate`: evaluates a formula expression against the active sheet context.
 - `Worksheet.Evaluate`: evaluates a formula expression against the target worksheet context.
 - `Range.Formula` / `Range.FormulaR1C1`: stored formulas participate in recalculation through the same evaluator.

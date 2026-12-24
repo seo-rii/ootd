@@ -14,6 +14,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap};
 use std::io::Cursor;
 use std::rc::Rc;
+use std::sync::Arc;
 
 mod aggregate_functions;
 mod calculation_order;
@@ -24,6 +25,7 @@ mod context;
 mod criteria;
 mod database;
 pub(crate) mod date_time;
+pub(crate) mod dependencies;
 mod engineering;
 mod entered_text;
 mod evaluator;
@@ -61,9 +63,9 @@ use aggregate_functions::*;
 use calculation_order::{CalculationWalk, UnsettledCell};
 pub(crate) use cell_text::CellFormats;
 pub(crate) use conditional_formats::{RuleLook, RuleMeasures};
-pub(super) use context::CalcContext;
 #[cfg(test)]
 pub(super) use context::formula_current_excel_serial;
+pub(super) use context::{CalcContext, ChangedFormulas};
 use criteria::*;
 use database::DATABASE_FUNCTION_NAMES;
 #[cfg(test)]
@@ -95,7 +97,7 @@ pub(super) use text::*;
 pub(crate) use text_order::TextKey;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum FormulaEvalError {
+pub(crate) enum FormulaEvalError {
     Unsupported,
     Circular,
     Null,

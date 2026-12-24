@@ -547,16 +547,11 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         let Some(worksheet) = self.evaluator.state.formula_sheet_data(sheet_id) else {
             return Ok(FormulaValueProbe::Error(FormulaEvalError::Ref));
         };
-        // Only stored cells need reading; the rest of the range is blank.
-        let stored = worksheet
-            .cells
-            .range((rect.row_first, rect.col_first)..=(rect.row_last, rect.col_last))
-            .map(|(coordinates, _)| *coordinates)
-            .filter(|(_, col)| (rect.col_first..=rect.col_last).contains(col))
-            .collect::<Vec<_>>();
+        self.evaluator.context.note_area(sheet_id, rect);
         let width = rect.width() as usize;
         let mut values = vec![CellValue::Blank; count];
-        for (row, col) in stored {
+        // Only stored cells need reading; the rest of the range is blank.
+        for (&(row, col), _) in worksheet.cells.within(rect) {
             let index = (row - rect.row_first) as usize * width + (col - rect.col_first) as usize;
             values[index] = match self.evaluator.cell_value_or_blank(sheet_id, row, col) {
                 Ok(value) => value,

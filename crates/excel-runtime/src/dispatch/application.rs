@@ -12,6 +12,7 @@ use super::super::{
     XL_TIME_LEADING_ZERO, XL_TIME_SEPARATOR, XL_UPPER_CASE_COLUMN_LETTER, XL_UPPER_CASE_ROW_LETTER,
     XL_WEEKDAY_NAME_CHARS, XL_YEAR_CODE, coerce_evaluate_expression_arg,
 };
+use crate::recalculation::CalculationScope;
 use office_common::{
     ObjectHandle, OmError, OmResult, OmValue, RangeArea, RangeSet, Rect, SheetScope, WorkbookHandle,
 };
@@ -475,7 +476,7 @@ impl ExcelRuntime {
                         "Application.Calculate does not accept arguments",
                     ));
                 }
-                self.calculate_all_open_workbooks()?;
+                self.calculate_all_open_workbooks(CalculationScope::Changed)?;
                 Ok(OmValue::Empty)
             }
             "CalculateFull" => {
@@ -484,7 +485,7 @@ impl ExcelRuntime {
                         "Application.CalculateFull does not accept arguments",
                     ));
                 }
-                self.calculate_all_open_workbooks()?;
+                self.calculate_all_open_workbooks(CalculationScope::All)?;
                 Ok(OmValue::Empty)
             }
             "CalculateFullRebuild" => {
@@ -503,7 +504,7 @@ impl ExcelRuntime {
                     if self.invalidate_workbook_calc_chain(workbook)? {
                         self.runtime_workbook_mut(workbook)?.prompt_dirty = true;
                     }
-                    self.calculate_workbook_formulas(workbook)?;
+                    self.calculate_workbook_formulas(workbook, CalculationScope::All)?;
                 }
                 Ok(OmValue::Empty)
             }

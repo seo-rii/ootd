@@ -1,6 +1,7 @@
 //! The per-cycle calculation context: clock reading, date system, random stream, and memoized
 //! formula results.
 
+use super::dependencies::{CellRows, Dependencies, FormulaKey, FormulaReads};
 use super::*;
 use crate::pivots::PivotReport;
 use excel_model::WorksheetData;
@@ -33,6 +34,30 @@ pub(crate) struct CalcContext {
     layouts: std::cell::RefCell<HashMap<SheetId, Rc<excel_xlsx::WorksheetLayout>>>,
     workbook_path: Option<std::path::PathBuf>,
     pivot_reports: std::cell::RefCell<HashMap<(SheetId, u32, u32), PivotReportResult>>,
+    /// What the formulas read, for a calculation that others follow.
+    reads: std::cell::RefCell<Option<ReadLog>>,
+    changes: Option<ChangedFormulas>,
+}
+
+/// What formulas read while they are calculated.
+#[derive(Debug, Default)]
+struct ReadLog {
+    /// The formulas that have begun. Each one waits for the next.
+    begun: Vec<FormulaReads>,
+    /// Emptied ones for the next formulas.
+    spare: Vec<FormulaReads>,
+    dependencies: Dependencies,
+}
+
+/// The formulas that a calculation is about, when the others keep the results that they have.
+#[derive(Debug, Default)]
+pub(crate) struct ChangedFormulas {
+    pub(crate) formulas: CellRows,
+    /// Those of each worksheet row by row.
+    pub(crate) cells: HashMap<SheetId, Vec<(u32, u32)>>,
+    /// The formulas without a value of their own. What other formulas read from them is not what
+    /// their cells show.
+    pub(crate) failures: Arc<HashMap<FormulaKey, FormulaEvalError>>,
 }
 
 type PivotReportResult = Result<Option<PivotReport>, FormulaEvalError>;
@@ -45,14 +70,18 @@ pub(super) type CalcCellResult = Result<CellValue, FormulaEvalError>;
 pub(super) struct FormulaCellIndex(std::collections::BTreeMap<u32, Vec<u32>>);
 
 impl FormulaCellIndex {
-    fn new(worksheet: &WorksheetData) -> Self {
+    fn new(cells: impl IntoIterator<Item = (u32, u32)>) -> Self {
         let mut columns = std::collections::BTreeMap::<u32, Vec<u32>>::new();
-        for (&(row, column), cell) in &worksheet.cells {
-            if cell.formula.is_some() {
-                columns.entry(column).or_default().push(row);
-            }
+        for (row, column) in cells {
+            columns.entry(column).or_default().push(row);
         }
         Self(columns)
+    }
+
+    fn of(worksheet: &WorksheetData) -> Self {
+        let formulas = worksheet.cells.iter();
+        let formulas = formulas.filter(|(_, cell)| cell.formula.is_some());
+        Self::new(formulas.map(|(key, _)| *key))
     }
 
     /// The formula cells of a rectangle, row by row.
@@ -91,6 +120,87 @@ impl CalcContext {
             layouts: Default::default(),
             workbook_path: None,
             pivot_reports: Default::default(),
+            reads: Default::default(),
+            changes: None,
+        }
+    }
+
+    /// Keeps what the formulas read, in the place of what they read before.
+    pub(crate) fn with_dependencies(self, dependencies: Dependencies) -> Self {
+        *self.reads.borrow_mut() = Some(ReadLog {
+            dependencies,
+            ..ReadLog::default()
+        });
+        self
+    }
+
+    /// Calculates only these formulas.
+    pub(crate) fn with_changes(mut self, changes: Option<ChangedFormulas>) -> Self {
+        self.changes = changes;
+        self
+    }
+
+    pub(crate) fn changes(&self) -> Option<&ChangedFormulas> {
+        self.changes.as_ref()
+    }
+
+    /// What the formulas read, and which ones the calculation was about.
+    pub(crate) fn into_parts(self) -> (Dependencies, Option<ChangedFormulas>) {
+        let reads = self.reads.into_inner();
+        let dependencies = reads.map(|reads| reads.dependencies);
+        (dependencies.unwrap_or_default(), self.changes)
+    }
+
+    /// The result of a formula that this calculation is not about.
+    pub(super) fn kept_result(&self, key: FormulaKey, shown: &CellValue) -> Option<CalcCellResult> {
+        let changes = self.changes.as_ref()?;
+        if changes.formulas.contains(key) {
+            return None;
+        }
+        Some(match changes.failures.get(&key) {
+            Some(error) => Err(*error),
+            None => Ok(shown.clone()),
+        })
+    }
+
+    /// Begins with a formula, whose reads are kept from here on.
+    pub(super) fn begin_formula(&self) {
+        if let Some(log) = self.reads.borrow_mut().as_mut() {
+            let reads = log.spare.pop().unwrap_or_default();
+            log.begun.push(reads);
+        }
+    }
+
+    /// Ends the formula that began last. One that is set aside, without a `key`, begins again
+    /// later.
+    pub(super) fn end_formula(&self, key: Option<FormulaKey>) {
+        if let Some(log) = self.reads.borrow_mut().as_mut()
+            && let Some(mut reads) = log.begun.pop()
+        {
+            if let Some(key) = key {
+                log.dependencies.record(key, &reads);
+            }
+            reads.clear();
+            log.spare.push(reads);
+        }
+    }
+
+    /// Notes that the current formula looks at the cells of an area.
+    pub(super) fn note_area(&self, sheet_id: SheetId, rect: Rect) {
+        if let Some(log) = self.reads.borrow_mut().as_mut()
+            && let Some(reads) = log.begun.last_mut()
+        {
+            reads.add(sheet_id, rect);
+        }
+    }
+
+    /// Notes that the result of the current formula depends on something else than cells, names,
+    /// and tables.
+    pub(super) fn note_other_source(&self) {
+        if let Some(log) = self.reads.borrow_mut().as_mut()
+            && let Some(reads) = log.begun.last_mut()
+        {
+            reads.mark_open();
         }
     }
 
@@ -100,6 +210,7 @@ impl CalcContext {
         cell: (SheetId, u32, u32),
         look_up: impl FnOnce() -> PivotReportResult,
     ) -> PivotReportResult {
+        self.note_other_source();
         if let Some(known) = self.pivot_reports.borrow().get(&cell) {
             return known.clone();
         }
@@ -123,6 +234,7 @@ impl CalcContext {
     }
 
     pub(super) fn workbook_path(&self) -> Option<&std::path::Path> {
+        self.note_other_source();
         self.workbook_path.as_deref()
     }
 
@@ -130,10 +242,11 @@ impl CalcContext {
     pub(super) fn layouts(
         &self,
     ) -> &std::cell::RefCell<HashMap<SheetId, Rc<excel_xlsx::WorksheetLayout>>> {
+        self.note_other_source();
         &self.layouts
     }
 
-    pub(super) fn locale(&self) -> RuntimeLocale {
+    pub(crate) fn locale(&self) -> RuntimeLocale {
         self.locale
     }
 
@@ -170,12 +283,15 @@ impl CalcContext {
         let index = {
             let mut indexes = self.formula_cells.borrow_mut();
             Rc::clone(indexes.entry(sheet_id).or_insert_with(|| {
-                Rc::new(
-                    state
+                Rc::new(match &self.changes {
+                    Some(changes) => FormulaCellIndex::new(
+                        changes.cells.get(&sheet_id).into_iter().flatten().copied(),
+                    ),
+                    None => state
                         .formula_sheet_data(sheet_id)
-                        .map(FormulaCellIndex::new)
+                        .map(FormulaCellIndex::of)
                         .unwrap_or_default(),
-                )
+                })
             }))
         };
         let results = self.cell_results.borrow();
@@ -230,10 +346,12 @@ impl CalcContext {
     }
 
     pub(super) fn now_serial(&self) -> Result<f64, FormulaEvalError> {
+        self.note_other_source();
         self.now_serial.ok_or(FormulaEvalError::Num)
     }
 
     pub(super) fn next_random_u64(&self) -> u64 {
+        self.note_other_source();
         let next = self
             .random_state
             .get()

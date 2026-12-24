@@ -9,11 +9,17 @@ use crate::{FormulaGroup, FormulaGroupKind, WorksheetData};
 /// The ranges stand by their first row, and `last_rows` has, for each node of a binary tree over
 /// them, the last row that a range under it reaches. A search leaves out every part of the tree
 /// whose ranges end before the rows it looks for.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct RectIndex<T> {
     entries: Vec<(Rect, T)>,
     last_rows: Vec<u32>,
     leaves: usize,
+}
+
+impl<T> Default for RectIndex<T> {
+    fn default() -> Self {
+        Self::new([])
+    }
 }
 
 impl<T> RectIndex<T> {

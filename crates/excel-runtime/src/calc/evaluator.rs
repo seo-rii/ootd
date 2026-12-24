@@ -292,6 +292,7 @@ impl<'a> FormulaEvaluator<'a> {
             .and_then(|cell| cell.formula.as_ref())
             .ok_or(FormulaEvalError::Unsupported)?;
         self.walk.enter((sheet_id, row, col));
+        self.context.begin_formula();
         let formula_text = self.formula_a1_text(formula, (sheet_id, row, col));
         let formula_text =
             self.resolve_implicit_intersections(sheet_id, &formula_text, Some((row, col)));
@@ -318,6 +319,9 @@ impl<'a> FormulaEvaluator<'a> {
                 .map(FormulaArrayResult::single),
         };
         self.range_operands_are_arrays = arrays;
+        let is_done = !self.walk.is_set_aside();
+        self.context
+            .end_formula(is_done.then_some((sheet_id, row, col)));
         if self.walk.leave() {
             return Err(FormulaEvalError::Circular);
         }
@@ -360,6 +364,10 @@ impl<'a> FormulaEvaluator<'a> {
         (sheet_id, row, col): (SheetId, u32, u32),
         reads: bool,
     ) -> Result<CellValue, FormulaEvalError> {
+        if reads {
+            self.context
+                .note_area(sheet_id, Rect::single_cell(row, col));
+        }
         let Some(cell) = self
             .state
             .formula_sheet_data(sheet_id)
@@ -373,6 +381,15 @@ impl<'a> FormulaEvaluator<'a> {
         if self.reads_stored_values && !matches!(cell.value, CellValue::Blank) {
             return Ok(cell.value.clone());
         }
+        // Each formula cell is evaluated once per calculation cycle, so every dependent observes
+        // the same result (including volatile draws) and shared precedents are not re-evaluated.
+        let key = (sheet_id, row, col);
+        if let Some(result) = self.context.cell_result(key) {
+            return result;
+        }
+        if let Some(result) = self.context.kept_result(key, &cell.value) {
+            return result;
+        }
         // The value that a cube or a feed returned stays until its provider answers
         // again. Only a formula that has no value yet is given a fallback.
         if !matches!(cell.value, CellValue::Blank)
@@ -380,12 +397,6 @@ impl<'a> FormulaEvaluator<'a> {
         {
             return Err(FormulaEvalError::Unsupported);
         }
-        // Each formula cell is evaluated once per calculation cycle, so every dependent observes
-        // the same result (including volatile draws) and shared precedents are not re-evaluated.
-        if let Some(result) = self.context.cell_result((sheet_id, row, col)) {
-            return result;
-        }
-        let key = (sheet_id, row, col);
         if reads {
             if self.walk.is_idle() {
                 return self.calculate_in_order(key, |evaluator| evaluator.calculate_cell(key));
@@ -402,6 +413,7 @@ impl<'a> FormulaEvaluator<'a> {
             }
         }
         self.walk.enter(key);
+        self.context.begin_formula();
         let formula_text = self.formula_a1_text(formula, (sheet_id, row, col));
         let ordinary = !self.is_array_formula_cell((sheet_id, row, col));
         let arrays = std::mem::replace(&mut self.range_operands_are_arrays, !ordinary);
@@ -415,7 +427,11 @@ impl<'a> FormulaEvaluator<'a> {
         if circular {
             result = Err(FormulaEvalError::Circular);
         }
-        if circular || !self.walk.is_set_aside() {
+        let is_done = circular || !self.walk.is_set_aside();
+        // What an array formula reads is noted when all of its values are calculated.
+        self.context
+            .end_formula((is_done && ordinary).then_some(key));
+        if is_done {
             self.context.remember_cell_result(key, &result);
         }
         result
@@ -663,15 +679,9 @@ impl<'a> FormulaEvaluator<'a> {
         let Some(worksheet) = self.state.formula_sheet_data(sheet_id) else {
             return Err(FormulaEvalError::Ref);
         };
-        let keys = worksheet
-            .cells
-            .keys()
-            .copied()
-            .filter(|(row, col)| {
-                (rect.row_first..=rect.row_last).contains(row)
-                    && (rect.col_first..=rect.col_last).contains(col)
-            })
-            .collect::<Vec<_>>();
+        self.context.note_area(sheet_id, rect);
+        let stored = worksheet.cells.within(rect);
+        let keys = stored.map(|(key, _)| *key).collect::<Vec<_>>();
         let mut values = Vec::new();
         for (row, col) in keys {
             match self.evaluate_cell(sheet_id, row, col) {
@@ -730,14 +740,11 @@ impl<'a> FormulaEvaluator<'a> {
         let Some(worksheet) = self.state.formula_sheet_data(sheet_id) else {
             return Err(FormulaEvalError::Ref);
         };
+        self.context.note_area(sheet_id, rect);
         Ok(worksheet
             .cells
-            .iter()
-            .filter(|((row, col), cell)| {
-                (rect.row_first..=rect.row_last).contains(row)
-                    && (rect.col_first..=rect.col_last).contains(col)
-                    && (cell.formula.is_some() || !matches!(cell.value, CellValue::Blank))
-            })
+            .within(rect)
+            .filter(|(_, cell)| cell.formula.is_some() || !matches!(cell.value, CellValue::Blank))
             .count() as u64)
     }
 
@@ -815,6 +822,8 @@ impl<'a> FormulaEvaluator<'a> {
         if self.state.formula_sheet_data(sheet_id).is_none() {
             return Err(FormulaEvalError::Ref);
         }
+        self.context
+            .note_area(sheet_id, Rect::single_cell(row, col));
         Ok(self
             .state
             .formula_sheet_data(sheet_id)
