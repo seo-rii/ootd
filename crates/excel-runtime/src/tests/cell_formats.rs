@@ -196,3 +196,92 @@ fn new_cells_take_the_format_of_their_row_or_column() {
     assert_shown(&mut reopened, sheet, "Text", &shown);
     assert_shown(&mut reopened, sheet, "NumberFormat", &formats);
 }
+
+#[test]
+fn built_in_dates_follow_the_language_of_excel() {
+    let row = [27, 31, 34, 14, 30]
+        .iter()
+        .enumerate()
+        .map(|(index, _)| {
+            let column = char::from(b'A' + index as u8);
+            format!(r#"<c r="{column}1" s="{index}"><v>45292.75</v></c>"#)
+        })
+        .collect::<String>();
+    let bytes = workbook(
+        &[27, 31, 34, 14, 30],
+        "",
+        &format!(r#"<sheetData><row r="1">{row}</row></sheetData>"#),
+    );
+    let (mut runtime, _, sheet) = open(bytes);
+    let mut show = |language, expected: [&str; 5]| {
+        let mut environment = runtime.environment().clone();
+        environment.locale.language = language;
+        environment.locale.date_order = crate::RuntimeDateOrder::YearMonthDay;
+        runtime.set_environment(environment);
+        let expected = ["A1", "B1", "C1", "D1", "E1"]
+            .into_iter()
+            .zip(expected)
+            .collect::<Vec<_>>();
+        assert_shown(&mut runtime, sheet, "Text", &expected);
+    };
+    show(
+        crate::RuntimeLanguage::Korean,
+        [
+            "2024年 01月 01日",
+            "2024년 01월 01일",
+            "2024-01-01",
+            "2024-01-01",
+            "01-01-24",
+        ],
+    );
+    show(
+        crate::RuntimeLanguage::Japanese,
+        [
+            "R6.1.1",
+            "2024年1月1日",
+            "2024年1月",
+            "2024/01/01",
+            "1/1/24",
+        ],
+    );
+    show(
+        crate::RuntimeLanguage::SimplifiedChinese,
+        [
+            "2024年1月",
+            "2024年1月1日",
+            "下午6时00分",
+            "2024/1/1",
+            "1-1-24",
+        ],
+    );
+    show(
+        crate::RuntimeLanguage::TraditionalChinese,
+        [
+            "113/1/1",
+            "2024年1月1日",
+            "下午06時00分",
+            "2024/1/1",
+            "1/1/24",
+        ],
+    );
+}
+
+#[test]
+fn text_keeps_its_stored_value_where_no_source_says_what_excel_shows() {
+    let bytes = workbook(
+        &[0],
+        "",
+        r#"<sheetData><row r="1"><c r="A1"><v>45292</v></c><c r="B1" t="str"><f>TEXT(A1,"[$-411]mmm")</f><v>stored</v></c><c r="C1" t="str"><f>TEXT(A1,"[$-411]dddd")</f><v>stored</v></c></row></sheetData>"#,
+    );
+    let (mut runtime, _, sheet) = open(bytes);
+    let application = runtime.root_application();
+    runtime
+        .dispatch_invoke(application, "CalculateFull", &[])
+        .expect("CalculateFull");
+    assert_shown(
+        &mut runtime,
+        sheet,
+        "Text",
+        &[("B1", "stored"), ("C1", "月曜日")],
+    );
+}

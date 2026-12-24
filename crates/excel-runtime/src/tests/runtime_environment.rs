@@ -319,6 +319,7 @@ fn runtime_environment_locale_drives_text_coercion() {
             decimal_separator: ',',
             group_separator: '.',
             date_order: crate::RuntimeDateOrder::DayMonthYear,
+            ..crate::RuntimeLocale::default()
         },
         ..fixed_environment(0, None)
     };

@@ -435,6 +435,7 @@ Aggregate notes:
 - `AGGREGATE` supports function numbers `1` through `19` and options `0` through `7` for nested subtotals, hidden rows, and errors. Functions `14` through `19` take arrays: `AGGREGATE(15,6,ROW(A1:A9)/(A1:A9="x"),1)`.
 - An array of offsets or names makes `SUBTOTAL`, `N`, `T`, and the criteria functions calculate once per reference: `SUBTOTAL(103,OFFSET(A1,ROW(1:9),0))`, `SUMIF(INDIRECT(B1:B3&"!A:A"),"x")`.
 - `ROUND`, `ROUNDUP`, `ROUNDDOWN`, `TRUNC`, `FIXED`, and `TEXT` round the 15 decimal digits a cell shows, not the binary value: `ROUND(2.675,2)` is `2.68`. `CEILING` and `FLOOR` count multiples the same way.
+- `TEXT` shows names, eras, and numerals in [the language of its format](cell_text.md#languages). Where no source says what Excel shows, the cell keeps its stored value.
 
 ### Criteria aggregate helpers
 

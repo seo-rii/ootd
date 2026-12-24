@@ -1,6 +1,7 @@
 //! Number format codes, as `TEXT` applies them: sections and conditions, digit placeholders,
 //! scaling, percentages, exponents, fractions, dates, elapsed times, and text sections.
 
+use super::format_languages::{Calendar, Language, Numerals, Tag, era_of_day};
 use super::*;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -21,6 +22,12 @@ enum Token {
     General,
     Year(usize),
     BuddhistYear(usize),
+    /// `g`: the name of the era.
+    Era(usize),
+    /// `e` where years count from the start of an era.
+    EraYear(usize),
+    /// `aaa`: the day of the week in an East Asian language.
+    LocalWeekday(usize),
     MonthOrMinute(usize),
     Day(usize),
     Hour(usize),
@@ -39,6 +46,9 @@ impl Token {
             self,
             Self::Year(_)
                 | Self::BuddhistYear(_)
+                | Self::Era(_)
+                | Self::EraYear(_)
+                | Self::LocalWeekday(_)
                 | Self::MonthOrMinute(_)
                 | Self::Day(_)
                 | Self::Hour(_)
@@ -55,6 +65,12 @@ impl Token {
 struct Section {
     condition: Option<(FormulaComparisonOperator, f64)>,
     tokens: Vec<Token>,
+    /// The language that `[$-…]` names.
+    tag: Option<Tag>,
+    /// The number of `[DBNum…]`.
+    db_num: Option<u8>,
+    /// Whether the code means something that no source shows, such as the calendar of `b2`.
+    is_unclear: bool,
 }
 
 impl Section {
@@ -64,6 +80,99 @@ impl Section {
 
     fn is_text(&self) -> bool {
         self.tokens.contains(&Token::Text)
+    }
+
+    /// The language of the tag, unless it is the system's.
+    fn tag_language(&self) -> Option<Language> {
+        match self.tag {
+            Some(Tag::Language { language, .. }) => language,
+            _ => None,
+        }
+    }
+}
+
+/// The language and the numerals that a section shows its value in.
+struct Speech {
+    /// For the names of months, days, and halves of the day.
+    names: Language,
+    /// For the day of the week that `aaa` shows.
+    weekdays: Language,
+    /// For the names and years of eras.
+    eras: Language,
+    calendar: Calendar,
+    numerals: Option<Numerals>,
+    first_year_has_a_name: bool,
+    /// Whether to show something readable where no source says what Excel shows.
+    is_plain: bool,
+}
+
+impl Speech {
+    /// Without a tag, names are English in every language that the runtime can have.
+    const PLAIN: Self = Self {
+        names: Language::English,
+        weekdays: Language::English,
+        eras: Language::English,
+        calendar: Calendar::Gregorian,
+        numerals: None,
+        first_year_has_a_name: false,
+        is_plain: true,
+    };
+
+    fn of(section: &Section, locale: RuntimeLocale) -> Result<Self, FormulaEvalError> {
+        if section.is_unclear {
+            return Err(FormulaEvalError::Unsupported);
+        }
+        let system = Language::from(locale.language);
+        let tagged = section.tag_language();
+        let local = tagged.unwrap_or(system);
+        let (calendar, digits, first_year_has_a_name) = match section.tag {
+            Some(Tag::Language {
+                calendar,
+                numerals,
+                first_year_has_a_name,
+                ..
+            }) => (calendar, numerals, first_year_has_a_name),
+            _ => (Calendar::Gregorian, 0, false),
+        };
+        let numerals = match section.db_num {
+            Some(number) => Numerals::of_db_num(number, local),
+            None => Numerals::of_tag(digits).ok_or(FormulaEvalError::Unsupported)?,
+        };
+        Ok(Self {
+            names: tagged.unwrap_or(Language::English),
+            weekdays: if local.is_east_asian() { local } else { system },
+            eras: local,
+            calendar,
+            numerals,
+            first_year_has_a_name,
+            is_plain: false,
+        })
+    }
+
+    /// A number of a date or a time, with at least `width` digits.
+    fn part(&self, value: i64, width: usize) -> Result<String, FormulaEvalError> {
+        match self.numerals {
+            Some(numerals) => numerals
+                .date_part(value, width)
+                .ok_or(FormulaEvalError::Unsupported),
+            None => Ok(format!("{value:0width$}")),
+        }
+    }
+
+    /// A number whose digits stand for themselves, such as a year with four of them.
+    fn digits(&self, text: String) -> Result<String, FormulaEvalError> {
+        match self.numerals {
+            Some(numerals) => numerals.digits(&text).ok_or(FormulaEvalError::Unsupported),
+            None => Ok(text),
+        }
+    }
+
+    /// The same where East Asian languages may spell the number out instead.
+    fn script_digits(&self, text: String) -> Result<String, FormulaEvalError> {
+        match self.numerals {
+            Some(Numerals::EastAsian(..)) => Err(FormulaEvalError::Unsupported),
+            _ => self.digits(text),
+        }
     }
 }
 
@@ -76,7 +185,6 @@ fn is_display_modifier(code: &str) -> bool {
     ) || code
         .strip_prefix("color")
         .is_some_and(|index| index.trim().parse::<u8>().is_ok())
-        || code.starts_with("dbnum")
         || code.starts_with("natnum")
 }
 
@@ -96,7 +204,7 @@ fn parse_condition(code: &str) -> Option<(FormulaComparisonOperator, f64)> {
 }
 
 /// Splits a format code into its sections, or `None` when Excel would refuse the code.
-fn parse_sections(format: &str, locale: RuntimeLocale) -> Option<Vec<Section>> {
+fn read_sections(format: &str, locale: RuntimeLocale) -> Option<Vec<Section>> {
     let chars = format.chars().collect::<Vec<_>>();
     let mut sections = vec![Section::default()];
     let mut index = 0usize;
@@ -157,10 +265,19 @@ fn parse_sections(format: &str, locale: RuntimeLocale) -> Option<Vec<Section>> {
                 let code = chars[index + 1..end].iter().collect::<String>();
                 index = end + 1;
                 if let Some(currency) = code.strip_prefix('$') {
-                    literal(currency.split('-').next().unwrap_or_default());
+                    let (symbol, language) = currency.split_once('-').unwrap_or((currency, ""));
+                    literal(symbol);
+                    section.tag = Tag::parse(language).or(section.tag);
                     continue;
                 }
                 let lower = code.to_ascii_lowercase();
+                if let Some(number) = lower.strip_prefix("dbnum") {
+                    section.db_num = number
+                        .parse()
+                        .ok()
+                        .filter(|number| (1..=4).contains(number));
+                    continue;
+                }
                 let count = lower.len();
                 let elapsed = |unit: char| count > 0 && lower.chars().all(|ch| ch == unit);
                 if elapsed('h') {
@@ -239,8 +356,19 @@ fn parse_sections(format: &str, locale: RuntimeLocale) -> Option<Vec<Section>> {
                 section.tokens.push(Token::General);
                 index += "General".len();
             }
-            _ if starts_with(index, "AM/PM") || starts_with(index, "A/P") => {
-                let length = if starts_with(index, "AM/PM") { 5 } else { 3 };
+            // `General` as East Asian versions spell it in the text of `TEXT`.
+            'G' if GENERALS.iter().any(|(_, code)| starts_with(index, code)) => {
+                let (language, code) =
+                    GENERALS.iter().find(|(_, code)| starts_with(index, code))?;
+                section.tokens.push(Token::General);
+                section.is_unclear |= *language != locale.language;
+                index += code.chars().count();
+            }
+            _ if ["AM/PM", "A/P", CHINESE_DAY_HALVES]
+                .iter()
+                .any(|code| starts_with(index, code)) =>
+            {
+                let length = if starts_with(index, "A/P") { 3 } else { 5 };
                 section
                     .tokens
                     .push(Token::AmPm(chars[index..index + length].iter().collect()));
@@ -248,16 +376,24 @@ fn parse_sections(format: &str, locale: RuntimeLocale) -> Option<Vec<Section>> {
             }
             _ if ch.is_ascii_alphabetic() => {
                 let count = run(index);
+                // `b1` and `b2` name a calendar: the Gregorian one and that of the Hijra.
+                if let ("b" | "B", 1, Some(calendar @ ('1' | '2'))) =
+                    (ch.to_string().as_str(), count, chars.get(index + 1))
+                {
+                    section.is_unclear |= *calendar == '2';
+                    index += 2;
+                    continue;
+                }
                 section.tokens.push(match ch.to_ascii_lowercase() {
                     'y' => Token::Year(count),
-                    'e' => Token::Year(4),
+                    'e' => Token::EraYear(count),
+                    'g' => Token::Era(count),
+                    'a' if count > 2 => Token::LocalWeekday(count),
                     'b' => Token::BuddhistYear(count),
                     'm' => Token::MonthOrMinute(count),
                     'd' => Token::Day(count),
                     'h' => Token::Hour(count),
                     's' => Token::Second(count),
-                    // The era name, which the Gregorian calendar does not have.
-                    'g' => Token::Literal(String::new()),
                     _ => return None,
                 });
                 index += count;
@@ -269,6 +405,65 @@ fn parse_sections(format: &str, locale: RuntimeLocale) -> Option<Vec<Section>> {
         }
     }
     Some(sections)
+}
+
+/// The sections of a format code, as an Excel in a language reads them.
+fn parse_sections(format: &str, locale: RuntimeLocale) -> Option<Vec<Section>> {
+    let mut sections = read_sections(format, locale)?;
+    settle(&mut sections, locale)?;
+    Some(sections)
+}
+
+fn settle(sections: &mut [Section], locale: RuntimeLocale) -> Option<()> {
+    let has_tags = sections
+        .iter()
+        .any(|section| section.tag_language().is_some());
+    let is_american = locale.language == RuntimeLanguage::English
+        && locale.date_order == RuntimeDateOrder::MonthDayYear;
+    for section in sections {
+        settle_eras(section, has_tags, locale);
+        // Any code after these tags is what the author's system showed.
+        let code = match section.tag {
+            Some(Tag::SystemDate) if is_american => "dddd\", \"mmmm d\", \"yyyy",
+            Some(Tag::SystemTime) if is_american => "h:mm:ss AM/PM",
+            _ => continue,
+        };
+        section.tokens = read_sections(code, locale)?.pop()?.tokens;
+    }
+    Some(())
+}
+
+/// How East Asian versions spell `General`.
+const GENERALS: [(RuntimeLanguage, &str); 3] = [
+    (RuntimeLanguage::Korean, "G/표준"),
+    (RuntimeLanguage::Japanese, "G/標準"),
+    (RuntimeLanguage::SimplifiedChinese, "G/通用格式"),
+];
+
+/// `AM/PM` as Chinese versions spell it.
+const CHINESE_DAY_HALVES: &str = "上午/下午";
+
+/// Reads `g` and `e` in the language of a section: where years do not count from eras, `g` shows
+/// nothing, `e` is `yyyy`, and `ee` is `yy`.
+fn settle_eras(section: &mut Section, has_tags: bool, locale: RuntimeLocale) {
+    let is_code_of_era = |token: &Token| matches!(token, Token::Era(_) | Token::EraYear(_));
+    if !section.tokens.iter().any(is_code_of_era) {
+        return;
+    }
+    let tagged = section.tag_language();
+    // No source shows whether the tag of one section is also that of the others.
+    section.is_unclear |= has_tags && tagged.is_none();
+    let language = tagged.unwrap_or(locale.language.into());
+    if matches!(language, Language::Japanese | Language::TraditionalChinese) {
+        return;
+    }
+    for token in &mut section.tokens {
+        match token {
+            Token::Era(_) => *token = Token::Literal(String::new()),
+            Token::EraYear(count) => *token = Token::Year(if *count == 2 { 2 } else { 4 }),
+            _ => {}
+        }
+    }
 }
 
 /// A non-negative number as its fifteen significant decimal digits, `0.d1d2d3… × 10^exponent`.
@@ -826,30 +1021,6 @@ fn fraction_text(section: &Section, value: f64, locale: RuntimeLocale) -> Option
     Some(output)
 }
 
-const MONTH_NAMES: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-const WEEKDAY_NAMES: [&str; 7] = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-];
-
 /// Whether each `m` code shows minutes: the ones right after an hour or right before a second.
 fn minute_tokens(tokens: &[Token]) -> Vec<bool> {
     let has_am_pm = tokens.iter().any(|token| matches!(token, Token::AmPm(_)));
@@ -865,7 +1036,12 @@ fn minute_tokens(tokens: &[Token]) -> Vec<bool> {
         }
         let previous = position.checked_sub(1).map(|position| codes[position].1);
         let next = codes.get(position + 1).map(|(_, token)| *token);
-        let is_date = |token: Option<&Token>| matches!(token, Some(Token::Year(_) | Token::Day(_)));
+        let is_date = |token: Option<&Token>| {
+            matches!(
+                token,
+                Some(Token::Year(_) | Token::EraYear(_) | Token::Day(_))
+            )
+        };
         minutes[*index] = matches!(
             previous,
             Some(Token::Hour(_) | Token::ElapsedHours(_) | Token::Second(_))
@@ -883,6 +1059,7 @@ fn date_time_text(
     value: f64,
     date_system: DateSystem,
     locale: RuntimeLocale,
+    speech: &Speech,
 ) -> Result<String, FormulaEvalError> {
     let tokens = section.tokens.as_slice();
     if value < 0.0 || value >= 2_958_466.0 {
@@ -914,7 +1091,11 @@ fn date_time_text(
     let minutes = minute_tokens(tokens);
     let serial_1900 = date_system.serial_1900(day_serial);
     let needs_date = tokens.iter().enumerate().any(|(index, token)| match token {
-        Token::Year(_) | Token::BuddhistYear(_) | Token::Day(_) => true,
+        Token::Year(_)
+        | Token::BuddhistYear(_)
+        | Token::Era(_)
+        | Token::EraYear(_)
+        | Token::Day(_) => true,
         Token::MonthOrMinute(_) => !minutes[index],
         _ => false,
     });
@@ -924,7 +1105,16 @@ fn date_time_text(
     } else {
         formula_ymd_from_serial(serial_1900 as f64).map_err(|_| FormulaEvalError::Value)?
     };
-    let weekday = WEEKDAY_NAMES[(serial_1900 - 1).rem_euclid(7) as usize];
+    let weekday = (serial_1900 - 1).rem_euclid(7) as usize;
+    let unknown = FormulaEvalError::Unsupported;
+    // The numbers of a year, a month, and a day in a calendar that is not known.
+    let calendar_is_unknown = |token: &Token| {
+        matches!(speech.calendar, Calendar::Unknown)
+            && matches!(
+                token,
+                Token::Year(_) | Token::MonthOrMinute(_) | Token::Day(1..=2)
+            )
+    };
     let has_am_pm = tokens.iter().any(|token| matches!(token, Token::AmPm(_)));
     let padded = |value: i64, width: usize| format!("{value:0width$}");
     // An elapsed code makes every other code of its unit show the elapsed total too.
@@ -937,6 +1127,9 @@ fn date_time_text(
 
     let mut output = String::new();
     for (index, token) in tokens.iter().enumerate() {
+        if !minutes[index] && calendar_is_unknown(token) {
+            return Err(unknown);
+        }
         match token {
             Token::Literal(text) => output.push_str(text),
             Token::Digit(ch) => output.push(*ch),
@@ -947,32 +1140,70 @@ fn date_time_text(
             Token::FixedDenominator(value, _) => output.push_str(&format!("/{value}")),
             Token::Text | Token::General => output.push_str(&general_format_text(value)),
             Token::Exponent(..) => return Err(FormulaEvalError::Value),
-            Token::Year(1..=2) => output.push_str(&padded(year % 100, 2)),
-            Token::Year(_) => output.push_str(&padded(year, 4)),
-            Token::BuddhistYear(1..=2) => output.push_str(&padded((year + 543) % 100, 2)),
-            Token::BuddhistYear(_) => output.push_str(&padded(year + 543, 4)),
-            Token::MonthOrMinute(count) if minutes[index] => {
-                output.push_str(&padded(minute, (*count).min(2)));
+            Token::Year(count) | Token::BuddhistYear(count) => {
+                let year = match (token, speech.calendar) {
+                    (Token::BuddhistYear(_), _) | (_, Calendar::Buddhist) => year + 543,
+                    (_, Calendar::Gregorian) => year,
+                    _ => return Err(unknown),
+                };
+                output.push_str(&if *count > 2 {
+                    speech.digits(padded(year, 4))?
+                } else {
+                    speech.script_digits(padded(year % 100, 2))?
+                });
             }
-            Token::MonthOrMinute(count) => {
-                let name = MONTH_NAMES[(month - 1) as usize];
-                match count {
-                    1 | 2 => output.push_str(&padded(i64::from(month), *count)),
-                    3 => output.push_str(&name[..3]),
-                    5 => output.push_str(&name[..1]),
-                    _ => output.push_str(name),
+            Token::Era(count) => {
+                let era = era_of_day(speech.eras, (year, month, day), *count);
+                output.push_str(era.ok_or(unknown)?.0);
+            }
+            Token::EraYear(count) => {
+                let is_japanese = speech.eras == Language::Japanese;
+                let era_year = match era_of_day(speech.eras, (year, month, day), 1) {
+                    Some((_, era_year)) => era_year,
+                    // Years before the Republic of China are Gregorian, unless they name an era.
+                    None if !tokens.iter().any(|token| matches!(token, Token::Era(_))) => year,
+                    None => return Err(unknown),
+                };
+                let year_follows = matches!(
+                    tokens.get(index + 1),
+                    Some(Token::Literal(text)) if text.starts_with('年')
+                );
+                if era_year == 1 && speech.first_year_has_a_name && is_japanese && year_follows {
+                    output.push('元');
+                } else {
+                    let width = if is_japanese { (*count).min(2) } else { 1 };
+                    output.push_str(&speech.script_digits(padded(era_year, width))?);
                 }
             }
-            Token::Day(count) => match count {
-                1 | 2 => output.push_str(&padded(i64::from(day), *count)),
-                3 => output.push_str(&weekday[..3]),
-                _ => output.push_str(weekday),
+            Token::MonthOrMinute(count) if minutes[index] => {
+                output.push_str(&speech.part(minute, (*count).min(2))?);
+            }
+            Token::MonthOrMinute(count) => match count {
+                1 | 2 => output.push_str(&speech.part(i64::from(month), *count)?),
+                _ => output.push_str(&speech.names.month(month, *count).ok_or(unknown)?),
             },
+            Token::Day(count) => match count {
+                1 | 2 => output.push_str(&speech.part(i64::from(day), *count)?),
+                _ => {
+                    let name = speech.names.weekday(weekday, *count == 3);
+                    output.push_str(&name.ok_or(unknown)?);
+                }
+            },
+            Token::LocalWeekday(count) => {
+                let name = match speech.weekdays {
+                    // No source shows what an English Excel makes of `aaa`.
+                    Language::English if speech.is_plain => {
+                        Language::English.weekday(weekday, *count == 3)
+                    }
+                    language => language.local_weekday(weekday, *count == 3),
+                };
+                output.push_str(&name.ok_or(unknown)?);
+            }
             Token::Hour(count) if elapsed_hours => {
-                output.push_str(&padded(total_seconds / 3_600, *count));
+                output.push_str(&speech.script_digits(padded(total_seconds / 3_600, *count))?);
             }
             Token::Second(count) if elapsed_seconds => {
-                output.push_str(&padded(total_seconds, *count));
+                output.push_str(&speech.script_digits(padded(total_seconds, *count))?);
             }
             Token::Hour(count) => {
                 let hour = match (has_am_pm, hour % 12) {
@@ -980,29 +1211,36 @@ fn date_time_text(
                     (true, 0) => 12,
                     (true, hour) => hour,
                 };
-                output.push_str(&padded(hour, (*count).min(2)));
+                output.push_str(&speech.part(hour, (*count).min(2))?);
             }
-            Token::Second(count) => output.push_str(&padded(second, (*count).min(2))),
+            Token::Second(count) => output.push_str(&speech.part(second, (*count).min(2))?),
             Token::SecondFraction(count) => {
                 output.push(locale.decimal_separator);
-                let fraction = format!("{second_ticks:0width$}", width = places as usize);
-                for position in 0..*count {
-                    output.push(char::from(
-                        fraction.as_bytes().get(position).copied().unwrap_or(b'0'),
-                    ));
-                }
+                let mut fraction = format!("{second_ticks:0width$}", width = places as usize);
+                fraction.extend(std::iter::repeat_n(
+                    '0',
+                    count.saturating_sub(fraction.len()),
+                ));
+                fraction.truncate(*count);
+                output.push_str(&speech.script_digits(fraction)?);
             }
             Token::AmPm(code) => {
                 // `am/pm` shows capitals; only `a/p` keeps its case.
                 let (am, pm) = match code.split_once('/') {
-                    Some((am, pm)) if am.len() == 1 => (am, pm),
-                    _ => ("AM", "PM"),
+                    Some((am, pm)) if am.len() == 1 || code == CHINESE_DAY_HALVES => (am, pm),
+                    _ => speech.names.day_halves().ok_or(unknown)?,
                 };
                 output.push_str(if hour < 12 { am } else { pm });
             }
-            Token::ElapsedHours(count) => output.push_str(&padded(total_seconds / 3_600, *count)),
-            Token::ElapsedMinutes(count) => output.push_str(&padded(total_seconds / 60, *count)),
-            Token::ElapsedSeconds(count) => output.push_str(&padded(total_seconds, *count)),
+            Token::ElapsedHours(count) => {
+                output.push_str(&speech.script_digits(padded(total_seconds / 3_600, *count))?);
+            }
+            Token::ElapsedMinutes(count) => {
+                output.push_str(&speech.script_digits(padded(total_seconds / 60, *count))?);
+            }
+            Token::ElapsedSeconds(count) => {
+                output.push_str(&speech.script_digits(padded(total_seconds, *count))?);
+            }
         }
     }
     Ok(output)
@@ -1020,6 +1258,73 @@ fn text_section_text(section: &Section, text: &str) -> String {
         .collect()
 }
 
+fn plain_number_text(section: &Section, value: f64, locale: RuntimeLocale) -> String {
+    match fraction_text(section, value.abs(), locale) {
+        Some(text) => text,
+        None if digit_count(&section.tokens) > 0 => number_text(section, value, locale),
+        None => fraction_digits_text(&section.tokens, &Decimal::new(0.0)),
+    }
+}
+
+/// A number's text in the digits of a script. Arabic and Persian have separators of their own,
+/// which no source shows here.
+fn with_separators_known(speech: &Speech, text: String) -> Result<String, FormulaEvalError> {
+    if matches!(
+        speech.numerals,
+        Some(Numerals::Script('\u{660}' | '\u{6f0}'))
+    ) && text.contains(['.', ','])
+    {
+        return Err(FormulaEvalError::Unsupported);
+    }
+    speech.digits(text)
+}
+
+/// The text of a section whose digits are not Western. Literal digits stay as they are.
+fn number_text_in_numerals(
+    section: &Section,
+    value: f64,
+    locale: RuntimeLocale,
+    speech: &Speech,
+) -> Result<String, FormulaEvalError> {
+    /// The first of ten private characters that stand for literal digits.
+    const LITERAL_ZERO: u32 = 0xe000;
+    let is_other_than_digits = |token: &Token| {
+        matches!(
+            token,
+            Token::Exponent(..) | Token::Slash | Token::FixedDenominator(..)
+        )
+    };
+    if matches!(speech.numerals, Some(Numerals::EastAsian(..)))
+        && section.tokens.iter().any(is_other_than_digits)
+    {
+        return Err(FormulaEvalError::Unsupported);
+    }
+    let hide = |ch: char| {
+        ch.to_digit(10)
+            .and_then(|digit| char::from_u32(LITERAL_ZERO + digit))
+            .unwrap_or(ch)
+    };
+    let hidden = Section {
+        tokens: section
+            .tokens
+            .iter()
+            .map(|token| match token {
+                Token::Literal(text) => Token::Literal(text.chars().map(hide).collect()),
+                token => token.clone(),
+            })
+            .collect(),
+        ..Section::default()
+    };
+    let text = with_separators_known(speech, plain_number_text(&hidden, value, locale))?;
+    let show = |ch: char| {
+        (ch as u32)
+            .checked_sub(LITERAL_ZERO)
+            .and_then(|digit| char::from_digit(digit, 10))
+            .unwrap_or(ch)
+    };
+    Ok(text.chars().map(show).collect())
+}
+
 /// Formats a number with a section, writing a minus sign when `negative`.
 fn section_text(
     section: &Section,
@@ -1027,23 +1332,32 @@ fn section_text(
     negative: bool,
     date_system: DateSystem,
     locale: RuntimeLocale,
+    speech: &Speech,
 ) -> Result<String, FormulaEvalError> {
     let general =
         |value: f64| general_format_text(value).replace('.', &locale.decimal_separator.to_string());
     let text = if section.is_date_or_time() {
-        date_time_text(section, value, date_system, locale)?
+        date_time_text(section, value, date_system, locale, speech)?
     } else if section
         .tokens
         .iter()
         .any(|token| matches!(token, Token::General | Token::Text))
     {
-        text_section_text(section, &general(value))
+        let text = match speech.numerals {
+            Some(numerals @ Numerals::EastAsian(..)) => {
+                let is_whole = value.fract() == 0.0 && value < 1e12;
+                is_whole
+                    .then(|| numerals.spell(value as u64))
+                    .flatten()
+                    .ok_or(FormulaEvalError::Unsupported)?
+            }
+            _ => with_separators_known(speech, general(value))?,
+        };
+        text_section_text(section, &text)
+    } else if speech.numerals.is_some() {
+        number_text_in_numerals(section, value, locale, speech)?
     } else {
-        match fraction_text(section, value.abs(), locale) {
-            Some(text) => text,
-            None if digit_count(&section.tokens) > 0 => number_text(section, value, locale),
-            None => fraction_digits_text(&section.tokens, &Decimal::new(0.0)),
-        }
+        plain_number_text(section, value, locale)
     };
     Ok(if negative { format!("-{text}") } else { text })
 }
@@ -1075,7 +1389,7 @@ pub(super) fn is_date_format(format: &str, locale: RuntimeLocale) -> bool {
     sections.first().is_some_and(Section::is_date_or_time)
 }
 
-/// `TEXT(value, format)`.
+/// `TEXT(value, format)`. `Unsupported` where no source says what Excel shows.
 pub(super) fn formula_format_text(
     value: &FormulaValueProbe,
     format: &str,
@@ -1083,6 +1397,40 @@ pub(super) fn formula_format_text(
     locale: RuntimeLocale,
 ) -> Result<String, FormulaEvalError> {
     let sections = parse_sections(format, locale).ok_or(FormulaEvalError::Value)?;
+    sections_text(value, &sections, date_system, locale, false)
+}
+
+/// What a cell with a number format shows: where no source says what Excel shows, the same with
+/// English names and Western digits.
+pub(super) fn shown_text(
+    value: &FormulaValueProbe,
+    format: &str,
+    date_system: DateSystem,
+    locale: RuntimeLocale,
+) -> Result<String, FormulaEvalError> {
+    match formula_format_text(value, format, date_system, locale) {
+        Err(FormulaEvalError::Unsupported) => {}
+        text => return text,
+    }
+    let locale = RuntimeLocale {
+        language: RuntimeLanguage::English,
+        ..locale
+    };
+    let mut sections = read_sections(format, locale).ok_or(FormulaEvalError::Value)?;
+    for section in &mut sections {
+        section.tag = None;
+    }
+    settle(&mut sections, locale).ok_or(FormulaEvalError::Value)?;
+    sections_text(value, &sections, date_system, locale, true)
+}
+
+fn sections_text(
+    value: &FormulaValueProbe,
+    sections: &[Section],
+    date_system: DateSystem,
+    locale: RuntimeLocale,
+    is_plain: bool,
+) -> Result<String, FormulaEvalError> {
     let text_section = match sections.len() {
         4 => sections.last(),
         _ => sections.last().filter(|section| section.is_text()),
@@ -1148,7 +1496,19 @@ pub(super) fn formula_format_text(
     if section.is_date_or_time() && number < 0.0 && date_system == DateSystem::Excel1900 {
         return Err(FormulaEvalError::Value);
     }
-    section_text(section, number.abs(), negative, date_system, locale)
+    let speech = if is_plain {
+        Speech::PLAIN
+    } else {
+        Speech::of(section, locale)?
+    };
+    section_text(
+        section,
+        number.abs(),
+        negative,
+        date_system,
+        locale,
+        &speech,
+    )
 }
 
 #[cfg(test)]

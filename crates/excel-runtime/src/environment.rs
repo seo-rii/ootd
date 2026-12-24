@@ -19,21 +19,36 @@ pub enum RuntimeDateOrder {
     YearMonthDay,
 }
 
-/// Locale conventions for converting text to numbers and dates.
+/// The language of the Excel that the runtime stands for. It decides what number formats show that
+/// say no language of their own: the weekday `aaa`, the era `ggge`, the numerals of `[DBNum1]`, and
+/// the built-in dates of East Asian versions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RuntimeLanguage {
+    #[default]
+    English,
+    Korean,
+    Japanese,
+    SimplifiedChinese,
+    TraditionalChinese,
+}
+
+/// Locale conventions for converting text to numbers and dates, and for showing them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeLocale {
     pub decimal_separator: char,
     pub group_separator: char,
     pub date_order: RuntimeDateOrder,
+    pub language: RuntimeLanguage,
 }
 
 impl Default for RuntimeLocale {
-    /// The en-US conventions: `.` decimals, `,` digit groups, and month/day/year dates.
+    /// The en-US conventions: `.` decimals, `,` digit groups, month/day/year dates, and English.
     fn default() -> Self {
         Self {
             decimal_separator: '.',
             group_separator: ',',
             date_order: RuntimeDateOrder::MonthDayYear,
+            language: RuntimeLanguage::English,
         }
     }
 }

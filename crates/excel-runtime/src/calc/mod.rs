@@ -1,6 +1,6 @@
 use super::{
     APPLICATION_VERSION, EXCEL_MAX_COLUMN_INDEX, EXCEL_MAX_ROW_INDEX, RuntimeDateOrder,
-    RuntimeEnvironment, RuntimeLocale, xml_local_name,
+    RuntimeEnvironment, RuntimeLanguage, RuntimeLocale, xml_local_name,
 };
 use excel_model::{CellData, FormulaGroupKind, WorkbookState};
 use office_common::{
@@ -31,6 +31,9 @@ mod entered_text;
 mod evaluator;
 mod filters;
 mod financial;
+#[cfg(test)]
+mod format_language_tests;
+mod format_languages;
 mod formula_scan;
 mod grouping;
 mod lookup;

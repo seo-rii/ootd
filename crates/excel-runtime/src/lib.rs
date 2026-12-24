@@ -10,7 +10,9 @@ mod recalculation;
 mod selection;
 mod sheet_copies;
 
-pub use environment::{RuntimeClock, RuntimeDateOrder, RuntimeEnvironment, RuntimeLocale};
+pub use environment::{
+    RuntimeClock, RuntimeDateOrder, RuntimeEnvironment, RuntimeLanguage, RuntimeLocale,
+};
 pub use pivots::PivotLayout;
 pub use recalculation::{CalculationCell, CalculationCellError, CalculationReport};
 

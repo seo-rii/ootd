@@ -340,6 +340,7 @@ fn local_members_read_text_as_the_locale_writes_it() {
         decimal_separator: ',',
         group_separator: '.',
         date_order: RuntimeDateOrder::DayMonthYear,
+        ..RuntimeLocale::default()
     });
     sheet.check(
         "FormulaLocal",

@@ -17,7 +17,7 @@ it.
 | `clock` | `RuntimeClock::System` reads the host clock; `RuntimeClock::Fixed(instant)` reports one instant | `System` |
 | `utc_offset_minutes` | Offset added to the clock reading to obtain workbook-local time | `0` (UTC) |
 | `random_seed` | Seed of the session random stream; `None` seeds once from the system clock | `None` |
-| `locale` | `RuntimeLocale`: decimal separator, digit-group separator, and `RuntimeDateOrder` for numeric dates | en-US (`.`, `,`, month/day/year) |
+| `locale` | `RuntimeLocale`: decimal separator, digit-group separator, `RuntimeDateOrder` for numeric dates, and `RuntimeLanguage` for [what number formats show](cell_text.md#languages) | en-US (`.`, `,`, month/day/year, English) |
 
 `set_environment` restarts the session random stream from the new environment's seed, so the same
 seed and the same sequence of calculations reproduce the same random values.
@@ -70,6 +70,6 @@ The regressions are in `crates/excel-runtime/src/tests/runtime_environment.rs`.
 - The offset is fixed; daylight-saving transitions and named time zones are the host's
   responsibility.
 - The locale covers text-to-number and text-to-date coercion, the separators of formatted numbers,
-  and the short date of `Range.Text` ([Cell text](cell_text.md)). Month and day names, list
-  separators in `FormulaLocal`, and localized function names are not localized.
+  and what number formats show ([Cell text](cell_text.md#languages)). List separators in
+  `FormulaLocal` and function names are not localized.
 - `ISOWEEKNUM` still rejects serial 0, which is 1904-01-01 in the 1904 system.

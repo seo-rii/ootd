@@ -1,6 +1,7 @@
 //! What a cell shows: its value under the number format of its style.
 
-use super::number_format::{is_date_format, is_number_format};
+use super::format_languages::Language;
+use super::number_format::{is_date_format, is_number_format, shown_text};
 use super::*;
 use excel_model::WorksheetData;
 use excel_xlsx::{NumberFormat, StylesheetSummary};
@@ -40,7 +41,9 @@ impl<'a> CellFormats<'a> {
     pub(crate) fn code(&self, number: u64) -> &'a str {
         self.styles
             .and_then(|styles| styles.custom_num_fmts.get(&number))
-            .map_or_else(|| built_in_number_format(number), String::as_str)
+            .map(String::as_str)
+            .or_else(|| Language::from(self.context.locale().language).built_in_format(number))
+            .unwrap_or_else(|| built_in_number_format(number))
     }
 
     /// Whether the format with a number shows numbers as dates or times.
@@ -105,12 +108,19 @@ impl<'a> CellFormats<'a> {
             .styles
             .is_some_and(|styles| styles.custom_num_fmts.contains_key(&number));
         let locale = self.context.locale();
+        let (year_first, year_first_with_time) = match locale.language {
+            RuntimeLanguage::Japanese => ("yyyy/mm/dd", "yyyy/mm/dd h:mm"),
+            RuntimeLanguage::SimplifiedChinese | RuntimeLanguage::TraditionalChinese => {
+                ("yyyy/m/d", "yyyy/m/d h:mm")
+            }
+            _ => ("yyyy-mm-dd", "yyyy-mm-dd h:mm"),
+        };
         let code = match (number, locale.date_order) {
             // The system's short date.
             (14, RuntimeDateOrder::DayMonthYear) if !defined => "dd/mm/yyyy",
-            (14, RuntimeDateOrder::YearMonthDay) if !defined => "yyyy-mm-dd",
+            (14, RuntimeDateOrder::YearMonthDay) if !defined => year_first,
             (22, RuntimeDateOrder::DayMonthYear) if !defined => "dd/mm/yyyy h:mm",
-            (22, RuntimeDateOrder::YearMonthDay) if !defined => "yyyy-mm-dd h:mm",
+            (22, RuntimeDateOrder::YearMonthDay) if !defined => year_first_with_time,
             _ => self.code(number),
         };
         // A format that cannot be read shows the value as it is.
@@ -119,15 +129,15 @@ impl<'a> CellFormats<'a> {
         } else {
             "General"
         };
-        formula_format_text(&value, code, self.context.date_system(), locale)
+        shown_text(&value, code, self.context.date_system(), locale)
             // A date outside the calendar fills the cell.
             .unwrap_or_else(|_| "########".to_string())
     }
 }
 
 /// The format codes that files name by number alone, as an en-US Excel spells them. The numbers
-/// that East Asian Excels give their own dates and times do not say which language they are in,
-/// so those show digits.
+/// that East Asian Excels give their own dates and times do not say which language they are in, so
+/// those show digits unless the runtime stands for such an Excel.
 fn built_in_number_format(number: u64) -> &'static str {
     match number {
         1 => "0",
