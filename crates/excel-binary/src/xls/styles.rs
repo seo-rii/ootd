@@ -6,6 +6,7 @@
 
 use super::build::{Bytes, Records};
 use super::colors::{FIXED_COLORS, Rgb, numbered};
+use super::differences::built_in_code;
 use super::stream::{Biff, Pieces};
 use super::{Report, kind};
 use crate::records::Values;
@@ -362,24 +363,32 @@ impl Styles {
 
     /// How a font looks, by its number in the old workbook.
     pub fn look(&self, number: u16) -> FontLook {
-        let usual = Font::usual();
         let font = self.fonts.get(usize::from(self.font(number)));
-        let font = font.unwrap_or(&usual);
-        let pair = |place: usize| u16::from_le_bytes([font.start[place], font.start[place + 1]]);
-        FontLook {
-            name: font.name.clone(),
-            height: pair(0),
-            is_bold: pair(4) >= 600,
-            is_italic: pair(2) & 2 != 0,
-            is_struck: pair(2) & 8 != 0,
-            script: pair(6),
-            underline: font.start[8],
-            color: match font.color {
-                [3, index, ..] => numbered(index.into(), &self.palette),
-                _ => [0; 3],
-            },
-            is_east_asian: matches!(font.start[10], 128..=130 | 134 | 136),
-        }
+        font.map_or_else(
+            || Font::usual().look(&self.palette),
+            |font| font.look(&self.palette),
+        )
+    }
+
+    /// How a font looks that has its number in the workbook, or behind those in a chart. The old
+    /// format has no font with the number 4.
+    pub fn look_in_chart(&self, number: u16, own: &[FontLook]) -> FontLook {
+        let position = usize::from(if number > 4 { number - 1 } else { number });
+        let own = position
+            .checked_sub(self.font_count)
+            .and_then(|place| own.get(place));
+        own.cloned().unwrap_or_else(|| self.look(number))
+    }
+
+    /// Reads a font that belongs to a chart.
+    pub fn read_font(&self, values: Pieces<'_>) -> OmResult<FontLook> {
+        Ok(Font::read(values)?.look(&self.palette))
+    }
+
+    /// The code of a number format.
+    pub fn number_format(&self, id: u16) -> Option<&str> {
+        let own = self.number_formats.get(&id).map(String::as_str);
+        own.or_else(|| built_in_code(u8::try_from(id).ok()?))
     }
 
     /// The colors from the number 8 on, if the workbook has its own.
@@ -398,6 +407,11 @@ impl Styles {
             self.differences.len() - 1
         });
         u32::try_from(position).unwrap_or(u32::MAX)
+    }
+
+    /// Remembers that something looks as the theme says.
+    pub fn need_theme(&mut self) {
+        self.needs_theme = true;
     }
 
     /// Remembers that something has a color, which can be one of the theme.
@@ -586,6 +600,24 @@ impl Styles {
 }
 
 impl Font {
+    fn look(&self, palette: &[Rgb]) -> FontLook {
+        let pair = |place: usize| u16::from_le_bytes([self.start[place], self.start[place + 1]]);
+        FontLook {
+            name: self.name.clone(),
+            height: pair(0),
+            is_bold: pair(4) >= 600,
+            is_italic: pair(2) & 2 != 0,
+            is_struck: pair(2) & 8 != 0,
+            script: pair(6),
+            underline: self.start[8],
+            color: match self.color {
+                [3, index, ..] => numbered(index.into(), palette),
+                _ => [0; 3],
+            },
+            is_east_asian: matches!(self.start[10], 128..=130 | 134 | 136),
+        }
+    }
+
     fn usual() -> Self {
         Self {
             start: vec![200, 0, 0, 0, 0x90, 1, 0, 0, 0, 0, 0, 0],

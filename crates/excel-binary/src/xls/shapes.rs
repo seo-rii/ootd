@@ -1,29 +1,37 @@
 //! Writes shapes, pictures, and groups as DrawingML.
 
 use super::art::{Connection, Frame, Shape, property};
+use super::charts::{CHART, chart};
 use super::colors::{Look, Rgb, hexadecimal};
 use super::forms::{TRAPEZOID, text_form, write_form};
 use super::hyperlinks::link_of_shape;
 use super::objects::{Object, TextBox, object};
-use super::pictures::{Picture, pattern};
+use super::pictures::Picture;
 use super::sheet::Context;
 use super::sizes::{Box, Corners, PIXEL};
+use super::stream::Substream;
 use super::styles::FontLook;
 use crate::records::Values;
-use crate::xml::{RELATIONSHIPS, Xml};
+use crate::xml::{RELATIONSHIPS, Xml, number};
 
 const DRAWING: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 const MAIN: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const CONTENT_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawing+xml";
+const CHART_DRAWING: &str = "http://schemas.openxmlformats.org/drawingml/2006/chartDrawing";
+const CHART_CONTENT_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.drawingml.chartshapes+xml";
 
 /// One in the fixed-point numbers of the old format.
 const ONE: i64 = 1 << 16;
 
-/// The part with the shapes of a sheet, which is there once a shape needs it.
+/// The part with the shapes of a sheet or a chart, which is there once a shape needs it.
 pub(super) struct Canvas<'a, 'c> {
     pub context: &'a mut Context<'c>,
     pub objects: &'a [Object],
     pub connections: &'a [Connection],
+    charts: &'a [(usize, &'a Substream<'a>)],
+    /// The part of the chart that the shapes stand in.
+    chart: Option<usize>,
     part: Option<usize>,
     out: Xml,
 }
@@ -69,7 +77,7 @@ fn color(rgb: Rgb, opacity: i32, out: &mut Xml) {
     out.end();
 }
 
-fn solid(rgb: Rgb, opacity: i32, out: &mut Xml) {
+pub(super) fn solid(rgb: Rgb, opacity: i32, out: &mut Xml) {
     out.start("a:solidFill");
     color(rgb, opacity, out);
     out.end();
@@ -114,38 +122,83 @@ impl<'a, 'c> Canvas<'a, 'c> {
         context: &'a mut Context<'c>,
         objects: &'a [Object],
         connections: &'a [Connection],
+        charts: &'a [(usize, &'a Substream<'a>)],
     ) -> Self {
         let mut out = Xml::new();
-        out.start("xdr:wsDr")
-            .attribute("xmlns:xdr", DRAWING)
-            .attribute("xmlns:a", MAIN)
-            .attribute("xmlns:r", RELATIONSHIPS);
+        out.start("xdr:wsDr").attribute("xmlns:xdr", DRAWING);
         Self {
             context,
             objects,
             connections,
+            charts,
+            chart: None,
             part: None,
             out,
         }
+        .with_names()
+    }
+
+    /// The shapes in a chart.
+    pub fn in_chart(
+        context: &'a mut Context<'c>,
+        chart: usize,
+        objects: &'a [Object],
+        connections: &'a [Connection],
+    ) -> Self {
+        let mut out = Xml::new();
+        out.start("c:userShapes").attribute("xmlns:c", CHART);
+        out.attribute("xmlns:cdr", CHART_DRAWING);
+        Self {
+            context,
+            objects,
+            connections,
+            charts: &[],
+            chart: Some(chart),
+            part: None,
+            out,
+        }
+        .with_names()
+    }
+
+    fn with_names(mut self) -> Self {
+        self.out
+            .attribute("xmlns:a", MAIN)
+            .attribute("xmlns:r", RELATIONSHIPS);
+        self
     }
 
     fn part(&mut self) -> usize {
-        let name = format!("xl/drawings/drawing{}.xml", self.context.number + 1);
-        let package = &mut *self.context.package;
-        let part = self.part;
-        *self
-            .part
-            .insert(part.unwrap_or_else(|| package.add(name, CONTENT_TYPE, Vec::new())))
+        if let Some(part) = self.part {
+            return part;
+        }
+        // Those of charts stand behind those of all sheets.
+        let (number, content_type) = match self.chart {
+            None => (self.context.number + 1, CONTENT_TYPE),
+            Some(_) => {
+                let sheets = self.context.globals.sheets.len();
+                (sheets + self.context.art.chart_count, CHART_CONTENT_TYPE)
+            }
+        };
+        let name = format!("xl/drawings/drawing{number}.xml");
+        let part = self.context.package.add(name, content_type, Vec::new());
+        self.part = Some(part);
+        part
     }
 
-    /// Finishes the part and gives the name of the sheet's relationship to it.
+    /// Finishes the part and gives the name of the relationship to it.
     pub fn finish(mut self) -> Option<String> {
         let part = self.part?;
         self.out.end();
-        let bytes = std::mem::replace(&mut self.out, Xml::new()).into_bytes();
-        self.context.package.set_bytes(part, bytes);
-        let sheet = self.context.part;
-        Some(self.context.package.relate(sheet, "drawing", part))
+        let mut out = std::mem::replace(&mut self.out, Xml::new());
+        if self.chart.is_some() {
+            out = out.with_prefix("xdr", "cdr");
+        }
+        let package = &mut *self.context.package;
+        package.set_bytes(part, out.into_bytes());
+        Some(match self.chart {
+            None => package.relate(self.context.part, "drawing", part),
+            Some(chart) => package.relate(chart, "chartUserShapes", part),
+        })
     }
 
     fn object(&self, shape: &Shape) -> Option<&'a Object> {
@@ -187,9 +240,115 @@ impl<'a, 'c> Canvas<'a, 'c> {
             .end();
     }
 
+    /// Adds a shape to a chart with this size.
+    pub fn add_in_chart(&mut self, shape: &Shape, size: Box) {
+        let Some((_, anchor)) = &shape.anchor else {
+            self.context.report.leave_out("shapes without a place");
+            return;
+        };
+        let part = |(low, high): (u16, i16)| {
+            let value = i32::from(high) << 16 | i32::from(low);
+            f64::from(value) / 4_000.0
+        };
+        let [left, top, right, bottom] = anchor.map(part);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "it is not larger than a sheet"
+        )]
+        let at = |share: f64, whole: i64| {
+            (share.clamp(-1_000.0, 1_000.0) * f64::from(i32::try_from(whole).unwrap_or(0))) as i64
+        };
+        let (x, y) = (at(left, size.width), at(top, size.height));
+        let place = Box {
+            x,
+            y,
+            width: (at(right, size.width) - x).max(0),
+            height: (at(bottom, size.height) - y).max(0),
+        };
+        let mut piece = Xml::piece();
+        self.write(shape, place, &mut piece);
+        if piece.is_empty() {
+            return;
+        }
+        self.part();
+        let out = &mut self.out;
+        out.start("cdr:relSizeAnchor");
+        for (name, corner) in [("cdr:from", [left, top]), ("cdr:to", [right, bottom])] {
+            out.start(name);
+            for (name, value) in ["cdr:x", "cdr:y"].into_iter().zip(corner) {
+                out.element(name, &number(value.clamp(0.0, 1.0)));
+            }
+            out.end();
+        }
+        out.insert(piece).end();
+    }
+
+    /// Adds the chart that a sheet consists of.
+    pub fn add_chart_alone(&mut self, stream: &Substream<'_>, place: Box) {
+        let mut names = Xml::piece();
+        names.start("xdr:cNvPr").attribute("id", 2);
+        names.attribute("name", "Chart 1").end();
+        let mut piece = Xml::piece();
+        if !self.write_chart(stream, names, place, &mut piece) {
+            return;
+        }
+        let out = &mut self.out;
+        out.start("xdr:absoluteAnchor");
+        out.start("xdr:pos")
+            .attribute("x", 0)
+            .attribute("y", 0)
+            .end();
+        out.start("xdr:ext").attribute("cx", place.width);
+        out.attribute("cy", place.height).end();
+        out.insert(piece).start("xdr:clientData").end().end();
+    }
+
+    /// Writes the frame of a chart and the part with the chart itself, if there is one.
+    fn write_chart(
+        &mut self,
+        stream: &Substream<'_>,
+        names: Xml,
+        place: Box,
+        out: &mut Xml,
+    ) -> bool {
+        let Some(chart) = chart(stream, place, self.context) else {
+            return false;
+        };
+        let part = self.part();
+        let id = self.context.package.relate(part, "chart", chart);
+        out.start("xdr:graphicFrame").attribute("macro", "");
+        out.start("xdr:nvGraphicFramePr").insert(names);
+        out.start("xdr:cNvGraphicFramePr").end().end();
+        out.start("xdr:xfrm");
+        out.start("a:off").attribute("x", place.x);
+        out.attribute("y", place.y).end();
+        out.start("a:ext").attribute("cx", place.width);
+        out.attribute("cy", place.height).end().end();
+        out.start("a:graphic")
+            .start("a:graphicData")
+            .attribute("uri", CHART);
+        out.start("c:chart").attribute("xmlns:c", CHART);
+        out.attribute("r:id", id).end().end().end().end();
+        true
+    }
+
+    /// Writes the frame of a chart that a shape stands for.
+    fn write_chart_of(&mut self, shape: &Shape, place: Box, out: &mut Xml) {
+        let mut charts = self.charts.iter();
+        let chart = charts.find(|(object, _)| Some(*object) == shape.object);
+        let mut names = Xml::piece();
+        self.write_names(shape, "Chart", &mut names);
+        if !chart.is_some_and(|(_, chart)| self.write_chart(chart, names, place, out)) {
+            self.context.report.leave_out("charts without their data");
+        }
+    }
+
     /// Writes a shape into an anchor or into a group.
     fn write(&mut self, shape: &Shape, place: Box, out: &mut Xml) {
-        if shape.is_group {
+        let object = self.object(shape);
+        if object.is_some_and(|object| object.kind == object::CHART) {
+            self.write_chart_of(shape, place, out);
+        } else if shape.is_group {
             self.write_group(shape, place, out);
         } else if shape.form == 75 {
             self.write_picture(shape, place, out);
@@ -451,65 +610,39 @@ impl<'a, 'c> Canvas<'a, 'c> {
     }
 
     fn write_fill(&mut self, shape: &Shape, out: &mut Xml) {
-        let look = self.look(shape);
-        let kind = look.number(property::FILL_KIND, 0);
-        if !look.flag(property::FILL_BOOLEANS, 4, shape.has_usual_fill()) || kind == 9 {
-            out.start("a:noFill").end();
-            return;
-        }
-        let front = look.color(property::FILL_COLOR);
-        let back = look.color(property::FILL_BACK_COLOR);
-        let (front, back) = (front.unwrap_or([0xFF; 3]), back.unwrap_or([0xFF; 3]));
-        let opacity = look.number(property::FILL_OPACITY, 1 << 16);
+        let fill = Fill::of(&self.look(shape), shape.has_usual_fill());
         let number = shape.properties.get(property::FILL_BLIP).unwrap_or(0);
-        match kind {
-            1 => {
-                let blip = self.context.art.pictures.blip(number);
-                let bytes = blip.and_then(|blip| pattern(blip, front, back));
-                if let Some(bytes) = bytes {
-                    let picture = Picture {
-                        ending: "bmp",
-                        content_type: "image/bmp",
-                        bytes,
-                    };
-                    let art = &mut *self.context.art;
-                    let inside = art.media.add(picture, self.context.package);
-                    let part = self.part();
-                    let id = self.context.package.relate(part, "image", inside);
-                    out.start("a:blipFill").attribute("dpi", 0);
-                    out.attribute("rotWithShape", 0);
-                    out.start("a:blip").attribute("r:embed", id).end();
-                    write_tile(out);
-                    out.end();
-                    return;
-                }
-            }
-            2 | 3 => {
-                let inside = self.context.picture(number);
-                if let Some(inside) = inside {
-                    let part = self.part();
-                    let id = self.context.package.relate(part, "image", inside);
-                    out.start("a:blipFill").attribute("dpi", 0);
-                    out.attribute("rotWithShape", 0);
-                    out.start("a:blip").attribute("r:embed", id).end();
-                    out.start("a:srcRect").end();
-                    if kind == 2 {
-                        write_tile(out);
-                    } else {
-                        out.start("a:stretch").start("a:fillRect").end().end();
-                    }
-                    out.end();
-                    return;
-                }
-            }
-            4..=8 => {
-                let back_opacity = look.number(property::FILL_BACK_OPACITY, 1 << 16);
-                write_gradient(&look, kind, [(front, opacity), (back, back_opacity)], out);
+        let (inside, is_tiled, instead) = match fill {
+            Fill::None => {
+                out.start("a:noFill").end();
                 return;
             }
-            _ => {}
+            Fill::Solid(rgb, opacity) => {
+                solid(rgb, opacity, out);
+                return;
+            }
+            Fill::Gradient(xml) => {
+                out.insert(xml);
+                return;
+            }
+            Fill::Pattern { front, back } => {
+                let art = &mut *self.context.art;
+                let blip = art.pictures.blip(number);
+                let picture = blip.and_then(|blip| Picture::pattern(blip, front, back));
+                let inside = picture.map(|picture| art.media.add(picture, self.context.package));
+                (inside, true, front)
+            }
+            Fill::Picture { is_tiled, instead } => {
+                (self.context.picture(number), is_tiled, instead)
+            }
+        };
+        if let Some(inside) = inside {
+            let part = self.part();
+            let id = self.context.package.relate(part, "image", inside);
+            write_picture_fill(&id, is_tiled, out);
+        } else {
+            solid(instead, 1 << 16, out);
         }
-        solid(front, opacity, out);
     }
 
     fn write_line(&self, shape: &Shape, out: &mut Xml) {
@@ -629,7 +762,7 @@ impl<'a, 'c> Canvas<'a, 'c> {
             out.attribute("sz", 1_000).end().end();
             for (font, part) in line {
                 out.start("a:r");
-                write_font(&font, out);
+                write_font("a:rPr", &font, out);
                 out.element("a:t", &part).end();
             }
             out.end();
@@ -646,6 +779,68 @@ fn whole(value: f64) -> i64 {
     }
 }
 
+/// What is in an area, once its colors are known.
+pub(super) enum Fill {
+    None,
+    /// A color with its opacity.
+    Solid(Rgb, i32),
+    Gradient(Xml),
+    Pattern {
+        front: Rgb,
+        back: Rgb,
+    },
+    /// A picture, or a color where that is missing.
+    Picture {
+        is_tiled: bool,
+        instead: Rgb,
+    },
+}
+
+impl Fill {
+    pub fn of(look: &Look<'_>, is_usual: bool) -> Self {
+        let kind = look.number(property::FILL_KIND, 0);
+        if !look.flag(property::FILL_BOOLEANS, 4, is_usual) || kind == 9 {
+            return Self::None;
+        }
+        let front = look.color(property::FILL_COLOR).unwrap_or([0xFF; 3]);
+        let back = look.color(property::FILL_BACK_COLOR).unwrap_or([0xFF; 3]);
+        let opacity = look.number(property::FILL_OPACITY, 1 << 16);
+        match kind {
+            1 => Self::Pattern { front, back },
+            2 | 3 => Self::Picture {
+                is_tiled: kind == 2,
+                instead: front,
+            },
+            4..=8 => {
+                let back_opacity = look.number(property::FILL_BACK_OPACITY, 1 << 16);
+                let mut xml = Xml::piece();
+                write_gradient(
+                    look,
+                    kind,
+                    [(front, opacity), (back, back_opacity)],
+                    &mut xml,
+                );
+                Self::Gradient(xml)
+            }
+            _ => Self::Solid(front, opacity),
+        }
+    }
+}
+
+/// Writes a fill with the picture that a relationship leads to.
+pub(super) fn write_picture_fill(id: &str, is_tiled: bool, out: &mut Xml) {
+    out.start("a:blipFill").attribute("dpi", 0);
+    out.attribute("rotWithShape", 0);
+    out.start("a:blip").attribute("r:embed", id).end();
+    out.start("a:srcRect").end();
+    if is_tiled {
+        write_tile(out);
+    } else {
+        out.start("a:stretch").start("a:fillRect").end().end();
+    }
+    out.end();
+}
+
 fn write_tile(out: &mut Xml) {
     out.start("a:tile");
     for (name, value) in [("tx", 0), ("ty", 0), ("sx", 100_000), ("sy", 100_000)] {
@@ -654,9 +849,9 @@ fn write_tile(out: &mut Xml) {
     out.attribute("flip", "none").attribute("algn", "tl").end();
 }
 
-fn write_font(font: &FontLook, out: &mut Xml) {
-    out.start("a:rPr")
-        .attribute("sz", u32::from(font.height) * 5);
+/// Writes the letters of a text into an element with this name.
+pub(super) fn write_font(name: &'static str, font: &FontLook, out: &mut Xml) {
+    out.start(name).attribute("sz", u32::from(font.height) * 5);
     out.attribute("b", u8::from(font.is_bold));
     out.attribute("i", u8::from(font.is_italic));
     let underline = match font.underline & 3 {

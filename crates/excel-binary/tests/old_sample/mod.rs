@@ -33,12 +33,12 @@ pub fn words(numbers: &[u16]) -> Vec<u8> {
     bytes.collect()
 }
 
-fn long(number: u32) -> [u8; 4] {
+pub fn long(number: u32) -> [u8; 4] {
     number.to_le_bytes()
 }
 
 /// A text with one byte for each character, and its length in one byte.
-fn short_text(text: &str) -> Vec<u8> {
+pub fn short_text(text: &str) -> Vec<u8> {
     let size = u8::try_from(text.len()).unwrap();
     [&[size, 0], text.as_bytes()].concat()
 }
@@ -367,9 +367,11 @@ impl OldSample {
         records.0.extend(&start.0);
         records.0.extend(&self.globals.0);
         let mut listed = Vec::new();
-        for (name, is_hidden) in [("Data", 0), ("Two words", 1)] {
+        for ((name, is_hidden), sheet) in [("Data", 0), ("Two words", 1)].iter().zip(&self.sheets) {
             listed.push(records.0.len() + 4);
-            records.add(0x85, &[&[0; 4], &[is_hidden, 0], &short_text(name)]);
+            let is_chart = sheet.0.get(6) == Some(&0x20);
+            let kind = if is_chart { 2 } else { 0 };
+            records.add(0x85, &[&[0; 4], &[*is_hidden, kind], &short_text(name)]);
         }
         records.0.extend(&self.links_and_texts.0);
         records.add(0x0A, &[]);

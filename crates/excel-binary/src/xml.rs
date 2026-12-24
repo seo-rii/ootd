@@ -33,6 +33,21 @@ impl Xml {
         }
     }
 
+    /// A piece that was written elsewhere.
+    pub fn finished(text: String) -> Self {
+        Self {
+            text,
+            ..Self::piece()
+        }
+    }
+
+    /// The same document with other names for its elements, of which only the start differs.
+    pub fn with_prefix(self, old: &str, new: &str) -> Self {
+        debug_assert!(self.open.is_empty() && !self.in_tag);
+        let text = self.text.replace(&format!("<{old}:"), &format!("<{new}:"));
+        Self::finished(text.replace(&format!("</{old}:"), &format!("</{new}:")))
+    }
+
     fn finish_tag(&mut self) {
         if std::mem::take(&mut self.in_tag) {
             self.text.push('>');
@@ -111,10 +126,12 @@ impl Xml {
         self
     }
 
-    /// An element with a text in it.
+    /// An element with a text in it. Those of spreadsheets, which have no prefix, say that spaces
+    /// around the text count. Those of drawings and charts cannot, and Excel keeps their spaces.
     pub fn element(&mut self, name: &'static str, text: &str) -> &mut Self {
         self.start(name);
-        if text.trim_matches([' ', '\t', '\n', '\r']).len() != text.len() {
+        let has_spaces = text.trim_matches([' ', '\t', '\n', '\r']).len() != text.len();
+        if has_spaces && !name.contains(':') {
             self.attribute("xml:space", "preserve");
         }
         self.text(text).end()
@@ -211,11 +228,14 @@ mod tests {
             .attribute("b", "1 < \"2\"\n")
             .flag("c", true, false);
         xml.flag("d", true, true).optional("e", None::<u8>);
-        xml.element("t", " x & y").value("v", 3).end();
+        xml.element("t", " x & y")
+            .element("a:t", " z")
+            .value("v", 3)
+            .end();
         assert_eq!(
             xml.as_str(),
             "<a b=\"1 &lt; &quot;2&quot;&#10;\" c=\"1\"><t xml:space=\"preserve\"> x &amp; y</t>\
-             <v val=\"3\"/></a>"
+             <a:t> z</a:t><v val=\"3\"/></a>"
         );
     }
 

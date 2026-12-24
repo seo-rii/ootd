@@ -7,6 +7,7 @@
 mod art;
 mod build;
 mod cells;
+mod charts;
 mod colors;
 mod crypt;
 mod differences;
@@ -36,11 +37,11 @@ mod vml;
 use crate::Converted;
 use crate::records::damaged;
 use crate::xlsb::Report;
-use build::{Package, Records};
+use build::Package;
 use crypt::Encryption;
 use drawn::Art;
 use embedded::Companions;
-use globals::{Calculation, Globals, ListedKind, ListedSheet};
+use globals::{Globals, ListedKind, ListedSheet};
 use office_common::{OmError, OmErrorCode, OmResult};
 use office_opc::{CompoundFile, CompoundItem, write_compound_file};
 use properties::add_properties;
@@ -241,29 +242,29 @@ impl OldWorkbook {
             let name = format!("xl/{}/sheet{}.bin", target.folder, number + 1);
             let part = package.add(name, target.content_type, Vec::new());
             relationships.push(package.relate(main, &target.relationship, part));
-            let (records, says) = if sheet.kind == ListedKind::Chart {
-                report.leave_out("chart sheets");
-                (empty_sheet(), Calculation::default())
+            let mut context = Context {
+                globals: &globals,
+                scope: &scope,
+                references: &references,
+                art: &mut art,
+                companions: &self.companions,
+                styles: &mut styles,
+                text_count: texts.count(),
+                package: &mut package,
+                part,
+                old_number,
+                number,
+                name: &sheet.name,
+                report,
+            };
+            let records = if sheet.kind == ListedKind::Chart {
+                charts::sheet::sheet(&stream, &mut context)?
             } else {
-                let mut context = Context {
-                    globals: &globals,
-                    scope: &scope,
-                    references: &references,
-                    art: &mut art,
-                    companions: &self.companions,
-                    styles: &mut styles,
-                    text_count: texts.count(),
-                    package: &mut package,
-                    part,
-                    old_number,
-                    number,
-                    name: &sheet.name,
-                    report,
-                };
-                sheet::sheet(&stream, &mut context)?
+                let (records, says) = sheet::sheet(&stream, &mut context)?;
+                calculation.get_or_insert(says);
+                records
             };
             package.set_bytes(part, records.into_bytes());
-            calculation.get_or_insert(says);
         }
 
         let calculation = calculation.unwrap_or_default();
@@ -354,6 +355,11 @@ impl Target {
                 "application/vnd.ms-excel.dialogsheet",
                 "dialogsheet".to_string(),
             ),
+            ListedKind::Chart => (
+                "chartsheets",
+                "application/vnd.ms-excel.chartsheet",
+                "chartsheet".to_string(),
+            ),
             _ => (
                 "worksheets",
                 "application/vnd.ms-excel.worksheet",
@@ -366,12 +372,4 @@ impl Target {
             relationship,
         }
     }
-}
-
-fn empty_sheet() -> Records {
-    let mut records = Records::default();
-    use crate::xlsb::kind as new;
-    records.mark(new::BEGIN_SHEET).mark(new::BEGIN_SHEET_DATA);
-    records.mark(new::END_SHEET_DATA).mark(new::END_SHEET);
-    records
 }

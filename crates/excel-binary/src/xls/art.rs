@@ -119,6 +119,17 @@ pub(super) fn element_size(size: u16) -> usize {
 }
 
 impl Properties {
+    /// Those in records that stand alone.
+    pub fn of(data: &[u8]) -> Self {
+        let mut properties = Self::default();
+        for atom in atoms(data) {
+            if atom.kind == PROPERTIES || MORE_PROPERTIES.contains(&atom.kind) {
+                properties.read(atom.instance, atom.data);
+            }
+        }
+        properties
+    }
+
     /// Adds those of a record. The data stand behind all values, in the same order.
     fn read(&mut self, count: u16, data: &[u8]) {
         let mut rest = data.get(usize::from(count) * 6..).unwrap_or_default();
@@ -459,6 +470,11 @@ impl DrawingGroup {
             }
         }
     }
+}
+
+/// The picture of a fill that has it itself, and not in the store of the workbook.
+pub(super) fn fill_picture(properties: &Properties) -> Option<Blip> {
+    blip(&atoms(properties.data(property::FILL_BLIP)?).next()?)
 }
 
 /// The picture in an entry of the store. Entries that nothing uses any more are empty.

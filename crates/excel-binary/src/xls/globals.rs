@@ -180,6 +180,11 @@ impl Name {
 }
 
 impl Globals {
+    /// Whether days are counted from the first one of 1904.
+    pub fn is_1904(&self) -> bool {
+        self.settings.is_1904
+    }
+
     pub fn read(records: &[Biff<'_>], report: &mut Report) -> OmResult<Self> {
         let mut globals = Self {
             links: Links::read(records, report)?,

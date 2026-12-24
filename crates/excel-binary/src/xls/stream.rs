@@ -17,6 +17,17 @@ pub(super) struct Biff<'a> {
     breaks: Vec<usize>,
 }
 
+#[cfg(test)]
+impl Biff<'static> {
+    pub fn new(kind: u16, data: Vec<u8>) -> Self {
+        Self {
+            kind,
+            data: Cow::Owned(data),
+            breaks: Vec::new(),
+        }
+    }
+}
+
 impl Biff<'_> {
     pub fn values(&self) -> Values<'_> {
         Values::new(&self.data)
@@ -41,6 +52,8 @@ impl Biff<'_> {
 #[derive(Debug, Default)]
 pub(super) struct Substream<'a> {
     pub version: u16,
+    /// The version of Excel that saved it last, which is 4 for Excel 2007.
+    pub saved_by: u8,
     pub records: Vec<Biff<'a>>,
     /// Charts, and before how many of the records each of them stands.
     pub charts: Vec<(usize, Substream<'a>)>,
@@ -103,8 +116,12 @@ pub(super) fn substream(stream: &[u8], place: usize) -> OmResult<Substream<'_>> 
 }
 
 fn opened<'a>(data: &[u8]) -> OmResult<Substream<'a>> {
+    let mut values = Values::new(data);
+    let version = values.u16()?;
+    let versions = values.skip(10).and_then(|()| values.u32()).unwrap_or(0);
     Ok(Substream {
-        version: Values::new(data).u16()?,
+        version,
+        saved_by: versions.to_le_bytes()[1] & 0xF,
         ..Substream::default()
     })
 }
@@ -137,6 +154,8 @@ fn read<'a>(
             kind::CONTINUE => {
                 let is_drawing = match previous {
                     kind::MSO_DRAWING | kind::MSO_DRAWING_GROUP | kind::OBJ => true,
+                    // The chart that belongs to an object.
+                    kind::BOF => true,
                     kind::TX_O => !text_box.takes(data),
                     _ => false,
                 };

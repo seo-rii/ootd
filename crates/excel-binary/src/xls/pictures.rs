@@ -67,6 +67,31 @@ impl Picture {
             bytes,
         })
     }
+
+    /// The pattern of a fill in two colors: that of its marks, and that behind them. The pattern
+    /// itself is a bitmap in black and white, and white pixels are the marks.
+    pub fn pattern(blip: &Blip, marks: Rgb, behind: Rgb) -> Option<Self> {
+        if blip.kind != 0xF01F {
+            return None;
+        }
+        let mut bitmap = blip.data.get(head_size(blip) + 1..)?.to_vec();
+        let head = BitmapHead::read(&bitmap)?;
+        if head.colors != 2 {
+            return None;
+        }
+        for color in 0..2 {
+            let start = head.size + color * head.color_size;
+            let place = bitmap.get_mut(start..start + 3)?;
+            let is_light = place.iter().map(|part| u32::from(*part)).sum::<u32>() > 382;
+            let [red, green, blue] = if is_light { marks } else { behind };
+            place.copy_from_slice(&[blue, green, red]);
+        }
+        Some(Self {
+            ending: "bmp",
+            content_type: "image/bmp",
+            bytes: bitmap_file(&bitmap)?,
+        })
+    }
 }
 
 /// The content of a picture that consists of drawing orders. It is packed.
@@ -200,27 +225,6 @@ pub(super) fn bitmap_file(bitmap: &[u8]) -> Option<Vec<u8>> {
     Some(file)
 }
 
-/// The pattern of a fill in two colors: that of its marks, and that behind them. The pattern
-/// itself is a bitmap in black and white, and white pixels are the marks.
-pub(super) fn pattern(blip: &Blip, marks: Rgb, behind: Rgb) -> Option<Vec<u8>> {
-    if blip.kind != 0xF01F {
-        return None;
-    }
-    let mut bitmap = blip.data.get(head_size(blip) + 1..)?.to_vec();
-    let head = BitmapHead::read(&bitmap)?;
-    if head.colors != 2 {
-        return None;
-    }
-    for color in 0..2 {
-        let start = head.size + color * head.color_size;
-        let place = bitmap.get_mut(start..start + 3)?;
-        let is_light = place.iter().map(|part| u32::from(*part)).sum::<u32>() > 382;
-        let [red, green, blue] = if is_light { marks } else { behind };
-        place.copy_from_slice(&[blue, green, red]);
-    }
-    bitmap_file(&bitmap)
-}
-
 /// The pictures of a store, which become parts once something shows them.
 #[derive(Default)]
 pub(super) struct Pictures {
@@ -345,7 +349,8 @@ mod tests {
         assert_eq!(picture.bytes[..2], *b"BM");
         assert_eq!(picture.bytes[2..6], 94_u32.to_le_bytes());
         assert_eq!(picture.bytes[10..14], 62_u32.to_le_bytes());
-        let pattern = pattern(&blip, [1, 2, 3], [4, 5, 6]).expect("pattern");
+        let pattern = Picture::pattern(&blip, [1, 2, 3], [4, 5, 6]);
+        let pattern = pattern.expect("pattern").bytes;
         assert_eq!(pattern[54..62], [6, 5, 4, 0, 3, 2, 1, 0]);
         assert_eq!(pattern[62..], [0xAA; 32]);
 

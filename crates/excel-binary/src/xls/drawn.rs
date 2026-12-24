@@ -27,6 +27,7 @@ pub(super) struct Art {
     pub media: Media,
     counts: Counts,
     pub vml_count: usize,
+    pub chart_count: usize,
     /// How many blocks of numbers are taken.
     blocks: u32,
     pub is_head: bool,
@@ -46,6 +47,7 @@ impl Art {
             media: Media::default(),
             counts: Counts::default(),
             vml_count: 0,
+            chart_count: 0,
             blocks: 0,
             is_head: false,
         }
@@ -66,6 +68,12 @@ impl Art {
         } else {
             &self.pictures.group
         }
+    }
+
+    /// The number of the next chart.
+    pub fn next_chart(&mut self) -> usize {
+        self.chart_count += 1;
+        self.chart_count
     }
 
     /// The first number that no shape has yet.
@@ -99,7 +107,7 @@ fn way(shape: &Shape, objects: &[Object]) -> Way {
         return Way::Drawn;
     };
     match object.kind {
-        object::NOTE | object::CHART => Way::Skipped,
+        object::NOTE => Way::Skipped,
         // The buttons of filters and lists are there whenever these are.
         object::DROP_DOWN if object.is_automatic() => Way::Skipped,
         _ if object.is_control() => Way::Control,
@@ -114,15 +122,24 @@ pub(super) fn stands_elsewhere(shape: &Shape, objects: &[Object]) -> bool {
 }
 
 #[derive(Default)]
-pub(super) struct Drawn {
+pub(super) struct Drawn<'c> {
     objects: Vec<Object>,
+    /// The charts, with the numbers of the objects that show them.
+    charts: Vec<(usize, &'c Substream<'c>)>,
     notes: Notes,
     /// The drawing with the pictures of the header and the footer.
     head: Vec<u8>,
     background: Option<Vec<u8>>,
 }
 
-impl Drawn {
+impl<'c> Drawn<'c> {
+    /// Says which chart the last object shows, if there is one.
+    pub fn add_chart(&mut self, chart: Option<&'c Substream<'c>>) {
+        if let (Some(chart), Some(object)) = (chart, self.objects.len().checked_sub(1)) {
+            self.charts.push((object, chart));
+        }
+    }
+
     /// Takes a record, if it is about something drawn.
     pub fn take(&mut self, record: &Biff<'_>, report: &mut Report) -> OmResult<bool> {
         match record.kind {
@@ -212,7 +229,7 @@ impl Drawn {
             }
         }
         let mut boxes = Boxes::default();
-        let mut canvas = Canvas::new(context, &self.objects, &drawing.connections);
+        let mut canvas = Canvas::new(context, &self.objects, &drawing.connections, &self.charts);
         for (layer, shape) in drawing.shapes.iter().enumerate() {
             let Some((flags, anchor)) = &shape.anchor else {
                 canvas.context.report.leave_out("shapes without a place");
@@ -313,6 +330,52 @@ impl Drawn {
             }
         }
     }
+}
+
+/// Writes the part with the shapes in a chart and gives the name of the relationship to it.
+pub(super) fn write_shapes_of_chart(
+    stream: &Substream<'_>,
+    size: Box,
+    part: usize,
+    context: &mut Context<'_>,
+) -> Option<String> {
+    if stream.drawing.is_empty() {
+        return None;
+    }
+    let mut drawn = Drawn::default();
+    for record in &stream.records {
+        if matches!(record.kind, kind::OBJ | kind::TX_O) {
+            // A text that is damaged is one that is not there.
+            let _ = drawn.take(record, context.report);
+        }
+    }
+    let mut drawing = Drawing::read(&stream.drawing);
+    let first = context.art.next_number();
+    let next = first + drawing.renumber(first);
+    context.art.take_blocks(next);
+    let mut canvas = Canvas::in_chart(context, part, &drawn.objects, &drawing.connections);
+    for shape in &drawing.shapes {
+        if way(shape, &drawn.objects) == Way::Drawn {
+            canvas.add_in_chart(shape, size);
+        } else {
+            canvas
+                .context
+                .report
+                .leave_out("controls and objects in charts");
+        }
+    }
+    canvas.finish()
+}
+
+/// Writes the drawing of a sheet that only has a chart, and gives the name of the relationship.
+pub(super) fn write_chart_alone(
+    stream: &Substream<'_>,
+    place: Box,
+    context: &mut Context<'_>,
+) -> Option<String> {
+    let mut canvas = Canvas::new(context, &[], &[], &[]);
+    canvas.add_chart_alone(stream, place);
+    canvas.finish()
 }
 
 /// Lists what an object is besides its picture, if that is there.

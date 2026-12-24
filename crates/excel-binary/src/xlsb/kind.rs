@@ -48,6 +48,7 @@ pub(crate) const END_WS_VIEW: u16 = 138;
 pub(crate) const BEGIN_CS_VIEWS: u16 = 139;
 pub(crate) const END_CS_VIEWS: u16 = 140;
 pub(crate) const BEGIN_CS_VIEW: u16 = 141;
+pub(crate) const END_CS_VIEW: u16 = 142;
 pub(crate) const BEGIN_BUNDLE_SHS: u16 = 143;
 pub(crate) const END_BUNDLE_SHS: u16 = 144;
 pub(crate) const BEGIN_SHEET_DATA: u16 = 145;

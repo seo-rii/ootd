@@ -39,7 +39,7 @@ that hides the values behind data bars, which means the opposite.
 | Properties of the document | taken over | translated |
 | Tables, sparklines, connections, query tables | translated | left out; Excel 2003 had no sparklines |
 | Pictures, shapes, controls, embedded objects, pictures behind the cells and in headers | taken over | translated, see below |
-| Charts, chart sheets | taken over | left out for now |
+| Charts, chart sheets | taken over | translated, see below |
 | Pivot tables and their caches | left out: the cells stay as they are | left out: the cells stay as they are |
 | Slicers, timelines, saved views of users, web publishing, consolidation, cube metadata, ranges that only some users may edit, the history of changes | left out | left out |
 | Smart tags, `x14ac` row and column hints, the calculation chain | dropped without a word: Excel no longer uses them or makes them again | the same |
@@ -92,6 +92,28 @@ cells. Both together become what Excel 2007 writes for them:
 - Listed are also handles that have no counterpart, so that a shape looks different, and shapes
   without a place on the sheet.
 
+### Charts of `.xls` Files
+
+A chart is a stream of records inside of that of its sheet, or the whole sheet. It becomes a
+DrawingML chart, which is what Excel 2007 writes for it:
+
+- All kinds of charts, also several in one, with their series, axes, titles, labels, legends, trend
+  lines, error bars, data tables, and views of charts with a depth. The values that the chart had when
+  it was saved come along, so it is the same before the workbook is calculated.
+- What Excel chose itself (colors of series, markers, lines, and fills) is written out for charts
+  that Excel 2003 or before saved, because later versions choose otherwise. The palette of the
+  workbook counts.
+- Excel 2007 and later versions add how each part looks in XML. That is taken over if one of them
+  saved the workbook last, and not if an older one did, which can have changed the chart without
+  knowing it.
+- Series are drawn in the order of their records. The number in their format chooses the automatic
+  colors, whatever the specification says about it: files from Excel and LibreOffice agree on that.
+- Three or four lines that are joined from the highest to the lowest one are a stock chart, as they
+  are for Excel.
+- Shapes in a chart stay in it. Controls and embedded objects in a chart are left out and listed.
+- A label of a point that somebody moved in a version before 2007 stands at its usual place, for the
+  old format says where it is in units that only a drawn chart has.
+
 ## What Is Left Out Is Said
 
 `ExcelRuntime::left_out_when_opened` lists everything that the workbook had in its file and has no
@@ -130,8 +152,8 @@ Hosts that work with bytes open these files like others. `OpenWorkbookSpec::form
 `crates/excel-binary/tests/sample/mod.rs` puts a `.xlsb` workbook together record by record, with
 formulas, a table, a note, rules, and settings, and `tests/old_sample/mod.rs` does the same for
 `.xls`. LibreOffice opens both. The tests compare their translation with the XML that is expected,
-cut them off at many places, and change their bytes: nothing may panic. The tokens of formulas have
-tests of their own.
+cut them off at many places, and change their bytes: nothing may panic. Drawings and charts
+(`tests/old_drawings`, `tests/old_charts`) and the tokens of formulas have tests of their own.
 
 **`.xlsb`.** The corpus has 82 files from calamine, pandas, Apache POI, and LibreOffice. 76 open;
 five are damaged on purpose, and nobody knows the password of one. All 76 can be saved, edited, and
@@ -149,14 +171,18 @@ edited, and recalculated. Of the others, 24 are from Excel 95 or before, 24 are 
 pages, texts, or encrypted blobs with that name, 33 are damaged, most of them on purpose, and nobody
 knows the password of one. Six files are encrypted, in all three ways, and the other five open.
 
-- Something is left out of 95 of them: charts of 30, pivot tables of 19, chart sheets of 12, and in
-  a few files what else the table above names, or something damaged. Shapes without a place are in
-  five, handles without a counterpart in two, and groups with controls in three.
+- Something is left out of 59 of them: pivot tables of 19, and in a few files what else the table
+  above names, or something damaged. Shapes without a place are in four, handles without a
+  counterpart in two, and groups with controls in three.
 - 84 files have drawings besides notes. What is written for them are 236 pictures, 1,530 shapes and
   lines, 124 groups, 247 controls, and 125 embedded objects and ActiveX controls. The VML has no
   error against its schema either. LibreOffice finds at least as many shapes in each translation as
   in its source, but for groups and texts within charts and embedded documents, which it opens in a
   `.xls`, and for a picture in one damaged file. The pages of 23 files were compared by eye.
+- 40 files have 115 charts with 314 series, and 35 of the charts are sheets of their own. LibreOffice
+  drew them from the source and from the translation, and the pictures were compared by eye. They show
+  the same, but for what LibreOffice reads in only one of the two formats: data tables, moved labels,
+  formats that later versions added, number formats of dates and labels, and charts without a height.
 - They have 100,080 formulas. 91,697 give what the file stored. 5,477 others are in four files
   whose values other programs left, are out of date, or come from functions with French arguments.
   Most of the 355 left are values that LibreOffice stored, which rounds and counts days in its own way,

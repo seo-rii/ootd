@@ -1,5 +1,6 @@
 //! Workbooks of Excel 97 to 2003, put together from records.
 
+mod old_charts;
 mod old_drawings;
 mod old_sample;
 

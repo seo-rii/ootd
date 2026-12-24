@@ -261,7 +261,7 @@ fn font(mut values: Pieces<'_>, has_name: bool, properties: &mut Properties) -> 
 }
 
 /// The codes of formats that only have a number, in the order of these numbers.
-fn built_in_code(id: u8) -> Option<&'static str> {
+pub(super) fn built_in_code(id: u8) -> Option<&'static str> {
     Some(match id {
         0 => "General",
         1 => "0",

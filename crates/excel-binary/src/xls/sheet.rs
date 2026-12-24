@@ -156,22 +156,22 @@ struct Selection {
     ranges: Vec<Range>,
 }
 
-struct Properties {
+pub(super) struct Properties {
     /// As in the record `WsBool`.
     flags: u16,
-    color: Color,
+    pub color: Color,
     synchronized: Option<(u16, u16)>,
-    code_name: String,
+    pub code_name: String,
     computes_rules: bool,
     is_published: bool,
 }
 
 #[derive(Default)]
-struct Protection {
-    is_locked: bool,
-    are_objects_locked: bool,
+pub(super) struct Protection {
+    pub is_locked: bool,
+    pub are_objects_locked: bool,
     are_scenarios_locked: bool,
-    verifier: u16,
+    pub verifier: u16,
     /// What is allowed, by the order in the new format.
     allowed: Option<u32>,
 }
@@ -212,7 +212,10 @@ impl Default for Properties {
 }
 
 /// The records of a sheet without those of the views that users have saved.
-fn without_custom_views<'a, 'b>(records: &'b [Biff<'a>], report: &mut Report) -> Vec<&'b Biff<'a>> {
+pub(super) fn without_custom_views<'a, 'b>(
+    records: &'b [Biff<'a>],
+    report: &mut Report,
+) -> Vec<&'b Biff<'a>> {
     let mut is_inside = false;
     let mut list = Vec::with_capacity(records.len());
     for record in records {
@@ -264,9 +267,17 @@ pub(super) fn sheet(
                     .leave_out(format!("{what} in {}", context.name));
             }
         }
-    }
-    if !stream.charts.is_empty() {
-        context.report.leave_out("charts");
+        if record.kind == kind::OBJ {
+            // A chart follows the object that shows it.
+            let mut charts = stream.charts.iter();
+            let chart = charts.find(|(place, _)| {
+                let before = place
+                    .checked_sub(1)
+                    .and_then(|place| stream.records.get(place));
+                before.is_some_and(|before| std::ptr::eq(before, record))
+            });
+            drawn.add_chart(chart.map(|(_, chart)| chart));
+        }
     }
 
     let heights = sheet.cells.heights();
@@ -608,7 +619,7 @@ impl Sheet {
 }
 
 impl Properties {
-    fn extend(&mut self, mut values: Pieces<'_>) -> OmResult<()> {
+    pub fn extend(&mut self, mut values: Pieces<'_>) -> OmResult<()> {
         values.skip(12)?;
         let size = values.u32()?;
         let index = values.u32()? & 0x7F;

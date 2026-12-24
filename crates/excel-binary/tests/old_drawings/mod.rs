@@ -1,13 +1,9 @@
 //! Pictures, shapes, and controls of old workbooks.
 
 use super::{assert_has, opened, part};
-use crate::old_sample::{OldRecords, OldSample, text, words};
+use crate::old_sample::{OldRecords, OldSample, long, text, words};
 use excel_binary::{Converted, OldWorkbook};
 use office_opc::{CompoundFile, CompoundItem, CompoundStorage};
-
-fn long(number: u32) -> [u8; 4] {
-    number.to_le_bytes()
-}
 
 /// A record of a drawing.
 fn atom(version: u16, kind: u16, data: &[u8]) -> Vec<u8> {
@@ -20,7 +16,7 @@ fn container(kind: u16, parts: &[Vec<u8>]) -> Vec<u8> {
 }
 
 /// Where a shape stands: the column, the row, and the parts of them, of two corners.
-fn place(left: [u16; 2], top: [u16; 2], right: [u16; 2], bottom: [u16; 2]) -> Vec<u8> {
+pub fn place(left: [u16; 2], top: [u16; 2], right: [u16; 2], bottom: [u16; 2]) -> Vec<u8> {
     let corners = [left, top, right, bottom].concat();
     atom(0, 0xF010, &words(&[&[0][..], &corners].concat()))
 }
@@ -48,17 +44,17 @@ fn properties(values: &[(u16, u32)], texts: &[(u16, &str)]) -> Vec<u8> {
 }
 
 /// The flags that all shapes have: a form, and a place on a sheet or in a group.
-const ON_SHEET: u32 = 0xA00;
+pub const ON_SHEET: u32 = 0xA00;
 const IN_GROUP: u32 = 0xA02;
 const IS_FLIPPED: u32 = 0x40;
 
-fn shape(form: u16, id: u32, flags: u32, parts: &[Vec<u8>]) -> Vec<u8> {
+pub fn shape(form: u16, id: u32, flags: u32, parts: &[Vec<u8>]) -> Vec<u8> {
     let head = atom(form << 4 | 2, 0xF00A, &[long(id), long(flags)].concat());
     container(0xF004, &[&[head], parts, &[atom(0, 0xF011, &[])]].concat())
 }
 
 /// What a sheet knows about a shape: its kind and number, and other parts.
-fn object(kind: u16, number: u16, parts: &[Vec<u8>]) -> OldRecords {
+pub fn object(kind: u16, number: u16, parts: &[Vec<u8>]) -> OldRecords {
     object_with(kind, number, 0x4011, parts)
 }
 
@@ -102,7 +98,7 @@ fn connection(line: u32, shape: u32, side: u32) -> Vec<u8> {
 
 /// The records of a sheet with a drawing: each shape comes before what the sheet knows of it.
 /// All of them have a line from the first shape to the second, if this is one.
-fn drawn(shapes: &[(Vec<u8>, OldRecords)]) -> OldRecords {
+pub fn drawn(shapes: &[(Vec<u8>, OldRecords)]) -> OldRecords {
     let frame = atom(1, 0xF009, &[0; 16]);
     let base = atom(2, 0xF00A, &[long(1024), long(5)].concat());
     let base = container(0xF004, &[frame, base]);
@@ -121,16 +117,21 @@ fn drawn(shapes: &[(Vec<u8>, OldRecords)]) -> OldRecords {
     records
 }
 
-fn with_drawing(mut sample: OldSample, shapes: &[(Vec<u8>, OldRecords)]) -> OldSample {
+/// A sheet with nothing but these records.
+pub fn on_sheet(records: &OldRecords) -> OldRecords {
     let mut sheet = OldRecords::default();
     sheet.add(0x0809, &[&words(&[0x0600, 0x10, 0, 0]), &[0; 8]]);
-    sheet.0.extend(drawn(shapes).0);
+    sheet.0.extend(&records.0);
     sheet.add(0x0A, &[]);
-    sample.sheets[1] = sheet;
+    sheet
+}
+
+pub fn with_drawing(mut sample: OldSample, shapes: &[(Vec<u8>, OldRecords)]) -> OldSample {
+    sample.sheets[1] = on_sheet(&drawn(shapes));
     sample
 }
 
-fn opened_with(shapes: &[(Vec<u8>, OldRecords)]) -> Converted {
+pub fn opened_with(shapes: &[(Vec<u8>, OldRecords)]) -> Converted {
     opened(&with_drawing(OldSample::default(), shapes).file())
 }
 
@@ -210,7 +211,7 @@ fn shapes_have_their_places_looks_and_texts() {
         // A color of the palette.
         r#"<a:ln w="19050"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:prstDash"#,
         r#"<a:t>Red</a:t></a:r><a:r><a:rPr sz="1000" b="1""#,
-        r#"<a:t xml:space="preserve"> wine</a:t></a:r></a:p><a:p>"#,
+        "<a:t> wine</a:t></a:r></a:p><a:p>",
         r#"<a:xfrm flipH="1"><a:off x="1828800" y="161925"/><a:ext cx="609600" cy="0"/></a:xfrm>"#,
         r#"<a:stCxn id="2049" idx="3"/>"#,
         r#"<a:tailEnd type="triangle" w="med" len="med"/>"#,
