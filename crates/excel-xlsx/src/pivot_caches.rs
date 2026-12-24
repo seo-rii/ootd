@@ -15,7 +15,7 @@ use super::xml::root_element_prefix;
 use super::xml_tree::{Node, appended, parse_node, replace_spans, with_attributes};
 use super::{LoadedXlsxWorkbook, discover_workbook_main_document};
 use excel_model::{PivotSource, TableSource, WorkbookState};
-use office_common::{OmError, OmResult};
+use office_common::{OmError, OmResult, SheetId};
 use office_opc::OpcPackage;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -242,9 +242,23 @@ fn current_source(
     })
 }
 
-/// Makes a chart follow the worksheet of the pivot table that it shows, `[Book]Sheet!Pivot`. One
-/// whose pivot table is not in the workbook any more is a chart like others.
-pub(crate) fn follow_pivot_table(xml: &[u8], changes: &Changes<'_>) -> OmResult<Vec<u8>> {
+/// What becomes of the pivot table that a chart shows.
+enum ChartSource {
+    Same,
+    /// The chart is one like others.
+    Gone,
+    Named {
+        sheet: String,
+        table: String,
+    },
+}
+
+/// Changes which pivot table a chart shows, `[Book]Sheet!Pivot`. `change` gets the names of the
+/// sheet and the pivot table.
+fn with_chart_source(
+    xml: &[u8],
+    change: impl FnOnce(&str, &str) -> ChartSource,
+) -> OmResult<Vec<u8>> {
     if !xml.windows(11).any(|window| window == b"pivotSource") {
         return Ok(xml.to_vec());
     }
@@ -266,16 +280,16 @@ pub(crate) fn follow_pivot_table(xml: &[u8], changes: &Changes<'_>) -> OmResult<
     let (book, sheet) = sheet.split_at(sheet.rfind(']').map_or(0, |place| place + 1));
     let is_quoted = sheet.ends_with('\'');
     let plain = sheet.trim_matches('\'').replace("''", "'");
-    let edit = match changes.sheet(&plain) {
-        None => (span.clone(), Vec::new()),
-        Some(new) if new == plain => return Ok(xml.to_vec()),
-        Some(new) => {
-            let new = if is_quoted {
-                format!("{}'", new.replace('\'', "''"))
+    let edit = match change(&plain, table) {
+        ChartSource::Same => return Ok(xml.to_vec()),
+        ChartSource::Gone => (span.clone(), Vec::new()),
+        ChartSource::Named { sheet, table } => {
+            let sheet = if is_quoted {
+                format!("{}'", sheet.replace('\'', "''"))
             } else {
-                new
+                sheet
             };
-            let text = format!("{book}{new}!{table}");
+            let text = format!("{book}{sheet}!{table}");
             let place = name.open.end..name.open.end;
             let start = &fragment[name.span.clone()];
             let end = start.iter().rposition(|byte| *byte == b'<').unwrap_or(0);
@@ -286,6 +300,19 @@ pub(crate) fn follow_pivot_table(xml: &[u8], changes: &Changes<'_>) -> OmResult<
         }
     };
     Ok(replace_spans(xml, vec![edit]))
+}
+
+/// Makes a chart follow the worksheet of the pivot table that it shows. One whose pivot table is
+/// not in the workbook any more is a chart like others.
+pub(crate) fn follow_pivot_table(xml: &[u8], changes: &Changes<'_>) -> OmResult<Vec<u8>> {
+    with_chart_source(xml, |sheet, table| match changes.sheet(sheet) {
+        None => ChartSource::Gone,
+        Some(new) if new == sheet => ChartSource::Same,
+        Some(new) => ChartSource::Named {
+            sheet: new,
+            table: table.to_string(),
+        },
+    })
 }
 
 /// The workbook with a record for one more pivot cache, and the number of that.
@@ -374,6 +401,44 @@ pub(crate) fn require_source_in_cells(package: &OpcPackage, part_uri: &str) -> O
 }
 
 impl LoadedXlsxWorkbook {
+    /// Lets the charts of a pivot table have its new name.
+    pub fn rename_pivot_chart_sources(
+        &mut self,
+        sheet_id: SheetId,
+        old: &str,
+        new: &str,
+    ) -> OmResult<()> {
+        let mut sheets = self.state.worksheets().iter();
+        let Some(sheet) = sheets.find(|sheet| sheet.id == sheet_id) else {
+            return Ok(());
+        };
+        let name = sheet.name.to_lowercase();
+        let mut renamed = Vec::new();
+        for part in self.package.parts() {
+            // The part has the name that the sheet had when it was read.
+            let changes = Changes::of_part(&self.state, &part.name, None);
+            let xml = with_chart_source(&part.bytes, |sheet, table| {
+                let is_own = changes
+                    .sheet(sheet)
+                    .is_some_and(|sheet| sheet.to_lowercase() == name);
+                if !is_own || table.to_lowercase() != old.to_lowercase() {
+                    return ChartSource::Same;
+                }
+                ChartSource::Named {
+                    sheet: sheet.to_string(),
+                    table: new.to_string(),
+                }
+            })?;
+            if xml != part.bytes {
+                renamed.push((part.name.clone(), xml));
+            }
+        }
+        for (part_uri, xml) in renamed {
+            self.package.replace_part_bytes(&part_uri, xml)?;
+        }
+        Ok(())
+    }
+
     /// Where the data of a pivot cache is now.
     pub fn current_pivot_source(&self, part_uri: &str) -> OmResult<PivotSource> {
         current_source(&self.package, &self.state, part_uri)

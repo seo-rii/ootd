@@ -14,13 +14,16 @@ use excel_model::{
 };
 use office_common::{OmArray, OmError, OmResult, OmValue, Rect, WorkbookHandle};
 
-const XL_MANUAL: i32 = -4135;
+pub(super) const XL_MANUAL: i32 = -4135;
+pub(super) const XL_AUTOMATIC: i32 = -4105;
 const XL_ASCENDING: i32 = 1;
 const XL_DESCENDING: i32 = 2;
-const XL_AT_TOP: i32 = 1;
-const XL_AT_BOTTOM: i32 = 2;
-const XL_TABULAR: i32 = 0;
-const XL_OUTLINE: i32 = 1;
+pub(super) const XL_TOP: i32 = -4160;
+pub(super) const XL_BOTTOM: i32 = -4107;
+pub(super) const XL_AT_TOP: i32 = 1;
+pub(super) const XL_AT_BOTTOM: i32 = 2;
+pub(super) const XL_TABULAR: i32 = 0;
+pub(super) const XL_OUTLINE: i32 = 1;
 const XL_DATE: i32 = 2;
 const XL_NUMBER: i32 = -4145;
 const XL_TEXT: i32 = -4158;
@@ -38,6 +41,12 @@ pub(super) const FUNCTIONS: [(PivotFunction, i32); 11] = [
     (PivotFunction::StdDevP, -4156),
     (PivotFunction::Var, -4164),
     (PivotFunction::VarP, -4165),
+];
+
+pub(super) const SORT_ORDERS: [(PivotSort, i32); 3] = [
+    (PivotSort::Manual, XL_MANUAL),
+    (PivotSort::Ascending, XL_ASCENDING),
+    (PivotSort::Descending, XL_DESCENDING),
 ];
 
 /// `XlPivotFieldCalculation`.
@@ -360,12 +369,12 @@ impl ExcelRuntime {
             .iter()
             .find(|field| is_same(&name_of(report, **field), name));
         let source = || {
-            let field = FieldRef::Source(field_named(report, name)?);
+            let field = FieldRef::Source(field_named(&report.table, &report.cache, name)?);
             fields.contains(&field).then_some(field)
         };
         let data = || {
             let is_values = is_same(&name_of(report, FieldRef::Values), name);
-            let data = data_field_named(report, name).map(FieldRef::Data);
+            let data = data_field_named(&report.table, &report.cache, name).map(FieldRef::Data);
             let field = data.or(is_values.then_some(FieldRef::Values));
             field.filter(|_| set == FieldSet::All)
         };
@@ -430,6 +439,19 @@ impl ExcelRuntime {
             "HiddenItems" => Some(ItemSet::Hidden),
             _ => None,
         };
+        if member == "PivotFilters" {
+            if !matches!(field, FieldRef::Source(_)) {
+                return Err(refused(&label, "is only for fields of the source"));
+            }
+            if !args.is_empty() {
+                return self.pivot_filter_item(workbook, (place, Some(key)), args);
+            }
+            let part = PivotPart::Filters(place.clone(), Some(key.clone()));
+            return Ok(self.pivot_object(workbook, part));
+        }
+        if let Some(result) = self.pivot_field_method(workbook, (place, field), member, args) {
+            return result;
+        }
         if let Some(set) = items {
             let items = (place, key, set);
             if !args.is_empty() {
@@ -548,11 +570,10 @@ impl ExcelRuntime {
                 let own = definition.subtotal_caption.clone();
                 OmValue::Text(own.unwrap_or_else(|| "? Total".to_string()))
             }
-            "AutoSortOrder" => number(match definition.sort {
-                PivotSort::Manual => XL_MANUAL,
-                PivotSort::Ascending => XL_ASCENDING,
-                PivotSort::Descending => XL_DESCENDING,
-            }),
+            "AutoSortOrder" => number_of(&SORT_ORDERS, &definition.sort),
+            "AutoShowType" | "AutoShowRange" | "AutoShowCount" | "AutoShowField" => {
+                Self::auto_show_member(report, field, member).unwrap_or(OmValue::Empty)
+            }
             "AutoSortField" => {
                 let data = definition
                     .sort_by

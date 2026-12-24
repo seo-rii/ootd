@@ -1,8 +1,9 @@
 # Pivot Tables
 
 OOTD reads the pivot tables of a workbook with their caches, calculates what they show, and gives
-programs objects for them. It refreshes those whose data are in the workbook. All other parts are
-kept as they are; how they go along with copied and deleted worksheets is told in
+programs objects for them. It refreshes those whose data are in the workbook, and programs can
+change their fields, items, filters, and options. All other parts are kept as they are; how they go
+along with copied and deleted worksheets is told in
 [Copied worksheets](copied_worksheets.md#pivot-tables).
 
 ## Where Things Are
@@ -19,6 +20,7 @@ kept as they are; how they go along with copied and deleted worksheets is told i
   rows and columns, `shown_as.rs` has the "show values as" calculations, `filters.rs` the filters,
   and `labels.rs` the texts. For a refresh, `source.rs` reads the source, `refresh.rs` and
   `groups.rs` make the cache and the items anew, and `placing.rs` has the cells with their styles.
+  `editing.rs` has what programs change, and `languages.rs` the words of Excel in some languages.
 - `write_pivot_cache` and `write_pivot_table` in `excel-xlsx` write a changed cache and table into
   their parts. They change what differs and leave the rest, extensions included.
 
@@ -90,17 +92,70 @@ Refreshing 76 of the others changes no cell, and in 50 it fills tables that a li
 without cells. In three of the other four, another program changed the source or the table, and the
 fourth is the table with 508 cells that is told of above.
 
+## Changing
+
+A change of a pivot table is one edit: its cells, their styles, and its parts are made anew, or
+nothing has changed. A member that is set to what it is already changes nothing. The table is made
+from the records of its cache, so a table without records, or with calculated items, can only have its
+name, its style, and other things changed that its cells do not show.
+
+- `PivotField.Orientation` takes a field to the end of another axis, or off the table with
+  `xlHidden`. `xlDataField` makes a data field of it. `PivotTable.AddFields` places several fields, and
+  instead of those that are there unless `AddToTable` is `True`. `AddDataField` adds a data field:
+  the sum where the field has only numbers, and the count otherwise. `ClearTable` takes all fields
+  off.
+- `Position` moves fields, data fields, and items. `AutoSort` orders items by their labels or by a data
+  field. An item that is moved makes the order one by hand, which begins with the one that is shown.
+- `PivotItem.Visible` hides items, but not the last one. `CurrentPage` and `EnableMultiplePageItems`
+  choose what a page field shows. `PivotFilters.Add` and `Add2` have filters by labels, dates, and
+  values; `AutoShow` has the highest or lowest items. `ClearAllFilters`, `ClearLabelFilters`,
+  `ClearValueFilters`, and `ClearManualFilter` take filters away.
+- `RowAxisLayout`, `SubtotalLocation`, and `RepeatAllLabels` are for all fields, as the members of
+  `PivotField` with such names are for one. `Subtotals` can be set with an index or as an array.
+- `Function`, `Calculation`, `BaseField`, `BaseItem`, and `NumberFormat` are for data fields. A data
+  field keeps its name when its function changes, as in Excel.
+
+Cells get the styles that the same labels and values had before. A label in the compact form is on the
+left and further in than those around it, captions of fields have the mark for their buttons, and values
+have the number format of their data field. All of this was found in the workbooks that Excel has saved.
+
+Where neither these workbooks nor the documentation of Excel say what happens, OOTD does this:
+
+- A table stays at its upper left cell. It moves down only if there is no room for its page fields
+  above it, and stays there when these are gone.
+- A field that leaves the page fields with one page selected has only that item shown on its new axis.
+  A field that leaves the rows and columns keeps its hidden items, but not its filters by labels and
+  values.
+- Without `AllowMultipleFilters`, a new filter of a field takes the place of its others. With it, a
+  second filter of the same kind is refused.
+- `ManualUpdate` can be set, but every change is made at once.
+- Captions that the table did not have yet are in its language, which its word for "Values" tells.
+  Korean, German, Hungarian, and Russian are known, and other tables get English captions. Workbooks
+  of the corpus have some of the German, Hungarian, and Russian words, and none of the Korean ones.
+
+A change is refused where a refresh would find no room. `AutoSort` by a line or a subtotal, filters with
+an order, with member properties, or by whole days for dates with times, and other items in tables with
+slicers are not supported. Neither are `CalculatedFields.Add` and `Range.Group`.
+
+In 145 workbooks of the corpus, up to three pivot tables each were changed. Where a data field was
+added and removed and an item hidden and shown again, the cells were the same as before; the changed
+tables fitted to their caches, and were laid out alike after the workbook was saved and opened again.
+LibreOffice opened all 124 changed OOXML workbooks that were given to it.
+
 ## Objects
 
 | Object | Members |
 |---|---|
 | `Worksheet.PivotTables` | `Count`, `Item` by number or name, `Parent` |
-| `PivotTable` | `RefreshTable`, `Name`, `Parent`, `PivotCache`, `CacheIndex`, `SourceData`, `RefreshDate`, `RefreshName`, `PivotFields`, `RowFields`, `ColumnFields`, `PageFields`, `DataFields`, `VisibleFields`, `HiddenFields`, `CalculatedFields`, `DataPivotField`, `GetPivotData`, `TableRange1`, `TableRange2`, `RowRange`, `ColumnRange`, `DataBodyRange`, `DataLabelRange`, `PageRange`, and its options, such as `RowGrand`, `ColumnGrand`, `NullString`, `TableStyle2`, and `CompactLayoutRowHeader` |
-| `PivotField` | `Name`, `Caption`, `SourceName`, `Orientation`, `Position`, `CurrentPage`, `PivotItems`, `VisibleItems`, `HiddenItems`, `LabelRange`, `DataRange`, `Function`, `Calculation`, `BaseField`, `BaseItem`, `NumberFormat`, `Subtotals`, `AutoSortOrder`, `AutoSortField`, `DataType`, `IsCalculated`, `Formula`, `AllItemsVisible`, and its layout, such as `LayoutForm`, `LayoutBlankLine`, and `RepeatLabels` |
+| `PivotTable` | `RefreshTable`, `Update`, `AddFields`, `AddDataField`, `ClearTable`, `ClearAllFilters`, `RowAxisLayout`, `SubtotalLocation`, `RepeatAllLabels`, `ActiveFilters`, `Name`, `Parent`, `PivotCache`, `CacheIndex`, `SourceData`, `RefreshDate`, `RefreshName`, `PivotFields`, `RowFields`, `ColumnFields`, `PageFields`, `DataFields`, `VisibleFields`, `HiddenFields`, `CalculatedFields`, `DataPivotField`, `GetPivotData`, `TableRange1`, `TableRange2`, `RowRange`, `ColumnRange`, `DataBodyRange`, `DataLabelRange`, `PageRange`, and its options, such as `RowGrand`, `ColumnGrand`, `NullString`, `TableStyle2`, `ShowTableStyleRowStripes`, and `CompactLayoutRowHeader` |
+| `PivotField` | `Name`, `Caption`, `SourceName`, `Orientation`, `Position`, `CurrentPage`, `EnableMultiplePageItems`, `PivotItems`, `VisibleItems`, `HiddenItems`, `PivotFilters`, `AutoSort`, `AutoShow`, `ClearAllFilters`, `LabelRange`, `DataRange`, `Function`, `Calculation`, `BaseField`, `BaseItem`, `NumberFormat`, `Subtotals`, `AutoSortOrder`, `AutoSortField`, `AutoShowType`, `AutoShowRange`, `AutoShowCount`, `AutoShowField`, `DataType`, `IsCalculated`, `Formula`, `AllItemsVisible`, and its layout, such as `LayoutForm`, `LayoutBlankLine`, and `RepeatLabels` |
 | `PivotItem` | `Name`, `Caption`, `Value`, `SourceName`, `Visible`, `Position`, `ShowDetail`, `DrilledDown`, `RecordCount`, `LabelRange`, `DataRange`, `IsCalculated`, `Parent` |
+| `PivotFilters`, `PivotFilter` | `Add`, `Add2`, `Count`, `Item`, `Delete`, `FilterType`, `DataField`, `Value1`, `Value2`, `Name`, `Description`, `Order`, `Active`, `PivotField` |
 | `Workbook.PivotCaches`, `PivotCache` | `Refresh`, `Count`, `Item`, `Index`, `RecordCount`, `SourceType`, `SourceData`, `RefreshDate`, `RefreshName`, `RefreshOnFileOpen`, `EnableRefresh`, `SaveData`, `MissingItemsLimit`, `OLAP`, `Parent` |
 | `Range` | `PivotTable`, `PivotField`, `PivotItem` of the upper left cell |
 
+- `RefreshOnFileOpen`, `EnableRefresh`, and `MissingItemsLimit` of a cache can be set. An object for a
+  data field or a filter stays with it when others come or go.
 - `PivotFields` has the fields of the source in their order. A name also finds a data field, and the
   field with the names of the data fields. That one is also in `RowFields` or `ColumnFields` when
   there are several data fields.

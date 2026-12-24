@@ -197,8 +197,8 @@ signature. They can be once a program deletes it.
 
 **What the sweep cannot show** is the object model: a program can set values, formulas, and formats,
 edit the structure, filter and sort, validate and format by condition, set up pages and windows, and
-work with tables, charts, names, links, notes, and threaded comments, and read and refresh pivot
-tables, but not lay pivot tables out in another way or make new ones.
+work with tables, charts, names, links, notes, and threaded comments, and read, refresh, and change
+pivot tables, but not make new ones.
 
 **What the sweep did not see.** Opening its own output hides damage that the codec undoes when it
 reads. LibreOffice, recalculating the moved files, showed one such case, which was as old as the
@@ -286,7 +286,8 @@ The contracts are [Tables](interfaces/tables.md),
 | Read pivot tables and caches, and calculate what the tables show (done) | L | 128 files in the corpus, 354,827 of 355,395 values as stored |
 | `PivotTables`, `PivotFields`, `PivotItems`, and `PivotCaches` to read, and `GETPIVOTDATA` (done) | M | the same files |
 | Refresh from ranges, tables, and names, with styles, merged labels, and rules (done) | L | 130 of 176 caches; the others have their data elsewhere |
-| Change filters, sorting, and the layout, and make new pivot tables | L | programs that build reports |
+| Change fields, filters, sorting, the layout, and options (done) | L | 145 files with pivot tables, `.xlsb` and `.xls` included |
+| Make new pivot tables | M | programs that build reports |
 | PivotCharts that follow their table, slicers | M | 6 files with PivotCharts, none with slicers of pivot tables |
 
 [Pivot tables](interfaces/pivot_tables.md) tells what is done. A pivot table that OOTD cannot change

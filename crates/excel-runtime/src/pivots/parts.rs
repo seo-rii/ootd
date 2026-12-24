@@ -15,6 +15,8 @@ type Known<T> = HashMap<String, (u64, Arc<T>)>;
 struct Read {
     tables: Known<PivotTable>,
     caches: Known<PivotCache>,
+    /// The last cache that was read with its records, which can take much room.
+    records: Option<(String, u64, Arc<PivotCache>)>,
 }
 
 #[derive(Debug, Default)]
@@ -50,16 +52,38 @@ pub(crate) fn whole_range(table: &PivotTable) -> Rect {
 }
 
 impl RuntimeWorkbook {
+    fn part_hash(&self, part_uri: &str) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        let part = self.loaded.package.part(part_uri);
+        part.map(|part| &part.bytes).hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// A pivot cache with its records, for edits that often come one after another.
+    pub(crate) fn pivot_cache_with_records(&self, part_uri: &str) -> OmResult<Arc<PivotCache>> {
+        let records = self.pivot_cache(part_uri)?.records_part_uri.clone();
+        let records = records.map(|records| self.part_hash(&records));
+        let mut hasher = DefaultHasher::new();
+        (self.part_hash(part_uri), records).hash(&mut hasher);
+        let hash = hasher.finish();
+        if let Some((part, before, cache)) = &self.pivots.read().records
+            && part == part_uri
+            && *before == hash
+        {
+            return Ok(Arc::clone(cache));
+        }
+        let cache = Arc::new(self.loaded.read_pivot_cache(part_uri)?);
+        self.pivots.read().records = Some((part_uri.to_string(), hash, Arc::clone(&cache)));
+        Ok(cache)
+    }
+
     fn read_once<T>(
         &self,
         part_uri: &str,
         known: impl Fn(&mut Read) -> &mut Known<T>,
         read: impl FnOnce() -> OmResult<T>,
     ) -> OmResult<Arc<T>> {
-        let mut hasher = DefaultHasher::new();
-        let part = self.loaded.package.part(part_uri);
-        part.map(|part| &part.bytes).hash(&mut hasher);
-        let hash = hasher.finish();
+        let hash = self.part_hash(part_uri);
         if let Some((before, value)) = known(&mut self.pivots.read()).get(part_uri)
             && *before == hash
         {

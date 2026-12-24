@@ -208,7 +208,17 @@ fn is_shown(
             _ => Ok(false),
         };
     }
-    let kind = filter.kind.strip_prefix("caption").ok_or_else(refused)?;
+    let Some(kind) = filter.kind.strip_prefix("caption") else {
+        let is_in = |serial| cells.texts().is_in_period(&filter.kind, serial);
+        // The name is looked at even if there is no date.
+        let of_none = is_in(0.0).ok_or_else(refused)?;
+        return Ok(match super::item_value(cells.table, cache, field, item) {
+            Some(PivotValue::Date(value) | PivotValue::Number(value)) => {
+                is_in(*value).unwrap_or(of_none)
+            }
+            _ => false,
+        });
+    };
     let label = cells.item_text(cache, field, item).to_lowercase();
     let texts = filter
         .texts

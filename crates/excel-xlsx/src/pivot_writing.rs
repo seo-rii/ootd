@@ -4,7 +4,8 @@
 use super::LoadedXlsxWorkbook;
 use super::package_parts::{PartRelationships, add_part, unused_part_uri};
 use super::pivot_reading::{
-    FUNCTIONS, NEXT_ITEM, NO_ITEM, PREVIOUS_ITEM, SUBTOTALS, VALUES_REFERENCE, listed,
+    FUNCTIONS, NEXT_ITEM, NO_ITEM, PREVIOUS_ITEM, SHOWN_AS, SUBTOTALS, VALUES_REFERENCE, listed,
+    sort_scope,
 };
 use super::worksheet::cell_text::encode_control_characters;
 use super::worksheet::rect_reference;
@@ -13,10 +14,11 @@ use super::xml_tree::{
     Node, attribute_value, parse_node, parse_root, replace_spans, with_attributes,
 };
 use excel_model::{
-    PivotAxis, PivotBaseItem, PivotCache, PivotCacheField, PivotChanges, PivotDataField,
-    PivotField, PivotFieldGroup, PivotFunction, PivotGrouping, PivotItem, PivotItemKind, PivotLine,
-    PivotLineKind, PivotPageField, PivotRecordValue, PivotSort, PivotSubtotal, PivotTable,
-    PivotValue, end_of_values, range_with_page_fields,
+    PIVOT_VALUES_FIELD, PivotAxis, PivotBaseItem, PivotCache, PivotCacheField, PivotChanges,
+    PivotDataField, PivotField, PivotFieldGroup, PivotFilter, PivotFunction, PivotGrouping,
+    PivotItem, PivotItemKind, PivotLine, PivotLineKind, PivotPageField, PivotRecordValue,
+    PivotShowAs, PivotSort, PivotStyle, PivotSubtotal, PivotTable, PivotTopKind, PivotValue,
+    end_of_values, range_with_page_fields,
 };
 use office_common::{CellValue, OmError, OmResult, SheetId};
 use std::ops::Range;
@@ -48,6 +50,12 @@ const TABLE_CHILDREN: [&str; 17] = [
 ];
 
 const LONG_TEXT: usize = 255;
+
+/// What Excel 2010 added: the namespace, and the extensions of tables, fields, and data fields.
+const LATER_NAMESPACE: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+const TABLE_EXTENSION: &str = "{962EF5D1-5CA2-4c93-8EF4-DBF5C05439D2}";
+const FIELD_EXTENSION: &str = "{2946ED86-A175-432a-8AC1-64E0C546D7DE}";
+const DATA_FIELD_EXTENSION: &str = "{E15A36E0-9728-4e99-A89B-3F7291B0FE68}";
 
 type Attributes = Vec<(&'static str, Option<String>)>;
 
@@ -526,7 +534,117 @@ impl AreaWriter<'_> {
     }
 }
 
-fn field_attributes(field: &PivotField) -> Attributes {
+fn encoded(text: &Option<String>) -> Option<String> {
+    let text = text.as_deref().map(encode_control_characters);
+    text.map(|text| text.into_owned())
+}
+
+/// What the root element of a pivot table states.
+fn table_attributes(table: &PivotTable) -> Attributes {
+    let options = &table.options;
+    vec![
+        ("name", encoded(&Some(table.name.clone()))),
+        ("dataOnRows", stated(options.data_on_rows, false)),
+        ("dataCaption", encoded(&options.data_caption)),
+        ("grandTotalCaption", encoded(&options.grand_total_caption)),
+        ("errorCaption", encoded(&options.error_caption)),
+        ("showError", stated(options.show_error, false)),
+        ("missingCaption", encoded(&options.missing_caption)),
+        ("showMissing", stated(options.show_missing, true)),
+        ("showHeaders", stated(options.show_headers, true)),
+        ("rowGrandTotals", stated(options.has_total_row, true)),
+        ("colGrandTotals", stated(options.has_total_column, true)),
+        ("mergeItem", stated(options.merge_items, false)),
+        (
+            "pageOverThenDown",
+            stated(options.page_over_then_down, false),
+        ),
+        (
+            "pageWrap",
+            number(options.page_wrap).filter(|_| options.page_wrap > 0),
+        ),
+        (
+            "subtotalHiddenItems",
+            stated(options.subtotal_hidden_items, false),
+        ),
+        ("showEmptyRow", stated(options.show_empty_rows, false)),
+        ("showEmptyCol", stated(options.show_empty_columns, false)),
+        ("compact", stated(options.compact, true)),
+        ("outline", stated(options.outline, false)),
+        ("compactData", stated(options.compact_data, true)),
+        ("outlineData", stated(options.outline_data, false)),
+        ("gridDropZones", stated(options.grid_drop_zones, false)),
+        (
+            "preserveFormatting",
+            stated(options.preserve_formatting, true),
+        ),
+        ("useAutoFormatting", stated(options.adjusts_columns, false)),
+        (
+            "indent",
+            number(options.indent).filter(|_| options.indent != 1),
+        ),
+        (
+            "multipleFieldFilters",
+            stated(options.multiple_field_filters, true),
+        ),
+        ("customListSort", stated(options.custom_list_sort, true)),
+        (
+            "fieldListSortAscending",
+            stated(options.field_list_ascending, false),
+        ),
+        ("enableDrill", stated(options.enable_drill, true)),
+        ("rowHeaderCaption", encoded(&options.row_header_caption)),
+        ("colHeaderCaption", encoded(&options.column_header_caption)),
+    ]
+}
+
+/// Where the values stand among the fields of their axis, if other fields come after them.
+fn values_position(table: &PivotTable) -> Option<String> {
+    let mut axes = [&table.row_fields, &table.column_fields].into_iter();
+    let position = axes.find_map(|fields| {
+        let place = fields
+            .iter()
+            .position(|field| *field == PIVOT_VALUES_FIELD)?;
+        (place + 1 < fields.len()).then_some(place)
+    });
+    position.and_then(number)
+}
+
+fn style_attributes(style: &PivotStyle) -> Attributes {
+    let flag = |shows: bool| number(u8::from(shows));
+    vec![
+        ("name", encoded(&style.name)),
+        ("showRowHeaders", flag(style.shows_row_headers)),
+        ("showColHeaders", flag(style.shows_column_headers)),
+        ("showRowStripes", flag(style.shows_row_stripes)),
+        ("showColStripes", flag(style.shows_column_stripes)),
+        ("showLastColumn", flag(style.shows_last_column)),
+    ]
+}
+
+/// Whether a filter is about values and not about labels.
+fn is_about_values(filter: &PivotFilter) -> bool {
+    filter.top.is_some() || filter.kind.starts_with("value")
+}
+
+fn filter_attributes(filter: &PivotFilter) -> Attributes {
+    let [first, second] = &filter.texts;
+    vec![
+        ("fld", number(filter.field)),
+        ("type", Some(filter.kind.clone())),
+        ("evalOrder", Some("-1".to_string())),
+        ("id", number(filter.id)),
+        ("iMeasureFld", filter.data_field.and_then(number)),
+        ("name", encoded(&filter.name)),
+        ("description", encoded(&filter.description)),
+        ("stringValue1", encoded(first)),
+        ("stringValue2", encoded(second)),
+    ]
+}
+
+/// What the field with a number states.
+fn field_attributes(table: &PivotTable, place: usize) -> Attributes {
+    let field = &table.fields[place];
     let function = |wanted: PivotFunction| {
         let is_wanted = |own: &PivotSubtotal| *own == PivotSubtotal::Function(wanted);
         stated(field.subtotals.iter().any(is_wanted), false)
@@ -542,15 +660,14 @@ fn field_attributes(field: &PivotField) -> Attributes {
         PivotSort::Ascending => Some("ascending"),
         PivotSort::Descending => Some("descending"),
     };
-    let text = |text: &Option<String>| {
-        let text = text.as_deref().map(encode_control_characters);
-        text.map(|text| text.into_owned())
-    };
+    let top = field.automatic_show;
+    let mut filters = table.filters.iter();
+    let has_value_filter = filters.any(|filter| filter.field == place && is_about_values(filter));
     let mut attributes = vec![
-        ("name", text(&field.name)),
+        ("name", encoded(&field.name)),
         ("axis", axis.map(str::to_string)),
         ("dataField", stated(field.is_data_field, false)),
-        ("subtotalCaption", text(&field.subtotal_caption)),
+        ("subtotalCaption", encoded(&field.subtotal_caption)),
         ("compact", stated(field.is_compact, true)),
         ("outline", stated(field.is_outline, true)),
         ("subtotalTop", stated(field.subtotal_on_top, true)),
@@ -566,6 +683,14 @@ fn field_attributes(field: &PivotField) -> Attributes {
             stated(field.includes_new_items, false),
         ),
         ("hideNewItems", stated(field.hides_new_items, false)),
+        ("measureFilter", stated(has_value_filter, false)),
+        ("autoShow", stated(top.is_some(), false)),
+        (
+            "topAutoShow",
+            top.and_then(|top| stated(top.is_highest, true)),
+        ),
+        ("itemPageCount", top.and_then(|top| number(top.amount))),
+        ("rankBy", top.and_then(|top| number(top.data_field))),
         ("numFmtId", field.number_format_id.and_then(number)),
         ("sortType", sort.map(str::to_string)),
         ("defaultSubtotal", stated(!field.subtotals.is_empty(), true)),
@@ -606,6 +731,15 @@ fn page_attributes(page: &PivotPageField) -> Attributes {
     ]
 }
 
+/// The place of the first comparison that Excel 2010 added, which an extension has.
+const FIRST_LATER_SHOWN_AS: usize = 9;
+
+fn later_shown_as(show_as: PivotShowAs) -> Option<String> {
+    let mut later = SHOWN_AS[FIRST_LATER_SHOWN_AS..].iter();
+    let found = later.find(|(_, own)| *own == show_as);
+    found.map(|(name, _)| (*name).to_string())
+}
+
 fn data_field_attributes(data: &PivotDataField) -> Attributes {
     let function = FUNCTIONS.iter().find(|(_, own)| *own == data.function);
     let base_item = match data.base_item {
@@ -614,15 +748,20 @@ fn data_field_attributes(data: &PivotDataField) -> Attributes {
         PivotBaseItem::Next => Some(NEXT_ITEM),
         PivotBaseItem::Item(item) => u32::try_from(item).ok(),
     };
-    let name = data.name.as_deref().map(encode_control_characters);
+    let shown = SHOWN_AS.iter().position(|(_, own)| *own == data.show_as);
+    let shown = shown.filter(|place| (1..FIRST_LATER_SHOWN_AS).contains(place));
     vec![
-        ("name", name.map(|name| name.into_owned())),
+        ("name", encoded(&data.name)),
         ("fld", number(data.field)),
         (
             "subtotal",
             function
                 .filter(|(_, function)| *function != PivotFunction::Sum)
                 .map(|(name, _)| (*name).to_string()),
+        ),
+        (
+            "showDataAs",
+            shown.map(|place| SHOWN_AS[place].0.to_string()),
         ),
         ("baseField", data.base_field.and_then(number)),
         ("baseItem", base_item.and_then(number)),
@@ -683,28 +822,141 @@ impl<'t> TableWriter<'t> {
         Ok(self.elements.list("items", &items))
     }
 
-    fn field(&self, old: Option<(usize, &Node)>, field: &PivotField) -> OmResult<Vec<u8>> {
+    /// The extensions of an element, with an attribute of the element in one of them set or taken
+    /// away. Nothing where there are none.
+    fn extensions(
+        &self,
+        list: Option<&Node>,
+        (uri, name): (&str, &str),
+        (attribute, value): (&str, Option<String>),
+    ) -> OmResult<Vec<u8>> {
+        let xml = self.xml;
+        let children = list
+            .map(|list| list.children.as_slice())
+            .unwrap_or_default();
+        let is_wanted = |extension: &&Node| {
+            let own = extension.attribute("uri").unwrap_or_default();
+            own.eq_ignore_ascii_case(uri)
+        };
+        let known = children.iter().find(is_wanted);
+        let element = known.and_then(|extension| extension.child(name));
+        let new = |value: String| {
+            let element = format!("<x14:{name} {attribute}=\"{}\"/>", attribute_value(&value));
+            let attributes = [
+                ("xmlns:x14", Some(LATER_NAMESPACE.to_string())),
+                ("uri", Some(uri.to_string())),
+            ];
+            self.elements.filled("ext", &attributes, element.as_bytes())
+        };
+        let (span, content) = match (known, element, value) {
+            (_, Some(element), value) => {
+                if element.attribute(attribute) == value.as_deref() {
+                    return Ok(list.map_or_else(Vec::new, |list| xml[list.span.clone()].to_vec()));
+                }
+                let tag = with_attributes(&xml[element.open.clone()], &[(attribute, value)])?;
+                (element.open.clone(), tag)
+            }
+            (_, None, None) => {
+                return Ok(list.map_or_else(Vec::new, |list| xml[list.span.clone()].to_vec()));
+            }
+            (Some(extension), None, Some(value)) => (extension.span.clone(), new(value)),
+            (None, None, Some(value)) => {
+                let mut content = new(value);
+                let Some(list) = list else {
+                    return Ok(self.elements.filled("extLst", &[], &content));
+                };
+                let inside = children
+                    .iter()
+                    .flat_map(|child| xml[child.span.clone()].to_vec());
+                content.extend(inside);
+                let tag = xml[list.open.clone()].to_vec();
+                return Ok(self.elements.closed(tag, "extLst", &content));
+            }
+        };
+        let list = list.map(|list| list.span.clone()).unwrap_or_default();
+        let place = span.start - list.start..span.end - list.start;
+        Ok(replace_spans(&xml[list], vec![(place, content)]))
+    }
+
+    /// What a field is sorted by, where that is not its labels.
+    fn sort_scope(&self, field: &PivotField) -> Vec<u8> {
+        let Some(data_field) = field.sort_by else {
+            return Vec::new();
+        };
+        let elements = &self.elements;
+        let reference = |field: String, item: usize| {
+            let attributes = [
+                ("field", Some(field)),
+                ("count", number(1)),
+                ("selected", number(0)),
+            ];
+            let item = elements.empty("x", &[("v", number(item))]);
+            elements.filled("reference", &attributes, &item)
+        };
+        let mut references = vec![reference(VALUES_REFERENCE.to_string(), data_field)];
+        let others = field.sort_at.iter();
+        references.extend(others.map(|(field, item)| reference(field.to_string(), *item)));
+        let area = [
+            ("dataOnly", number(0)),
+            ("outline", number(0)),
+            ("fieldPosition", number(0)),
+        ];
+        let area = elements.filled(
+            "pivotArea",
+            &area,
+            &elements.list("references", &references),
+        );
+        elements.filled("autoSortScope", &[], &area)
+    }
+
+    fn field(&self, old: Option<(usize, &Node)>, place: usize) -> OmResult<Vec<u8>> {
+        let field = &self.new.fields[place];
         let mut content = Vec::new();
         if !field.items.is_empty() {
             content.extend(self.items(old, field)?);
         }
-        let known = old.map(|(number, node)| (node, field_attributes(&self.old.fields[number])));
-        for child in old.iter().flat_map(|(_, node)| &node.children) {
-            let is_gone = child.is("autoSortScope") && field.sort_by.is_none();
-            if !child.is("items") && !is_gone {
+        let known = old.map(|(number, node)| (node, field_attributes(self.old, number)));
+        let is_same_scope = |node: &Node| {
+            let (sort_by, sort_at) = sort_scope(node);
+            sort_by.is_some() && sort_by == field.sort_by && sort_at == field.sort_at
+        };
+        let old = old.map(|(_, node)| node);
+        match old.filter(|node| is_same_scope(node)) {
+            Some(node) => {
+                let scope = node.child("autoSortScope");
+                content.extend(
+                    scope
+                        .map(|scope| &self.xml[scope.span.clone()])
+                        .into_iter()
+                        .flatten(),
+                );
+            }
+            None => content.extend(self.sort_scope(field)),
+        }
+        let children = old.map(|node| node.children.as_slice());
+        for child in children.unwrap_or_default() {
+            if !["items", "autoSortScope", "extLst"]
+                .iter()
+                .any(|name| child.is(name))
+            {
                 content.extend_from_slice(&self.xml[child.span.clone()]);
             }
         }
-        let tag = self.patched("pivotField", known, field_attributes(field))?;
+        content.extend(self.extensions(
+            old.and_then(|node| node.child("extLst")),
+            (FIELD_EXTENSION, "pivotField"),
+            ("fillDownLabels", stated(field.repeats_items, false)),
+        )?);
+        let tag = self.patched("pivotField", known, field_attributes(self.new, place))?;
         Ok(self.elements.closed(tag, "pivotField", &content))
     }
 
     fn fields(&self) -> OmResult<Vec<u8>> {
         let nodes = self.known("pivotFields", "pivotField");
-        let fields = self.new.fields.iter().zip(&self.changes.fields);
-        let fields = fields.map(|(field, number)| {
+        let numbers = self.changes.fields.iter().enumerate();
+        let fields = numbers.map(|(place, number)| {
             let old = number.and_then(|number| Some((number, *nodes.get(number)?)));
-            self.field(old, field)
+            self.field(old, place)
         });
         let fields = fields.collect::<OmResult<Vec<_>>>()?;
         Ok(self.elements.list("pivotFields", &fields))
@@ -787,8 +1039,14 @@ impl<'t> TableWriter<'t> {
                 Some((*nodes.get(old)?, attributes))
             });
             let children = known.iter().flat_map(|(node, _)| &node.children);
+            let children = children.filter(|child| !child.is("extLst"));
             let content = children.flat_map(|child| self.xml[child.span.clone()].to_vec());
-            let content = content.collect::<Vec<_>>();
+            let mut content = content.collect::<Vec<_>>();
+            content.extend(self.extensions(
+                known.as_ref().and_then(|(node, _)| node.child("extLst")),
+                (DATA_FIELD_EXTENSION, "dataField"),
+                ("pivotShowAs", later_shown_as(data.show_as)),
+            )?);
             let tag = self.patched("dataField", known, data_field_attributes(data))?;
             Ok(self.elements.closed(tag, "dataField", &content))
         });
@@ -796,21 +1054,60 @@ impl<'t> TableWriter<'t> {
         Ok((!fields.is_empty()).then(|| self.elements.list("dataFields", &fields)))
     }
 
-    /// The filters whose fields are still there.
+    /// A filter that the part does not have yet.
+    fn new_filter(&self, filter: &PivotFilter) -> Vec<u8> {
+        let elements = &self.elements;
+        let criteria = if let Some(top) = filter.top {
+            let amount = Some(CellValue::number_lexical(top.amount));
+            let attributes = [
+                ("top", stated(top.is_highest, true)),
+                ("percent", stated(top.kind == PivotTopKind::Percent, false)),
+                ("val", amount.clone()),
+                ("filterVal", amount),
+            ];
+            elements.empty("top10", &attributes)
+        } else if filter.conditions.is_empty() {
+            elements.empty("dynamicFilter", &[("type", Some(filter.kind.clone()))])
+        } else {
+            let is_all = filter.kind.ends_with("Between") && !filter.kind.ends_with("NotBetween");
+            let conditions = filter.conditions.iter().map(|(operator, value)| {
+                let operator = Some(operator.clone()).filter(|operator| operator != "equal");
+                let value = encode_control_characters(value).into_owned();
+                elements.empty(
+                    "customFilter",
+                    &[("operator", operator), ("val", Some(value))],
+                )
+            });
+            let conditions = conditions.collect::<Vec<_>>().concat();
+            elements.filled(
+                "customFilters",
+                &[("and", stated(is_all, false))],
+                &conditions,
+            )
+        };
+        let column = elements.filled("filterColumn", &[("colId", number(0))], &criteria);
+        let range = [("ref", Some("A1".to_string()))];
+        let content = elements.filled("autoFilter", &range, &column);
+        elements.filled("filter", &filter_attributes(filter), &content)
+    }
+
+    /// The filters, of which those that there were keep what they have.
     fn filters(&self) -> OmResult<Option<Vec<u8>>> {
         let nodes = self.known("filters", "filter");
+        let mut known = nodes.into_iter().zip(&self.old.filters).collect::<Vec<_>>();
         let mut filters = Vec::new();
-        for node in nodes {
-            let field = node
-                .number("fld")
-                .and_then(|field| self.changes.field(field));
-            let data_field = node.number::<usize>("iMeasureFld");
-            let data_field = data_field.map(|place| self.changes.data_fields.get(place).copied());
-            let (Some(field), None | Some(Some(Some(_)))) = (field, data_field) else {
+        for filter in &self.new.filters {
+            let place = known.iter().position(|(_, old)| {
+                old.id == filter.id
+                    && old.kind == filter.kind
+                    && self.changes.field(old.field) == Some(filter.field)
+            });
+            let Some((node, _)) = place.map(|place| known.remove(place)) else {
+                filters.push(self.new_filter(filter));
                 continue;
             };
-            let mut changes = vec![("fld", number(field))];
-            if let Some(Some(Some(place))) = data_field {
+            let mut changes = vec![("fld", number(filter.field))];
+            if let Some(place) = filter.data_field {
                 changes.push(("iMeasureFld", number(place)));
             }
             let member = node.number("mpFld");
@@ -822,6 +1119,17 @@ impl<'t> TableWriter<'t> {
             filters.push([tag, self.xml[inside].to_vec()].concat());
         }
         Ok((!filters.is_empty()).then(|| self.elements.list("filters", &filters)))
+    }
+
+    fn style(&self) -> OmResult<Option<Vec<u8>>> {
+        let known = self.root.child("pivotTableStyleInfo");
+        if known.is_none() && self.old.style == self.new.style {
+            return Ok(None);
+        }
+        let known = known.map(|node| (node, style_attributes(&self.old.style)));
+        let new = style_attributes(&self.new.style);
+        let tag = self.patched("pivotTableStyleInfo", known, new)?;
+        Ok(Some(self.elements.closed(tag, "pivotTableStyleInfo", b"")))
     }
 
     fn location(&self) -> OmResult<Vec<u8>> {
@@ -845,9 +1153,15 @@ impl<'t> TableWriter<'t> {
 
     fn written(&self) -> OmResult<Vec<u8>> {
         let new = self.new;
-        let is_empty =
-            new.row_fields.is_empty() && new.column_fields.is_empty() && new.data_fields.is_empty();
-        let lines = |name, lines| (!is_empty).then(|| self.lines(name, lines));
+        let lines = |name, lines: &[PivotLine]| {
+            let has_lines = !new.is_empty() && !lines.is_empty();
+            has_lines.then(|| self.lines(name, lines))
+        };
+        let extensions = self.extensions(
+            self.root.child("extLst"),
+            (TABLE_EXTENSION, "pivotTableDefinition"),
+            ("hideValuesRow", stated(new.options.hides_values_row, false)),
+        )?;
         let children = [
             ("location", Some(self.location()?)),
             ("pivotFields", Some(self.fields()?)),
@@ -857,10 +1171,21 @@ impl<'t> TableWriter<'t> {
             ("colItems", lines("colItems", &new.column_lines)),
             ("pageFields", self.pages()?),
             ("dataFields", self.data_fields()?),
+            ("pivotTableStyleInfo", self.style()?),
             ("filters", self.filters()?),
+            (
+                "extLst",
+                Some(extensions).filter(|extensions| !extensions.is_empty()),
+            ),
         ];
         let rank = |name: &str| TABLE_CHILDREN.iter().position(|child| *child == name);
-        let mut edits = Vec::new();
+        let mut attributes = differences(table_attributes(self.old), table_attributes(new));
+        let axes = |table: &PivotTable| (table.row_fields.clone(), table.column_fields.clone());
+        if axes(self.old) != axes(new) {
+            attributes.push(("dataPosition", values_position(new)));
+        }
+        let tag = with_attributes(&self.xml[self.root.open.clone()], &attributes)?;
+        let mut edits = vec![(self.root.open.clone(), tag)];
         for (name, content) in children {
             if let Some(child) = self.root.child(name) {
                 edits.push((child.span.clone(), content.unwrap_or_default()));
@@ -995,8 +1320,35 @@ impl LoadedXlsxWorkbook {
             // Without their records the values cannot be stated.
             attributes.retain(|(name, _)| *name != "recordCount");
         }
+        if self
+            .read_pivot_cache_definition(&cache.part_uri)?
+            .refreshed_date
+            == cache.refreshed_date
+        {
+            // The cache is not newer than before, so it may still wait for a refresh.
+            attributes.retain(|(name, _)| !matches!(*name, "invalid" | "refreshedDateIso"));
+        }
         edits.push((root.open.clone(), with_attributes(&tag, &attributes)?));
         let xml = replace_spans(&xml, edits);
+        self.package.replace_part_bytes(&cache.part_uri, xml)?;
+        self.know_pivot_parts()
+    }
+
+    /// Writes what a pivot cache says about its refreshes.
+    pub fn write_pivot_cache_options(&mut self, cache: &PivotCache) -> OmResult<()> {
+        let xml = self.part_bytes(&cache.part_uri)?;
+        let root = parse_root(&xml, |_| false)?
+            .ok_or_else(|| OmError::invalid_state("a pivot cache has no content"))?;
+        let attributes = [
+            ("refreshOnLoad", stated(cache.refresh_on_load, false)),
+            ("enableRefresh", stated(cache.enable_refresh, true)),
+            (
+                "missingItemsLimit",
+                cache.missing_items_limit.and_then(number),
+            ),
+        ];
+        let tag = with_attributes(&xml[root.open.clone()], &attributes)?;
+        let xml = replace_spans(&xml, vec![(root.open.clone(), tag)]);
         self.package.replace_part_bytes(&cache.part_uri, xml)?;
         self.know_pivot_parts()
     }

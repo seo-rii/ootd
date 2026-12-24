@@ -185,6 +185,29 @@ pub struct PivotItem {
     pub caption: Option<String>,
 }
 
+impl PivotItem {
+    /// An item that is shown with the fields inside it.
+    pub fn new(kind: PivotItemKind) -> Self {
+        Self {
+            kind,
+            is_hidden: false,
+            is_expanded: true,
+            is_missing: false,
+            is_calculated: false,
+            caption: None,
+        }
+    }
+}
+
+impl From<PivotSubtotal> for PivotItemKind {
+    fn from(subtotal: PivotSubtotal) -> Self {
+        match subtotal {
+            PivotSubtotal::Default => Self::DefaultSubtotal,
+            PivotSubtotal::Function(function) => Self::Subtotal(function),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PivotSort {
     #[default]
@@ -363,7 +386,11 @@ pub enum PivotTopKind {
 /// A filter by labels, dates, or values. The items that it hides are not marked as hidden.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PivotFilter {
+    /// The number that no other filter of the pivot table has.
+    pub id: u32,
     pub field: usize,
+    pub name: Option<String>,
+    pub description: Option<String>,
     /// The kind as the file names it.
     pub kind: String,
     pub data_field: Option<usize>,
@@ -405,7 +432,43 @@ pub struct PivotTable {
     pub row_lines: Vec<PivotLine>,
     pub column_lines: Vec<PivotLine>,
     pub filters: Vec<PivotFilter>,
-    pub style: Option<String>,
+    pub style: PivotStyle,
+}
+
+/// Where the labels of the row fields are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PivotReportForm {
+    /// In one column, each item above those of the fields inside it.
+    Compact,
+    /// In a column for each field, each item above those of the fields inside it.
+    Outline,
+    /// In a column for each field, side by side.
+    Tabular,
+}
+
+/// The style of a pivot table and the parts of it that are shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PivotStyle {
+    pub name: Option<String>,
+    pub shows_row_headers: bool,
+    pub shows_column_headers: bool,
+    pub shows_row_stripes: bool,
+    pub shows_column_stripes: bool,
+    pub shows_last_column: bool,
+}
+
+impl Default for PivotStyle {
+    /// What Excel gives a new pivot table.
+    fn default() -> Self {
+        Self {
+            name: Some("PivotStyleLight16".to_string()),
+            shows_row_headers: true,
+            shows_column_headers: true,
+            shows_row_stripes: false,
+            shows_column_stripes: false,
+            shows_last_column: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -472,16 +535,50 @@ pub fn range_with_page_fields(range: Rect, rows: u32, columns: u32) -> Rect {
 }
 
 impl PivotTable {
-    /// The cell with the name of a page field. Its item is in the next column.
-    pub fn page_cell(&self, place: usize) -> Option<(u32, u32)> {
-        let place = u32::try_from(place).ok()?;
+    /// Whether it has no field that its rows, columns, or cells could show.
+    pub fn is_empty(&self) -> bool {
+        self.row_fields.is_empty() && self.column_fields.is_empty() && self.data_fields.is_empty()
+    }
+
+    /// Lays out all its fields in one form, and those that come to it later.
+    pub fn set_form(&mut self, form: PivotReportForm) {
+        let (is_compact, is_outline) = match form {
+            PivotReportForm::Compact => (true, true),
+            PivotReportForm::Outline => (false, true),
+            PivotReportForm::Tabular => (false, false),
+        };
+        for field in &mut self.fields {
+            field.is_compact = is_compact;
+            field.is_outline = is_outline;
+        }
+        let options = &mut self.options;
+        (options.compact, options.compact_data) = (is_compact, is_compact);
+        (options.outline, options.outline_data) = (is_outline, is_outline);
+    }
+
+    /// The row and the column of a page field among the page fields.
+    fn page_place(&self, place: u32) -> (u32, u32) {
         let (wrap, over) = (self.options.page_wrap, self.options.page_over_then_down);
-        let (row, column) = match (wrap, over) {
+        match (wrap, over) {
             (0, false) => (place, 0),
             (0, true) => (0, place),
             (wrap, false) => (place % wrap, place / wrap),
             (wrap, true) => (place / wrap, place % wrap),
-        };
+        }
+    }
+
+    /// How many rows and columns of page fields there are.
+    pub fn page_shape(&self) -> (u32, u32) {
+        let count = u32::try_from(self.page_fields.len()).unwrap_or(u32::MAX);
+        let places = (0..count).map(|place| self.page_place(place));
+        places.fold((0, 0), |(rows, columns), (row, column)| {
+            (rows.max(row + 1), columns.max(column + 1))
+        })
+    }
+
+    /// The cell with the name of a page field. Its item is in the next column.
+    pub fn page_cell(&self, place: usize) -> Option<(u32, u32)> {
+        let (row, column) = self.page_place(u32::try_from(place).ok()?);
         let pages = self.page_range()?;
         // Each page field has its name and its item, and there is a column between two.
         let cell = (pages.row_first + row, pages.col_first + column * 3);
@@ -507,6 +604,55 @@ impl PivotTable {
             row_last,
             col_last: place.range.col_first + width - 1,
         })
+    }
+
+    /// The table with other data fields. `places` has the new place of each one that there was.
+    /// What was about one that is gone goes with it.
+    pub fn with_data_fields(
+        &self,
+        data_fields: Vec<PivotDataField>,
+        places: Vec<Option<usize>>,
+    ) -> (Self, PivotChanges) {
+        let changes = PivotChanges {
+            data_fields: places,
+            ..PivotChanges::none(self)
+        };
+        let place = |place: usize| changes.data_fields.get(place).copied().flatten();
+        let top = |top: PivotTop| {
+            let data_field = place(top.data_field)?;
+            Some(PivotTop { data_field, ..top })
+        };
+        let mut fields = self.fields.clone();
+        for (number, field) in fields.iter_mut().enumerate() {
+            field.is_data_field = data_fields.iter().any(|data| data.field == number);
+            field.sort_by = field.sort_by.and_then(place);
+            field.automatic_show = field.automatic_show.and_then(top);
+        }
+        let filters = self.filters.iter().filter_map(|filter| {
+            Some(PivotFilter {
+                data_field: match filter.data_field {
+                    Some(data_field) => Some(place(data_field)?),
+                    None => None,
+                },
+                top: filter.top.and_then(top),
+                ..filter.clone()
+            })
+        });
+        let lines = |fields: &[i64], lines: &[PivotLine]| {
+            let lines = lines.iter();
+            lines
+                .filter_map(|line| changes.line(fields, line))
+                .collect()
+        };
+        let table = Self {
+            fields,
+            data_fields,
+            filters: filters.collect(),
+            row_lines: lines(&self.row_fields, &self.row_lines),
+            column_lines: lines(&self.column_fields, &self.column_lines),
+            ..self.clone()
+        };
+        (table, changes)
     }
 
     /// The table with other fields, whose numbers and items changed. What was about a field or an

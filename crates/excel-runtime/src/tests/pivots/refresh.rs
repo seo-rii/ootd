@@ -3,7 +3,7 @@
 use super::*;
 
 /// What is written into a cell.
-struct Entry(OmValue);
+pub(super) struct Entry(OmValue);
 
 impl From<&str> for Entry {
     fn from(text: &str) -> Self {
@@ -18,20 +18,20 @@ impl From<f64> for Entry {
 }
 
 impl Book {
-    fn sheet_named(&mut self, name: &str) -> ObjectHandle {
+    pub(super) fn sheet_named(&mut self, name: &str) -> ObjectHandle {
         let application = self.runtime.root_application();
         let sheets = self.object(application, "Worksheets", &[]);
         self.object(sheets, "Item", &[OmValue::Text(name.to_string())])
     }
 
-    fn cells_of(&mut self, sheet: ObjectHandle, address: &str) -> ObjectHandle {
+    pub(super) fn cells_of(&mut self, sheet: ObjectHandle, address: &str) -> ObjectHandle {
         let address = [OmValue::Text(address.to_string())];
         let range = self.runtime.dispatch_invoke(sheet, "Range", &address);
         expect_object_handle(range.expect("Range"))
     }
 
     /// Writes into a cell of the worksheet with the source.
-    fn put(&mut self, address: &str, value: impl Into<Entry>) {
+    pub(super) fn put(&mut self, address: &str, value: impl Into<Entry>) {
         let sheet = self.sheet_named("Data");
         let cell = self.cells_of(sheet, address);
         let set = self
@@ -55,17 +55,17 @@ impl Book {
         self.call(rows, "Insert").expect("Insert");
     }
 
-    fn call(&mut self, of: ObjectHandle, member: &str) -> OmResult<OmValue> {
+    pub(super) fn call(&mut self, of: ObjectHandle, member: &str) -> OmResult<OmValue> {
         self.runtime.dispatch_invoke(of, member, &[])
     }
 
-    fn refresh(&mut self) {
+    pub(super) fn refresh(&mut self) {
         let table = self.pivot();
         assert_eq!(self.call(table, "RefreshTable"), Ok(OmValue::Bool(true)));
     }
 
     /// The cells of a range of the first worksheet by lines, with bars between the columns.
-    fn shown(&mut self, range: &str) -> String {
+    pub(super) fn shown(&mut self, range: &str) -> String {
         let cells = self.cells_of(self.sheet, range);
         let rows = match self.get(cells, "Value2") {
             OmValue::Array(array) => {
@@ -86,14 +86,14 @@ impl Book {
         rows.into_iter().map(line).collect::<Vec<_>>().join("\n")
     }
 
-    fn table_range(&mut self) -> String {
+    pub(super) fn table_range(&mut self) -> String {
         let table = self.pivot();
         self.address(table, "TableRange1")
     }
 }
 
 /// The same workbook with other text in one of its parts.
-fn with_part(book: &Book, part: &str, old: &str, new: &str) -> Book {
+pub(super) fn with_part(book: &Book, part: &str, old: &str, new: &str) -> Book {
     let mut package = book.save();
     let xml = part_text(&package, part);
     assert!(xml.contains(old), "{part} has no {old}: {xml}");
@@ -103,7 +103,7 @@ fn with_part(book: &Book, part: &str, old: &str, new: &str) -> Book {
 }
 
 /// Products on rows and regions on columns.
-fn crossed() -> Shape {
+pub(super) fn crossed() -> Shape {
     let mut shape = Shape::new(SALES);
     shape.rows = vec![PRODUCT];
     shape.columns = vec![REGION];
@@ -112,7 +112,7 @@ fn crossed() -> Shape {
 }
 
 /// Products on rows.
-fn products() -> Shape {
+pub(super) fn products() -> Shape {
     let mut shape = Shape::new(SALES);
     shape.rows = vec![PRODUCT];
     shape

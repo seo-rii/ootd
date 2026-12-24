@@ -216,6 +216,21 @@ fn date_parts(serial: f64, context: &CalcContext) -> Option<[u32; 6]> {
     Some([u32::try_from(year).ok()?, month, day, hour, minute, second])
 }
 
+impl CellFormats<'_> {
+    /// Whether a date is in a named period, `None` for a name that is not known.
+    pub(crate) fn is_in_period(&self, kind: &str, serial: f64) -> Option<bool> {
+        let context = self.context();
+        match period(kind, context)? {
+            RowTest::Months(months) => {
+                let date = context.date_system().ymd(serial.floor()).ok();
+                Some(date.is_some_and(|(_, month, _)| months.contains(&month)))
+            }
+            RowTest::Within(first, end) => Some((first..end).contains(&serial)),
+            _ => None,
+        }
+    }
+}
+
 /// The dates of a named period around today.
 fn period(kind: &str, context: &CalcContext) -> Option<RowTest> {
     let quarter = |number: u32| RowTest::Months(number * 3 - 2..=number * 3);

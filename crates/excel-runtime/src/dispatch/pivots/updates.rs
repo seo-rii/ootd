@@ -1,10 +1,10 @@
 //! Refreshing pivot tables from their sources, and laying changed ones out on their sheets.
 
 use super::super::super::pivots::{
-    Before, CellLook, PlacedTable, placed, refreshed_cache, refreshed_table, whole_range,
+    Before, CellLook, LabelPlace, PlacedTable, placed, refreshed_cache, refreshed_table,
+    whole_range,
 };
 use super::super::super::{ExcelRuntime, RangeProjection};
-use super::super::arguments::refused;
 use excel_model::{
     EnteredCell, PivotCache, PivotChanges, PivotSource, PivotTable, WorksheetData, add_range,
     without,
@@ -261,16 +261,16 @@ impl ExcelRuntime {
                 is_filled(cell) && !before.iter().any(|before| before.contains(row, column))
             };
             if self.display_alerts && filled.any(is_in_the_way) {
-                return Err(refused(
-                    "PivotTable",
-                    "would replace cells that are not empty: set DisplayAlerts to False for that",
+                return Err(blocked(
+                    "the pivot table would replace cells that are not empty: set DisplayAlerts to \
+                     False for that",
                 ));
             }
         }
         Ok(())
     }
 
-    /// The styles of the cells for which there is no example.
+    /// The styles for the looks of cells.
     fn new_pivot_styles(
         &mut self,
         workbook: WorkbookHandle,
@@ -279,35 +279,38 @@ impl ExcelRuntime {
         let loaded = &mut self.editable_workbook(workbook)?.loaded;
         let mut styles = BTreeMap::new();
         for look in looks {
-            let style = match look {
-                CellLook::Style(style) => style,
-                CellLook::New {
-                    number_format_id,
-                    indent,
-                } => {
-                    let summary = loaded.support_parts.styles_summary.as_ref();
-                    let number = number_format_id.filter(|number| *number != 0);
-                    let format =
-                        number.and_then(|number| Some(summary?.number_format(number.into())));
-                    let change = |cell: &mut CellFormat| {
-                        if let Some(format) = &format {
-                            cell.number_format.clone_from(format);
-                        }
-                        if indent > 0 {
-                            cell.alignment.horizontal = Some("left".to_string());
-                            cell.alignment.indent = indent;
-                        }
+            let CellLook {
+                style,
+                number_format_id,
+                label,
+                has_button,
+            } = look;
+            let summary = loaded.support_parts.styles_summary.as_ref();
+            let format = match (number_format_id, summary) {
+                (Some(number), Some(summary)) => Some(summary.number_format(number.into())),
+                _ => None,
+            };
+            let change = |cell: &mut CellFormat| {
+                if let Some(format) = &format {
+                    cell.number_format.clone_from(format);
+                }
+                if let Some(label) = label {
+                    (cell.alignment.horizontal, cell.alignment.indent) = match label {
+                        LabelPlace::Usual => (None, 0),
+                        LabelPlace::Left(indent) => (Some("left".to_string()), indent),
                     };
-                    let default = excel_model::DEFAULT_STYLE;
-                    let request = StyleRequest {
-                        styles: BTreeSet::from([default]),
-                        change: &change,
-                    };
-                    let derived = loaded.derive_styles(&[request])?;
-                    derived[0].get(&default).copied().unwrap_or(default)
+                }
+                if let Some(has_button) = has_button {
+                    cell.pivot_button = has_button;
                 }
             };
-            styles.insert(look, style);
+            let request = StyleRequest {
+                styles: BTreeSet::from([style]),
+                change: &change,
+            };
+            let derived = loaded.derive_styles(&[request])?;
+            let derived = derived[0].get(&style).copied();
+            styles.insert(look, derived.unwrap_or(style));
         }
         Ok(styles)
     }
@@ -319,18 +322,23 @@ impl ExcelRuntime {
         tables: &[&LaidOut],
     ) -> OmResult<()> {
         let looks = tables.iter().flat_map(|table| &table.placed.looks);
-        let looks = looks.flatten().copied().collect::<BTreeSet<_>>();
+        let pages = tables.iter().flat_map(|table| &table.placed.pages);
+        let looks = looks.flatten().chain(pages.flat_map(|page| &page.looks));
+        let looks = looks.copied().collect::<BTreeSet<_>>();
         let known = self.new_pivot_styles(workbook, looks)?;
         // What a table does not take any more is empty, unless another table takes it.
         let mut values = BTreeMap::<CellKey, CellValue>::new();
         let mut styles = BTreeMap::<CellKey, Option<StyleId>>::new();
         for LaidOut { old, .. } in tables {
             let range = old.location.range;
-            for row in range.row_first..=range.row_last {
-                for column in range.col_first..=range.col_last {
-                    values.insert((row, column), CellValue::Blank);
-                    styles.insert((row, column), None);
-                }
+            let cells = (range.row_first..=range.row_last).flat_map(|row| {
+                (range.col_first..=range.col_last).map(move |column| (row, column))
+            });
+            let pages = (0..old.page_fields.len()).filter_map(|place| old.page_cell(place));
+            let pages = pages.flat_map(|(row, column)| [(row, column), (row, column + 1)]);
+            for key in cells.chain(pages) {
+                values.insert(key, CellValue::Blank);
+                styles.insert(key, None);
             }
         }
         for LaidOut { placed, .. } in tables {
@@ -344,10 +352,13 @@ impl ExcelRuntime {
                     styles.insert((row, column), known.get(look).copied());
                 }
             }
-            for (place, [name, item]) in placed.pages.iter().enumerate() {
-                if let Some((row, column)) = table.page_cell(place) {
-                    values.insert((row, column), name.clone());
-                    values.insert((row, column + 1), item.clone());
+            for (place, page) in placed.pages.iter().enumerate() {
+                let Some((row, first)) = table.page_cell(place) else {
+                    continue;
+                };
+                for (column, (value, look)) in (first..).zip(page.values.iter().zip(&page.looks)) {
+                    values.insert((row, column), value.clone());
+                    styles.insert((row, column), known.get(look).copied());
                 }
             }
         }

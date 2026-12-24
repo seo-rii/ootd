@@ -6,6 +6,7 @@ use excel_model::{
 };
 use office_common::CellValue;
 
+use super::languages::Language;
 use super::{PivotLayout, PivotTexts, cell_value, item_text, item_value};
 
 /// The texts of Excel's own that a pivot table has where it has none for them itself. They are in
@@ -27,18 +28,18 @@ pub(crate) struct Captions {
     functions: Vec<(PivotFunction, String)>,
 }
 
-impl Default for Captions {
-    fn default() -> Self {
+impl From<&Language> for Captions {
+    fn from(language: &Language) -> Self {
         Self {
-            row_labels: "Row Labels".to_string(),
-            column_labels: "Column Labels".to_string(),
-            grand_total: "Grand Total".to_string(),
-            subtotal: "Total".to_string(),
-            total_of: "Total".to_string(),
-            total: "Total".to_string(),
-            blank: "(blank)".to_string(),
-            all_items: "(All)".to_string(),
-            several_items: "(Multiple Items)".to_string(),
+            row_labels: language.row_labels.to_string(),
+            column_labels: language.column_labels.to_string(),
+            grand_total: language.grand_total.to_string(),
+            subtotal: language.total.to_string(),
+            total_of: language.total.to_string(),
+            total: language.total.to_string(),
+            blank: language.blank.to_string(),
+            all_items: language.all_items.to_string(),
+            several_items: language.several_items.to_string(),
             functions: Vec::new(),
         }
     }
@@ -54,8 +55,8 @@ impl Captions {
         texts: &dyn PivotTexts,
         at: &dyn Fn(i64, i64) -> Option<String>,
     ) -> Self {
-        let mut captions = Self::default();
-        let start = Self::default();
+        let start = Self::from(Language::of(table.options.data_caption.as_deref()));
+        let mut captions = start.clone();
         let labels = Labels {
             table,
             cache,
@@ -224,6 +225,15 @@ fn function_name(function: PivotFunction) -> &'static str {
 /// anything in it.
 pub(crate) type Grid = Vec<Vec<Option<CellValue>>>;
 
+/// A name in the header of a pivot table.
+pub(crate) struct HeaderName {
+    pub(crate) row: usize,
+    pub(crate) column: usize,
+    pub(crate) text: String,
+    /// Whether the cell has the button of a field, which names over values do not have.
+    pub(crate) has_button: bool,
+}
+
 /// The sizes of the area that a pivot table takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Extent {
@@ -234,6 +244,12 @@ pub(crate) struct Extent {
 impl Extent {
     /// What a table needs with the fields that it has.
     pub(crate) fn of(table: &PivotTable) -> Self {
+        if table.is_empty() && !table.page_fields.is_empty() {
+            return Self {
+                header_rows: 0,
+                label_columns: 0,
+            };
+        }
         let only_values = table.column_fields == [PIVOT_VALUES_FIELD];
         let columns = table.column_fields.len();
         let header_rows = match columns {
@@ -442,21 +458,22 @@ impl Labels<'_> {
         }
     }
 
-    /// The cells of the table.
-    pub(crate) fn grid(&self, layout: &PivotLayout, extent: Extent) -> Grid {
+    /// The names in the header of the table, which its axes and values have.
+    pub(crate) fn header(&self, extent: Extent) -> Vec<HeaderName> {
         let Extent {
             header_rows,
             label_columns: labels,
         } = extent;
         let table = self.table;
-        let width = labels + layout.columns.len();
-        let mut grid = vec![vec![None; width]; header_rows + layout.rows.len()];
-        let mut put = |row: usize, column: usize, value: CellValue| {
-            if let Some(cell) = grid.get_mut(row).and_then(|row| row.get_mut(column)) {
-                *cell = Some(value);
-            }
+        let mut names = Vec::new();
+        let mut put = |row: usize, column: usize, text: String, has_button: bool| {
+            names.push(HeaderName {
+                row,
+                column,
+                text,
+                has_button,
+            });
         };
-        let text = |text: String| CellValue::Text(text);
         let name = |field: &i64| field_name(table, self.cache, *field);
         let fields = &table.column_fields;
         let only_data = (table.data_fields.len() == 1).then(|| self.data_name(0));
@@ -466,15 +483,16 @@ impl Labels<'_> {
             let last = header_rows.saturating_sub(1);
             let is_apart = header_rows > 1 || table.row_fields.contains(&PIVOT_VALUES_FIELD);
             if is_apart {
-                put(last, labels, text(self.captions.total.clone()));
+                put(last, labels, self.captions.total.clone(), false);
             }
-            if let Some(name) = only_data.clone() {
-                let column = if header_rows > 1 { 0 } else { labels };
-                put(0, column, text(name));
+            if let Some(name) = only_data {
+                let is_corner = header_rows > 1;
+                let column = if is_corner { 0 } else { labels };
+                put(0, column, name, is_corner);
             }
         } else if first > 0 {
-            if let Some(name) = only_data.clone().filter(|_| !table.row_fields.is_empty()) {
-                put(first - 1, 0, text(name));
+            if let Some(name) = only_data.filter(|_| !table.row_fields.is_empty()) {
+                put(first - 1, 0, name, true);
             }
             let is_shown = table.options.show_headers;
             if table.options.compact {
@@ -485,11 +503,11 @@ impl Labels<'_> {
                     own.unwrap_or_else(|| self.captions.column_labels.clone())
                 };
                 if is_shown {
-                    put(first - 1, labels, text(caption));
+                    put(first - 1, labels, caption, true);
                 }
             } else if is_shown {
                 for (place, field) in fields.iter().enumerate() {
-                    put(first - 1, labels + place, text(name(field)));
+                    put(first - 1, labels + place, name(field), true);
                 }
             }
         }
@@ -497,18 +515,48 @@ impl Labels<'_> {
             let last = header_rows.saturating_sub(1);
             if table.options.compact {
                 let own = table.options.row_header_caption.clone();
-                put(
-                    last,
-                    0,
-                    text(own.unwrap_or_else(|| self.captions.row_labels.clone())),
-                );
+                let own = own.unwrap_or_else(|| self.captions.row_labels.clone());
+                put(last, 0, own, true);
             } else {
                 let columns = label_columns(table);
                 for (field, column) in table.row_fields.iter().zip(columns) {
-                    put(last, column, text(name(field)));
+                    put(last, column, name(field), true);
                 }
             }
         }
+        names
+    }
+
+    /// The cells of the table.
+    pub(crate) fn grid(&self, layout: &PivotLayout, extent: Extent) -> Grid {
+        let Extent {
+            header_rows,
+            label_columns: labels,
+        } = extent;
+        let table = self.table;
+        let fields = &table.column_fields;
+        // Without data fields there is no place for values, unless other labels stand over it.
+        let has_values = !table.data_fields.is_empty();
+        let has_place = |fields: &[i64], count: usize| {
+            if has_values || !fields.is_empty() {
+                count
+            } else {
+                0
+            }
+        };
+        let width = labels + has_place(fields, layout.columns.len());
+        let height = header_rows + has_place(&table.row_fields, layout.rows.len());
+        let mut grid = vec![vec![None; width]; height];
+        let mut put = |row: usize, column: usize, value: CellValue| {
+            if let Some(cell) = grid.get_mut(row).and_then(|row| row.get_mut(column)) {
+                *cell = Some(value);
+            }
+        };
+        for name in self.header(extent) {
+            put(name.row, name.column, CellValue::Text(name.text));
+        }
+        let only_data = (table.data_fields.len() == 1).then(|| self.data_name(0));
+        let first = header_rows.saturating_sub(fields.len());
         for (place, line) in layout.columns.iter().enumerate() {
             let before = place.checked_sub(1).map(|before| &layout.columns[before]);
             let repeats = |depth: usize| repeats_items(table, fields, depth);
@@ -523,14 +571,14 @@ impl Labels<'_> {
             if table.row_fields.is_empty()
                 && let Some(name) = only_data.clone().filter(|_| labels > 0)
             {
-                put(row, 0, text(name));
+                put(row, 0, CellValue::Text(name));
             }
             let before = place.checked_sub(1).map(|before| &layout.rows[before]);
             for (depth, label) in self.of_line(&table.row_fields, line, before, &repeats) {
                 put(row, places.get(depth).copied().unwrap_or(0), label);
             }
             for (column, value) in layout.values[place].iter().enumerate() {
-                if let Some(value) = value {
+                if let Some(value) = value.as_ref().filter(|_| has_values) {
                     put(row, labels + column, self.shown_value(value));
                 }
             }

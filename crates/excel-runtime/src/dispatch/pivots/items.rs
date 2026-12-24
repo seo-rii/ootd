@@ -12,7 +12,7 @@ use excel_model::PivotItemKind;
 use office_common::{CellValue, OmError, OmResult, OmValue, Rect, WorkbookHandle};
 
 /// The name of the item that stands for all items of a page field.
-const EVERYTHING: &str = "(All)";
+pub(super) const EVERYTHING: &str = "(All)";
 
 /// What an item object needs to find its item again.
 pub(super) fn key_of(report: &PivotReport, field: FieldRef, item: usize) -> Option<ItemKey> {
@@ -46,7 +46,7 @@ pub(super) fn items_in(report: &PivotReport, field: FieldRef, set: ItemSet) -> V
 }
 
 /// The place of the item that an object stands for.
-fn place_of(report: &PivotReport, field: FieldRef, item: &ItemKey) -> OmResult<usize> {
+pub(super) fn place_of(report: &PivotReport, field: FieldRef, item: &ItemKey) -> OmResult<usize> {
     let found = match item {
         ItemKey::Everything => None,
         ItemKey::Data(place) => (*place < report.table.data_fields.len()).then_some(*place),

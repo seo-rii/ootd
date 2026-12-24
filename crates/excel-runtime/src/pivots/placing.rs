@@ -1,11 +1,11 @@
 //! A changed pivot table as it stands on its sheet: its cells, their styles, and its merges.
 
 use excel_model::{
-    PIVOT_VALUES_FIELD, PivotCache, PivotChanges, PivotLine, PivotLineKind, PivotTable,
-    ranges_of_cells,
+    DEFAULT_STYLE, PIVOT_VALUES_FIELD, PivotCache, PivotChanges, PivotLine, PivotLineKind,
+    PivotTable, ranges_of_cells,
 };
 use office_common::{CellValue, ExcelLimits, OmError, OmErrorCode, OmResult, Rect, StyleId};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::hash::Hash;
 
 use super::labels::{Captions, Extent, Grid, Labels, label_columns};
@@ -37,9 +37,10 @@ struct Side {
 }
 
 impl Side {
-    /// `now` tells what a line is after the change.
+    /// `kept` is how many of the outer fields the axis has before and after the change: only their
+    /// items can be the same. `now` tells what a line is after the change.
     fn new(
-        fields: &[i64],
+        (fields, kept): (&[i64], usize),
         (labels, first): (usize, usize),
         lines: &[PivotLine],
         now: impl Fn(&PivotLine) -> Option<PivotLine>,
@@ -71,6 +72,7 @@ impl Side {
                 depth: if is_total { 0 } else { line.items.len() },
                 data_field: now.as_ref().unwrap_or(&line).data_field,
             });
+            let now = now.filter(|now| now.items.len() <= kept);
             identities.push(now.map(Identity::Line));
         }
         Self { roles, identities }
@@ -78,22 +80,25 @@ impl Side {
 
     fn rows(
         table: &PivotTable,
+        kept: usize,
         extent: Extent,
         lines: &[PivotLine],
         now: impl Fn(&PivotLine) -> Option<PivotLine>,
     ) -> Self {
         let labels = extent.header_rows;
         let first = labels.saturating_sub(table.column_fields.len());
-        Self::new(&table.row_fields, (labels, first), lines, now)
+        Self::new((&table.row_fields, kept), (labels, first), lines, now)
     }
 
     fn columns(
         table: &PivotTable,
+        kept: usize,
         extent: Extent,
         lines: &[PivotLine],
         now: impl Fn(&PivotLine) -> Option<PivotLine>,
     ) -> Self {
-        Self::new(&table.column_fields, (extent.label_columns, 0), lines, now)
+        let labels = (extent.label_columns, 0);
+        Self::new((&table.column_fields, kept), labels, lines, now)
     }
 
     /// For each row or column of another side, the one here that is for the same.
@@ -134,19 +139,58 @@ impl<K: Eq + Hash, T: Copy + PartialEq> Counts<K, T> {
     }
 }
 
-/// How a cell is to look.
+/// Where a label stands in its cell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum CellLook {
-    Style(StyleId),
-    /// A cell for which there is no example, with a number format and an indent.
-    New {
-        number_format_id: Option<u32>,
-        indent: u32,
-    },
+pub(crate) enum LabelPlace {
+    /// Where its value puts it.
+    Usual,
+    /// On the left, by so many characters further in.
+    Left(u32),
+}
+
+/// How a cell is to look: a style, and what is not as there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct CellLook {
+    pub(crate) style: StyleId,
+    pub(crate) number_format_id: Option<u32>,
+    pub(crate) label: Option<LabelPlace>,
+    pub(crate) has_button: Option<bool>,
+}
+
+impl CellLook {
+    fn of(style: StyleId) -> Self {
+        Self {
+            style,
+            number_format_id: None,
+            label: None,
+            has_button: None,
+        }
+    }
+
+    /// The look of a cell for which there is no example.
+    fn new(number_format_id: Option<u32>) -> Self {
+        Self {
+            number_format_id,
+            ..Self::of(DEFAULT_STYLE)
+        }
+    }
 }
 
 /// Something about cells by rows. `None` is a cell for which there is no example.
 type Carried<T> = Vec<Vec<Option<T>>>;
+
+/// What a value is whatever fields the axes have: the kinds of its row and column, and its data
+/// field.
+fn value_role(row: Role, column: Role) -> Option<(PivotLineKind, PivotLineKind, usize)> {
+    let of = |role| match role {
+        Role::Line {
+            kind, data_field, ..
+        } => Some((kind, data_field)),
+        Role::Labels(_) => None,
+    };
+    let ((row, by_row), (column, by_column)) = (of(row)?, of(column)?);
+    Some((row, column, by_row.max(by_column)))
+}
 
 /// Gives each cell the style, or whatever else there is, that the cell for the same had. One that
 /// is new gets what most cells like it had: those of its column, those of its row, or all.
@@ -160,6 +204,7 @@ fn carried<T: Copy + PartialEq>(
     let mut by_column = Counts::new();
     let mut by_row = Counts::new();
     let mut by_role = Counts::new();
+    let mut by_value = Counts::new();
     for (row, styles) in old.iter().enumerate() {
         let Some(row_role) = old_rows.roles.get(row).copied() else {
             break;
@@ -171,6 +216,9 @@ fn carried<T: Copy + PartialEq>(
             by_column.add((row_role, column), *style);
             by_row.add((row, column_role), *style);
             by_role.add((row_role, column_role), *style);
+            if let Some(role) = value_role(row_role, column_role) {
+                by_value.add(role, *style);
+            }
         }
     }
     let row = |(row_role, same_row): (&Role, Option<usize>)| {
@@ -187,7 +235,9 @@ fn carried<T: Copy + PartialEq>(
             let in_column = || by_column.most(&(*row_role, same_column?));
             let in_row = || by_row.most(&(same_row?, *column_role));
             let like = || by_role.most(&(*row_role, *column_role));
-            same().or_else(in_column).or_else(in_row).or_else(like)
+            let like_value = || by_value.most(&value_role(*row_role, *column_role)?);
+            let known = same().or_else(in_column).or_else(in_row).or_else(like);
+            known.or_else(like_value)
         });
         styles.collect()
     };
@@ -195,65 +245,137 @@ fn carried<T: Copy + PartialEq>(
     rows.map(row).collect()
 }
 
-/// Completes the styles of the cells of a table. A value without an example has the number format
-/// of its data field, and a label that of its field and the indent of its level.
-fn looks(
-    table: &PivotTable,
-    cache: &PivotCache,
+/// A changed table with what its cells need to look right.
+struct Looks<'l> {
+    table: &'l PivotTable,
+    old: &'l PivotTable,
+    changes: &'l PivotChanges,
+    cache: &'l PivotCache,
     extent: Extent,
-    layout: &PivotLayout,
-    styles: Carried<StyleId>,
-) -> Vec<Vec<CellLook>> {
-    let columns = label_columns(table);
-    let step = table.options.indent + 1;
-    let values_on_rows = table.row_fields.contains(&PIVOT_VALUES_FIELD);
-    let new_value = |row: &PivotLine, column: &PivotLine| {
-        let place = if values_on_rows { row } else { column }.data_field;
-        let data = table.data_fields.get(place);
-        CellLook::New {
-            number_format_id: data.and_then(|data| data.number_format_id),
-            indent: 0,
-        }
-    };
-    let format_of = |field: i64| {
+    layout: &'l PivotLayout,
+    /// How many of the outer fields the rows and the columns had before too.
+    kept: [usize; 2],
+    /// The cells with the buttons of fields.
+    buttons: BTreeSet<(usize, usize)>,
+}
+
+impl Looks<'_> {
+    fn format_of(&self, field: i64) -> Option<u32> {
         let field = usize::try_from(field).ok()?;
-        let own = table.fields.get(field)?.number_format_id;
-        own.or(cache.fields.get(field)?.number_format_id)
-    };
-    // The deepest level whose label is in a column.
-    let new_label = |line: &PivotLine, column: usize| {
+        let own = self.table.fields.get(field)?.number_format_id;
+        own.or(self.cache.fields.get(field)?.number_format_id)
+    }
+
+    /// The number format of a data field, and whether its cells had another one.
+    fn value_format(&self, row: &PivotLine, column: &PivotLine) -> (Option<u32>, bool) {
+        let values_on_rows = self.table.row_fields.contains(&PIVOT_VALUES_FIELD);
+        let place = if values_on_rows { row } else { column }.data_field;
+        let data = self.table.data_fields.get(place);
+        let mut places = self.changes.data_fields.iter();
+        let old = places.position(|new| *new == Some(place));
+        let old = old.and_then(|old| self.old.data_fields.get(old));
+        let own = data.and_then(|data| data.number_format_id);
+        (own, old.is_none_or(|old| old.number_format_id != own))
+    }
+
+    /// The deepest level whose label is in a column of the labels of a row.
+    fn level_in(&self, line: &PivotLine, column: usize) -> Option<usize> {
+        let columns = label_columns(self.table);
         let is_total = line.kind == PivotLineKind::Grand;
         let levels = if is_total { 1 } else { line.items.len() };
-        let levels = columns.iter().take(levels).enumerate();
-        let own = levels.filter(|(_, own)| **own == column);
-        let level = own.map(|(level, _)| level).next_back();
-        let first = columns.iter().position(|own| *own == column);
-        CellLook::New {
-            number_format_id: level
-                .filter(|_| line.kind == PivotLineKind::Data)
-                .and_then(|level| format_of(table.row_fields[level])),
-            indent: level.map_or(0, |level| level - first.unwrap_or(level)) as u32 * step,
+        columns.iter().take(levels).rposition(|own| *own == column)
+    }
+
+    /// Where the label of a level is in its cell: in the compact form on the left, further in
+    /// than the ones of the fields around it.
+    fn label_place(table: &PivotTable, kind: PivotLineKind, level: usize) -> LabelPlace {
+        let field = |level: usize| {
+            let field = usize::try_from(*table.row_fields.get(level)?).ok()?;
+            table.fields.get(field)
+        };
+        let is_compact = match field(level) {
+            Some(field) => field.is_compact && field.is_outline,
+            None => table.options.compact,
+        };
+        if !is_compact {
+            return LabelPlace::Usual;
         }
-    };
-    let rows = styles.into_iter().enumerate().map(|(row, styles)| {
+        if kind != PivotLineKind::Data {
+            return LabelPlace::Left(0);
+        }
+        let columns = label_columns(table);
+        let first = columns.iter().position(|own| *own == columns[level]);
+        let steps = u32::try_from(level - first.unwrap_or(level)).unwrap_or(0);
+        LabelPlace::Left(steps * (table.options.indent + 1))
+    }
+
+    /// The look of a cell, for which `known` is the style of its example and whether that one had
+    /// a button. A value without an example has the number format of its data field, and a label
+    /// that of its field and the indent of its level.
+    fn of(&self, (row, column): (usize, usize), known: Option<(StyleId, bool)>) -> CellLook {
+        let extent = self.extent;
         let line = row.checked_sub(extent.header_rows);
-        let line = line.and_then(|row| layout.rows.get(row));
-        let looks = styles.into_iter().enumerate().map(|(column, style)| {
-            let value = column.checked_sub(extent.label_columns);
-            let value = value.and_then(|column| layout.columns.get(column));
-            match (style, line, value) {
-                (Some(style), ..) => CellLook::Style(style),
-                (None, Some(row), Some(column)) => new_value(row, column),
-                (None, Some(row), None) => new_label(row, column),
-                (None, None, _) => CellLook::New {
-                    number_format_id: None,
-                    indent: 0,
-                },
+        let line = line.and_then(|row| self.layout.rows.get(row));
+        let value = column.checked_sub(extent.label_columns);
+        let value = value.and_then(|column| self.layout.columns.get(column));
+        let as_before = known.map(|(style, _)| CellLook::of(style));
+        match (line, value) {
+            (Some(row), Some(column)) => {
+                let (format, is_other) = self.value_format(row, column);
+                match as_before {
+                    Some(look) if is_other => CellLook {
+                        number_format_id: Some(format.unwrap_or(0)),
+                        ..look
+                    },
+                    Some(look) => look,
+                    None => CellLook::new(format),
+                }
             }
-        });
-        looks.collect()
-    });
-    rows.collect()
+            (Some(line), None) => {
+                let Some(level) = self.level_in(line, column) else {
+                    return as_before.unwrap_or(CellLook::new(None));
+                };
+                let place = |table| Self::label_place(table, line.kind, level);
+                let label = place(self.table);
+                let is_known = level < self.kept[0] || line.kind == PivotLineKind::Grand;
+                if let Some(look) = as_before.filter(|_| is_known) {
+                    return CellLook {
+                        label: Some(label).filter(|label| *label != place(self.old)),
+                        ..look
+                    };
+                }
+                let own = self.table.row_fields.get(level);
+                let own = own.filter(|_| line.kind == PivotLineKind::Data);
+                CellLook {
+                    label: Some(label).filter(|label| *label != LabelPlace::Usual),
+                    ..CellLook::new(own.and_then(|field| self.format_of(*field)))
+                }
+            }
+            (None, _) => {
+                let has_button = self.buttons.contains(&(row, column));
+                let first =
+                    extent.header_rows - self.table.column_fields.len().min(extent.header_rows);
+                let level = value.and(row.checked_sub(first));
+                let field = level.and_then(|level| self.table.column_fields.get(level));
+                let is_known = level.is_none_or(|level| level < self.kept[1]);
+                let is_total = value.is_some_and(|line| line.kind == PivotLineKind::Grand);
+                match (known.filter(|_| is_known || is_total), field) {
+                    (Some((style, had_button)), _) => CellLook {
+                        has_button: Some(has_button).filter(|_| had_button != has_button),
+                        ..CellLook::of(style)
+                    },
+                    (None, Some(field)) => {
+                        let is_item = value.is_some_and(|line| line.kind == PivotLineKind::Data);
+                        CellLook::new(self.format_of(*field).filter(|_| is_item))
+                    }
+                    (None, None) => CellLook {
+                        has_button: has_button.then_some(true),
+                        ..CellLook::new(None)
+                    },
+                }
+            }
+        }
+    }
 }
 
 /// The merges of the labels of an axis, as a row of labels sees them: how many lines and how many
@@ -303,12 +425,18 @@ fn label_merges(table: &PivotTable, is_rows: bool, lines: &[PivotLine]) -> Vec<[
     merges
 }
 
+/// The name and the shown item of a page field, and how their cells look.
+pub(crate) struct PlacedPage {
+    pub(crate) values: [CellValue; 2],
+    pub(crate) looks: [CellLook; 2],
+}
+
 /// A pivot table with what it writes on its sheet.
 pub(crate) struct PlacedTable {
     pub(crate) table: PivotTable,
     pub(crate) grid: Grid,
     pub(crate) looks: Vec<Vec<CellLook>>,
-    pub(crate) pages: Vec<[CellValue; 2]>,
+    pub(crate) pages: Vec<PlacedPage>,
     /// The merges of its labels, `None` where labels are not merged.
     pub(crate) merges: Option<Vec<Rect>>,
     /// The cells that are now for what each of the areas was for.
@@ -325,16 +453,79 @@ pub(crate) struct Before<'b> {
     pub(crate) areas: &'b [Vec<Rect>],
 }
 
-/// Whether a table has no field that it could show.
-fn is_empty(table: &PivotTable) -> bool {
-    table.row_fields.is_empty() && table.column_fields.is_empty() && table.data_fields.is_empty()
+/// How many of the outer fields an axis has before and after a change.
+fn kept_fields(old: &[i64], new: &[i64], changes: &PivotChanges) -> usize {
+    let same = old.iter().zip(new).take_while(|(old, new)| {
+        let now = match usize::try_from(**old) {
+            Ok(number) => changes
+                .field(number)
+                .and_then(|now| i64::try_from(now).ok()),
+            Err(_) => Some(**old),
+        };
+        now == Some(**new)
+    });
+    same.count()
 }
 
 /// The cells that Excel keeps free for a table without fields.
 const EMPTY_HEIGHT: usize = 18;
 const EMPTY_WIDTH: usize = 3;
 
-/// Lays a changed table out from the first cell that it has.
+/// The empty cells of a table without fields. Page fields alone leave one.
+fn empty_grid(old: &PivotTable, table: &PivotTable) -> Grid {
+    let has_pages = !table.page_fields.is_empty();
+    if old.is_empty() && old.page_fields.is_empty() != has_pages {
+        let range = old.location.range;
+        return vec![vec![None; range.width() as usize]; range.height() as usize];
+    }
+    if has_pages {
+        return vec![vec![None]];
+    }
+    vec![vec![None; EMPTY_WIDTH]; EMPTY_HEIGHT]
+}
+
+/// The page fields with their cells as they were, if the table had them already.
+fn placed_pages(
+    before: &Before<'_>,
+    looks: &Looks<'_>,
+    values: Vec<[CellValue; 2]>,
+) -> Vec<PlacedPage> {
+    let (old, changes) = (before.table, looks.changes);
+    let pages = looks.table.page_fields.iter().zip(values);
+    let pages = pages.map(|(page, values)| {
+        let number = changes.fields.get(page.field).copied().flatten();
+        let known = old.page_fields.iter().enumerate();
+        let mut known = known.filter(|(_, own)| Some(own.field) == number);
+        let known = known.next();
+        let cell = known.and_then(|(place, _)| old.page_cell(place));
+        let mut styles = match cell {
+            Some((row, column)) => {
+                [column, column + 1].map(|column| CellLook::of((before.style)(row, column)))
+            }
+            None => [
+                CellLook {
+                    has_button: Some(true),
+                    ..CellLook::new(None)
+                },
+                CellLook::new(None),
+            ],
+        };
+        // Another item may be of another kind than the text that was there.
+        let item = known.and_then(|(_, own)| changes.item(own.field, own.item?));
+        if matches!(values[1], CellValue::Number(_)) && (known.is_none() || item != page.item) {
+            let field = i64::try_from(page.field).unwrap_or(i64::MAX);
+            styles[1].number_format_id = looks.format_of(field);
+        }
+        PlacedPage {
+            values,
+            looks: styles,
+        }
+    });
+    pages.collect()
+}
+
+/// Lays a changed table out from the first cell that it has. It moves down only where there is no
+/// room for its page fields above it.
 pub(crate) fn placed(
     before: &Before<'_>,
     mut table: PivotTable,
@@ -344,7 +535,7 @@ pub(crate) fn placed(
 ) -> OmResult<PlacedTable> {
     let old = before.table;
     let old_range = old.location.range;
-    let layout = if is_empty(&table) {
+    let layout = if table.is_empty() {
         PivotLayout {
             rows: Vec::new(),
             columns: Vec::new(),
@@ -359,30 +550,34 @@ pub(crate) fn placed(
         (before.text)(row, column)
     };
     let captions = Captions::of(old, before.cache, texts, &at);
-    let same_axes = old.row_fields.len() == table.row_fields.len()
-        && old.column_fields.len() == table.column_fields.len();
     let old_extent = Extent::stored(old);
+    let extent = Extent::of(&table);
     // A table that a program made without laying it out only has a place.
-    let was_laid_out = !old.row_lines.is_empty() || is_empty(old);
-    let keeps_extent = same_axes && was_laid_out;
-    let extent = if keeps_extent {
-        old_extent
-    } else {
-        Extent::of(&table)
-    };
+    let was_laid_out = !old.row_lines.is_empty() || old.is_empty();
+    let keeps_extent = was_laid_out
+        && Extent::of(old) == extent
+        && old.column_fields.len() == table.column_fields.len();
+    let extent = if keeps_extent { old_extent } else { extent };
     let labels = Labels {
         table: &table,
         cache,
         texts,
         captions: &captions,
     };
-    let grid = match (is_empty(old), is_empty(&table)) {
-        (true, true) => vec![vec![None; old_range.width() as usize]; old_range.height() as usize],
-        (false, true) => vec![vec![None; EMPTY_WIDTH]; EMPTY_HEIGHT],
-        _ => labels.grid(&layout, extent),
+    let grid = if table.is_empty() {
+        empty_grid(old, &table)
+    } else {
+        labels.grid(&layout, extent)
     };
-    let pages = labels.pages();
     let (height, width) = (grid.len(), grid.first().map_or(0, Vec::len));
+    let (page_rows, page_columns) = table.page_shape();
+    let has_same_pages = old.page_shape() == (page_rows, page_columns);
+    let row_first = match page_rows {
+        0 => old_range.row_first,
+        _ if has_same_pages => old_range.row_first,
+        // There is an empty row between.
+        rows => old_range.row_first.max(rows.saturating_add(2)),
+    };
     let end = |first: u32, count: usize, most: u32| {
         let last = u32::try_from(count.max(1) - 1).ok();
         let last = last.and_then(|last| first.checked_add(last));
@@ -394,26 +589,66 @@ pub(crate) fn placed(
         })
     };
     let range = Rect {
-        row_last: end(old_range.row_first, height, ExcelLimits::MAX_ROW_INDEX)?,
+        row_first,
+        row_last: end(row_first, height, ExcelLimits::MAX_ROW_INDEX)?,
         col_last: end(old_range.col_first, width, ExcelLimits::MAX_COLUMN_INDEX)?,
         ..old_range
     };
 
+    let kept = [
+        kept_fields(&old.row_fields, &table.row_fields, changes),
+        kept_fields(&old.column_fields, &table.column_fields, changes),
+    ];
     let now = |line: &PivotLine| Some(line.clone());
     let old_rows = |line: &PivotLine| changes.line(&old.row_fields, line);
     let old_columns = |line: &PivotLine| changes.line(&old.column_fields, line);
-    let old_rows = Side::rows(old, old_extent, &old.row_lines, old_rows);
-    let old_columns = Side::columns(old, old_extent, &old.column_lines, old_columns);
-    let rows = Side::rows(&table, extent, &layout.rows, now);
-    let columns = Side::columns(&table, extent, &layout.columns, now);
+    let old_rows = Side::rows(old, kept[0], old_extent, &old.row_lines, old_rows);
+    let old_columns = Side::columns(old, kept[1], old_extent, &old.column_lines, old_columns);
+    let rows = Side::rows(&table, kept[0], extent, &layout.rows, now);
+    let columns = Side::columns(&table, kept[1], extent, &layout.columns, now);
     let sides = ((&old_rows, &old_columns), (&rows, &columns));
 
-    let old_styles = (old_range.row_first..=old_range.row_last).map(|row| {
-        let columns = old_range.col_first..=old_range.col_last;
-        columns.map(|column| (before.style)(row, column)).collect()
+    let buttons = |labels: &Labels<'_>, extent: Extent| {
+        let names = labels.header(extent).into_iter();
+        let names = names.filter(|name| name.has_button);
+        names.map(|name| (name.row, name.column)).collect()
+    };
+    let old_labels = Labels {
+        table: old,
+        cache: before.cache,
+        texts,
+        captions: &captions,
+    };
+    let old_buttons: BTreeSet<_> = buttons(&old_labels, old_extent);
+    let old_styles = (old_range.row_first..=old_range.row_last).enumerate();
+    let old_styles = old_styles.map(|(place, row)| {
+        let columns = (old_range.col_first..=old_range.col_last).enumerate();
+        let columns = columns.map(|(column_place, column)| {
+            let has_button = old_buttons.contains(&(place, column_place));
+            ((before.style)(row, column), has_button)
+        });
+        columns.collect()
     });
     let styles = carried(sides.0, sides.1, &old_styles.collect::<Vec<_>>());
-    let looks = looks(&table, cache, extent, &layout, styles);
+    let looks = Looks {
+        table: &table,
+        old,
+        changes,
+        cache,
+        extent,
+        layout: &layout,
+        kept,
+        buttons: buttons(&labels, extent),
+    };
+    let pages = placed_pages(before, &looks, labels.pages());
+    let cells = grid.iter().enumerate().map(|(row, cells)| {
+        let cells = (0..cells.len()).map(|column| {
+            let known = styles.get(row).and_then(|styles| styles.get(column));
+            looks.of((row, column), known.copied().flatten())
+        });
+        cells.collect()
+    });
+    let looks = cells.collect();
     let areas = before.areas.iter().map(|area| {
         let was_in = (old_range.row_first..=old_range.row_last).map(|row| {
             let columns = old_range.col_first..=old_range.col_last;
@@ -457,6 +692,10 @@ pub(crate) fn placed(
     table.location.range = range;
     if !keeps_extent {
         table.location.first_header_row = first_header_row(&table, extent);
+    }
+    if !has_same_pages {
+        table.location.page_rows = page_rows;
+        table.location.page_columns = page_columns;
     }
     table.location.first_data_row = extent.header_rows as u32;
     table.location.first_data_column = extent.label_columns as u32;

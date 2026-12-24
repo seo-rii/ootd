@@ -1,11 +1,12 @@
-//! Pivot tables that are refreshed, and worksheets with them, or with what they are made from, that
-//! leave their workbook.
+//! Pivot tables that are refreshed or changed, and worksheets with them, or with what they are made
+//! from, that leave their workbook.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use excel_runtime::ExcelRuntime;
 use office_common::{
-    OmErrorCode, OmResult, OmValue, Rect, SheetId, SheetKind, SheetVisibility, WorkbookHandle,
+    ObjectHandle, OmError, OmErrorCode, OmResult, OmValue, Rect, SheetId, SheetKind,
+    SheetVisibility, WorkbookHandle,
 };
 use office_opc::{OpcPackage, OpcPart};
 
@@ -15,6 +16,15 @@ use super::tables::object;
 use super::{Cells, Failure, Probe, cells, failed, first_difference, open, reopen, save};
 
 const MOST_MOVED: usize = 3;
+const MOST_CHANGED: usize = 3;
+/// The name of the data field that is added to pivot tables.
+const COUNT_NAME: &str = "How many records";
+const CHANGED_STYLE: &str = "PivotStyleMedium9";
+
+const XL_HIDDEN: f64 = 0.0;
+const XL_TABULAR_ROW: f64 = 1.0;
+const XL_DESCENDING: f64 = 2.0;
+const XL_COUNT: f64 = -4112.0;
 
 /// The start tags of the elements with this name: their attributes, without the prefixes of those.
 fn elements(xml: &str, name: &str) -> Vec<BTreeMap<String, String>> {
@@ -304,14 +314,12 @@ fn pivot_ranges(
     Ok(found)
 }
 
-/// Refreshes the pivot tables of a workbook, which changes no cells but theirs. One that cannot
-/// be refreshed stays as it is.
-fn refresh(
+/// The first pivot tables of each worksheet, by the places of the worksheets.
+fn table_objects(
     runtime: &mut ExcelRuntime,
     workbook: WorkbookHandle,
-    probe: &mut Probe,
-) -> Result<Cells, Failure> {
-    let mut before = cells(runtime, workbook)?;
+) -> Result<Vec<(usize, ObjectHandle)>, Failure> {
+    let mut found = Vec::new();
     for index in pivot_ranges(runtime, workbook)?.into_keys() {
         let sheet = sheet_object(runtime, workbook, index, SheetKind::Worksheet)?;
         let tables = object(runtime.dispatch_get(sheet, "PivotTables", &[])?)?;
@@ -322,64 +330,303 @@ fn refresh(
         while position <= count {
             let number = [OmValue::Number(position)];
             position += 1.0;
-            let table = object(runtime.dispatch_invoke(tables, "Item", &number)?)?;
-            let mut places = pivot_ranges(runtime, workbook)?;
-            let refreshed = match runtime.dispatch_invoke(table, "RefreshTable", &[]) {
-                // The source of the table is not there, or there is no room for the table.
-                Err(error) if error.code == OmErrorCode::InvalidState => {
-                    probe.refusals.push(error.message);
-                    false
-                }
-                result => took_place(result, probe)?,
-            };
-            let after = cells(runtime, workbook)?;
-            for (index, ranges) in pivot_ranges(runtime, workbook)? {
-                places.entry(index).or_default().extend(ranges);
-            }
-            let is_elsewhere = |(index, row, column): &(usize, u32, u32)| {
-                let ranges = places.get(index).filter(|_| refreshed);
-                !ranges.is_some_and(|ranges| ranges.iter().any(|r| r.contains(*row, *column)))
-            };
-            let elsewhere = |cells: &Cells| {
-                let cells = cells.iter().filter(|(place, _)| is_elsewhere(place));
-                cells
-                    .map(|(place, cell)| (*place, cell.clone()))
-                    .collect::<Cells>()
-            };
-            if let Some(difference) = first_difference(&elsewhere(&before), &elsewhere(&after)) {
-                return Err(failed(format!(
-                    "a refresh of a table of sheet {} changed {difference}",
-                    index + 1
-                )));
-            }
-            before = after;
+            let table = runtime.dispatch_invoke(tables, "Item", &number)?;
+            found.push((index, object(table)?));
         }
     }
-    Ok(before)
+    Ok(found)
+}
+
+/// A workbook whose pivot tables are changed step by step.
+struct Steps<'s> {
+    runtime: ExcelRuntime,
+    workbook: WorkbookHandle,
+    /// Its cells after the last step.
+    cells: Cells,
+    probe: &'s mut Probe,
+}
+
+impl<'s> Steps<'s> {
+    fn of(
+        runtime: ExcelRuntime,
+        workbook: WorkbookHandle,
+        probe: &'s mut Probe,
+    ) -> Result<Self, Failure> {
+        let cells = cells(&runtime, workbook)?;
+        Ok(Self {
+            runtime,
+            workbook,
+            cells,
+            probe,
+        })
+    }
+
+    /// Changes a pivot table, which changes no cells but those of pivot tables. One that cannot be
+    /// changed stays as it is.
+    fn step<T>(
+        &mut self,
+        what: &str,
+        change: impl FnOnce(&mut ExcelRuntime) -> OmResult<T>,
+    ) -> Result<Option<T>, Failure> {
+        let mut places = pivot_ranges(&self.runtime, self.workbook)?;
+        let changed = match change(&mut self.runtime) {
+            Ok(value) => Some(value),
+            // The first is for a table without a source or without room.
+            Err(error)
+                if matches!(
+                    error.code,
+                    OmErrorCode::InvalidState | OmErrorCode::Unsupported
+                ) =>
+            {
+                self.probe.refusals.push(error.message);
+                None
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let after = cells(&self.runtime, self.workbook)?;
+        for (index, ranges) in pivot_ranges(&self.runtime, self.workbook)? {
+            places.entry(index).or_default().extend(ranges);
+        }
+        let is_elsewhere = |(index, row, column): &(usize, u32, u32)| {
+            let ranges = places.get(index).filter(|_| changed.is_some());
+            !ranges.is_some_and(|ranges| ranges.iter().any(|r| r.contains(*row, *column)))
+        };
+        let elsewhere = |cells: &Cells| {
+            let cells = cells.iter().filter(|(place, _)| is_elsewhere(place));
+            cells
+                .map(|(place, cell)| (*place, cell.clone()))
+                .collect::<Cells>()
+        };
+        if let Some(difference) = first_difference(&elsewhere(&self.cells), &elsewhere(&after)) {
+            return Err(failed(format!("{what} changed {difference}")));
+        }
+        self.cells = after;
+        Ok(changed)
+    }
+
+    /// Refreshes all pivot tables.
+    fn refresh(&mut self) -> Result<(), Failure> {
+        for (index, table) in table_objects(&mut self.runtime, self.workbook)? {
+            let what = format!("a refresh of a table of sheet {}", index + 1);
+            self.step(&what, |runtime| {
+                runtime.dispatch_invoke(table, "RefreshTable", &[])
+            })?;
+        }
+        Ok(())
+    }
 }
 
 /// Refreshes every pivot table. The tables fit to their caches after that, read back alike, and
 /// show the same when they are refreshed again.
 pub(super) fn refresh_pivot_tables(bytes: &[u8]) -> Result<Probe, Failure> {
     let mut probe = Probe::default();
-    let (mut runtime, workbook) = open(bytes)?;
+    let (runtime, workbook) = open(bytes)?;
     if pivot_ranges(&runtime, workbook)?.is_empty() {
         return Ok(probe);
     }
     let earlier = problems(&OpcPackage::from_bytes(&saved(&runtime, workbook)?)?);
-    let refreshed = refresh(&mut runtime, workbook, &mut probe)?;
-    let output = save(&runtime, workbook)?;
-    let new = problems(&OpcPackage::from_bytes(&output)?);
-    if let Some(problem) = new.difference(&earlier).next() {
-        return Err(failed(problem.clone()));
-    }
-    let (mut reopened, workbook) = reopen(&output, &runtime, workbook)?;
-    if let Some(difference) = first_difference(&refreshed, &cells(&reopened, workbook)?) {
+    let mut steps = Steps::of(runtime, workbook, &mut probe)?;
+    steps.refresh()?;
+    let output = save(&steps.runtime, workbook)?;
+    ensure_fitting(&output, &earlier)?;
+    let (reopened, new) = reopen(&output, &steps.runtime, workbook)?;
+    let mut others = Probe::default();
+    let mut again = Steps::of(reopened, new, &mut others)?;
+    if let Some(difference) = first_difference(&steps.cells, &again.cells) {
         return Err(failed(format!("cells changed in the file: {difference}")));
     }
-    let again = refresh(&mut reopened, workbook, &mut Probe::default())?;
-    if let Some(difference) = first_difference(&refreshed, &again) {
+    again.refresh()?;
+    if let Some(difference) = first_difference(&steps.cells, &again.cells) {
         return Err(failed(format!("a second refresh changed {difference}")));
+    }
+    probe.output = Some(output);
+    Ok(probe)
+}
+
+/// Refuses a file whose pivot tables do not fit to their caches if they did before.
+fn ensure_fitting(output: &[u8], earlier: &BTreeSet<String>) -> Result<(), Failure> {
+    let new = problems(&OpcPackage::from_bytes(output)?);
+    match new.difference(earlier).next() {
+        Some(problem) => Err(failed(problem.clone())),
+        None => Ok(()),
+    }
+}
+
+/// An object that a member of another has.
+fn member(
+    runtime: &mut ExcelRuntime,
+    of: ObjectHandle,
+    name: &str,
+    args: &[OmValue],
+) -> OmResult<ObjectHandle> {
+    match runtime.dispatch_invoke(of, name, args)? {
+        OmValue::Object(object) => Ok(object),
+        _ => Err(OmError::type_mismatch(format!("{name} is no object"))),
+    }
+}
+
+/// The number of things in a collection of a pivot table or a field of it.
+fn count_of(runtime: &mut ExcelRuntime, of: ObjectHandle, name: &str) -> OmResult<u32> {
+    let list = member(runtime, of, name, &[])?;
+    match runtime.dispatch_get(list, "Count", &[])? {
+        OmValue::Number(count) => Ok(count as u32),
+        _ => Err(OmError::type_mismatch(format!("{name}.Count is no number"))),
+    }
+}
+
+/// Lays a pivot table out anew, by changing an option and changing it back.
+fn lay_out(runtime: &mut ExcelRuntime, table: ObjectHandle) -> OmResult<()> {
+    let old = runtime.dispatch_get(table, "RowGrand", &[])?;
+    let other = OmValue::Bool(old != OmValue::Bool(true));
+    runtime.dispatch_set(table, "RowGrand", other, &[])?;
+    runtime.dispatch_set(table, "RowGrand", old, &[])
+}
+
+/// The first row field of a pivot table that is not for the names of its data fields.
+fn first_row_field(
+    runtime: &mut ExcelRuntime,
+    table: ObjectHandle,
+) -> OmResult<Option<ObjectHandle>> {
+    let values = member(runtime, table, "DataPivotField", &[])?;
+    let values = runtime.dispatch_get(values, "Name", &[])?;
+    for place in 1..=count_of(runtime, table, "RowFields")? {
+        let place = [OmValue::Number(f64::from(place))];
+        let field = member(runtime, table, "RowFields", &place)?;
+        if runtime.dispatch_get(field, "Name", &[])? != values {
+            return Ok(Some(field));
+        }
+    }
+    Ok(None)
+}
+
+/// Adds a data field that counts, and gives it.
+fn count_records(runtime: &mut ExcelRuntime, table: ObjectHandle) -> OmResult<ObjectHandle> {
+    let first = member(runtime, table, "PivotFields", &[OmValue::Number(1.0)])?;
+    let name = OmValue::Text(COUNT_NAME.to_string());
+    let args = [OmValue::Object(first), name, OmValue::Number(XL_COUNT)];
+    member(runtime, table, "AddDataField", &args)
+}
+
+impl Steps<'_> {
+    /// Adds a data field and hides an item, and undoes both. Tells whether that was possible.
+    fn change_and_restore(&mut self, what: &str, table: ObjectHandle) -> Result<bool, Failure> {
+        let count = self.step(what, |runtime| count_records(runtime, table))?;
+        let Some(count) = count else {
+            return Ok(false);
+        };
+        let item = self.step(what, |runtime| {
+            let Some(field) = first_row_field(runtime, table)? else {
+                return Ok(None);
+            };
+            // Hiding an item can take the place of other filters, and one of several items with the
+            // same value comes back after the others.
+            let has_filters = count_of(runtime, field, "PivotFilters")? > 0;
+            let sorted_by = runtime.dispatch_get(field, "AutoSortField", &[])?;
+            let is_by_value = sorted_by != runtime.dispatch_get(field, "Name", &[])?;
+            if has_filters || is_by_value || count_of(runtime, field, "VisibleItems")? < 2 {
+                return Ok(None);
+            }
+            member(runtime, field, "VisibleItems", &[OmValue::Number(1.0)]).map(Some)
+        })?;
+        let is_restored = self.step(what, |runtime| {
+            runtime.dispatch_set(count, "Orientation", OmValue::Number(XL_HIDDEN), &[])
+        })?;
+        let mut is_restored = is_restored.is_some();
+        if let Some(item) = item.flatten() {
+            for is_shown in [false, true] {
+                let is_set = self.step(what, |runtime| {
+                    runtime.dispatch_set(item, "Visible", OmValue::Bool(is_shown), &[])
+                })?;
+                is_restored &= is_set.is_some();
+            }
+        }
+        Ok(is_restored)
+    }
+
+    /// Counts the records, orders the first row field by that, and gives the table other options.
+    fn change(&mut self, what: &str, table: ObjectHandle) -> Result<(), Failure> {
+        let text = |text: &str| OmValue::Text(text.to_string());
+        let count = self.step(what, |runtime| count_records(runtime, table))?;
+        self.step(what, |runtime| {
+            let field = first_row_field(runtime, table)?;
+            if let Some(field) = field.filter(|_| count.is_some()) {
+                let order = [OmValue::Number(XL_DESCENDING), text(COUNT_NAME)];
+                runtime.dispatch_invoke(field, "AutoSort", &order)?;
+            }
+            Ok(())
+        })?;
+        self.step(what, |runtime| {
+            let form = [OmValue::Number(XL_TABULAR_ROW)];
+            runtime.dispatch_invoke(table, "RowAxisLayout", &form)
+        })?;
+        for (option, value) in [("NullString", "-"), ("TableStyle2", CHANGED_STYLE)] {
+            self.step(what, |runtime| {
+                runtime.dispatch_set(table, option, text(value), &[])
+            })?;
+        }
+        Ok(())
+    }
+}
+
+/// Changes the first pivot tables. What is changed back shows the same as before, and what stays
+/// changed fits to its cache, reads back alike, and is laid out alike from the file.
+pub(super) fn change_pivot_tables(bytes: &[u8]) -> Result<Probe, Failure> {
+    let mut probe = Probe::default();
+    let (runtime, workbook) = open(bytes)?;
+    if pivot_ranges(&runtime, workbook)?.is_empty() {
+        return Ok(probe);
+    }
+    let earlier = problems(&OpcPackage::from_bytes(&saved(&runtime, workbook)?)?);
+    let mut steps = Steps::of(runtime, workbook, &mut probe)?;
+    // Without alerts a pivot table that gets larger takes the cells beside it.
+    let application = steps.runtime.root_application();
+    let set_alerts = |runtime: &mut ExcelRuntime, value| {
+        runtime.dispatch_set(application, "DisplayAlerts", OmValue::Bool(value), &[])
+    };
+    set_alerts(&mut steps.runtime, true)?;
+    let mut changed = Vec::new();
+    for (place, (index, table)) in table_objects(&mut steps.runtime, workbook)?
+        .into_iter()
+        .enumerate()
+    {
+        if changed.len() == MOST_CHANGED {
+            break;
+        }
+        let what = format!("a change of a table of sheet {}", index + 1);
+        // The cells can be older than the cache, and some tables cannot be laid out.
+        if steps
+            .step(&what, |runtime| lay_out(runtime, table))?
+            .is_none()
+        {
+            continue;
+        }
+        let before = steps.cells.clone();
+        if steps.change_and_restore(&what, table)?
+            && let Some(difference) = first_difference(&before, &steps.cells)
+        {
+            return Err(failed(format!("{what} was not undone: {difference}")));
+        }
+        steps.change(&what, table)?;
+        changed.push(place);
+    }
+    set_alerts(&mut steps.runtime, false)?;
+    if changed.is_empty() {
+        return Ok(probe);
+    }
+    let output = save(&steps.runtime, workbook)?;
+    ensure_fitting(&output, &earlier)?;
+    let (reopened, new) = reopen(&output, &steps.runtime, workbook)?;
+    let mut others = Probe::default();
+    let mut again = Steps::of(reopened, new, &mut others)?;
+    let tables = table_objects(&mut again.runtime, new)?;
+    for table in changed.iter().filter_map(|place| tables.get(*place)) {
+        let what = "a layout after opening";
+        again.step(what, |runtime| lay_out(runtime, table.1))?;
+    }
+    if let Some(difference) = first_difference(&steps.cells, &again.cells) {
+        return Err(failed(format!(
+            "a pivot table is another in the file: {difference}"
+        )));
     }
     probe.output = Some(output);
     Ok(probe)

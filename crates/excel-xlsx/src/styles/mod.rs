@@ -121,6 +121,8 @@ pub struct CellFormat {
     pub protection: CellProtection,
     /// Whether the content was typed with a `'` before it, which keeps it text.
     pub quote_prefix: bool,
+    /// Whether the cell has the button that opens the items of a pivot table's field.
+    pub pivot_button: bool,
 }
 
 impl Default for CellFormat {
@@ -138,6 +140,7 @@ impl Default for CellFormat {
             alignment: CellAlignment::default(),
             protection: CellProtection::default(),
             quote_prefix: false,
+            pivot_button: false,
         }
     }
 }
@@ -316,6 +319,7 @@ impl StylesheetSummary {
                     formula_hidden: is_true(attributes.get("hidden")),
                 }),
             quote_prefix: is_true(xf.attr_map.get("quotePrefix")),
+            pivot_button: is_true(xf.attr_map.get("pivotButton")),
         }
     }
 }
@@ -471,6 +475,12 @@ impl LoadedXlsxWorkbook {
                 })
                 .collect()
         })
+    }
+
+    /// The number that a format has in the stylesheet, which gains the format if it is not there.
+    pub fn number_format_id(&mut self, format: &NumberFormat) -> OmResult<u32> {
+        let id = self.edit_styles(|editor| editor.number_format_id(format))?;
+        u32::try_from(id).map_err(|_| OmError::unsupported("there is no number for a format"))
     }
 
     /// Number formats of this workbook that are the same as those of another workbook.

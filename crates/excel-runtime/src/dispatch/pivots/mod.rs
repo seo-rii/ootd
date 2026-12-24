@@ -6,13 +6,15 @@
 //! an item object for a value of its field.
 
 mod caches;
+mod changes;
 mod fields;
+mod filters;
 mod items;
 mod updates;
 
 use super::super::pivots::{
-    Areas, PivotReport, data_field_name, field_name, field_named, item_named, value_cell,
-    whole_range,
+    Areas, PivotReport, data_field_name, data_field_named, field_name, field_named, item_named,
+    value_cell, whole_range,
 };
 use super::super::{ExcelRuntime, RuntimeObjectKind, XL_CREATOR_CODE};
 use super::arguments::{Place, at_most, no_arguments, number, position, refused, text_arg};
@@ -87,6 +89,10 @@ pub(crate) enum PivotPart {
     Field(TablePlace, FieldKey),
     Items(TablePlace, FieldKey, ItemSet),
     Item(TablePlace, FieldKey, ItemKey),
+    /// The filters by labels and values of a field, or of all fields.
+    Filters(TablePlace, Option<FieldKey>),
+    /// A filter, by its number.
+    Filter(TablePlace, u32),
 }
 
 impl PivotPart {
@@ -101,6 +107,8 @@ impl PivotPart {
             Self::Field(..) => "PivotField",
             Self::Items(..) => "PivotItems",
             Self::Item(..) => "PivotItem",
+            Self::Filters(..) => "PivotFilters",
+            Self::Filter(..) => "PivotFilter",
         }
     }
 
@@ -113,7 +121,9 @@ impl PivotPart {
             | Self::Fields(place, _)
             | Self::Field(place, _)
             | Self::Items(place, ..)
-            | Self::Item(place, ..) => Some(place.sheet_id),
+            | Self::Item(place, ..)
+            | Self::Filters(place, _)
+            | Self::Filter(place, _) => Some(place.sheet_id),
         }
     }
 }
@@ -226,6 +236,12 @@ impl ExcelRuntime {
             }
             PivotPart::Item(table, field, item) => {
                 self.pivot_item_member(workbook, (table, field, item), member, args)
+            }
+            PivotPart::Filters(table, field) => {
+                self.pivot_filters_member(workbook, (table, field.as_ref()), member, args)
+            }
+            PivotPart::Filter(table, id) => {
+                self.pivot_filter_member(workbook, (table, *id), member, args)
             }
         }
     }
@@ -369,6 +385,16 @@ impl ExcelRuntime {
         if member == "GetPivotData" {
             return self.pivot_data(workbook, place, args);
         }
+        if member == "ActiveFilters" {
+            if !args.is_empty() {
+                return self.pivot_filter_item(workbook, (place, None), args);
+            }
+            let part = PivotPart::Filters(place.clone(), None);
+            return Ok(self.pivot_object(workbook, part));
+        }
+        if let Some(result) = self.pivot_table_method(workbook, place, member, args) {
+            return result;
+        }
         no_arguments(&label, args)?;
         let table = self.open_pivot_table(workbook, place)?;
         if member == "RefreshTable" {
@@ -442,7 +468,13 @@ impl ExcelRuntime {
             }
             // The part has what is added to one character.
             "CompactRowIndent" => number(options.indent + 1),
-            "TableStyle2" => text_or_empty(table.style.as_ref()),
+            "TableStyle2" => text_or_empty(table.style.name.as_ref()),
+            "ShowTableStyleRowHeaders" => OmValue::Bool(table.style.shows_row_headers),
+            "ShowTableStyleColumnHeaders" => OmValue::Bool(table.style.shows_column_headers),
+            "ShowTableStyleRowStripes" => OmValue::Bool(table.style.shows_row_stripes),
+            "ShowTableStyleColumnStripes" => OmValue::Bool(table.style.shows_column_stripes),
+            "ShowTableStyleLastColumn" => OmValue::Bool(table.style.shows_last_column),
+            "ShowValuesRow" => OmValue::Bool(!options.hides_values_row),
             "PreserveFormatting" => OmValue::Bool(options.preserve_formatting),
             "HasAutoFormat" => OmValue::Bool(options.adjusts_columns),
             "MergeLabels" => OmValue::Bool(options.merge_items),

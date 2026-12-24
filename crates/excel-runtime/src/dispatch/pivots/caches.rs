@@ -26,7 +26,7 @@ fn sheet_text(name: &str) -> String {
 }
 
 /// `xlMissingItemsDefault`.
-const XL_MISSING_ITEMS_DEFAULT: i32 = -1;
+pub(super) const XL_MISSING_ITEMS_DEFAULT: i32 = -1;
 
 impl ExcelRuntime {
     /// The parts of the caches in the order that the workbook lists them in.
@@ -36,6 +36,17 @@ impl ExcelRuntime {
             .loaded
             .pivot_cache_parts()?;
         Ok(parts.into_iter().map(|(_, part)| part).collect())
+    }
+
+    /// The place of a cache among those of the workbook, if it is still there.
+    pub(super) fn ensure_pivot_cache(
+        &self,
+        workbook: WorkbookHandle,
+        part_uri: &str,
+    ) -> OmResult<usize> {
+        let parts = self.pivot_cache_uris(workbook)?;
+        let place = parts.iter().position(|part| part == part_uri);
+        place.ok_or_else(|| not_found("the pivot cache does not exist any more"))
     }
 
     pub(super) fn pivot_cache_item(
@@ -81,9 +92,7 @@ impl ExcelRuntime {
     ) -> OmResult<OmValue> {
         let label = format!("PivotCache.{member}");
         no_arguments(&label, args)?;
-        let parts = self.pivot_cache_uris(workbook)?;
-        let place = parts.iter().position(|part| part == part_uri);
-        let place = place.ok_or_else(|| not_found("the pivot cache does not exist any more"))?;
+        let place = self.ensure_pivot_cache(workbook, part_uri)?;
         if member == "Parent" {
             let kind = RuntimeObjectKind::Workbook { workbook };
             return Ok(OmValue::Object(self.register_object(kind)));

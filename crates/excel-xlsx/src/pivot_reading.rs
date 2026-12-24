@@ -12,8 +12,8 @@ use excel_model::{
     PivotAxis, PivotBaseItem, PivotCache, PivotCacheField, PivotDataField, PivotField,
     PivotFieldGroup, PivotFilter, PivotFunction, PivotGroupUnit, PivotGrouping, PivotItem,
     PivotItemKind, PivotLine, PivotLineKind, PivotLocation, PivotOptions, PivotPageField,
-    PivotRecordValue, PivotShowAs, PivotSort, PivotSource, PivotSubtotal, PivotTable, PivotTop,
-    PivotTopKind, PivotValue,
+    PivotRecordValue, PivotShowAs, PivotSort, PivotSource, PivotStyle, PivotSubtotal, PivotTable,
+    PivotTop, PivotTopKind, PivotValue,
 };
 use office_common::{
     CellError, CellValue, ExcelDateSystem, IsoDateTime, IsoDateTimeOffsetPolicy, OmError, OmResult,
@@ -307,6 +307,29 @@ fn extension_flag(node: &Node, name: &str) -> bool {
         .any(|content| content.flag(name, false))
 }
 
+/// The data field that a field is sorted by, and the fields and items that its values are taken at.
+pub(super) fn sort_scope(field: &Node) -> (Option<usize>, Vec<(i64, usize)>) {
+    let area = field
+        .child("autoSortScope")
+        .and_then(|scope| scope.child("pivotArea"));
+    let Some(area) = area else {
+        return (None, Vec::new());
+    };
+    let references = listed(area, "references", "reference").collect::<Vec<_>>();
+    let of_values = |reference: &&&Node| reference.attribute("field") == Some(VALUES_REFERENCE);
+    let sort_by = references.iter().find(of_values).and_then(|reference| {
+        let mut items = reference.children.iter().filter(|child| child.is("x"));
+        items.next()?.number("v")
+    });
+    let others = references.iter().filter(|found| !of_values(found));
+    let sort_at = others.flat_map(|found| {
+        let field = found.number("field");
+        let items = found.children.iter().filter(|child| child.is("x"));
+        items.filter_map(move |item| Some((field?, item.number("v")?)))
+    });
+    (Some(sort_by.unwrap_or(0)), sort_at.collect())
+}
+
 fn field(node: &Node) -> PivotField {
     let mut subtotals = Vec::new();
     if node.flag("defaultSubtotal", true) {
@@ -319,26 +342,7 @@ fn field(node: &Node) -> PivotField {
     if !functions.is_empty() {
         subtotals = functions;
     }
-    let area = node
-        .child("autoSortScope")
-        .and_then(|scope| scope.child("pivotArea"));
-    let references = area
-        .map(|area| listed(area, "references", "reference").collect::<Vec<_>>())
-        .unwrap_or_default();
-    let of_values = |reference: &&&Node| reference.attribute("field") == Some(VALUES_REFERENCE);
-    let sort_by = references.iter().find(of_values).and_then(|reference| {
-        let mut items = reference.children.iter().filter(|child| child.is("x"));
-        items.next()?.number("v")
-    });
-    let sort_at = references
-        .iter()
-        .filter(|found| !of_values(found))
-        .flat_map(|found| {
-            let field = found.number("field");
-            let items = found.children.iter().filter(|child| child.is("x"));
-            items.filter_map(move |item| Some((field?, item.number("v")?)))
-        })
-        .collect();
+    let (sort_by, sort_at) = sort_scope(node);
     PivotField {
         name: owned(node, "name"),
         axis: node.attribute("axis").and_then(axis),
@@ -349,7 +353,7 @@ fn field(node: &Node) -> PivotField {
             Some("descending") => PivotSort::Descending,
             _ => PivotSort::Manual,
         },
-        sort_by: area.map(|_| sort_by.unwrap_or(0)),
+        sort_by,
         sort_at,
         subtotals,
         subtotal_caption: owned(node, "subtotalCaption"),
@@ -462,15 +466,21 @@ fn filter(node: &Node) -> PivotFilter {
             data_field: data_field.unwrap_or(0),
         })
     });
-    let conditions = columns
+    let comparisons = columns
         .iter()
-        .flat_map(|column| listed(column, "customFilters", "customFilter"))
-        .map(|condition| {
-            let operator = condition.attribute("operator").unwrap_or("equal");
-            let value = condition.attribute("val").unwrap_or_default();
-            (operator.to_string(), value.to_string())
-        });
+        .flat_map(|column| listed(column, "customFilters", "customFilter"));
+    let values = columns
+        .iter()
+        .flat_map(|column| listed(column, "filters", "filter"));
+    let conditions = comparisons.chain(values).map(|condition| {
+        let operator = condition.attribute("operator").unwrap_or("equal");
+        let value = condition.attribute("val").unwrap_or_default();
+        (operator.to_string(), value.to_string())
+    });
     PivotFilter {
+        id: node.number("id").unwrap_or(0),
+        name: owned(node, "name"),
+        description: owned(node, "description"),
         field: node.number("fld").unwrap_or(0),
         kind: name.to_string(),
         data_field,
@@ -559,6 +569,7 @@ fn read_pivot_table(
         caption: owned(node, "cap"),
     };
     let style = root.child("pivotTableStyleInfo");
+    let shows = |name: &str| style.is_some_and(|style| style.flag(name, false));
     Ok(PivotTable {
         part_uri: part.name.clone(),
         sheet_id,
@@ -581,7 +592,14 @@ fn read_pivot_table(
         row_lines: lines(&root, "rowItems"),
         column_lines: lines(&root, "colItems"),
         filters: listed(&root, "filters", "filter").map(filter).collect(),
-        style: style.and_then(|style| owned(style, "name")),
+        style: PivotStyle {
+            name: style.and_then(|style| owned(style, "name")),
+            shows_row_headers: shows("showRowHeaders"),
+            shows_column_headers: shows("showColHeaders"),
+            shows_row_stripes: shows("showRowStripes"),
+            shows_column_stripes: shows("showColStripes"),
+            shows_last_column: shows("showLastColumn"),
+        },
     })
 }
 
@@ -603,6 +621,11 @@ fn read_pivot_cache(
     let of_records = entries.find(|entry| entry.relationship_type.ends_with("/pivotCacheRecords"));
     let records_part = of_records.and_then(|entry| package.part(&entry.target));
     let refreshed_date = root.number("refreshedDate");
+    let record_count = root.number::<u32>("recordCount");
+    let records = records_part
+        .filter(|_| with_records)
+        .map(|part| records(&part.bytes, dates))
+        .transpose()?;
     Ok(PivotCache {
         part_uri: part.name.clone(),
         records_part_uri: records_part.map(|part| part.name.clone()),
@@ -613,16 +636,14 @@ fn read_pivot_cache(
         fields: listed(&root, "cacheFields", "cacheField")
             .map(|field| cache_field(field, dates))
             .collect(),
-        records: records_part
-            .filter(|_| with_records)
-            .map(|part| records(&part.bytes, dates))
-            .transpose()?,
+        // Some programs write a part without the records that the cache had.
+        records: records.filter(|records| !records.is_empty() || record_count.unwrap_or(0) == 0),
         refreshed_by: owned(&root, "refreshedBy"),
         refreshed_date: refreshed_date.or_else(|| date(root.attribute("refreshedDateIso")?, dates)),
         refresh_on_load: root.flag("refreshOnLoad", false),
         enable_refresh: root.flag("enableRefresh", true),
         save_data: root.flag("saveData", true),
-        record_count: root.number("recordCount"),
+        record_count,
         missing_items_limit: root.number("missingItemsLimit"),
         has_calculated_items: root
             .child("calculatedItems")

@@ -64,16 +64,29 @@ impl TablePart {
 }
 
 /// Whether a table style is one that Excel has.
-fn is_built_in_style(name: &str) -> bool {
-    [("Light", 21), ("Medium", 28), ("Dark", 11)]
-        .iter()
-        .any(|(group, count)| {
-            name.strip_prefix("TableStyle")
-                .and_then(|name| name.strip_prefix(group))
-                .filter(|number| !number.starts_with(['0', '+']))
-                .and_then(|number| number.parse::<u32>().ok())
-                .is_some_and(|number| (1..=*count).contains(&number))
-        })
+/// The names of the styles that every workbook has, and how many each kind has.
+pub(super) struct BuiltInStyles {
+    prefix: &'static str,
+    groups: [(&'static str, u32); 3],
+}
+
+pub(super) const TABLE_STYLES: BuiltInStyles = BuiltInStyles {
+    prefix: "TableStyle",
+    groups: [("Light", 21), ("Medium", 28), ("Dark", 11)],
+};
+pub(super) const PIVOT_STYLES: BuiltInStyles = BuiltInStyles {
+    prefix: "PivotStyle",
+    groups: [("Light", 28), ("Medium", 28), ("Dark", 28)],
+};
+
+fn is_built_in_style(name: &str, styles: &BuiltInStyles) -> bool {
+    styles.groups.iter().any(|(group, count)| {
+        name.strip_prefix(styles.prefix)
+            .and_then(|name| name.strip_prefix(group))
+            .filter(|number| !number.starts_with(['0', '+']))
+            .and_then(|number| number.parse::<u32>().ok())
+            .is_some_and(|number| (1..=*count).contains(&number))
+    })
 }
 
 impl RuntimeWorkbook {
@@ -121,7 +134,12 @@ impl RuntimeWorkbook {
         Ok(())
     }
 
-    fn table_style(&self, value: &OmValue, label: &str) -> OmResult<Option<String>> {
+    pub(super) fn table_style(
+        &self,
+        value: &OmValue,
+        built_in: &BuiltInStyles,
+        label: &str,
+    ) -> OmResult<Option<String>> {
         if matches!(value, OmValue::Text(name) if name.is_empty()) {
             return Ok(None);
         }
@@ -133,7 +151,7 @@ impl RuntimeWorkbook {
             .as_ref()
             .and_then(|styles| styles.table_styles.as_ref())
             .is_some_and(|styles| styles.style_names.contains(&name));
-        if !is_custom && !is_built_in_style(&name) {
+        if !is_custom && !is_built_in_style(&name, built_in) {
             return Err(refused(label, "is not a table style of the workbook"));
         }
         Ok(Some(name))
@@ -526,9 +544,9 @@ impl ExcelRuntime {
                 self.show_table_filter(place, table, None, Some(buttons))
             }
             (TablePart::Table(table), "TableStyle") => {
-                let name = self
-                    .runtime_workbook(workbook)?
-                    .table_style(value, &label)?;
+                let name =
+                    self.runtime_workbook(workbook)?
+                        .table_style(value, &TABLE_STYLES, &label)?;
                 self.change_tables(place, |state, _| {
                     let style = &mut state.table_mut(sheet_id, table)?.style;
                     style.get_or_insert_with(TableStyle::default).name = name;
@@ -789,9 +807,11 @@ impl ExcelRuntime {
             TableHeaders::Missing
         };
         let style = match argument(args, 5) {
-            Some(style) => self
-                .runtime_workbook(place.workbook)?
-                .table_style(style, "ListObjects.Add TableStyleName")?,
+            Some(style) => self.runtime_workbook(place.workbook)?.table_style(
+                style,
+                &TABLE_STYLES,
+                "ListObjects.Add TableStyleName",
+            )?,
             None => Some(DEFAULT_TABLE_STYLE.to_string()),
         };
         let style = TableStyle {
@@ -808,12 +828,12 @@ impl ExcelRuntime {
 
 #[cfg(test)]
 mod tests {
-    use super::is_built_in_style;
+    use super::{TABLE_STYLES, is_built_in_style};
 
     #[test]
     fn built_in_styles_have_a_group_and_a_number() {
         for name in ["TableStyleLight1", "TableStyleMedium28", "TableStyleDark11"] {
-            assert!(is_built_in_style(name), "{name}");
+            assert!(is_built_in_style(name, &TABLE_STYLES), "{name}");
         }
         for name in [
             "TableStyleLight0",
@@ -823,7 +843,7 @@ mod tests {
             "tablestylemedium2",
             "Medium2",
         ] {
-            assert!(!is_built_in_style(name), "{name}");
+            assert!(!is_built_in_style(name, &TABLE_STYLES), "{name}");
         }
     }
 }

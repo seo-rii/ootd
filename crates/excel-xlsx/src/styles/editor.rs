@@ -588,6 +588,9 @@ impl<'a> StylesheetEditor<'a> {
         if new.quote_prefix != old.quote_prefix {
             format.set("quotePrefix", flag(new.quote_prefix));
         }
+        if new.pivot_button != old.pivot_button {
+            format.set("pivotButton", flag(new.pivot_button));
+        }
         self.add_format(&format)
     }
 
@@ -611,7 +614,7 @@ impl<'a> StylesheetEditor<'a> {
         Ok(StyleId(id as u64))
     }
 
-    fn number_format_id(&mut self, format: &NumberFormat) -> OmResult<u64> {
+    pub(super) fn number_format_id(&mut self, format: &NumberFormat) -> OmResult<u64> {
         let code = match format {
             NumberFormat::BuiltIn(id) => return Ok(*id),
             NumberFormat::Custom(code) => code,

@@ -1,7 +1,7 @@
 //! The cell of a pivot table that shows a data field for given items, as `GETPIVOTDATA` finds it.
 
 use excel_model::{
-    PivotGroupUnit, PivotGrouping, PivotItem, PivotItemKind, PivotTable, PivotValue,
+    PivotCache, PivotGroupUnit, PivotGrouping, PivotItem, PivotItemKind, PivotTable, PivotValue,
 };
 use office_common::{CellValue, OmResult};
 use std::collections::BTreeMap;
@@ -17,8 +17,11 @@ fn is_same(left: &str, right: &str) -> bool {
 }
 
 /// The number of the data field with a name: its own, or that of its source.
-pub(crate) fn data_field_named(report: &PivotReport, name: &str) -> Option<usize> {
-    let PivotReport { table, cache } = report;
+pub(crate) fn data_field_named(
+    table: &PivotTable,
+    cache: &PivotCache,
+    name: &str,
+) -> Option<usize> {
     let mut own = table.data_fields.iter();
     let own = own.position(|data| is_same(&data_field_name(data, cache), name));
     own.or_else(|| {
@@ -31,8 +34,7 @@ pub(crate) fn data_field_named(report: &PivotReport, name: &str) -> Option<usize
 }
 
 /// The number of the field with a name, as the pivot table shows it or as the source has it.
-pub(crate) fn field_named(report: &PivotReport, name: &str) -> Option<usize> {
-    let PivotReport { table, cache } = report;
+pub(crate) fn field_named(table: &PivotTable, cache: &PivotCache, name: &str) -> Option<usize> {
     let mut fields = 0..table.fields.len();
     let shown = fields.find(|field| {
         let field = i64::try_from(*field).unwrap_or(i64::MAX);
@@ -186,14 +188,14 @@ pub(crate) fn value_cell(
     let data_field = if is_only {
         Some(0)
     } else {
-        data_field_named(report, data_field)
+        data_field_named(&report.table, &report.cache, data_field)
     };
     let Some(data_field) = data_field else {
         return Ok(None);
     };
     let mut items = BTreeMap::new();
     for (field, item) in pairs {
-        let Some(field) = field_named(report, field) else {
+        let Some(field) = field_named(&report.table, &report.cache, field) else {
             return Ok(None);
         };
         let Some(item) = item_of(field, item) else {

@@ -47,11 +47,11 @@ fn keys(values: &[PivotValue]) -> HashMap<ValueKey, usize> {
 }
 
 /// The values of a column as items.
-struct Shared {
-    items: Vec<PivotValue>,
+pub(super) struct Shared {
+    pub(super) items: Vec<PivotValue>,
     unused: BTreeSet<usize>,
     /// The number of the item of each record.
-    numbers: Vec<usize>,
+    pub(super) numbers: Vec<usize>,
     /// The new numbers of the items that the field had.
     renumbered: Vec<Option<usize>>,
 }
@@ -59,7 +59,7 @@ struct Shared {
 impl Shared {
     /// The items come in the order that the records have them in. Those that no record has any
     /// more come after them, as many as `limit` allows.
-    fn new(values: &[PivotValue], known: &[PivotValue], limit: usize) -> Self {
+    pub(super) fn new(values: &[PivotValue], known: &[PivotValue], limit: usize) -> Self {
         let known_keys = keys(known);
         let mut found = HashMap::<ValueKey, usize>::new();
         let mut items = Vec::new();
@@ -488,6 +488,22 @@ pub(crate) fn places_by_label(
     places.chain(others).collect()
 }
 
+/// The table with the items of a field in another order, which has the places that they had.
+pub(super) fn with_order(
+    table: &PivotTable,
+    field: usize,
+    order: &[usize],
+) -> (PivotTable, PivotChanges) {
+    let mut places = vec![None; order.len()];
+    for (new, old) in order.iter().enumerate() {
+        places[*old] = Some(new);
+    }
+    let mut fields = table.fields.clone();
+    let items = &table.fields[field].items;
+    fields[field].items = order.iter().map(|place| items[*place].clone()).collect();
+    table.renumbered(fields, PivotChanges::of_items(table, field, places))
+}
+
 /// The items of a field for a cache that was made anew, and the places that its earlier ones have
 /// among them now.
 fn refreshed_items(
@@ -597,15 +613,7 @@ pub(crate) fn refreshed_table(
         if order.is_sorted() {
             continue;
         }
-        let mut places = vec![None; order.len()];
-        for (new, old) in order.iter().enumerate() {
-            places[*old] = Some(new);
-        }
-        let mut fields = table.fields.clone();
-        let items = order.iter().map(|place| definition.items[*place].clone());
-        fields[field].items = items.collect();
-        let sorted = PivotChanges::of_items(&table, field, places);
-        let (sorted_table, sorted) = table.renumbered(fields, sorted);
+        let (sorted_table, sorted) = with_order(&table, field, &order);
         table = sorted_table;
         changes = changes.then(&sorted);
     }

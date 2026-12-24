@@ -2,9 +2,11 @@
 
 mod cells;
 mod data;
+mod editing;
 mod filters;
 mod groups;
 mod labels;
+mod languages;
 mod lines;
 mod parts;
 mod places;
@@ -22,11 +24,12 @@ use std::cell::RefCell;
 use crate::calc::{CellFormats, FormulaEvaluator};
 
 pub(crate) use data::{data_field_named, field_named, item_named, value_cell};
+pub(crate) use editing::{EditedTable, Named, TableEditor};
 pub(crate) use labels::{data_field_name, field_name};
 pub use lines::PivotLayout;
 pub(crate) use parts::{PivotParts, PivotReport, whole_range};
 pub(crate) use places::{Areas, runs};
-pub(crate) use placing::{Before, CellLook, PlacedTable, placed};
+pub(crate) use placing::{Before, CellLook, LabelPlace, PlacedTable, placed};
 pub(crate) use records::records_of_item;
 pub(crate) use refresh::{refreshed_cache, refreshed_table};
 
@@ -42,6 +45,9 @@ pub(crate) trait PivotTexts {
 
     /// Whether a text fits a pattern with `*` and `?`. Both are in lower case.
     fn is_like(&self, text: &str, pattern: &str) -> bool;
+
+    /// Whether a date is in a period such as `thisMonth`, `None` for a name that is not known.
+    fn is_in_period(&self, kind: &str, serial: f64) -> Option<bool>;
 }
 
 /// What an item of a field stands for.
@@ -130,6 +136,10 @@ impl PivotTexts for WorkbookTexts<'_> {
 
     fn is_like(&self, text: &str, pattern: &str) -> bool {
         crate::calc::text_fits(text, pattern)
+    }
+
+    fn is_in_period(&self, kind: &str, serial: f64) -> Option<bool> {
+        self.formats.is_in_period(kind, serial)
     }
 }
 

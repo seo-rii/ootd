@@ -3448,6 +3448,9 @@ impl ExcelRuntime {
         args: &[OmValue],
     ) -> OmResult<()> {
         let object = self.runtime_object(handle)?;
+        if let RuntimeObjectKind::Pivot { workbook, part } = &object {
+            return self.set_pivot_member(handle, (*workbook, part), member, &value, args);
+        }
         if let Some(result) = self.set_presentation_member(&object, member, &value, args) {
             return result;
         }
