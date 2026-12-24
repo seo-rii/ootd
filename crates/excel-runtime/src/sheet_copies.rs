@@ -102,7 +102,7 @@ impl ExcelRuntime {
         Ok((self.codec.load(&saved?, options)?, copies))
     }
 
-    fn place_of(&self, workbook: WorkbookHandle) -> OmResult<BookPlace> {
+    pub(super) fn place_of(&self, workbook: WorkbookHandle) -> OmResult<BookPlace> {
         let runtime = self.runtime_workbook(workbook)?;
         Ok(match &runtime.source_path {
             Some(path) => match std::path::absolute(path) {
@@ -115,7 +115,7 @@ impl ExcelRuntime {
 
     /// What `other` calls the file of a workbook, and the formulas that parts of `workbook` which
     /// the model does not know have for some of its sheets.
-    fn link_between(
+    pub(super) fn link_between(
         &self,
         workbook: WorkbookHandle,
         other: WorkbookHandle,

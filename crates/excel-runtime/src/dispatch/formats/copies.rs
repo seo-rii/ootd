@@ -4,21 +4,19 @@
 //! A cell keeps its look wherever it goes, whether its style is its own or that of its row or
 //! column, and whichever stylesheet the other workbook has.
 
-use super::super::super::{
-    EXCEL_MAX_COLUMN_INDEX, EXCEL_MAX_ROW_INDEX, ExcelRuntime, RuntimeWorkbook,
-};
-use super::super::arguments::names_worksheet;
+use super::super::super::{EXCEL_MAX_COLUMN_INDEX, EXCEL_MAX_ROW_INDEX, ExcelRuntime};
+use super::super::conditional_formats::put_among_extensions;
 use super::values;
 use excel_model::{
     ArrayFormula, ArrayKind, CellData, CellRule, ColumnLayout, ConditionalFormat, CopiedArrays,
     CopyPath, CutCells, DEFAULT_STYLE, DataValidation, Hyperlink, Note, RowLayout, SparklineGroup,
-    WorkbookState, WorksheetData, ranges_of_cells,
+    TravellingFormulas, TravellingTable, WorkbookState, WorksheetData, ranges_of_cells,
 };
-use excel_xlsx::{CellFill, CellFormat, NumberFormat, StyleRequest};
+use excel_xlsx::{CellFill, CellFormat, LoadedXlsxWorkbook, NumberFormat, StyleRequest};
 use office_common::r1c1::{convert_formula_a1_to_r1c1, convert_formula_r1c1_to_a1};
 use office_common::{
-    CellValue, FormulaSource, ObjectHandle, OmError, OmResult, Rect, SheetId, StyleId,
-    WorkbookHandle, transpose_formula_references,
+    CellValue, FormulaSource, OmError, OmResult, Rect, SheetId, StyleId, WorkbookHandle,
+    transpose_formula_references,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -106,6 +104,13 @@ pub(crate) struct CopyRequest {
 }
 
 impl CopyRequest {
+    /// Whether the cells come with all that they have.
+    fn takes_all(&self) -> bool {
+        self.content == CopiedContent::Formulas
+            && self.rules == CopiedRules::ALL
+            && !self.skips_blanks
+    }
+
     fn pastes_no_cells(&self) -> bool {
         self.formats == CopiedFormats::Nothing && self.rules != CopiedRules::NONE
     }
@@ -184,6 +189,23 @@ pub(crate) struct CellCopy {
     hyperlinks: Option<Vec<Hyperlink>>,
     notes: Option<Vec<Note>>,
     sparklines: Option<Vec<SparklineGroup>>,
+    /// The tables that come along whole.
+    tables: Vec<TravellingTable>,
+}
+
+impl CellCopy {
+    /// The formulas that go to the destination.
+    fn formulas<'a>(
+        &'a mut self,
+        contents: &'a mut BTreeMap<Key, Content>,
+    ) -> TravellingFormulas<'a> {
+        let cells = formulas_of(contents).map(|(key, formula)| (*key, formula));
+        let mut formulas = TravellingFormulas::of_cells(cells);
+        formulas.add_rules(self.validations.as_deref_mut().unwrap_or_default());
+        formulas.add_rules(self.conditional_formats.as_deref_mut().unwrap_or_default());
+        formulas.add_tables(&mut self.tables);
+        formulas
+    }
 }
 
 /// A copy in the styles of the destination.
@@ -202,12 +224,47 @@ struct PlacedCopy {
     hyperlinks: Option<Vec<Hyperlink>>,
     notes: Option<Vec<Note>>,
     sparklines: Option<Vec<SparklineGroup>>,
+    tables: Vec<TravellingTable>,
+}
+
+/// The formulas of cells that get one.
+fn formulas_in(
+    cells: &mut BTreeMap<Key, Option<CellData>>,
+) -> impl Iterator<Item = (&Key, &mut FormulaSource)> {
+    let cells = cells.iter_mut();
+    cells.filter_map(|(key, cell)| Some((key, cell.as_mut()?.formula.as_mut()?)))
+}
+
+/// The formulas of cells that have one.
+fn formulas_of(
+    contents: &mut BTreeMap<Key, Content>,
+) -> impl Iterator<Item = (&Key, &mut FormulaSource)> {
+    let cells = contents.iter_mut();
+    cells.filter_map(|(key, (_, formula))| Some((key, formula.as_mut()?)))
 }
 
 impl PlacedCopy {
+    fn formulas(&mut self) -> TravellingFormulas<'_> {
+        let cells = formulas_in(&mut self.replacements);
+        let cells = cells.map(|(key, formula)| (*key, formula));
+        let mut formulas = TravellingFormulas::of_cells(cells);
+        formulas.add_rules(self.validations.as_deref_mut().unwrap_or_default());
+        formulas.add_rules(self.conditional_formats.as_deref_mut().unwrap_or_default());
+        formulas.add_tables(&mut self.tables);
+        formulas
+    }
+
     /// Takes the formulas of cells that are cut as they read now, for their new place.
     fn take_formulas(&mut self, source: &WorksheetData, cut: &CutCells) {
         let (from, to) = (cut.cells.source, cut.cells.target);
+        let goes_along = |(row, col): Key| {
+            let mut tables = source.structural_owners.tables.iter();
+            tables.any(|table| {
+                table.range.contains(row, col)
+                    && from.contains(table.range.row_first, table.range.col_first)
+                    && from.contains(table.range.row_last, table.range.col_last)
+            })
+        };
         for (key, cell) in &mut self.replacements {
             let source_key = (
                 key.0 - to.row_first + from.row_first,
@@ -220,6 +277,10 @@ impl PlacedCopy {
                     .cells
                     .get(&source_key)
                     .and_then(|source| source.formula.clone());
+                if !goes_along(source_key) {
+                    let to = cut.cells.is_one_sheet.then_some(*key);
+                    name_own_table(source, cell.formula.as_mut(), source_key, to);
+                }
             }
         }
     }
@@ -228,6 +289,15 @@ impl PlacedCopy {
         state.follow_cut_with_rules(cut, self.validations.as_deref_mut().unwrap_or_default());
         let formats = self.conditional_formats.as_deref_mut();
         state.follow_cut_with_rules(cut, formats.unwrap_or_default());
+    }
+
+    /// Puts rules of `target` that look at another worksheet where they have to be.
+    fn extend_rules(&mut self, target: &LoadedXlsxWorkbook) -> OmResult<()> {
+        let rules = self.conditional_formats.iter_mut().flatten();
+        for rule in rules {
+            put_among_extensions(target, rule)?;
+        }
+        Ok(())
     }
 
     fn write(self, state: &mut WorkbookState, target: CellPlace, cuts: bool) -> OmResult<bool> {
@@ -267,7 +337,24 @@ impl PlacedCopy {
         if let Some(sparklines) = self.sparklines {
             changed |= worksheet.put_sparklines(&self.areas, sparklines);
         }
+        changed |= !self.tables.is_empty();
+        state.put_tables(target.sheet_id, self.tables)?;
         Ok(changed)
+    }
+}
+
+/// Gives a formula that leaves the table of its cell the name of the table where it needs it. `to`
+/// is where it goes on its worksheet.
+fn name_own_table(
+    worksheet: &WorksheetData,
+    formula: Option<&mut FormulaSource>,
+    from: Key,
+    to: Option<Key>,
+) {
+    if let Some(formula) = formula
+        && let Some(text) = worksheet.formula_out_of_table(&formula.text, from, to)
+    {
+        formula.text = text;
     }
 }
 
@@ -371,13 +458,14 @@ pub(crate) fn filled_cells(
                     formula: None,
                     style_id: source.style_id,
                 }),
-                Some(source) => Some(CellData {
-                    formula: source
-                        .formula
-                        .clone()
-                        .map(|formula| moved_formula(formula, source_key, key)),
-                    ..source.clone()
-                }),
+                Some(source) => {
+                    let mut formula = source.formula.clone();
+                    name_own_table(worksheet, formula.as_mut(), source_key, Some(key));
+                    Some(CellData {
+                        formula: formula.map(|formula| moved_formula(formula, source_key, key)),
+                        ..source.clone()
+                    })
+                }
                 None => {
                     let shown = |key: Key| worksheet.inherited_style(key).unwrap_or(DEFAULT_STYLE);
                     let style = shown(source_key);
@@ -502,18 +590,6 @@ fn target_rows_of(path: &CopyPath, source: Rect, row: u32) -> impl Iterator<Item
     };
     let spans = path.target_ranges(row).into_iter();
     spans.flat_map(|span| span.row_first..=span.row_last)
-}
-
-/// Refuses to take a rule to another workbook when its formulas name a worksheet.
-fn ensure_rules_stay_inside<'r, R: CellRule + 'r>(
-    mut rules: impl Iterator<Item = &'r R>,
-) -> OmResult<()> {
-    if rules.any(|rule| rule.formulas().into_iter().any(names_worksheet)) {
-        return Err(OmError::unsupported(
-            "copying a rule that refers to another worksheet to another workbook is not supported",
-        ));
-    }
-    Ok(())
 }
 
 fn too_large() -> OmError {
@@ -690,19 +766,22 @@ impl ExcelRuntime {
             let is_one_sheet = from.sheet_id == to.sheet_id;
             placed_sparklines(copied, is_one_sheet)
         });
-        if from.workbook != to.workbook {
-            ensure_rules_stay_inside(validations.iter().flatten())?;
-            ensure_rules_stay_inside(conditional_formats.iter().flatten())?;
-        }
 
+        let is_one_sheet = (from.workbook, from.sheet_id) == (to.workbook, to.sheet_id);
         let cells = keys
             .into_iter()
             .map(|key| {
                 let source_key = path.source_key(key);
+                let mut cell = source.cells.get(&source_key).cloned();
+                if request.content == CopiedContent::Formulas {
+                    let formula = cell.as_mut().and_then(|cell| cell.formula.as_mut());
+                    let to = is_one_sheet.then_some(key);
+                    name_own_table(source, formula, source_key, to);
+                }
                 CopiedCell {
                     key,
                     source_key,
-                    source: source.cells.get(&source_key).cloned(),
+                    source: cell,
                     existing: target.cells.get(&key).cloned(),
                     styles: (
                         target.effective_style(key),
@@ -775,6 +854,7 @@ impl ExcelRuntime {
             hyperlinks,
             notes,
             sparklines,
+            tables: Vec::new(),
         })
     }
 
@@ -782,9 +862,53 @@ impl ExcelRuntime {
     /// source. Either all of it is written, or nothing.
     pub(crate) fn place_copy(
         &mut self,
-        copy: CellCopy,
-        contents: BTreeMap<Key, Content>,
+        mut copy: CellCopy,
+        mut contents: BTreeMap<Key, Content>,
     ) -> OmResult<()> {
+        let (source, target) = (copy.request.source, copy.request.target);
+        let is_one_workbook = source.workbook == target.workbook;
+        if copy.request.follows {
+            if is_one_workbook {
+                return self.write_copy(copy, contents);
+            }
+            return self.in_one_edit(target.workbook, |runtime| {
+                runtime.in_one_edit(source.workbook, |runtime| {
+                    runtime.write_copy(copy, contents)
+                })
+            });
+        }
+        let state = &self.runtime_workbook(source.workbook)?.loaded.state;
+        if copy.request.takes_all() && !copy.request.cuts {
+            let (from, path) = (source.sheet_id, &copy.request.path);
+            let other = &self.runtime_workbook(target.workbook)?.loaded.state;
+            copy.tables = state.copied_tables(from, path, other, target.sheet_id)?;
+        }
+        for table in &copy.tables {
+            table.take_along(formulas_of(&mut contents), true);
+        }
+        let left_behind = if is_one_workbook {
+            None
+        } else {
+            let mut formulas = copy.formulas(&mut contents);
+            self.send_off_formulas(state, source, target, &mut formulas)?
+        };
+        let arrive = |copy: &mut CellCopy, contents: &mut BTreeMap<Key, Content>| {
+            let formulas = formulas_of(contents).map(|(_, formula)| formula);
+            TravellingTable::arrive(&mut copy.tables, formulas);
+        };
+        let Some(left_behind) = left_behind else {
+            arrive(&mut copy, &mut contents);
+            return self.write_copy(copy, contents);
+        };
+        self.in_one_edit(target.workbook, |runtime| {
+            let mut formulas = copy.formulas(&mut contents);
+            runtime.take_in_formulas(source, target, &mut formulas, &left_behind)?;
+            arrive(&mut copy, &mut contents);
+            runtime.write_copy(copy, contents)
+        })
+    }
+
+    fn write_copy(&mut self, copy: CellCopy, contents: BTreeMap<Key, Content>) -> OmResult<()> {
         let CopyRequest {
             source,
             target,
@@ -804,6 +928,7 @@ impl ExcelRuntime {
         let mut placed = self.styled_copy(copy, contents)?;
         if !cuts {
             let runtime = self.editable_workbook(target.workbook)?;
+            placed.extend_rules(&runtime.loaded)?;
             if placed.write(&mut runtime.loaded.state, target, cuts)? {
                 runtime.mark_semantic_dirty();
             }
@@ -817,7 +942,7 @@ impl ExcelRuntime {
             .state
             .clone();
         let mut source_changed = false;
-        let mut target_state = None;
+        let mut moved_tables = Vec::new();
         let cut = if !follows {
             None
         } else if is_one_workbook {
@@ -832,16 +957,14 @@ impl ExcelRuntime {
             );
             Some(cut)
         } else {
-            target_state = Some(self.follow_cut_to_other_workbook(source, target, &mut placed)?);
-            None
+            Some(self.follow_cut_to_other_workbook(
+                (source, &mut source_state),
+                target,
+                &mut placed,
+            )?)
         };
-        // A table whose cells are all cut goes with them.
+        // A table whose cells are all cut goes with them. For another workbook it has left.
         let tables = source_state.lift_tables(source.sheet_id, source.rect)?;
-        if !tables.is_empty() && !is_one_workbook {
-            return Err(OmError::unsupported(
-                "moving a table to another workbook is not supported",
-            ));
-        }
         // So do array formulas, whose results are filled in anew beside them.
         let worksheet = source_state.worksheet_data_for_sheet_mut(source.sheet_id)?;
         source_changed |= worksheet.lift_arrays(source.rect);
@@ -872,13 +995,16 @@ impl ExcelRuntime {
             source_changed |= worksheet.clear_notes(&[source.rect]);
         }
         if let Some(cut) = &cut {
-            // The rules of the cells that are pasted over say nothing any more.
-            let worksheet = source_state.worksheet_data_for_sheet_mut(target.sheet_id)?;
-            source_changed |= worksheet.clear_validations(&[target.rect]);
-            source_changed |= worksheet.clear_conditional_formats(&[target.rect]);
+            if is_one_workbook {
+                // The rules of the cells that are pasted over say nothing any more.
+                let worksheet = source_state.worksheet_data_for_sheet_mut(target.sheet_id)?;
+                source_changed |= worksheet.clear_validations(&[target.rect]);
+                source_changed |= worksheet.clear_conditional_formats(&[target.rect]);
+                placed.follow_with_rules(&source_state, cut);
+            }
             source_changed |= source_state.follow_cut_in_rules(cut);
-            placed.follow_with_rules(&source_state, cut);
         }
+        placed.extend_rules(&self.runtime_workbook(target.workbook)?.loaded)?;
         if is_one_workbook {
             source_changed |= placed.write(&mut source_state, target, cuts)?;
             source_state.put_down_tables(
@@ -890,70 +1016,80 @@ impl ExcelRuntime {
                 ),
             )?;
         } else {
+            moved_tables.clone_from(&placed.tables);
             let runtime = self.editable_workbook(target.workbook)?;
-            let mut state = target_state.unwrap_or_else(|| runtime.loaded.state.clone());
-            let changed = placed.write(&mut state, target, cuts)?;
-            runtime.loaded.state = state;
-            if changed {
+            if placed.write(&mut runtime.loaded.state, target, cuts)? {
                 runtime.mark_semantic_dirty();
             }
         }
         let runtime = self.editable_workbook(source.workbook)?;
-        runtime.loaded.state = source_state;
+        let before = std::mem::replace(&mut runtime.loaded.state, source_state);
         if source_changed {
             runtime.mark_semantic_dirty();
+        }
+        self.extend_changed_rules(source.workbook, &before)?;
+        if follows && !is_one_workbook {
+            self.leave_cut_cells(source, target, &moved_tables)?;
         }
         Ok(())
     }
 
-    /// Makes the formulas of cells that are cut right for another workbook, and returns what that
-    /// one becomes before they arrive. Excel would refer from one workbook to the other, which is
-    /// refused.
+    /// Makes both workbooks ready for cells that are cut from one to the other: the formulas of
+    /// the cells become right there, which links the workbooks if they refer to cells that stay.
+    /// `source_state` is what the workbook that they leave becomes.
     fn follow_cut_to_other_workbook(
-        &self,
-        source: CellPlace,
+        &mut self,
+        (source, source_state): (CellPlace, &mut WorkbookState),
         target: CellPlace,
         placed: &mut PlacedCopy,
-    ) -> OmResult<WorkbookState> {
-        let mut state = self.runtime_workbook(source.workbook)?.loaded.state.clone();
-        let cut =
-            state.cut_cells_between((Some(source.sheet_id), source.rect), (None, target.rect))?;
-        let stays_behind = state.follow_cut_cells(&cut)?;
-        let worksheet = state.worksheet_data_for_sheet_mut(source.sheet_id)?;
-        worksheet.clear_validations(&[source.rect]);
-        worksheet.clear_conditional_formats(&[source.rect]);
-        if stays_behind || state.follow_cut_in_rules(&cut) {
-            return Err(OmError::unsupported(
-                "cutting cells that formulas refer to and pasting them in another workbook is not supported",
-            ));
-        }
-        placed.take_formulas(state.worksheet_data_for_sheet(source.sheet_id)?, &cut);
-        placed.follow_with_rules(&state, &cut);
-        let formulas = placed
-            .replacements
-            .values()
-            .filter_map(|cell| cell.as_ref()?.formula.as_ref());
-        if formulas
-            .into_iter()
-            .any(|formula| names_worksheet(&formula.text))
-        {
-            return Err(OmError::unsupported(
-                "cutting a formula that refers to cells that stay and pasting it in another workbook is not supported",
-            ));
-        }
-        ensure_rules_stay_inside(placed.validations.iter().flatten())?;
-        ensure_rules_stay_inside(placed.conditional_formats.iter().flatten())?;
-
+    ) -> OmResult<CutCells> {
         // The formulas of the other workbook lose the cells that are pasted over.
-        let mut state = self.runtime_workbook(target.workbook)?.loaded.state.clone();
-        let cut =
+        let state = &mut self.editable_workbook(target.workbook)?.loaded.state;
+        let covering =
             state.cut_cells_between((None, source.rect), (Some(target.sheet_id), target.rect))?;
-        state.follow_cut_cells(&cut)?;
+        state.follow_cut_cells(&covering)?;
         let worksheet = state.worksheet_data_for_sheet_mut(target.sheet_id)?;
         worksheet.clear_validations(&[target.rect]);
         worksheet.clear_conditional_formats(&[target.rect]);
-        state.follow_cut_in_rules(&cut);
-        Ok(state)
+        state.follow_cut_in_rules(&covering);
+        let mut sheets = state.worksheets().iter();
+        let sheet = sheets.find(|sheet| sheet.id == target.sheet_id);
+        let sheet = sheet.map(|sheet| sheet.name.clone()).unwrap_or_default();
+
+        let cut = source_state
+            .cut_cells_between((Some(source.sheet_id), source.rect), (None, target.rect))?;
+        source_state.follow_cut_cells(&cut)?;
+        placed.take_formulas(
+            source_state.worksheet_data_for_sheet(source.sheet_id)?,
+            &cut,
+        );
+        placed.follow_with_rules(source_state, &cut);
+        let runtime = self.runtime_workbook(source.workbook)?;
+        for table in &runtime.worksheet(source.sheet_id)?.structural_owners.tables {
+            let (range, cells) = (table.range, source.rect);
+            if cells.contains(range.row_first, range.col_first)
+                && cells.contains(range.row_last, range.col_last)
+            {
+                runtime.ensure_no_slicer(table.id, None)?;
+            }
+        }
+        placed.tables = source_state.send_off_tables(
+            (source.sheet_id, source.rect),
+            &self.runtime_workbook(target.workbook)?.loaded.state,
+            (target.sheet_id, target.rect),
+        )?;
+        for table in &placed.tables {
+            table.take_along(formulas_in(&mut placed.replacements), false);
+        }
+        let mut formulas = placed.formulas();
+        let left = self.send_off_formulas(source_state, source, target, &mut formulas)?;
+        if let Some(mut left) = left {
+            left.follow_cut(&mut formulas, &sheet);
+            self.take_in_formulas(source, target, &mut formulas, &left)?;
+        }
+        let formulas = formulas_in(&mut placed.replacements).map(|(_, formula)| formula);
+        TravellingTable::arrive(&mut placed.tables, formulas);
+        Ok(cut)
     }
 
     /// Adds the styles that a copy needs to the destination's stylesheet and gives its cells,
@@ -1094,27 +1230,8 @@ impl ExcelRuntime {
             hyperlinks: copy.hyperlinks,
             notes: copy.notes,
             sparklines: copy.sparklines,
+            tables: copy.tables,
         })
-    }
-
-    /// Reads from one workbook while another one changes.
-    fn with_two_workbooks<T>(
-        &mut self,
-        source: WorkbookHandle,
-        target: WorkbookHandle,
-        change: impl FnOnce(&RuntimeWorkbook, &mut RuntimeWorkbook) -> OmResult<T>,
-    ) -> OmResult<T> {
-        self.editable_workbook(target)?;
-        let WorkbookHandle(ObjectHandle(target)) = target;
-        let mut workbook = self
-            .workbooks
-            .remove(&target)
-            .ok_or_else(|| OmError::invalid_state("unknown workbook handle"))?;
-        let result = self
-            .runtime_workbook(source)
-            .and_then(|source| change(source, &mut workbook));
-        self.workbooks.insert(target, workbook);
-        result
     }
 
     /// The style of the destination for each style of it that a copied style meets.

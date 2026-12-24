@@ -10,6 +10,7 @@ mod borders;
 mod copies;
 mod displayed;
 mod fonts;
+mod other_books;
 mod sizes;
 pub(super) mod values;
 

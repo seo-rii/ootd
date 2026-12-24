@@ -9,7 +9,7 @@ use std::ops::Range;
 
 use office_common::{Rect, column_letters};
 
-use super::Table;
+use super::{Table, WorksheetData};
 
 /// Where the parts of a table are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -306,6 +306,16 @@ pub fn structured_references<'t>(
     text: &'t str,
     is_table: impl Fn(&str) -> bool,
 ) -> Vec<StructuredReference<'t>> {
+    references_to_tables(text, is_table, false)
+}
+
+/// [`structured_references`], with those to tables of other workbooks (`[1]!Table1[Column]`) if
+/// `and_elsewhere` says so. Their spans start at the name of the table.
+fn references_to_tables<'t>(
+    text: &'t str,
+    is_table: impl Fn(&str) -> bool,
+    and_elsewhere: bool,
+) -> Vec<StructuredReference<'t>> {
     let mut found = Vec::new();
     let mut index = 0usize;
     let mut previous = None::<char>;
@@ -326,7 +336,9 @@ pub fn structured_references<'t>(
             continue;
         }
         let at_boundary = previous.is_none_or(|previous| {
-            !is_table_name_char(previous) && !matches!(previous, '!' | '$' | '#')
+            !is_table_name_char(previous)
+                && !matches!(previous, '$' | '#')
+                && (previous != '!' || and_elsewhere)
         });
         let is_name = is_table_name_start(ch);
         if ch != '[' && !(is_name && at_boundary) {
@@ -374,10 +386,11 @@ pub fn structured_references<'t>(
     found
 }
 
-/// A formula with its structured references as files store them, with `[#This Row]` instead of
-/// `@`. Where such a reference leaves its table out, `own_table` is its name.
+/// A formula with its references to the own row of a table as files store them, with `[#This Row]`
+/// instead of `@` and with the name of the table. Where such a reference leaves its table out,
+/// `own_table` is its name. Others may leave it out in files, too: Excel 2007 stores them so.
 pub fn file_structured_references<'t>(text: &'t str, own_table: &str) -> Cow<'t, str> {
-    if !text.contains('[') {
+    if !text.contains('@') {
         return Cow::Borrowed(text);
     }
     let mut output = String::with_capacity(text.len());
@@ -386,7 +399,7 @@ pub fn file_structured_references<'t>(text: &'t str, own_table: &str) -> Cow<'t,
         span,
         table,
         specifier,
-    } in structured_references(text, |_| false)
+    } in references_to_tables(text, |_| false, true)
     {
         let inner = &text[span.start + table.len() + 1..span.end - 1];
         if !inner.trim_start().starts_with('@') {
@@ -415,6 +428,49 @@ pub fn file_structured_references<'t>(text: &'t str, own_table: &str) -> Cow<'t,
     Cow::Owned(output)
 }
 
+/// A formula whose structured references all name their table. `own_table` is the one that those
+/// without a name mean.
+fn with_own_table<'t>(text: &'t str, own_table: &str) -> Cow<'t, str> {
+    let mut output = String::new();
+    let mut copied = 0;
+    for reference in structured_references(text, |_| false) {
+        if reference.table.is_empty() {
+            output.push_str(&text[copied..reference.span.start]);
+            output.push_str(own_table);
+            copied = reference.span.start;
+        }
+    }
+    if output.is_empty() {
+        return Cow::Borrowed(text);
+    }
+    output.push_str(&text[copied..]);
+    Cow::Owned(output)
+}
+
+impl WorksheetData {
+    /// The formula of the cell `from` for a cell outside of its table, if it leaves the name of
+    /// the table out. `to` is the cell when it is on this worksheet.
+    pub fn formula_out_of_table(
+        &self,
+        text: &str,
+        from: (u32, u32),
+        to: Option<(u32, u32)>,
+    ) -> Option<String> {
+        if !text.contains('[') {
+            return None;
+        }
+        let mut tables = self.structural_owners.tables.iter();
+        let table = tables.find(|table| table.range.contains(from.0, from.1))?;
+        if to.is_some_and(|(row, column)| table.range.contains(row, column)) {
+            return None;
+        }
+        match with_own_table(text, &table.name) {
+            Cow::Owned(text) => Some(text),
+            Cow::Borrowed(_) => None,
+        }
+    }
+}
+
 /// What becomes of a table that structured references name.
 pub(crate) enum TableChange<'a> {
     /// The table has another name.
@@ -427,6 +483,18 @@ pub(crate) enum TableChange<'a> {
 }
 
 impl TableChange<'_> {
+    /// A formula with another name for the table that it calls `name`.
+    pub(crate) fn renamed<'t>(text: &'t str, name: &str, new_name: &str) -> Cow<'t, str> {
+        let nowhere = Rect {
+            row_first: 1,
+            row_last: 1,
+            col_first: 1,
+            col_last: 1,
+        };
+        let table = Table::new(0, name.to_string(), nowhere, Vec::new());
+        TableChange::Renamed(new_name).rewrite(text, &table, None)
+    }
+
     /// A formula after the change to `table`. `cell` is where the formula is when that is on the
     /// table's worksheet.
     pub(crate) fn rewrite<'t>(
@@ -605,6 +673,21 @@ mod tests {
 
     fn rewrite(change: &TableChange<'_>, text: &str) -> String {
         change.rewrite(text, &table(), Some((4, 5))).into_owned()
+    }
+
+    #[test]
+    fn formulas_that_leave_their_table_name_it() {
+        for (text, named) in [
+            ("[@Net]*2", "Sales[@Net]*2"),
+            (
+                "SUM([Net])+[@[Unit price]]",
+                "SUM(Sales[Net])+Sales[@[Unit price]]",
+            ),
+            ("Sales[@Net]+Other[Net]", "Sales[@Net]+Other[Net]"),
+            ("\"[@Net]\"&[1]Data!A1", "\"[@Net]\"&[1]Data!A1"),
+        ] {
+            assert_eq!(with_own_table(text, "Sales"), named);
+        }
     }
 
     #[test]

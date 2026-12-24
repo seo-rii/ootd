@@ -893,11 +893,15 @@ fn rules_and_their_formats_go_to_another_workbook() {
             .dispatch_invoke(first, "Range", &[t("H20")])
             .expect("range"),
     );
+    // This one looks at the workbook that it comes from, where A1 is 1.
     let named = book.range("B1");
-    assert_eq!(
-        book.error(named, "Copy", &[OmValue::Object(target)]),
-        OmErrorCode::Unsupported
-    );
+    book.call(named, "Copy", &[OmValue::Object(target)]);
+    let conditions = book.object(target, "FormatConditions");
+    let rule = book.item(conditions, "Item", n(1.0));
+    assert_eq!(book.get(rule, "Formula1"), t("=[1]Sheet1!$A$1=1"));
+    let display = book.object(target, "DisplayFormat");
+    let interior = book.object(display, "Interior");
+    assert_eq!(book.get(interior, "Color"), n(RED));
     let source = book.range("A1:A2");
     book.call(source, "Copy", &[OmValue::Object(target)]);
     let copied = expect_object_handle(
@@ -914,6 +918,55 @@ fn rules_and_their_formats_go_to_another_workbook() {
     let display = book.object(second, "DisplayFormat");
     let interior = book.object(display, "Interior");
     assert_eq!(book.get(interior, "Color"), n(BLUE));
+}
+
+#[test]
+fn a_rule_whose_cells_are_cut_to_another_worksheet_keeps_its_look() {
+    let mut book = Book::new(&["1", "2"]);
+    for (cell, formula) in [("A1", "=$B$1=\"\""), ("A2", "=$B$2=\"\"")] {
+        let args = [n(EXPRESSION), MISSING, t(formula)];
+        book.fill_where(cell, &args, RED);
+    }
+    let sheets = book
+        .runtime
+        .dispatch_get(book.workbook.0, "Worksheets", &[]);
+    let sheets = expect_object_handle(sheets.expect("Worksheets"));
+    let other = expect_object_handle(book.call(sheets, "Add", &[]));
+    let mut cut = |from: &str, to: &str| {
+        let to = book.runtime.dispatch_invoke(other, "Range", &[t(to)]);
+        let from = book.range(from);
+        book.call(from, "Cut", &[to.expect("range")]);
+    };
+    // The cell that one rule looks at goes, and so does the cell that has the other one.
+    cut("B1", "D4");
+    cut("A2", "A9");
+    let name = expect_text(book.get(other, "Name"));
+    assert_eq!(book.formula_of("A1", 1.0), format!("={name}!$D$4=\"\""));
+    assert_eq!(book.fills("A1"), [RED]);
+    let (package, mut again) = book.reopened();
+    let sheet = text(&package, SHEET);
+    let formula = format!("<xm:f>{name}!$D$4=\"\"</xm:f>");
+    assert!(sheet.contains(&formula), "{sheet}");
+    let fill = "<fill><patternFill><bgColor rgb=\"FFFF0000\"/></patternFill></fill></x14:dxf>";
+    assert!(sheet.contains(fill), "{sheet}");
+    assert!(!sheet.contains("<cfRule"), "{sheet}");
+    // Both look at the other worksheet, where the cells are empty, too.
+    for (sheet, cell, expected) in [
+        ("Sheet1", "A1", format!("={name}!$D$4=\"\"")),
+        (&name, "A9", "=Sheet1!$B$2=\"\"".to_string()),
+    ] {
+        let place = again.workbook.0;
+        let sheet = again.runtime.dispatch_get(place, "Worksheets", &[t(sheet)]);
+        let sheet = expect_object_handle(sheet.expect("worksheet"));
+        let cell = again.runtime.dispatch_invoke(sheet, "Range", &[t(cell)]);
+        let cell = expect_object_handle(cell.expect("range"));
+        let conditions = again.object(cell, "FormatConditions");
+        let rule = again.item(conditions, "Item", n(1.0));
+        assert_eq!(again.get(rule, "Formula1"), t(&expected));
+        let display = again.object(cell, "DisplayFormat");
+        let interior = again.object(display, "Interior");
+        assert_eq!(again.get(interior, "Color"), n(RED));
+    }
 }
 
 #[test]

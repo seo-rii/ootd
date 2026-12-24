@@ -67,7 +67,7 @@ fn contains(rect: &Rect, (row, col): Key) -> bool {
 
 impl CutCells {
     /// What stands for the worksheet of another workbook.
-    const OTHER_WORKBOOK: &str = "[*]";
+    pub(super) const OTHER_WORKBOOK: &str = "[*]";
 
     fn side(&self, sheet: SheetId) -> Option<MoveSide> {
         if sheet == self.source_sheet {

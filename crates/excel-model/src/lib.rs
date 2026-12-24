@@ -20,6 +20,7 @@ mod filters;
 mod formats;
 mod hyperlinks;
 mod linked_books;
+mod linked_cells;
 mod names;
 mod notes;
 mod page_setup;
@@ -32,6 +33,7 @@ mod shared_formulas;
 mod sheet_copies;
 mod sparklines;
 mod structured_references;
+mod table_copies;
 mod tables;
 mod threads;
 mod validations;
@@ -65,6 +67,7 @@ pub use filters::{
 pub use formats::{ColumnLayout, DEFAULT_STYLE, RowLayout, SheetFormat, WorksheetLayoutChanges};
 pub use hyperlinks::Hyperlink;
 pub use linked_books::BookLink;
+pub use linked_cells::{LeftBehind, TravellingFormulas};
 pub use names::DefinedNameTable;
 pub use notes::{Note, NoteRun, NoteRunProperty, text_length, text_part};
 pub use page_setup::{
@@ -95,6 +98,7 @@ pub use structured_references::{
     StructuredReference, TableArea, TableSpecifier, file_structured_references,
     structured_references, table_column_reference, table_text_key,
 };
+pub use table_copies::TravellingTable;
 pub use tables::{
     ColumnTotals, ShiftCheck, Table, TableColumn, TableFormula, TableHeaders, TableKind,
     TableSource, TableSourceChange, TableStyle, TotalsCalculation,

@@ -138,8 +138,8 @@ pub(super) fn rule_formula(text: &str, label: &str) -> OmResult<String> {
     Ok(formula.to_string())
 }
 
-/// Whether the formula of a rule names a worksheet. A conditional format that does has to be one of
-/// the extensions, and no rule that does may go to another workbook.
+/// Whether the formula of a rule names a worksheet. A conditional format that does has to be one
+/// of the extensions.
 pub(super) fn names_worksheet(formula: &str) -> bool {
     let mut quote = None;
     for (index, ch) in formula.char_indices() {

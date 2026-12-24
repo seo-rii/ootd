@@ -103,6 +103,27 @@ under the name it has there, through a link to the other workbook. That goes for
 as well. Only a 3D reference loses the worksheet from between its ends. A source without other
 worksheets is closed.
 
+### Cells That Go To Another Workbook
+
+What `Range.Copy`, `Range.Cut`, and `PasteSpecial` take to another workbook refers to the source in
+the same way, in formulas, validations, and conditional formats:
+
+- **Copies.** A relative or absolute reference to the worksheet of the cells themselves (`=A1`) stays
+  one, and reads the cells there. One that names a worksheet, a table, or a name of the source
+  becomes a link: `=Data!A1` arrives as `=[1]Data!A1`, and `=SUM(Sales[Total])` as
+  `=SUM([1]!Sales[Total])`. A name of the workbook comes along by the rules of the table above, and
+  one that belongs to the worksheet of the cells becomes `[1]Data!Rate`.
+- **Cuts.** Formulas that go refer to what stays, and formulas that stay refer to what went, each
+  through a link to the other workbook. `#REF!` stands for cells that were pasted over.
+- A formula like `=[@Price]*2` that leaves its table gets the name of the table.
+- A conditional format that refers to another worksheet or workbook is kept among the extensions of
+  its worksheet with its look, for the ordinary form cannot say so.
+- No link is made when nothing would use it, or when the paste is refused.
+
+Tables whose cells all go along are [tables there](tables.md#copies-and-cuts). Pivot tables, input
+cells of data tables, and cells with sparklines cannot be cut to another workbook, and copies leave
+sparklines out. Copies within a workbook leave the names of a worksheet as they were written.
+
 ## Pivot Tables
 
 A pivot table shows what its cache holds. The cache belongs to the workbook, several pivot tables can
@@ -192,10 +213,14 @@ That references to worksheets left behind become links, and what `[1]Data!Rate`,
 `[1]!Sales[Total]` mean, is what Excel does
 ([copying a sheet to another workbook](https://learn.microsoft.com/en-us/answers/questions/5386641/how-to-copy-a-sheet-from-one-workbook-to-another-w),
 [workbook links](https://support.microsoft.com/en-au/excel/create-workbook-links)). How links are
-written follows the 25 workbooks of the corpus that have some.
+written follows the 25 workbooks of the corpus that have some. Formulas of cells become links too, as
+people report for [references](https://techcommunity.microsoft.com/discussions/excelgeneral/copying-formulas-between-spreadsheets-without-referencing-the-original-spreadshe/1490110)
+and for [tables](https://techcommunity.microsoft.com/discussions/excelgeneral/pasting-structured-references-results-in-link-instead-of-normal-formula/3721216).
+No page says that names come along with cells, or what a name of the worksheet becomes; both follow
+what copies of worksheets do.
 
 Regressions: `crates/excel-runtime/src/tests/sheet_copies.rs`, with `linked_books.rs`,
-`pivot_sheets.rs`, and `sheet_groups.rs` beside it, and
+`linked_cells.rs`, `pivot_sheets.rs`, and `sheet_groups.rs` beside it, and
 the tests in `crates/excel-model/src/sheet_copies.rs`, `crates/office-common/src/links.rs`, and
 `crates/excel-xlsx/src/{sheet_translation,book_links}.rs`. How real
 files fare is in the [compatibility plan](../real_world_compatibility_plan.md#measured-state).

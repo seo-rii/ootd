@@ -15,9 +15,10 @@ use super::arguments::{
 };
 use super::validation::{OPERATORS, named_value, rule_areas, shown_formula, value_number};
 use excel_model::{
-    ConditionKind, ConditionalFormat, DatePeriod, TextCondition, rule_anchor, rule_formula_at,
-    set_rule_ranges,
+    ConditionKind, ConditionalFormat, DatePeriod, TextCondition, WorkbookState, rule_anchor,
+    rule_formula_at, set_rule_ranges,
 };
+use excel_xlsx::LoadedXlsxWorkbook;
 use look::RuleBorder;
 use office_common::{
     ObjectHandle, OmError, OmErrorCode, OmResult, OmValue, RangeArea, RangeSet, Rect, SheetId,
@@ -156,7 +157,60 @@ fn above_below(below: bool, includes_equal: bool, deviations: u32) -> OmValue {
     })
 }
 
+/// Whether the first version of the format cannot state a rule.
+fn needs_extension(rule: &ConditionalFormat) -> bool {
+    rule.formulas.iter().any(|formula| names_worksheet(formula))
+        || matches!(&rule.kind, ConditionKind::IconSet(icons)
+            if icons.set > scales::LAST_PLAIN_SET || !icons.icons.is_empty())
+}
+
+/// Puts a rule of `workbook` among the extensions if it has to be there.
+pub(super) fn put_among_extensions(
+    workbook: &LoadedXlsxWorkbook,
+    rule: &mut ConditionalFormat,
+) -> OmResult<()> {
+    if needs_extension(rule) && !rule.extension {
+        rule.format = workbook.inline_rule_format(&rule.format)?;
+        rule.extension = true;
+    }
+    Ok(())
+}
+
 impl ExcelRuntime {
+    /// Puts rules among the extensions that look at another worksheet since the workbook was as
+    /// in `before`.
+    pub(super) fn extend_changed_rules(
+        &mut self,
+        workbook: WorkbookHandle,
+        before: &WorkbookState,
+    ) -> OmResult<()> {
+        let loaded = &mut self.editable_workbook(workbook)?.loaded;
+        let mut moved = Vec::new();
+        for (&sheet, data) in loaded.state.worksheet_data() {
+            let old = before.worksheet_data().get(&sheet);
+            let old = old
+                .map(|data| data.conditional_formats())
+                .unwrap_or_default();
+            for rule in data.conditional_formats() {
+                let stayed = |old: &ConditionalFormat| old.formulas == rule.formulas;
+                if rule.extension
+                    || !needs_extension(rule)
+                    || old.iter().any(|old| old.key == rule.key && stayed(old))
+                {
+                    continue;
+                }
+                let mut rule = rule.clone();
+                put_among_extensions(loaded, &mut rule)?;
+                moved.push((sheet, rule));
+            }
+        }
+        for (sheet, rule) in moved {
+            let worksheet = loaded.state.worksheet_data_for_sheet_mut(sheet)?;
+            worksheet.replace_conditional_format(rule);
+        }
+        Ok(())
+    }
+
     fn rule(&self, place: RulePlace) -> OmResult<&ConditionalFormat> {
         self.runtime_workbook(place.workbook)?
             .worksheet(place.sheet_id)?
@@ -177,13 +231,7 @@ impl ExcelRuntime {
     /// format cannot state goes to the extensions.
     fn store_rule(&mut self, place: RulePlace, mut rule: ConditionalFormat) -> OmResult<()> {
         let runtime = self.editable_workbook(place.workbook)?;
-        let needs_extension = rule.formulas.iter().any(|formula| names_worksheet(formula))
-            || matches!(&rule.kind, ConditionKind::IconSet(icons)
-                if icons.set > scales::LAST_PLAIN_SET || !icons.icons.is_empty());
-        if needs_extension && !rule.extension {
-            rule.format = runtime.loaded.inline_rule_format(&rule.format)?;
-            rule.extension = true;
-        }
+        put_among_extensions(&runtime.loaded, &mut rule)?;
         let changed = runtime
             .loaded
             .state

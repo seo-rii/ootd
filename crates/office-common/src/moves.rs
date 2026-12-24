@@ -80,6 +80,27 @@ fn changed(formula: &str, result: Result<String, Infallible>) -> Cow<'_, str> {
     }
 }
 
+/// Puts the name of a worksheet before those of its own names that a formula has without it, as
+/// one on another worksheet has to.
+pub fn qualify_names_in_formula<'f>(
+    formula: &'f str,
+    sheet: &str,
+    is_own_name: &dyn Fn(&str) -> bool,
+) -> Cow<'f, str> {
+    changed(
+        formula,
+        rewrite_references::<Infallible>(formula, |found| {
+            let is_bare = found.qualifier.is_none() && !found.is_external;
+            Ok(match found.item {
+                Item::Name(name) if is_bare && is_own_name(name) => {
+                    Some(format!("{}{name}", sheet_qualifier_text(sheet)))
+                }
+                _ => None,
+            })
+        }),
+    )
+}
+
 /// The first and the last sheet of a 3D reference as they stand before it. One that is both is
 /// a sheet like any other.
 pub(crate) fn span_qualifier_text(first: &str, last: &str) -> String {

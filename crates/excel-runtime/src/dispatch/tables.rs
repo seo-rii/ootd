@@ -109,7 +109,7 @@ impl RuntimeWorkbook {
     }
 
     /// Refuses to take away a table, or a column of one, that a slicer filters.
-    fn ensure_no_slicer(&self, table: u32, column: Option<u32>) -> OmResult<()> {
+    pub(super) fn ensure_no_slicer(&self, table: u32, column: Option<u32>) -> OmResult<()> {
         let text = |name: &str, value: u32| format!(" {name}=\"{value}\"");
         let is_filtered = self.loaded.package.parts().iter().any(|part| {
             let is_cache = part

@@ -13,10 +13,13 @@ use super::{
     LoadedXlsxWorkbook, discover_workbook_main_document, relationship_target_mode_is_external,
 };
 use crate::reference_shift::{edit_xml, unchanged};
-use excel_model::{ExternalBookCache, ExternalDefinedName, SheetCopies, WorksheetData};
+use excel_model::{
+    ExternalBookCache, ExternalDefinedName, LeftBehind, SheetCopies, TravellingFormulas,
+    WorksheetData,
+};
 use office_common::{
-    CellError, CellValue, DefinedName, LinkedBook, OmError, OmResult, decoded_link_target,
-    remove_sheet_from_formula, renumber_books,
+    CellError, CellValue, DefinedName, LinkedBook, NameScope, NameValidationMode, OmError,
+    OmResult, decoded_link_target, remove_sheet_from_formula, renumber_books,
 };
 use quick_xml::escape::escape;
 use std::borrow::Cow;
@@ -324,10 +327,14 @@ fn merge(cache: &mut ExternalBookCache, other: &ExternalBookCache, is_newer: boo
     *cache != before
 }
 
-/// What the numbers of other workbooks become in the parts of copied sheets.
+/// What the numbers of other workbooks become in the parts of copied sheets, and in formulas that
+/// come without their sheet.
 pub(crate) struct LinkNumbers<'a> {
     source: &'a LoadedXlsxWorkbook,
-    copies: &'a SheetCopies,
+    /// The source as the copies see it.
+    link: Option<&'a ExternalBookCache>,
+    /// The sheets that come along.
+    new_sheets: Vec<&'a str>,
     source_place: &'a BookPlace,
     own_place: &'a BookPlace,
     known: BTreeMap<u32, LinkedBook>,
@@ -340,9 +347,11 @@ impl<'a> LinkNumbers<'a> {
         source_place: &'a BookPlace,
         own_place: &'a BookPlace,
     ) -> Self {
+        let new_sheets = copies.sheets.iter().map(|copy| copy.name.as_str());
         Self {
             source,
-            copies,
+            link: copies.link.as_ref(),
+            new_sheets: new_sheets.collect(),
             source_place,
             own_place,
             known: BTreeMap::new(),
@@ -623,6 +632,59 @@ impl LoadedXlsxWorkbook {
         Ok(())
     }
 
+    /// Takes in formulas from another workbook, whose numbers for others they have, and the names
+    /// that they use. `places` is where the files of `source` and of this workbook are.
+    pub fn take_in_formulas(
+        &mut self,
+        source: &Self,
+        formulas: &mut TravellingFormulas<'_>,
+        left_behind: &LeftBehind,
+        places: (&BookPlace, &BookPlace),
+    ) -> OmResult<()> {
+        let mut numbers = LinkNumbers {
+            source,
+            link: Some(&left_behind.link),
+            new_sheets: Vec::new(),
+            source_place: places.0,
+            own_place: places.1,
+            known: BTreeMap::new(),
+        };
+        for number in formulas.other_books() {
+            self.know_link(number, &mut numbers)?;
+        }
+        let missing = self.missing_sheets(&numbers);
+        formulas.rewrite(|formula| {
+            let new = translated(formula, &numbers, &missing);
+            (new != formula).then_some(new)
+        });
+        self.adopt_names(&left_behind.names, &mut numbers)
+    }
+
+    /// Adds names of another workbook to those of this one.
+    pub(crate) fn adopt_names(
+        &mut self,
+        names: &[DefinedName],
+        numbers: &mut LinkNumbers<'_>,
+    ) -> OmResult<()> {
+        // One that is there already goes for the copies as well.
+        let own_names = &self.state.defined_names;
+        let is_new = |name: &&DefinedName| {
+            let own = own_names.lookup_in_scope(NameScope::Workbook, &name.display_name);
+            own.is_none()
+        };
+        let names = names.iter().filter(is_new).cloned().collect::<Vec<_>>();
+        for name in self.translated_names(&names, numbers)? {
+            self.state.defined_names.add_with_metadata(
+                NameScope::Workbook,
+                name.display_name,
+                name.refers_to,
+                name.metadata,
+                NameValidationMode::PreserveLoadedInvalid,
+            )?;
+        }
+        Ok(())
+    }
+
     /// The names that come with copied sheets, as they are in this workbook.
     pub(crate) fn translated_names(
         &mut self,
@@ -649,11 +711,10 @@ impl LoadedXlsxWorkbook {
 
     /// The worksheets that links to this workbook know, but that it does not have.
     fn missing_sheets(&self, numbers: &LinkNumbers<'_>) -> Vec<String> {
-        let copies = numbers.copies.sheets.iter().map(|copy| copy.name.as_str());
         let own = self.state.worksheets().iter();
         let there = own
             .map(|sheet| sheet.name.as_str())
-            .chain(copies)
+            .chain(numbers.new_sheets.iter().copied())
             .map(str::to_lowercase)
             .collect::<BTreeSet<_>>();
         let links = numbers.known.iter();
@@ -674,7 +735,7 @@ impl LoadedXlsxWorkbook {
         }
         let (source, own_place) = (numbers.source, numbers.own_place);
         let book = if number == numbers.number_of_source() {
-            let cache = numbers.copies.link.as_ref();
+            let cache = numbers.link;
             let cache = cache.ok_or_else(|| OmError::invalid_state("the copies have no link"))?;
             LinkedBook::Number(self.link_book(numbers.source_place, own_place, cache)?)
         } else {

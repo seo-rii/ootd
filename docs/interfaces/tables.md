@@ -43,7 +43,29 @@ A change is made whole or not at all. The model's side is `excel-model/src/table
   calculations, any other formula is a custom one, and text is a label.
 - `ShowTotals` moves the cells below the table down or takes an empty row. The first time, it
   writes the label `Total` and sums the last column, or counts it when it has no numbers.
-- Cutting all cells of a table moves the table, also to another worksheet of the workbook.
+
+## Copies And Cuts
+
+- **Copying all cells** of a table, header and totals included, makes a table at the destination, with
+  the look, the filter criteria, the calculated columns, and the totals of the first. Its name is that
+  of the first table with a number (`Table2` gives `Table24`), or the same name in a workbook that has
+  none like it. This goes for `Copy` with a destination and for pastes of everything
+  (`xlPasteAll`, its variants without borders and with the theme of the source).
+- Formulas inside the copy refer to the new table, and those beside it to the table that they
+  referred to before, in another workbook [through a
+  link](copied_worksheets.md#cells-that-go-to-another-workbook).
+- **Plain cells** arrive when a part of the table is copied, when a filter hides rows of it, when the
+  paste transposes, repeats, skips blanks, calculates, or leaves something out, when a query or an XML
+  map fills the table, and when it would be over another table or a pivot table.
+- **Cutting all cells** moves the table, also to another worksheet or workbook. In another workbook its
+  name gets a number if there is one like it, the rows that its filter hides are shown, and so its
+  filter has no criteria. What referred to the table there does so through a link.
+
+That a copy is a table with a numbered name is what workbooks of the corpus show, whose copies stand
+beside their originals, and what [macros that rename the
+copy](https://www.wps.com/office-quick-solution/excel-data-problems/excel-vba-copy-and-rename-a-table-on-a-new-worksheet/)
+rely on. No source says which table the formulas inside the copy mean; they follow what copies of
+worksheets do. Nor does any say what happens to hidden rows of a table that is cut.
 
 ## Names
 
@@ -62,7 +84,8 @@ A change is made whole or not at all. The model's side is `excel-model/src/table
 - A new table gets a part, a relationship, a content type, and an entry in `tableParts`. A removed
   table loses all four.
 - Files store `[@Price]` as `Table1[[#This Row],[Price]]`. The save translates it, and leaves
-  references without `@` as they were typed.
+  references without `@` as they were typed. Excel 2007 stores `SUM([Price])` like this too, and
+  later versions with the name of the table.
 - `tableSingleCells` parts of XML maps are not tables. Their cells follow shifts.
 
 ## Refused
@@ -70,7 +93,8 @@ A change is made whole or not at all. The model's side is `excel-model/src/table
 - adding a column to, or resizing across, a table that a query or an XML map fills, and removing
   a column or all of a table that a query fills;
 - removing a table or a column that a slicer filters;
-- moving a table to another workbook, and `Add` with a source other than a range;
+- moving a table that a query or an XML map fills, or that a slicer filters, to another workbook, and
+  `Add` with a source other than a range;
 - any change inside a table whose columns or rows do not fit its range, which only a damaged file
   has. Such a table can still move;
 - `Resize` that changes the rows of a table with a totals row.
@@ -79,8 +103,6 @@ A change is made whole or not at all. The model's side is `excel-model/src/table
 
 - Tables do not grow by themselves when a cell next to them is written, and a formula in one cell
   does not fill its column. Both are features of typing into Excel, not of its object model.
-- Copying all cells of a table copies them and makes no new table. Copying its worksheet does
-  ([copied_worksheets.md](copied_worksheets.md)).
 - A `ListRow` object is a position: after a row above it is gone, it is the next one.
 - `Unlist` leaves the look of the table style behind; Excel turns it into cell formats.
 - `Unlist` writes the sheet name of new references in quotes.

@@ -4,15 +4,13 @@
 //! that workbook says about them, in the model as well as in its parts, holds for the copies.
 
 use super::linked_books::{BookLink, Reads};
-use super::names::validate_defined_name;
 use super::reference_changes::{ReferenceChange, owned, rewritten_source};
 use super::structured_references::{TableChange, table_text_key};
 use super::tables::{Table, TableSource, TableSourceChange};
 use super::{ExternalBookCache, WorkbookState, WorksheetModel};
 use office_common::{
-    DefinedName, DefinedNameId, Departure, NameScope, NameValidationMode, OmError, OmErrorCode,
-    OmResult, ReferenceTarget, SheetId, SheetPlace, SheetScope, copy_sheets_in_formula,
-    renumber_books,
+    DefinedName, DefinedNameId, Departure, NameScope, OmError, OmErrorCode, OmResult,
+    ReferenceTarget, SheetId, SheetPlace, SheetScope, copy_sheets_in_formula, renumber_books,
 };
 use std::collections::BTreeSet;
 
@@ -206,7 +204,7 @@ impl WorkbookState {
     /// The names of the workbook that refer to copied worksheets or their tables, or that
     /// something on them or another one of these names uses. What they and the names of the
     /// worksheets read is in `reads` afterwards.
-    fn names_for_other_workbook(
+    pub(super) fn names_for_other_workbook(
         &self,
         copies: &[(String, String)],
         sheets: &[SheetId],
@@ -246,7 +244,7 @@ impl WorkbookState {
 
     /// Where the worksheets are when some of them go into another workbook and the other ones
     /// stay in this one.
-    fn departure(&self, copies: &[(String, String)]) -> OmResult<Departure> {
+    pub(super) fn departure(&self, copies: &[(String, String)]) -> OmResult<Departure> {
         let sheets = self.worksheets.iter().map(|worksheet| {
             let copy = copies.iter().find(|(source, _)| *source == worksheet.name);
             SheetPlace {
@@ -372,30 +370,16 @@ impl WorkbookState {
                     .checked_add(1)
                     .ok_or_else(|| OmError::unsupported("there is no number for a new table"))?;
                 if target.ensure_table_name_is_free(&name, None).is_err() {
-                    let new_name = self.free_table_name(&name, next_id, target)?;
+                    let new_name = Table::free_name_like(&name, next_id, |name| {
+                        self.ensure_table_name_is_free(name, None).is_ok()
+                            && target.ensure_table_name_is_free(name, None).is_ok()
+                    })?;
                     self.rename_table(sheet, id, &new_name)?;
                 }
                 self.table_mut(sheet, id)?.id = next_id;
             }
         }
         Ok(())
-    }
-
-    /// The name of a table's copy: that of the table and the number of the copy.
-    fn free_table_name(&self, name: &str, number: u32, target: &Self) -> OmResult<String> {
-        // Something like `TAB12` is a cell.
-        let mode = NameValidationMode::StrictExcel;
-        let is_name = validate_defined_name(&format!("{name}{number}"), mode).is_ok();
-        let separator = if is_name { "" } else { "_" };
-        (number..number.saturating_add(10_000))
-            .map(|number| format!("{name}{separator}{number}"))
-            .find(|name| {
-                self.ensure_table_name_is_free(name, None).is_ok()
-                    && target.ensure_table_name_is_free(name, None).is_ok()
-            })
-            .ok_or_else(|| {
-                OmError::unsupported(format!("there is no free name for a copy of table {name}"))
-            })
     }
 
     /// Makes what is on copied worksheets, and what names and charts say, refer to the copies.

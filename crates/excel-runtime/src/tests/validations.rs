@@ -476,7 +476,7 @@ fn copies_bring_their_validations_and_cuts_move_them() {
 }
 
 #[test]
-fn a_validation_that_names_a_worksheet_stays_in_its_workbook() {
+fn a_validation_that_names_a_worksheet_is_linked_with_its_workbook() {
     let sheet = r#"<sheetData/><dataValidations count="2"><dataValidation type="list" sqref="A1"><formula1>Sheet1!$C$1:$C$3</formula1></dataValidation><dataValidation type="list" sqref="A2"><formula1>$C$1:$C$3</formula1></dataValidation></dataValidations>"#;
     let mut book = book_of(sheet);
     let other = book
@@ -502,11 +502,9 @@ fn a_validation_that_names_a_worksheet_stays_in_its_workbook() {
             .expect("range"),
     );
     let source = book.range("A1");
-    let error = book
-        .runtime
-        .dispatch_invoke(source, "Copy", &[OmValue::Object(target)])
-        .expect_err("a rule about another worksheet");
-    assert_eq!(error.code, OmErrorCode::Unsupported);
+    book.call(source, "Copy", &[OmValue::Object(target)]);
+    let validation = book.object(target, "Validation");
+    assert_eq!(book.get(validation, "Formula1"), t("=[1]Sheet1!$C$1:$C$3"));
     let source = book.range("A2");
     book.call(source, "Copy", &[OmValue::Object(target)]);
     let validation = book.object(target, "Validation");

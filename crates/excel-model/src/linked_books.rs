@@ -38,11 +38,22 @@ pub(super) struct Reads {
     formulas: Vec<(String, FormulaReader)>,
 }
 
-fn a1_text(formula: &FormulaSource, (row, column): Key) -> Cow<'_, str> {
+pub(super) fn a1_text(formula: &FormulaSource, (row, column): Key) -> Cow<'_, str> {
     if formula.is_r1c1 {
         Cow::Owned(convert_formula_r1c1_to_a1(&formula.text, row, column))
     } else {
         Cow::Borrowed(&formula.text)
+    }
+}
+
+/// Who reads the formulas of a rule on these ranges.
+pub(super) fn rule_reader(ranges: &[Rect]) -> FormulaReader {
+    let (row, column) = rule_anchor(ranges);
+    let rows = ranges.iter().map(|range| range.row_last).max();
+    let columns = ranges.iter().map(|range| range.col_last).max();
+    FormulaReader::Cells {
+        rows: rows.unwrap_or(row).saturating_sub(row),
+        columns: columns.unwrap_or(column).saturating_sub(column),
     }
 }
 
@@ -61,16 +72,15 @@ impl Reads {
         self.add(&a1_text(&name.refers_to, (1, 1)), FormulaReader::Anyone);
     }
 
+    /// Whether one of the formulas reads something that is in the other workbook.
+    pub(super) fn reads_elsewhere(&self, places: &Departure) -> bool {
+        let mut formulas = self.formulas.iter();
+        formulas.any(|(formula, reader)| !places.read_elsewhere(formula, *reader).is_empty())
+    }
+
     fn add_rules<R: CellRule>(&mut self, rules: &[R]) {
         for rule in rules {
-            let ranges = rule.ranges();
-            let (row, column) = rule_anchor(ranges);
-            let rows = ranges.iter().map(|range| range.row_last).max();
-            let columns = ranges.iter().map(|range| range.col_last).max();
-            let reader = FormulaReader::Cells {
-                rows: rows.unwrap_or(row).saturating_sub(row),
-                columns: columns.unwrap_or(column).saturating_sub(column),
-            };
+            let reader = rule_reader(rule.ranges());
             for formula in rule.formulas() {
                 self.add(formula, reader);
             }
@@ -332,10 +342,7 @@ impl WorkbookState {
                 }
             }
         }
-        let is_read = |(formula, reader): &(String, FormulaReader)| {
-            !departure.read_elsewhere(formula, *reader).is_empty()
-        };
-        let is_linked = !tables.is_empty() || reads.formulas.iter().any(is_read);
+        let is_linked = !tables.is_empty() || reads.reads_elsewhere(&departure);
         let cache = is_linked.then(|| other.linked_book(link.target, &departure, &reads));
         for (sheet, table, new_name) in tables {
             self.change_table_references(sheet, &table, &TableChange::Renamed(&new_name))?;

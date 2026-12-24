@@ -58,6 +58,22 @@ pub struct Table {
     pub changed: bool,
 }
 
+/// A range some rows and columns away.
+fn moved_rect(rect: Rect, (rows, columns): (i64, i64)) -> OmResult<Rect> {
+    let place = |index: u32, by: i64| u32::try_from(i64::from(index) + by).ok();
+    let rect = (|| {
+        Some(Rect {
+            row_first: place(rect.row_first, rows)?,
+            row_last: place(rect.row_last, rows)?,
+            col_first: place(rect.col_first, columns)?,
+            col_last: place(rect.col_last, columns)?,
+        })
+    })()
+    .ok_or_else(|| invalid("a table cannot be moved off the worksheet"))?;
+    ExcelLimits::validate_cell(rect.row_last, rect.col_last)?;
+    Ok(rect)
+}
+
 /// Where the data of a table comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TableKind {
@@ -482,6 +498,54 @@ impl Table {
     /// may say otherwise. Such a table can move, but nothing in it can change.
     pub fn is_sound(&self) -> bool {
         self.columns.len() == self.range.width() as usize && self.data_rows().is_some()
+    }
+
+    /// How many rows and columns it is from the first cell of the table to that of a range.
+    pub(super) fn way_to(&self, range: Rect) -> (i64, i64) {
+        (
+            i64::from(range.row_first) - i64::from(self.range.row_first),
+            i64::from(range.col_first) - i64::from(self.range.col_first),
+        )
+    }
+
+    /// The cells of the table when they are some rows and columns away.
+    pub(super) fn moved_range(&self, by: (i64, i64)) -> OmResult<Rect> {
+        moved_rect(self.range, by)
+    }
+
+    /// Puts the table, its filter, and its order some rows and columns away.
+    pub(super) fn move_by(&mut self, by: (i64, i64)) -> OmResult<()> {
+        self.range = moved_rect(self.range, by)?;
+        if let Some(filter) = &mut self.auto_filter {
+            filter.range = moved_rect(filter.range, by)?;
+        }
+        if let Some(sort) = &mut self.sort_state {
+            sort.range = moved_rect(sort.range, by)?;
+            for condition in &mut sort.conditions {
+                condition.range = moved_rect(condition.range, by)?;
+            }
+        }
+        self.changed = true;
+        Ok(())
+    }
+
+    /// The name of a table's copy: that of the table and the number of the copy, or the next one
+    /// that `is_free` lets pass.
+    pub(super) fn free_name_like(
+        name: &str,
+        number: u32,
+        is_free: impl Fn(&str) -> bool,
+    ) -> OmResult<String> {
+        // Something like `TAB12` is a cell.
+        let mode = NameValidationMode::StrictExcel;
+        let is_name = validate_defined_name(&format!("{name}{number}"), mode).is_ok();
+        let separator = if is_name { "" } else { "_" };
+        (number..number.saturating_add(10_000))
+            .map(|number| format!("{name}{separator}{number}"))
+            .find(|name| is_free(name))
+            .ok_or_else(|| {
+                OmError::unsupported(format!("there is no free name for a copy of table {name}"))
+            })
     }
 
     pub(crate) fn formulas_mut(
@@ -1771,20 +1835,6 @@ impl WorkbookState {
         tables: Vec<Table>,
         (rows, columns): (i64, i64),
     ) -> OmResult<()> {
-        let moved = |rect: Rect| -> OmResult<Rect> {
-            let place = |index: u32, by: i64| u32::try_from(i64::from(index) + by).ok();
-            let rect = (|| {
-                Some(Rect {
-                    row_first: place(rect.row_first, rows)?,
-                    row_last: place(rect.row_last, rows)?,
-                    col_first: place(rect.col_first, columns)?,
-                    col_last: place(rect.col_last, columns)?,
-                })
-            })()
-            .ok_or_else(|| invalid("a table cannot be moved off the worksheet"))?;
-            ExcelLimits::validate_cell(rect.row_last, rect.col_last)?;
-            Ok(rect)
-        };
         for mut table in tables {
             if from != to {
                 if table.kind != TableKind::Range {
@@ -1802,17 +1852,7 @@ impl WorkbookState {
                     self.worksheet_data_for_sheet_mut(id)?.layout_changes.tables = true;
                 }
             }
-            table.range = moved(table.range)?;
-            if let Some(filter) = &mut table.auto_filter {
-                filter.range = moved(filter.range)?;
-            }
-            if let Some(sort) = &mut table.sort_state {
-                sort.range = moved(sort.range)?;
-                for condition in &mut sort.conditions {
-                    condition.range = moved(condition.range)?;
-                }
-            }
-            table.changed = true;
+            table.move_by((rows, columns))?;
             self.ensure_table_fits(to, table.range, None)?;
             for id in [from, to] {
                 self.worksheet_data_for_sheet_mut(id)?.dirty = true;
@@ -2172,7 +2212,11 @@ impl WorksheetData {
 
     /// Brings back the rows that a table's filter hid when the table, or the columns that it was
     /// filtered by, went.
-    fn show_unfiltered_rows(&mut self, old: &Table, new: Option<&Table>) -> OmResult<()> {
+    pub(super) fn show_unfiltered_rows(
+        &mut self,
+        old: &Table,
+        new: Option<&Table>,
+    ) -> OmResult<()> {
         if old.is_filtered() && !new.is_some_and(Table::is_filtered) {
             let range = new.unwrap_or(old).filter_range();
             self.show_filtered_rows(range)?;

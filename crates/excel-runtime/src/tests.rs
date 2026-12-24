@@ -57,7 +57,9 @@
     mod implicit_intersection;
     mod iterative_calculation;
     mod legacy_array_calculation;
+    mod copied_tables;
     mod linked_books;
+    mod linked_cells;
     mod looks;
     mod name_collections;
     mod page_setup;

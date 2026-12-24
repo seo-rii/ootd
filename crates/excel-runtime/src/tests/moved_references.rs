@@ -869,13 +869,6 @@ fn a_cut_to_another_workbook_leaves_no_wrong_reference() {
         book.runtime
             .dispatch_invoke(source, "Cut", &[OmValue::Object(target)])
     };
-    // C1 would have to refer to the other workbook, and so would B1 alone.
-    for address in ["A1:B1", "B1"] {
-        let error = cut(&mut book, address).expect_err(address);
-        assert_eq!(error.code, OmErrorCode::Unsupported, "{address}");
-        assert_eq!(book.formula("Sheet1", "B1"), "=A1*$A$1");
-        assert_eq!(book.formula("Sheet1", "C1"), "=B1+1");
-    }
     cut(&mut book, "A1:C1").expect("cut everything");
     assert_eq!(book.value("B1"), OmValue::Empty);
     book.workbook = other;

@@ -8,14 +8,15 @@ use std::path::PathBuf;
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const LINK_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml";
-const TABLE_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml";
-const LINK: &str = "xl/externalLinks/externalLink1.xml";
+pub(super) const TABLE_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml";
+pub(super) const LINK: &str = "xl/externalLinks/externalLink1.xml";
 
-fn t(text: &str) -> OmValue {
+pub(super) fn t(text: &str) -> OmValue {
     OmValue::Text(text.to_string())
 }
 
-fn assert_has(xml: &str, expected: &str) {
+pub(super) fn assert_has(xml: &str, expected: &str) {
     assert!(xml.contains(expected), "{expected}\nis not in\n{xml}");
 }
 
@@ -88,13 +89,13 @@ impl Pair {
 }
 
 impl Book {
-    fn value_at(&mut self, sheet: &str, address: &str) -> OmValue {
+    pub(super) fn value_at(&mut self, sheet: &str, address: &str) -> OmValue {
         let cell = self.cells(sheet, address);
         let value = self.runtime.dispatch_get(cell, "Value2", &[]);
         value.expect("Value2")
     }
 
-    fn values_down(&mut self, sheet: &str, column: &str, count: usize) -> Vec<OmValue> {
+    pub(super) fn values_down(&mut self, sheet: &str, column: &str, count: usize) -> Vec<OmValue> {
         (1..=count)
             .map(|row| self.value_at(sheet, &format!("{column}{row}")))
             .collect()
@@ -102,7 +103,7 @@ impl Book {
 }
 
 /// A part for a link to another workbook, whose one sheet has a value in one cell.
-fn link(sheet: &str, address: &str, value: u32) -> String {
+pub(super) fn link(sheet: &str, address: &str, value: u32) -> String {
     let row = address.trim_start_matches(char::is_alphabetic);
     format!(
         r#"<externalLink xmlns="{MAIN}"><externalBook xmlns:r="{OFFICE}" r:id="rId1"><sheetNames><sheetName val="{sheet}"/></sheetNames><sheetDataSet><sheetData sheetId="0"><row r="{row}"><cell r="{address}"><v>{value}</v></cell></row></sheetData></sheetDataSet></externalBook></externalLink>"#
@@ -114,7 +115,7 @@ fn link_target(target: &str) -> String {
 }
 
 /// The package with links to these files, `[1]` and so on.
-fn with_links(mut package: OpcPackage, links: &[(&str, String)]) -> OpcPackage {
+pub(super) fn with_links(mut package: OpcPackage, links: &[(&str, String)]) -> OpcPackage {
     let mut types = part_text(&package, "[Content_Types].xml");
     let mut rels = part_text(&package, "xl/_rels/workbook.xml.rels");
     let mut list = String::new();
@@ -167,7 +168,7 @@ fn with_links(mut package: OpcPackage, links: &[(&str, String)]) -> OpcPackage {
     package
 }
 
-const DATA: &str = r#"<sheetData><row r="1"><c r="A1"><v>5</v></c><c r="B1"><v>0.5</v></c><c r="C1"><v>99</v></c></row><row r="2"><c r="A2"><v>7</v></c><c r="B2" t="inlineStr"><is><t>x&amp;y</t></is></c></row></sheetData>"#;
+pub(super) const DATA: &str = r#"<sheetData><row r="1"><c r="A1"><v>5</v></c><c r="B1"><v>0.5</v></c><c r="C1"><v>99</v></c></row><row r="2"><c r="A2"><v>7</v></c><c r="B2" t="inlineStr"><is><t>x&amp;y</t></is></c></row></sheetData>"#;
 
 pub(super) fn plain_target() -> OpcPackage {
     package_of("<sheetData/>", "<sheetData/>", "", &[])

@@ -286,9 +286,9 @@ changing what any formula reads:
   are as far away as before.
 - Cutting cells of a pivot table, or a part of an array, is refused, and so is cutting the input cell
   of a data table to another worksheet, where the data table could not name it.
-- **Another workbook.** Excel would refer from one workbook to the other. The cut is refused when
-  something in the workbook refers to the cells, or when they refer to cells that stay. References
-  in the destination to cells that are pasted over become `#REF!`.
+- **Another workbook.** The cells and what refers to them refer to each other [through
+  links](copied_worksheets.md#cells-that-go-to-another-workbook). References in the destination to
+  cells that are pasted over become `#REF!`.
 - Excel offers no other paste after a cut. Those that this runtime allows (values alone,
   `SkipBlanks`, `Transpose`, an operation) move the content and leave the references.
 

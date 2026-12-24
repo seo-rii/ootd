@@ -7,7 +7,8 @@ use super::formats::worksheet_object;
 use super::{Failure, Probe, SweepStatus, a1, cells, failed, first_difference, open, reopen, save};
 
 /// Changes that each table gets, one after another. Excel refuses some of them on some tables.
-const CHANGES: [Change; 7] = [
+const CHANGES: [Change; 8] = [
+    Change::Copy,
     Change::AddRow,
     Change::RenameColumn,
     Change::AddColumn,
@@ -20,6 +21,7 @@ const MAX_ROW: u32 = 1_048_576;
 
 #[derive(Debug, Clone, Copy)]
 enum Change {
+    Copy,
     AddRow,
     RenameColumn,
     AddColumn,
@@ -68,8 +70,68 @@ pub(super) fn count(runtime: &mut ExcelRuntime, list: ObjectHandle) -> Result<f6
     }
 }
 
+/// The row after all cells and tables of the worksheet that has the table.
+fn row_below(
+    runtime: &mut ExcelRuntime,
+    workbook: WorkbookHandle,
+    sheet: ObjectHandle,
+) -> Result<u32, Failure> {
+    let OmValue::Number(index) = runtime.dispatch_get(sheet, "Index", &[])? else {
+        return Err(failed("Index is no number"));
+    };
+    let state = runtime.workbook_state(workbook)?;
+    let sheet = state.worksheets()[index as usize - 1].id;
+    let data = state.worksheet_data_for_sheet(sheet)?;
+    let tables = data.structural_owners.tables.iter();
+    let tables = tables.map(|table| table.range.row_last);
+    let rows = data.cells.keys().map(|key| key.0).chain(tables);
+    Ok(rows.max().unwrap_or(0) + 1)
+}
+
+/// Copies all cells of a table below everything else on its worksheet, where they are a table
+/// with the same columns if no filter hides a row of it.
+fn copy_table(
+    runtime: &mut ExcelRuntime,
+    workbook: WorkbookHandle,
+    table: ObjectHandle,
+) -> Result<(), Failure> {
+    let sheet = object(runtime.dispatch_get(table, "Parent", &[])?)?;
+    let range = object(runtime.dispatch_get(table, "Range", &[])?)?;
+    // In a damaged file another table can be there too.
+    let first = object(runtime.dispatch_get(range, "ListObject", &[])?)?;
+    if runtime.dispatch_get(first, "Name", &[])? != runtime.dispatch_get(table, "Name", &[])? {
+        return Ok(());
+    }
+    let row = row_below(runtime, workbook, sheet)? + 2;
+    let OmValue::Number(column) = runtime.dispatch_get(range, "Column", &[])? else {
+        return Err(failed("Column is no number"));
+    };
+    let rows = object(runtime.dispatch_get(range, "Rows", &[])?)?;
+    if f64::from(row) + count(runtime, rows)? > f64::from(MAX_ROW) {
+        return Ok(());
+    }
+    let address = text(&a1(row, column as u32));
+    let target = object(runtime.dispatch_invoke(sheet, "Range", &[address])?)?;
+    runtime.dispatch_invoke(range, "Copy", &[OmValue::Object(target)])?;
+    let OmValue::Object(copy) = runtime.dispatch_get(target, "ListObject", &[])? else {
+        return Ok(());
+    };
+    let mut names = Vec::new();
+    for table in [table, copy] {
+        let columns = object(runtime.dispatch_get(table, "ListColumns", &[])?)?;
+        let last = OmValue::Number(count(runtime, columns)?);
+        let last = object(runtime.dispatch_invoke(columns, "Item", &[last])?)?;
+        names.push(runtime.dispatch_get(last, "Name", &[])?);
+    }
+    if names[0] != names[1] {
+        return Err(failed(format!("the copy has other columns: {names:?}")));
+    }
+    Ok(())
+}
+
 fn change_table(
     runtime: &mut ExcelRuntime,
+    workbook: WorkbookHandle,
     table: ObjectHandle,
     number: usize,
     change: Change,
@@ -77,6 +139,7 @@ fn change_table(
     let columns = object(runtime.dispatch_get(table, "ListColumns", &[])?)?;
     let rows = object(runtime.dispatch_get(table, "ListRows", &[])?)?;
     match change {
+        Change::Copy => copy_table(runtime, workbook, table)?,
         Change::AddRow => {
             runtime.dispatch_invoke(rows, "Add", &[])?;
         }
@@ -165,7 +228,7 @@ pub(super) fn edit_tables(bytes: &[u8]) -> Result<Probe, Failure> {
     for (position, &table) in handles.iter().enumerate() {
         for change in CHANGES {
             let before = (tables(&runtime, workbook)?, cells(&runtime, workbook)?);
-            match change_table(&mut runtime, table, position + 1, change) {
+            match change_table(&mut runtime, workbook, table, position + 1, change) {
                 Ok(()) => {}
                 // A table goes with its last column.
                 Err(failure) if failure.message.starts_with("NotFound") => break,

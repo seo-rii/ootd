@@ -475,22 +475,7 @@ impl LoadedXlsxWorkbook {
             adopted.push(new_sheet.id);
             self.read_adopted_sheet(names, new_sheet, place)?;
         }
-        for name in self.translated_names(&copies.names, &mut links)? {
-            let table = &mut self.state.defined_names;
-            // One that is there already goes for the copies as well.
-            if table
-                .lookup_in_scope(NameScope::Workbook, &name.display_name)
-                .is_none()
-            {
-                table.add_with_metadata(
-                    NameScope::Workbook,
-                    name.display_name,
-                    name.refers_to,
-                    name.metadata,
-                    NameValidationMode::PreserveLoadedInvalid,
-                )?;
-            }
-        }
+        self.adopt_names(&copies.names, &mut links)?;
         self.know_pivot_parts()?;
         Ok(adopted)
     }

@@ -47,7 +47,8 @@ and `conditional_formats.rs`; the members are in `excel-runtime/src/dispatch/val
 | `ClearContents`, sorting | | |
 
 - A copied rule joins the rule it comes from when both mean the same, so that copies do not pile up.
-- A rule that names a worksheet is not copied to another workbook; the copy is refused.
+- In another workbook, what a rule says about the first one [becomes a
+  link](copied_worksheets.md#cells-that-go-to-another-workbook).
 - **Names and cuts.** Formulas and thresholds follow a renamed worksheet and
   [cells that are cut](defined_name_evaluation.md#renamed-worksheets-and-cells-that-are-cut).
 

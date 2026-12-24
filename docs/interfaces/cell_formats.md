@@ -112,6 +112,9 @@ comes from the cell, its row, or its column.
 - **A cut** leaves cells in the default format and without merges. What refers to the cells
   [follows them](defined_name_evaluation.md#renamed-worksheets-and-cells-that-are-cut), and a
   transposed paste turns relative references over.
+- **Formulas** that leave their workbook [refer to it through a
+  link](copied_worksheets.md#cells-that-go-to-another-workbook). A table whose cells all come along
+  [is a table](tables.md#copies-and-cuts) at the destination.
 - **Validation and conditional formats** come along as
   [their contract](cell_rules.md#both-kinds) says.
 - **`PasteSpecial`** carries what its type names: `xlPasteFormats` the format alone,
