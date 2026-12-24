@@ -1,6 +1,7 @@
 mod cell_metadata;
 mod cell_moves;
 pub(crate) mod cell_text;
+mod cell_writer;
 mod cells;
 mod conditional_formats;
 mod extensions;
@@ -15,6 +16,7 @@ mod normalize;
 mod notes;
 mod page_setup;
 mod prune;
+mod source_cells;
 mod sparklines;
 mod structure;
 mod table;

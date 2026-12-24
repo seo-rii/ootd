@@ -2,7 +2,6 @@
 //! delete, each block with a shift of its own, and every cell of the source looks for its place.
 
 use office_common::{DeletedRows, ReferenceShift, StructuralAxis, StructuralShift};
-use std::collections::BTreeMap;
 
 type CellKey = (u32, u32);
 
@@ -40,13 +39,6 @@ impl CellMoves {
             CellMove::One(shift) => shift.shift_cell(key),
             CellMove::Many(deleted) => deleted.cell(key),
         })
-    }
-
-    pub(crate) fn remap<T>(&self, map: &mut BTreeMap<CellKey, T>) {
-        *map = std::mem::take(map)
-            .into_iter()
-            .filter_map(|(key, value)| self.cell(key).map(|key| (key, value)))
-            .collect();
     }
 }
 

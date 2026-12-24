@@ -42,6 +42,7 @@
     mod formula_groups;
     mod source_spellings;
     mod worksheet_reading;
+    mod worksheet_writing;
 
     mod encrypted_ooxml_fixture {
         include!(concat!(

@@ -159,6 +159,14 @@ pub(crate) fn namespaced_attribute_is(
         )
 }
 
+/// How long the name at the start of the content of a tag is.
+pub(crate) fn xml_name_length(content: &[u8]) -> usize {
+    content
+        .iter()
+        .position(u8::is_ascii_whitespace)
+        .unwrap_or(content.len())
+}
+
 pub(crate) fn qualified_name_like(reference: &[u8], local_name: &str) -> String {
     let Some(separator) = reference.iter().position(|byte| *byte == b':') else {
         return local_name.to_string();

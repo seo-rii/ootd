@@ -6,6 +6,7 @@
 
 use super::super::xml_error;
 use super::super::xml_tree::{Element, parse_root, replace_spans};
+use crate::xml::xml_name_length;
 use office_common::OmResult;
 use quick_xml::events::BytesStart;
 use std::ops::Range;
@@ -125,13 +126,6 @@ fn with_counts(tag: &[u8], count: usize, manual: usize) -> OmResult<Option<Vec<u
         changed.push_attribute((name, value.as_str()));
     }
     Ok(differs.then(|| [b"<".as_slice(), changed.as_ref(), b">"].concat()))
-}
-
-fn xml_name_length(content: &[u8]) -> usize {
-    content
-        .iter()
-        .position(u8::is_ascii_whitespace)
-        .unwrap_or(content.len())
 }
 
 #[cfg(test)]
