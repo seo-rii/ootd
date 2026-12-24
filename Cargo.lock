@@ -234,6 +234,7 @@ name = "excel-xlsx"
 version = "0.1.0"
 dependencies = [
  "excel-model",
+ "memchr",
  "office-common",
  "office-opc",
  "quick-xml",

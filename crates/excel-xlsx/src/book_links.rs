@@ -280,7 +280,7 @@ fn merge(cache: &mut ExternalBookCache, other: &ExternalBookCache, is_newer: boo
             if is_newer {
                 own.insert(*key, cell.clone());
             } else {
-                own.entry(*key).or_insert_with(|| cell.clone());
+                own.entry(*key).or_insert(cell.clone());
             }
         }
     }

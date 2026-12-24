@@ -8,8 +8,8 @@ use super::rules::{CellRule, rule_anchor};
 use super::sheet_copies::{is_plain_workbook_name, names_other_book};
 use super::structured_references::{TableChange, table_text_key};
 use super::{
-    CellData, DrawingObjectModel, ExternalBookCache, ExternalDefinedName, FormulaGroupKind,
-    WorkbookState, WorksheetData, convert_formula_r1c1_to_a1,
+    CellData, CellMap, DrawingObjectModel, ExternalBookCache, ExternalDefinedName,
+    FormulaGroupKind, WorkbookState, WorksheetData, convert_formula_r1c1_to_a1,
 };
 use office_common::{
     CellValue, DefinedName, Departure, FormulaReader, FormulaSource, NameScope, OmResult,
@@ -155,8 +155,8 @@ impl Reads {
 type ReadRanges = BTreeMap<(u32, u32), BTreeSet<(u32, u32)>>;
 
 /// The cells of these ranges that have a value.
-fn values_of(data: &WorksheetData, ranges: &ReadRanges) -> BTreeMap<Key, CellData> {
-    let mut values = BTreeMap::new();
+fn values_of(data: &WorksheetData, ranges: &ReadRanges) -> CellMap {
+    let mut values = CellMap::new();
     for (&(col_first, col_last), rows) in ranges {
         let mut below = 1;
         for &(row_first, row_last) in rows {
@@ -269,7 +269,7 @@ impl WorkbookState {
         let sheets = sheets.map(|(index, worksheet)| WorksheetData {
             cells: match (self.worksheet_data.get(&worksheet.id), ranges.get(&index)) {
                 (Some(data), Some(ranges)) => values_of(data, ranges),
-                _ => BTreeMap::new(),
+                _ => CellMap::new(),
             },
             ..WorksheetData::default()
         });

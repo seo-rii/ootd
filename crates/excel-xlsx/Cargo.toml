@@ -10,4 +10,5 @@ publish.workspace = true
 excel-model = { path = "../excel-model" }
 office-common = { path = "../office-common" }
 office-opc = { path = "../office-opc" }
+memchr = "2"
 quick-xml.workspace = true

@@ -10,6 +10,7 @@ use office_common::{
     formula_contains_a1_reference, retarget_formula_references, retarget_unqualified_references,
 };
 
+mod cell_map;
 mod charts;
 mod colors;
 mod conditional_formats;
@@ -35,6 +36,7 @@ mod threads;
 mod validations;
 mod views;
 
+pub use cell_map::{CellDifference, CellMap, Cells};
 pub use charts::{
     AxisModel, ChartAxisCrosses, ChartAxisDisplayUnit, ChartAxisGroup, ChartAxisKind,
     ChartAxisScaleType, ChartAxisTimeUnit, ChartBarShape, ChartBuiltInDisplayUnit, ChartCacheKind,
@@ -214,7 +216,7 @@ type GroupKey = (SheetId, (u32, u32));
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct WorksheetData {
-    pub cells: BTreeMap<(u32, u32), CellData>,
+    pub cells: CellMap,
     pub source_xml: SharedBytes,
     pub dirty: bool,
     pub dirty_cells: BTreeSet<(u32, u32)>,
@@ -3364,7 +3366,7 @@ fn checked_rect_cell_count_sum(rects: &[Rect]) -> OmResult<usize> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CellData, CellShiftDirection, ChartModel, ChartObjectModel, ChartSheetBinding,
+        CellData, CellMap, CellShiftDirection, ChartModel, ChartObjectModel, ChartSheetBinding,
         ChartSourceExpr, ChartType, ConditionKind, ConditionalFormat, DataValidation,
         DefinedNameTable, DrawingModel, DrawingObjectModel, FormulaGroup, FormulaGroupKind,
         SeriesModel, ValidationKind, WorkbookState, WorkbookStateParts, WorksheetData,
@@ -3403,7 +3405,7 @@ mod tests {
             worksheet_data: BTreeMap::from([(
                 sheet_id,
                 WorksheetData {
-                    cells: BTreeMap::from([
+                    cells: CellMap::from([
                         (
                             (1, 1),
                             CellData {

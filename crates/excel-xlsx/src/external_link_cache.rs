@@ -11,7 +11,7 @@ use super::relationships::{
 };
 use super::worksheet::{decode_cell_text, parse_cell_reference};
 use super::xml::decode_general_reference;
-use excel_model::{CellData, ExternalBookCache, ExternalDefinedName, WorksheetData};
+use excel_model::{CellData, CellMap, ExternalBookCache, ExternalDefinedName, WorksheetData};
 use office_common::{CellError, CellValue};
 use office_opc::OpcPackage;
 use quick_xml::Reader;
@@ -87,7 +87,7 @@ fn parse_external_book_cache(
 ) -> Option<ExternalBookCache> {
     let mut reader = Reader::from_reader(xml);
     let mut cache = None::<ExternalBookCache>;
-    let mut cells = BTreeMap::<usize, BTreeMap<(u32, u32), CellData>>::new();
+    let mut cells = BTreeMap::<usize, CellMap>::new();
     let mut sheet = None::<usize>;
     let mut cell = None::<PendingCell>;
     let mut in_value = false;

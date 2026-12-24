@@ -21,7 +21,7 @@
         resolve_table_structural_owners, rewrite_worksheet_xml,
     };
     use excel_model::{
-        ChartCacheKind, ChartCellMarkerXmlAttrs, ChartDisplayBlanksAs, ChartLayoutMode,
+        CellMap, ChartCacheKind, ChartCellMarkerXmlAttrs, ChartDisplayBlanksAs, ChartLayoutMode,
         ChartLayoutTarget, ChartManualLayout, ChartMarkerXmlAttrs, ChartObjectModel,
         ChartSizeRepresents, ChartSplitType, ChartType, DefinedNameTable, DrawingObjectModel,
         resolve_chart_source_reference,
@@ -3675,7 +3675,7 @@
 
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let worksheet = WorksheetData {
-                cells: BTreeMap::from([(
+                cells: CellMap::from([(
                     (1, 1),
                     CellData {
                         value: CellValue::Number(value),
@@ -4565,7 +4565,7 @@
 
     #[test]
     fn compute_dimension_ref_with_preserved_returns_a1_when_empty() {
-        let cells = BTreeMap::<(u32, u32), CellData>::new();
+        let cells = CellMap::new();
 
         assert_eq!(
             compute_dimension_ref_with_preserved(&cells, std::iter::empty()),
@@ -4575,7 +4575,7 @@
 
     #[test]
     fn compute_dimension_ref_with_preserved_uses_preserved_coords_without_cells() {
-        let cells = BTreeMap::<(u32, u32), CellData>::new();
+        let cells = CellMap::new();
 
         assert_eq!(
             compute_dimension_ref_with_preserved(&cells, vec![(5, 5), (2, 2), (5, 5)]),
@@ -15837,7 +15837,7 @@
     #[test]
     fn rewrite_worksheet_xml_rejects_missing_source_xml() {
         let worksheet = WorksheetData {
-            cells: BTreeMap::new(),
+            cells: CellMap::new(),
             source_xml: Vec::new().into(),
             dirty: true,
             dirty_cells: BTreeSet::new(),
@@ -15858,7 +15858,7 @@
     #[test]
     fn rewrite_worksheet_xml_rejects_template_start_cell_without_reference() {
         let worksheet = WorksheetData {
-            cells: BTreeMap::new(),
+            cells: CellMap::new(),
             source_xml: br#"<?xml version="1.0" encoding="UTF-8"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData>
@@ -15891,7 +15891,7 @@
     #[test]
     fn rewrite_worksheet_xml_rejects_template_empty_cell_without_reference() {
         let worksheet = WorksheetData {
-            cells: BTreeMap::new(),
+            cells: CellMap::new(),
             source_xml: br#"<?xml version="1.0" encoding="UTF-8"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData>
@@ -15924,7 +15924,7 @@
     #[test]
     fn rewrite_worksheet_xml_rejects_template_cell_with_invalid_reference() {
         let worksheet = WorksheetData {
-            cells: BTreeMap::new(),
+            cells: CellMap::new(),
             source_xml: br#"<?xml version="1.0" encoding="UTF-8"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData>
@@ -25944,8 +25944,7 @@
             .worksheet_data_for_sheet_mut(sheet_id)
             .expect("worksheet data")
             .cells
-            .values_mut()
-            .next()
+            .get_mut(&(1, 1))
             .expect("cell")
             .style_id = Some(StyleId(99));
         let error = codec
@@ -55129,7 +55128,7 @@
         let mut dirty_cells = BTreeSet::new();
         dirty_cells.insert((3, 3));
         let worksheet = WorksheetData {
-            cells: BTreeMap::new(),
+            cells: CellMap::new(),
             source_xml: br#"<?xml version="1.0" encoding="UTF-8"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData/>
@@ -55186,7 +55185,7 @@
         let mut dirty_cells = BTreeSet::new();
         dirty_cells.insert((3, 3));
         let worksheet = WorksheetData {
-            cells: BTreeMap::new(),
+            cells: CellMap::new(),
             source_xml: br#"<?xml version="1.0" encoding="UTF-8"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData/>
@@ -55252,7 +55251,7 @@
         let mut dirty_cells = BTreeSet::new();
         dirty_cells.insert((3, 3));
         let worksheet = WorksheetData {
-            cells: BTreeMap::new(),
+            cells: CellMap::new(),
             source_xml: br#"<?xml version="1.0" encoding="UTF-8"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData/>
@@ -55309,7 +55308,7 @@
         let mut dirty_cells = BTreeSet::new();
         dirty_cells.insert((3, 3));
         let worksheet = WorksheetData {
-            cells: BTreeMap::new(),
+            cells: CellMap::new(),
             source_xml: br#"<?xml version="1.0" encoding="UTF-8"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData/>
@@ -55380,7 +55379,7 @@
         let mut dirty_cells = BTreeSet::new();
         dirty_cells.insert((3, 3));
         let worksheet = WorksheetData {
-            cells: BTreeMap::new(),
+            cells: CellMap::new(),
             source_xml: br#"<?xml version="1.0" encoding="UTF-8"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData/>
@@ -55446,7 +55445,7 @@
         dirty_cells.insert((1, 2));
         dirty_cells.insert((1, 4));
         let worksheet = WorksheetData {
-            cells: BTreeMap::new(),
+            cells: CellMap::new(),
             source_xml: br#"<?xml version="1.0" encoding="UTF-8"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <dimension ref="A1:C1"/>

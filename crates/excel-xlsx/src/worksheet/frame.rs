@@ -1,5 +1,6 @@
 //! The part of a worksheet around its cells.
 
+use memchr::{memchr, memmem};
 use std::borrow::Cow;
 
 /// The worksheet without what is inside its `sheetData`, for readers of the elements around it. In
@@ -14,18 +15,18 @@ pub(crate) fn outside_sheet_data(xml: &[u8]) -> Cow<'_, [u8]> {
 }
 
 fn sheet_data_content(xml: &[u8]) -> Option<(usize, usize)> {
-    const CLOSE: &str = "</sheetData>";
-    let text = std::str::from_utf8(xml).ok()?;
-    let open = text.find("<sheetData")?;
-    let start = open + text[open..].find('>')? + 1;
-    if text[..start].ends_with("/>") || !text[open + "<sheetData".len()..].starts_with(['>', ' ']) {
+    const OPEN: &[u8] = b"<sheetData";
+    const CLOSE: &[u8] = b"</sheetData>";
+    let open = memmem::find(xml, OPEN)?;
+    let start = open + memchr(b'>', &xml[open..])? + 1;
+    if xml[..start].ends_with(b"/>") || !matches!(xml[open + OPEN.len()], b'>' | b' ') {
         return None;
     }
-    let end = text.rfind(CLOSE)?;
-    let is_only_one = end >= start && text[start..].find(CLOSE) == Some(end - start);
+    let end = start + memmem::find(&xml[start..], CLOSE)?;
     // A comment or CDATA section around the cells can hold either tag.
-    let is_plain = |outside: &str| !outside.contains("<!");
-    (is_only_one && is_plain(&text[..start]) && is_plain(&text[end..])).then_some((start, end))
+    let is_plain = |outside: &[u8]| memmem::find(outside, b"<!").is_none();
+    let is_only_one = memmem::find(&xml[end + CLOSE.len()..], CLOSE).is_none();
+    (is_only_one && is_plain(&xml[..start]) && is_plain(&xml[end..])).then_some((start, end))
 }
 
 #[cfg(test)]

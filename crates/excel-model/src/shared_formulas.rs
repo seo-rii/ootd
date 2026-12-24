@@ -182,14 +182,18 @@ impl WorksheetData {
             BTreeSet::new()
         };
         let mut rewritten = Vec::new();
-        for (&key, cell) in &mut self.cells {
-            if let Some(formula) = &mut cell.formula
-                && let Some(text) = rewrite(key, formula)
-            {
-                formula.text = text;
-                rewritten.push(key);
-            }
-        }
+        self.cells.update(|&key, cell| {
+            let formula = cell.formula.as_ref()?;
+            let text = rewrite(key, formula)?;
+            rewritten.push(key);
+            Some(CellData {
+                formula: Some(FormulaSource {
+                    text,
+                    is_r1c1: formula.is_r1c1,
+                }),
+                ..cell.clone()
+            })
+        });
         self.dirty |= !rewritten.is_empty();
         self.dirty_cells
             .extend(rewritten.into_iter().filter(|key| !followers.contains(key)));

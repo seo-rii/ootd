@@ -811,10 +811,11 @@ impl ExcelRuntime {
                 .worksheet_data_for_sheet_mut(sheet_id)?;
             for ((row, col), value) in scalar_updates {
                 let coordinates = (row, col);
+                let shows = worksheet.cells.get(&coordinates).map(|cell| &cell.value);
+                if shows == Some(&value) {
+                    continue;
+                }
                 if let Some(cell) = worksheet.cells.get_mut(&coordinates) {
-                    if cell.value == value {
-                        continue;
-                    }
                     cell.value = value;
                     worksheet.dirty_cells.insert(coordinates);
                     worksheet.dirty = true;

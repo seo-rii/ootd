@@ -23,8 +23,8 @@ use super::structure::StructureReader;
 use super::validations::read_validations;
 use crate::xml_tree::parse_node_without;
 use excel_model::{
-    CellData, DEFAULT_STYLE, FormulaGroup, FormulaGroupKind, RectIndex, SheetFormat, WorksheetData,
-    WorksheetStructuralOwners,
+    CellData, CellMap, DEFAULT_STYLE, FormulaGroup, FormulaGroupKind, RectIndex, SheetFormat,
+    WorksheetData, WorksheetStructuralOwners,
 };
 use office_common::{
     CellError, CellValue, ExcelLimits, FormulaSource, IsoDateTime, OmError, OmErrorCode, OmResult,
@@ -1413,7 +1413,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
     }
 
     // A tree that is made of all cells at once has no half-empty nodes, unlike one that grows.
-    let mut cells = cells.into_iter().collect::<BTreeMap<_, CellData>>();
+    let mut cells = cells.into_iter().collect::<CellMap>();
     let spills = RectIndex::new(spill_ranges.iter().map(|(&anchor, &range)| (range, anchor)));
     for (&anchor, &range) in &spill_ranges {
         if spills.any_overlapping(range, |&other| other < anchor) {
@@ -1518,7 +1518,7 @@ pub(super) fn default_column_width(format: &SheetFormat) -> Option<f64> {
 
 #[derive(Debug)]
 pub(crate) struct ParsedWorksheetCells {
-    pub(crate) cells: BTreeMap<(u32, u32), CellData>,
+    pub(crate) cells: CellMap,
     pub(crate) dynamic_array_formulas: BTreeSet<(u32, u32)>,
     pub(crate) spill_ranges: BTreeMap<(u32, u32), Rect>,
     pub(crate) spill_owners: BTreeMap<(u32, u32), (u32, u32)>,
@@ -1983,12 +1983,12 @@ pub(crate) fn rewrite_worksheet_xml_with_cell_metadata(
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn compute_dimension_ref(cells: &BTreeMap<(u32, u32), CellData>) -> String {
+pub(crate) fn compute_dimension_ref(cells: &CellMap) -> String {
     compute_dimension_ref_with_preserved(cells, std::iter::empty())
 }
 
 pub(crate) fn compute_dimension_ref_with_preserved(
-    cells: &BTreeMap<(u32, u32), CellData>,
+    cells: &CellMap,
     preserved_coords: impl IntoIterator<Item = (u32, u32)>,
 ) -> String {
     let all = cells.keys().copied().chain(preserved_coords);
