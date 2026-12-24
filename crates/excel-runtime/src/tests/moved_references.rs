@@ -903,3 +903,112 @@ fn whole_columns_that_are_cut_take_their_references_along() {
     );
     // The first of two columns went past the second one, and the reference to both stayed.
 }
+
+#[test]
+fn references_over_several_worksheets_stay_when_one_gets_a_row() {
+    let numbers = |first: u32| {
+        let rows = (1..=4).map(|row| {
+            let value = first * row;
+            format!(r#"<row r="{row}"><c r="A{row}"><v>{value}</v></c></row>"#)
+        });
+        format!("<sheetData>{}</sheetData>", rows.collect::<String>())
+    };
+    let mut book = book_of(&numbers(1), &numbers(10), "");
+    for (address, formula) in [
+        ("C1", "=SUM(Sheet1:Data!A2:A3)"),
+        ("C2", "=SUM(Data!A2:A3)"),
+        ("C3", "=C1+1"),
+    ] {
+        let cell = book.cells("Sheet1", address);
+        let written = book.runtime.dispatch_set(cell, "Formula", t(formula), &[]);
+        written.expect("Formula");
+    }
+    let results = |book: &mut Book| {
+        book.calculate();
+        let values = ["C1", "C2", "C3"].map(|address| book.value(address));
+        values.map(|value| match value {
+            OmValue::Number(value) => value,
+            other => panic!("{other:?}"),
+        })
+    };
+    assert_eq!(results(&mut book), [55.0, 50.0, 56.0]);
+
+    let row = book.cells("Data", "A2:XFD2");
+    let inserted = book.runtime.dispatch_invoke(row, "Insert", &[]);
+    inserted.expect("insert row");
+    assert_eq!(book.formula("Sheet1", "C1"), "=SUM(Sheet1:Data!A2:A3)");
+    assert_eq!(book.formula("Sheet1", "C2"), "=SUM(Data!A3:A4)");
+    assert_eq!(results(&mut book), [25.0, 50.0, 26.0]);
+
+    let rows = book.cells("Data", "A1:XFD2");
+    let deleted = book.runtime.dispatch_invoke(rows, "Delete", &[]);
+    deleted.expect("delete rows");
+    assert_eq!(book.formula("Sheet1", "C1"), "=SUM(Sheet1:Data!A2:A3)");
+    assert_eq!(results(&mut book), [75.0, 50.0, 76.0]);
+}
+
+#[test]
+fn relative_names_keep_their_distance_when_cells_move() {
+    let numbers = (1..=6).map(|row| {
+        format!(
+            r#"<row r="{row}"><c r="A{row}"><v>{row}</v></c><c r="B{row}"><v>{}</v></c></row>"#,
+            10 * row
+        )
+    });
+    let numbers = format!("<sheetData>{}</sheetData>", numbers.collect::<String>());
+    let names = r#"<definedName name="Above">Sheet1!A1048576</definedName><definedName name="Left">Sheet1!XFD1:XFD2</definedName><definedName name="InFirst">Sheet1!$A1</definedName><definedName name="FromTop">Sheet1!A$1:A1048576</definedName>"#;
+    let mut book = book_of(&numbers, "<sheetData/>", names);
+    for (address, formula) in [
+        ("B7", "=SUM(B1:Above)"),
+        ("C2", "=SUM(Left)"),
+        ("D3", "=InFirst"),
+        ("A7", "=SUM(FromTop)"),
+    ] {
+        let cell = book.cells("Sheet1", address);
+        let written = book.runtime.dispatch_set(cell, "Formula", t(formula), &[]);
+        written.expect("Formula");
+    }
+    // The cell above the total is part of the sum, also one that is inserted there.
+    for (edited, member) in [("A7:XFD7", "Insert"), ("A5:XFD5", "Delete")] {
+        let rows = book.cells("Sheet1", edited);
+        let done = book.runtime.dispatch_invoke(rows, member, &[]);
+        done.expect(member);
+    }
+    let cell = book.cells("Sheet1", "B6");
+    let written = book
+        .runtime
+        .dispatch_set(cell, "Value2", OmValue::Number(1000.0), &[]);
+    written.expect("Value2");
+    // The absolute column goes along with its cells.
+    let column = book.cells("Sheet1", "A1:A1048576");
+    let inserted = book.runtime.dispatch_invoke(column, "Insert", &[]);
+    inserted.expect("insert column");
+    let saved = part_text(&book.save(), "xl/workbook.xml");
+    let expected = names.replace("$A1<", "$B1<");
+    assert!(saved.contains(&expected), "{saved}");
+    book.calculate();
+    for (address, expected) in [("C7", 1160.0), ("D2", 50.0), ("E3", 3.0), ("B7", 16.0)] {
+        assert_eq!(book.value(address), OmValue::Number(expected), "{address}");
+    }
+
+    // A row above the first one would move only one end of `FromTop`.
+    let row = book.cells("Sheet1", "A1:XFD1");
+    let refused = book.runtime.dispatch_invoke(row, "Insert", &[]);
+    assert_eq!(
+        refused.expect_err("half a name").code,
+        OmErrorCode::Unsupported
+    );
+    assert!(part_text(&book.save(), "xl/workbook.xml").contains(&expected));
+}
+
+#[test]
+fn relative_print_titles_refuse_to_move() {
+    let names =
+        r#"<definedName name="_xlnm.Print_Titles" localSheetId="0">Sheet1!2:3</definedName>"#;
+    let mut book = book_of("<sheetData/>", "<sheetData/>", names);
+    for (row, is_done) in [("A4:XFD4", true), ("A2:XFD2", false)] {
+        let row = book.cells("Sheet1", row);
+        let inserted = book.runtime.dispatch_invoke(row, "Insert", &[]);
+        assert_eq!(inserted.is_ok(), is_done);
+    }
+}

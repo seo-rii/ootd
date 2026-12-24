@@ -184,6 +184,11 @@ Fixed-size (CSE) and dynamic arrays move as a whole when the shift moves all of 
 go when it deletes all of them. The save names a moved fixed-size array's new range. A shift that
 would move or delete only part of an array is refused, as Excel refuses it for fixed-size arrays.
 
+The relative parts of a defined name stay, because they are a distance from the cell that uses the
+name: `Sheet1!A1048576`, the cell above, is still the cell above after a row is inserted there. Its
+absolute parts move, so `Sheet1!$H1` becomes `Sheet1!$I1` when a column is inserted. 3D references
+(`Sheet1:Sheet3!A1`) stay too when one worksheet of the span is edited, as in Excel.
+
 Ranges grow, shrink, or move as references do. Ranges and hyperlinks on deleted rows or columns
 are removed, and `mergeCells@count` and `dataValidations@count` follow. A merge that shrinks to one
 cell is removed. A selection or pane origin on deleted cells returns to A1. The model's structural
@@ -197,8 +202,9 @@ children from their master at open), retargets like any other formula, and is sa
 text, as in codec-only use, refuses the shift.
 
 The shift is refused atomically, as before, when it would need to rewrite any of:
-- a 3D reference that may span the edited sheet;
-- a name whose moving reference is relative or unqualified;
+- a name with a reference that is unqualified, or of which an absolute part would move while the
+  other part depends on the cell that uses the name, such as `Sheet1!A$1:A1048576` when a row is
+  inserted at the top. Relative print areas and print titles are refused as well when they would move;
 - a validation or conditional-format formula on another sheet that would change, or a
   sheet-qualified reference in one to the edited sheet that would move.
 
@@ -207,7 +213,7 @@ It is also refused when it would:
   value or formula. What Excel leaves in the merge needs Oracle evidence;
 - move or delete part of an array or of a pivot table, or any cell of a data table;
 - delete a table's header row or all of its data rows, or change only a part of a table;
-- move a chart source that is unresolved or 3D;
+- move a chart source in R1C1 form;
 - move a sheet that hosts a drawing object whose anchor kind is not two-cell, one-cell, or
   absolute, or a chart frame with a cell-bound absolute anchor.
 

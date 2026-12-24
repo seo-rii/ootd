@@ -162,10 +162,8 @@ impl ReferenceShift for DeletedRows {
 pub enum RetargetBlocker {
     /// A sheet qualifier that does not name a worksheet of the workbook.
     UnknownSheet(String),
-    /// A 3D reference (`Sheet1:Sheet3!A1`), whose span may include the edited sheet.
-    ThreeDimensionalReference,
-    /// A relative endpoint on the edited axis that would move, where only absolute references
-    /// can be retargeted (defined names, whose relative parts resolve at each caller).
+    /// A reference of a defined name whose absolute part would move, while its other part depends
+    /// on the cell that uses the name.
     RelativeReference,
 }
 
@@ -180,15 +178,19 @@ pub enum SheetMatch {
 ///
 /// `sheet_of(None)` classifies an unqualified reference and `sheet_of(Some(name))` a reference
 /// qualified with an (unescaped) sheet name. External-workbook references (`[1]Sheet1!A1`),
-/// string literals, and structured references are left unchanged. On an insert, endpoints at or
+/// string literals, and structured references are left unchanged. So are 3D references, as in Excel,
+/// for the other worksheets of the span do not change. On an insert, endpoints at or
 /// after `first` move by `count`; a range end pushed past the grid stays at the last row or column
 /// and any other endpoint pushed past it becomes `#REF!`. On a delete, endpoints after the
 /// deleted span move back by `count`, ranges that lose only part of their span shrink, and
 /// references entirely inside the span become `#REF!`.
+///
+/// `in_name` is for the formula of a defined name. What is relative there is a distance from the cell
+/// that uses the name, and stays.
 pub fn retarget_formula_references(
     formula: &str,
     shift: impl ReferenceShift,
-    require_absolute: bool,
+    in_name: bool,
     sheet_of: impl Fn(Option<&str>) -> SheetMatch,
 ) -> Result<String, RetargetBlocker> {
     rewrite_references(formula, |found| {
@@ -199,8 +201,8 @@ pub fn retarget_formula_references(
             return Ok(None);
         }
         let sheet = match &found.qualifier {
-            Some(Qualifier::Span(..)) => return Err(RetargetBlocker::ThreeDimensionalReference),
-            Some(Qualifier::Sheet(name)) => sheet_of(Some(name)),
+            Some(Qualifier::Span(first, last)) if first != last => return Ok(None),
+            Some(Qualifier::Sheet(name) | Qualifier::Span(name, _)) => sheet_of(Some(name)),
             None => sheet_of(None),
         };
         match sheet {
@@ -208,18 +210,16 @@ pub fn retarget_formula_references(
             SheetMatch::Other => return Ok(None),
             SheetMatch::Unknown => {
                 return Err(RetargetBlocker::UnknownSheet(match found.qualifier {
-                    Some(Qualifier::Sheet(name)) => name,
-                    _ => String::new(),
+                    Some(Qualifier::Sheet(name) | Qualifier::Span(name, _)) => name,
+                    None => String::new(),
                 }));
             }
         }
-        let retargeted = reference.retarget(&shift);
-        if !matches!(retargeted, Retargeted::Unchanged)
-            && require_absolute
-            && reference.has_relative_on(shift.axis())
-        {
-            return Err(RetargetBlocker::RelativeReference);
-        }
+        let retargeted = if in_name {
+            reference.retarget_in_name(&shift)?
+        } else {
+            reference.retarget(&shift)
+        };
         let qualifier_text = found.qualifier_text;
         Ok(match retargeted {
             Retargeted::Unchanged => None,
@@ -349,8 +349,7 @@ fn error_end(formula: &str, start: usize) -> Option<usize> {
 }
 
 /// Rewrites the unqualified references of a formula that lives on the edited sheet, such as a
-/// validation or conditional-format rule, leaving sheet-qualified references alone. A formula with
-/// a 3D reference is returned unchanged.
+/// validation or conditional-format rule, leaving sheet-qualified references alone.
 pub fn retarget_unqualified_references(formula: &str, shift: StructuralShift) -> String {
     retarget_formula_references(formula, shift, false, |qualifier| match qualifier {
         None => SheetMatch::Edited,
@@ -622,20 +621,45 @@ fn retarget_span(
 }
 
 impl Reference {
-    fn has_relative_on(&self, axis: StructuralAxis) -> bool {
-        let relative = |endpoint: &Endpoint| !endpoint.absolute;
-        match (self, axis) {
+    /// The first and the last row or column, unless the reference spans the whole axis.
+    fn ends_on(&self, axis: StructuralAxis) -> Option<(Endpoint, Endpoint)> {
+        match (*self, axis) {
             (Reference::Cells { first, last }, StructuralAxis::Rows) => {
-                relative(&first.1) || last.is_some_and(|last| relative(&last.1))
+                Some((first.1, last.unwrap_or(first).1))
             }
             (Reference::Cells { first, last }, StructuralAxis::Columns) => {
-                relative(&first.0) || last.is_some_and(|last| relative(&last.0))
+                Some((first.0, last.unwrap_or(first).0))
             }
             (Reference::Rows(first, last), StructuralAxis::Rows)
-            | (Reference::Columns(first, last), StructuralAxis::Columns) => {
-                relative(first) || relative(last)
+            | (Reference::Columns(first, last), StructuralAxis::Columns) => Some((first, last)),
+            _ => None,
+        }
+    }
+
+    /// The retargeted reference of a defined name.
+    fn retarget_in_name(&self, shift: &impl ReferenceShift) -> Result<Retargeted, RetargetBlocker> {
+        let is_absolute = |axis| {
+            self.ends_on(axis)
+                .is_none_or(|(first, last)| first.absolute && last.absolute)
+        };
+        let (axis, other_axis) = match shift.axis() {
+            StructuralAxis::Rows => (StructuralAxis::Rows, StructuralAxis::Columns),
+            StructuralAxis::Columns => (StructuralAxis::Columns, StructuralAxis::Rows),
+        };
+        // Only the band of a shift asks for the place on the other axis.
+        if is_absolute(axis) && (shift.band().is_none() || is_absolute(other_axis)) {
+            return Ok(self.retarget(shift));
+        }
+        let stays = |end: Endpoint| {
+            !end.absolute || shift.span(end.value, end.value, true) == Some((end.value, end.value))
+        };
+        // Cells that shift do not move whole rows or columns.
+        let is_whole = shift.band().is_some() && !matches!(self, Reference::Cells { .. });
+        match self.ends_on(axis) {
+            Some((first, last)) if !is_whole && !(stays(first) && stays(last)) => {
+                Err(RetargetBlocker::RelativeReference)
             }
-            _ => false,
+            _ => Ok(Retargeted::Unchanged),
         }
     }
 
@@ -1210,17 +1234,66 @@ mod tests {
             retarget_formula_references("Missing!A9", rows(5, 1, true), false, on_data),
             Err(RetargetBlocker::UnknownSheet("Missing".to_string()))
         );
+    }
+
+    #[test]
+    fn three_dimensional_references_stay() {
+        // The other worksheets of the span do not change.
+        for formula in ["SUM(Data:Other!A9)", "SUM('Data:Q1 Data'!$A$5:$B$9)"] {
+            assert_eq!(retarget(formula, rows(5, 1, true)), formula);
+            assert_eq!(retarget(formula, rows(9, 1, false)), formula);
+        }
         assert_eq!(
-            retarget_formula_references("SUM(Data:Other!A1)", rows(5, 1, true), false, on_data),
-            Err(RetargetBlocker::ThreeDimensionalReference)
+            retarget("SUM(Data:Data!A9)+Data!A9", rows(5, 1, true)),
+            "SUM(Data:Data!A10)+Data!A10"
         );
-        assert_eq!(
-            retarget_formula_references("Data!A9", rows(5, 1, true), true, on_data),
-            Err(RetargetBlocker::RelativeReference)
-        );
-        assert_eq!(
-            retarget_formula_references("Data!$A$9+Data!A1", rows(5, 1, true), true, on_data),
-            Ok("Data!$A$10+Data!A1".to_string())
-        );
+    }
+
+    #[test]
+    fn relative_parts_of_names_stay() {
+        let in_name = |formula, shift: StructuralShift| {
+            retarget_formula_references(formula, shift, true, on_data)
+        };
+        let columns = StructuralShift {
+            axis: StructuralAxis::Columns,
+            ..rows(5, 1, true)
+        };
+        let band = StructuralShift {
+            band: Some((1, 3)),
+            ..rows(5, 1, true)
+        };
+        for (before, shift, after) in [
+            ("Data!$A$9+Data!A1", rows(5, 1, true), "Data!$A$10+Data!A1"),
+            (
+                "Data!A9+Data!A1048576",
+                rows(5, 1, true),
+                "Data!A9+Data!A1048576",
+            ),
+            ("Data!A9:B12", rows(9, 9, false), "Data!A9:B12"),
+            ("Data!$H9+Data!H$9", rows(5, 1, true), "Data!$H9+Data!H$10"),
+            ("Data!$H9+Data!H$9", columns, "Data!$I9+Data!H$9"),
+            (
+                "SUM(Data!8:9)+SUM(Data!$8:$9)",
+                rows(5, 1, true),
+                "SUM(Data!8:9)+SUM(Data!$9:$10)",
+            ),
+            ("SUM(Data!A$1:A9)", rows(5, 1, true), "SUM(Data!A$1:A9)"),
+            ("Data!$A$9+Data!A$1", band, "Data!$A$10+Data!A$1"),
+            ("SUM(Data!8:$9)", band, "SUM(Data!8:$9)"),
+        ] {
+            assert_eq!(in_name(before, shift).as_deref(), Ok(after), "{before}");
+        }
+        // The cell that uses the name decides whether these are in the way.
+        for (formula, shift) in [
+            ("SUM(Data!A$9:A12)", rows(5, 1, true)),
+            ("SUM(Data!A$5:A12)", rows(5, 1, false)),
+            ("Data!A$9", band),
+        ] {
+            assert_eq!(
+                in_name(formula, shift),
+                Err(RetargetBlocker::RelativeReference),
+                "{formula}"
+            );
+        }
     }
 }

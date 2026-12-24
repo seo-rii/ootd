@@ -7,7 +7,7 @@ use office_common::{
     OmValue, OpaquePart, RangeRef, RangeSet, Rect, ReferenceShift, ReferenceTarget,
     RetargetBlocker, SharedBytes, SheetId, SheetKind, SheetMatch, SheetScope, SheetVisibility,
     StructuralAxis, StructuralShift, StyleId, WorkbookId, WorkbookModel, WorksheetModel,
-    formula_contains_a1_reference, retarget_formula_references, retarget_unqualified_references,
+    retarget_formula_references, retarget_unqualified_references,
 };
 
 mod cell_map;
@@ -2395,16 +2395,22 @@ impl WorkbookState {
                 ))
             };
             let refers_to = &defined_name.refers_to;
-            // Relative parts of a name resolve at each caller, so only absolute references are
-            // retargeted, and unqualified references have no sheet to classify. An R1C1 name is
-            // retargeted in A1 form relative to A1, where name text is anchored.
+            // Unqualified references have no sheet to classify. An R1C1 name is retargeted in A1
+            // form relative to A1, where name text is anchored.
             let text = if refers_to.is_r1c1 {
                 convert_formula_r1c1_to_a1(&refers_to.text, 1, 1)
             } else {
                 refers_to.text.clone()
             };
-            let rewritten = retarget_formula_references(&text, shift, true, |q| classify(None, q))
-                .map_err(|_| blocked())?;
+            let retarget = |in_name| {
+                retarget_formula_references(&text, shift, in_name, |q| classify(None, q))
+                    .map_err(|_| blocked())
+            };
+            let rewritten = retarget(true)?;
+            // What Excel makes of a relative print area or print title is not known.
+            if defined_name.display_name.starts_with("_xlnm.") && rewritten != retarget(false)? {
+                return Err(blocked());
+            }
             if rewritten != text {
                 let rewritten = if refers_to.is_r1c1 {
                     convert_formula_a1_to_r1c1(&rewritten, 1, 1)
@@ -2430,9 +2436,9 @@ impl WorkbookState {
             })?;
         let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
         // Merged ranges and row and column metadata move, and the ones on deleted cells go. A band
-        // that cuts through a merged range is refused.
-        // A merged range that loses rows or columns shrinks. Whether the value of a deleted
-        // top-left cell moves to the new one is not established, so that deletion is refused.
+        // that cuts through a merged range is refused. A merged range that loses rows or columns
+        // shrinks. Whether the value of a deleted top-left cell moves to the new one is not
+        // established, so that deletion is refused.
         let merged_blocks = |range: &&Rect| {
             // Excel unmerges ranges that a partial shift crosses.
             shift.cuts(**range)
@@ -2714,7 +2720,7 @@ impl WorkbookState {
     /// Charts and drawings after a whole-row or whole-column shift of `sheet_id`, prepared on
     /// copies so a refused shift changes nothing. Series sources on the edited sheet move like
     /// formulas, and chart frames hosted on it move their cell anchors; a move-only frame keeps its
-    /// extent. A source whose cells are deleted becomes `#REF!`. Unresolved or 3D sources, opaque
+    /// extent. A source whose cells are deleted becomes `#REF!`. Unresolved R1C1 or 3D sources, opaque
     /// drawing objects, and cell-bound absolute anchors are refused.
     fn prepare_structural_graphic_retargets(
         &self,
@@ -2753,9 +2759,15 @@ impl WorkbookState {
                     }
                     for (raw, resolved) in references {
                         let Some(target) = resolved.as_mut() else {
-                            if raw.is_r1c1 || formula_contains_a1_reference(&raw.text) {
+                            if raw.is_r1c1 {
                                 return Err(blocked("unresolved reference"));
                             }
+                            // Such as a series name of several cells, in a pivot chart.
+                            let text =
+                                retarget_formula_references(&raw.text, shift, false, classify)
+                                    .map_err(|_| blocked("reference text"))?;
+                            source_changed |= text != raw.text;
+                            raw.text = text;
                             continue;
                         };
                         let ReferenceTarget::Range(range) = target else {
@@ -4021,50 +4033,47 @@ mod tests {
             Some(formula_source("Missing!A1"))
         );
 
-        let formula_text = "SUM(Sheet1:Sheet1!A1)";
-        let mut state = sample_state();
-        state
-            .worksheet_data
-            .get_mut(&SheetId(3))
-            .expect("worksheet data")
-            .cells
-            .insert(
+        // A 3D reference is about the other worksheets too, unless it has one worksheet only.
+        for (formula, expected) in [
+            ("SUM(Sheet1:Sheet1!A1)", "SUM(Sheet1:Sheet1!A2)"),
+            ("SUM(Sheet1:Sheet2!A1)", "SUM(Sheet1:Sheet2!A1)"),
+        ] {
+            let mut state = sample_state();
+            let cells = &mut state
+                .worksheet_data
+                .get_mut(&SheetId(3))
+                .expect("worksheet data")
+                .cells;
+            cells.insert(
                 (10, 10),
                 CellData {
                     value: CellValue::Blank,
-                    formula: Some(FormulaSource {
-                        text: formula_text.to_string(),
-                        is_r1c1: false,
-                    }),
+                    formula: Some(formula_source(formula)),
                     style_id: None,
                 },
             );
-        let before = state.clone();
-
-        let error = state
-            .shift_cells_with_change(
-                SheetId(3),
-                Rect::single_cell(1, 1),
-                CellShiftDirection::Down,
-            )
-            .expect_err("reference-bearing structural shift must fail closed");
-
-        assert_eq!(error.code, OmErrorCode::Unsupported, "{formula_text}");
-        assert_eq!(
-            error.message,
-            "Range.Insert structural formula retarget is not implemented for worksheet 3 cell R10C10",
-            "{formula_text}",
-        );
-        assert_eq!(state, before, "{formula_text}");
+            state
+                .shift_cells_with_change(
+                    SheetId(3),
+                    Rect::single_cell(1, 1),
+                    CellShiftDirection::Down,
+                )
+                .expect("3D references move or stay");
+            assert_eq!(
+                state.worksheet_data[&SheetId(3)].cells[&(10, 10)].formula,
+                Some(formula_source(expected))
+            );
+        }
     }
 
     #[test]
     fn structural_cell_shifts_fail_closed_for_reference_defined_names() {
         for (scope, refers_to, is_r1c1, expected_scope) in [
-            (NameScope::Workbook, "Sheet1!A50", false, "workbook"),
+            // Whether column A shifts them depends on the cell that uses the name.
+            (NameScope::Workbook, "Sheet1!A$50", false, "workbook"),
             (
                 NameScope::Worksheet(SheetId(3)),
-                "Sheet1!R[49]C",
+                "Sheet1!R50C",
                 true,
                 "worksheet 3",
             ),
@@ -4242,6 +4251,29 @@ mod tests {
             "{error:?}",
         );
         assert_eq!(unresolved, before);
+
+        let mut name_of_two_cells = sample_state();
+        let mut series = series_model_with_values(ChartSourceExpr {
+            raw: formula_source("Sheet1!$B$2:$B$3"),
+            resolved: None,
+            full_reference: None,
+            cache: None,
+            dirty: false,
+        });
+        series.name = series.values.take();
+        let model = chart_model(chart_id, name_of_two_cells.model.id, vec![series]);
+        name_of_two_cells.charts.insert(chart_id, model);
+        name_of_two_cells
+            .shift_cells_with_change(
+                SheetId(3),
+                Rect::single_cell(1, 2),
+                CellShiftDirection::Down,
+            )
+            .expect("the name moves with its cells");
+        let name = name_of_two_cells.charts[&chart_id].series[0].name.as_ref();
+        let name = name.expect("series name");
+        assert_eq!(name.raw.text, "Sheet1!$B$3:$B$4");
+        assert!(name.dirty);
 
         let mut allowed = sample_state();
         allowed.charts.insert(
@@ -4681,18 +4713,10 @@ mod tests {
         );
         assert!(worksheet.layout_changes.validations && worksheet.dirty);
 
-        let mut blocked = with_validations(vec![
-            validation(&[cell], "1"),
-            validation(&[cell], "SUM(Sheet1:Sheet2!$D$4)>0"),
-        ]);
-        let before = blocked.clone();
-        let error = insert(&mut blocked).expect_err("a 3D reference must fail closed");
-        assert_eq!(error.code, OmErrorCode::Unsupported);
-        assert_eq!(
-            error.message,
-            "Range.Insert structural data-validation formula retarget is not implemented for worksheet 3 formula 2",
-        );
-        assert_eq!(blocked, before);
+        let rule = validation(&[cell], "SUM(Sheet1:Sheet2!$D$4)>0");
+        let mut state = with_validations(vec![rule.clone()]);
+        assert!(insert(&mut state).expect("3D references stay"));
+        assert_eq!(state.worksheet_data[&SheetId(3)].validations(), [rule]);
 
         let mut moved = sample_state();
         moved
