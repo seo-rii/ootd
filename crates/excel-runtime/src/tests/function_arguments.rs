@@ -138,6 +138,8 @@ fn mode_ignores_text() {
             ("=MODE(1,\"1\",2,3,3)", number(3.0)),
             ("=MODE(E1:E5,3,3)", number(2.0)),
             ("=MODE(0,-0,1,1)", number(0.0)),
+            ("=MODE(2,2,Z9)", error(CellError::Value)),
+            ("=MODE(2,2,Y9:Z9)", number(2.0)),
         ],
     );
 }

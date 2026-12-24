@@ -291,7 +291,11 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
 
         // `TRIMRANGE(range, rows, columns)` and the forms `A1.:.B9`, `A1.:B9`, and `A1:.B9` are
-        // saved as: which edges lose their blank rows and columns.
+        // saved as: which edges lose their blank rows and columns. An array constant has none.
+        self.skip_whitespace();
+        if self.peek_char() == Some('{') {
+            return Ok(None);
+        }
         let (sheet_id, rect) = self.parse_reference_argument()?;
         let mut edges = match name.to_ascii_uppercase().trim_start_matches("_XLFN.") {
             "_TRO_LEADING" => [1, 1],

@@ -307,6 +307,8 @@ fn references_come_from_operators_and_functions() {
         ("=SUM(Sheet1!C1:Sheet1!C2)", number(30.0)),
         ("=SUM(INDIRECT(\"C\"&1):INDIRECT(\"C\"&2))", number(30.0)),
         ("=ROWS(TRIMRANGE(C1:C100))", number(5.0)),
+        ("=ROWS(TRIMRANGE({\"\";1;\"\"}))", number(3.0)),
+        ("=SUM(TRIMRANGE({1,2;3,4},2,))", number(10.0)),
         ("=ROWS(_xlfn._TRO_TRAILING(C:C))", number(5.0)),
         ("=IFERROR(INDEX(C1:C5,9),\"none\")", text("none")),
         ("=IF(TRUE,1,NOFUNCTION(2))", number(1.0)),

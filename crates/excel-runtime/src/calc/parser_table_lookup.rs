@@ -243,6 +243,22 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 self.index = start;
                 self.parse_index_array_function()
             }
+            None if name.eq_ignore_ascii_case("TRIMRANGE") => {
+                self.index = start;
+                let mut arguments = self.parse_call_arguments(|_| true)?.into_iter();
+                let array = arguments.next().ok_or(FormulaEvalError::Value)?;
+                // Which edges to trim, 0 to 3, matters to references alone.
+                for edge in arguments {
+                    let edge = match edge {
+                        FormulaValueProbe::Omitted => continue,
+                        edge => formula_integer_argument(self.typed_number(edge)?)?,
+                    };
+                    if !(0..=3).contains(&edge) {
+                        return Err(FormulaEvalError::Value);
+                    }
+                }
+                Ok(array)
+            }
             None => Err(FormulaEvalError::Value),
         }
     }

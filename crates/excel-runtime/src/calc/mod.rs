@@ -1723,16 +1723,21 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             if self.consume_char(')') {
                 return Ok(values);
             }
-            // The modes take no text, not even when it reads as a number.
             let start = self.index;
-            if !is_mode
-                || !matches!(
-                    self.parse_typed_comparison(),
-                    Ok(FormulaValueProbe::Text(_))
-                )
-            {
-                self.index = start;
-                values.extend(self.parse_aggregate_argument()?);
+            let single = if is_mode {
+                self.parse_typed_comparison().ok()
+            } else {
+                None
+            };
+            match single {
+                // The modes take no text, not even when it reads as a number.
+                Some(FormulaValueProbe::Text(_)) => {}
+                // Blank cells count for nothing in a range, but not as an argument of their own.
+                Some(FormulaValueProbe::Blank) => return Err(FormulaEvalError::Value),
+                _ => {
+                    self.index = start;
+                    values.extend(self.parse_aggregate_argument()?);
+                }
             }
             self.skip_whitespace();
             if self.consume_char(',') {
