@@ -123,7 +123,9 @@ pub(super) fn objects(
         let program = values.text()?;
         let mut object = Xml::piece();
         object.start("oleObject");
-        object.attribute("progId", xstring(&program));
+        if !program.is_empty() {
+            object.attribute("progId", xstring(&program));
+        }
         if aspect == 4 {
             object.attribute("dvAspect", "DVASPECT_ICON");
         }

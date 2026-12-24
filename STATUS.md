@@ -249,11 +249,11 @@ in the [real-world compatibility plan](docs/real_world_compatibility_plan.md).
   the checksum of the file. Legacy and partial compound containers are not misclassified. The
   password to modify, certificates, and rights management remain unsupported.
 - Binary workbooks: `.xlsb` and `.xls` files (Excel 97 to 2003) are translated into a package of the
-  XML format when they are opened, with their formulas, formats, rules, notes, links, macros, and
-  settings, and a `.xlsb` file also with its tables, drawings, and charts. Encrypted `.xls` files open
-  with their password. Pivot tables, slicers, a few rare features, and pictures, shapes, tables, and
-  charts of `.xls` files are left out: this is listed, and a save asks for `DisplayAlerts = False`
-  then. The workbook can be saved as `.xlsx` or `.xlsm`, not in the binary format. The contract is
+  XML format when they are opened, with their formulas, formats, rules, notes, links, macros,
+  settings, pictures, shapes, controls, and embedded objects, and a `.xlsb` file also with its tables
+  and charts. Encrypted `.xls` files open with their password. Pivot tables, slicers, a few rare
+  features, and tables and charts of `.xls` files are left out: this is listed, and a save asks for
+  `DisplayAlerts = False` then. The workbook can be saved as `.xlsx` or `.xlsm`, not in the binary format. The contract is
   `docs/interfaces/binary_workbooks.md`.
 - OPC digital-signature boundary: the codec inventories `_xmlsignatures` paths, signature
   content types, and origin/signature/certificate relationship markers while keeping the workbook

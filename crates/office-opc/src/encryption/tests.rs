@@ -175,7 +175,7 @@ fn unknown_methods_are_told_apart_from_damage() {
 #[test]
 fn other_files_are_no_encrypted_packages() {
     let stream = |name: &str| (name.to_string(), CompoundItem::Stream(b"content".to_vec()));
-    let storage = |items| ("Inner".to_string(), CompoundItem::Storage(items));
+    let storage = |items: Vec<_>| ("Inner".to_string(), CompoundItem::Storage(items.into()));
     for items in [
         vec![stream("Workbook")],
         vec![stream(INFO_STREAM)],

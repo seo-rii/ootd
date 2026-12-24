@@ -38,7 +38,8 @@ that hides the values behind data bars, which means the opposite.
 | Macros, custom XML | taken over | taken over |
 | Properties of the document | taken over | translated |
 | Tables, sparklines, connections, query tables | translated | left out; Excel 2003 had no sparklines |
-| Pictures, shapes, controls, embedded objects, charts, chart sheets | taken over | left out for now, but for the boxes of notes |
+| Pictures, shapes, controls, embedded objects, pictures behind the cells and in headers | taken over | translated, see below |
+| Charts, chart sheets | taken over | left out for now |
 | Pivot tables and their caches | left out: the cells stay as they are | left out: the cells stay as they are |
 | Slicers, timelines, saved views of users, web publishing, consolidation, cube metadata, ranges that only some users may edit, the history of changes | left out | left out |
 | Smart tags, `x14ac` row and column hints, the calculation chain | dropped without a word: Excel no longer uses them or makes them again | the same |
@@ -68,6 +69,28 @@ Some things are particular to `.xls`:
 - A sheet name with more than 31 characters, which some programs write, is shortened. Formulas refer
   to sheets by number, so they follow.
 - Texts of the document properties are read with the code page that they name.
+
+### Drawings of `.xls` Files
+
+A sheet has its shapes twice: how they look, as
+[MS-ODRAW](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-odraw/8560795e-7759-4745-838f-f7f2ef2f1872)
+describes it for all Office programs, and what the sheet knows of them, such as macros and linked
+cells. Both together become what Excel 2007 writes for them:
+
+- Shapes, lines, connectors, groups, and pictures become DrawingML, with their fills, lines,
+  shadows, texts, links, and macros. The preset forms have the handles of DrawingML; a form that
+  somebody drew keeps its points. Pictures are written as they are, but for bitmaps, which get the
+  head of a file, and compressed metafiles, which are unpacked.
+- Controls, embedded objects, ActiveX controls, and the boxes of notes become VML, which is what
+  Excel still uses for them. Their data become parts of the package.
+- A control or an object in a group cannot be in one there. It is taken out and stands where it
+  stood. This is listed.
+- An object whose data are missing is still a picture. This is listed.
+- Excel 2007 stores another description of some shapes with them, for itself. It is not read: a
+  program that does not know it can have changed the shape.
+- The buttons of filters, which Excel 2003 stores as shapes, are left away: Excel draws them itself.
+- Listed are also handles that have no counterpart, so that a shape looks different, and shapes
+  without a place on the sheet.
 
 ## What Is Left Out Is Said
 
@@ -126,11 +149,17 @@ edited, and recalculated. Of the others, 24 are from Excel 95 or before, 24 are 
 pages, texts, or encrypted blobs with that name, 33 are damaged, most of them on purpose, and nobody
 knows the password of one. Six files are encrypted, in all three ways, and the other five open.
 
-- Something is left out of 155 of them: pictures, shapes, or controls of 85, charts of 30, pivot
-  tables of 19, chart sheets of 12, and in a few files what else the table above names.
-- They have 100,080 formulas. 91,694 give what the file stored. 5,477 others are in four files
+- Something is left out of 95 of them: charts of 30, pivot tables of 19, chart sheets of 12, and in
+  a few files what else the table above names, or something damaged. Shapes without a place are in
+  five, handles without a counterpart in two, and groups with controls in three.
+- 84 files have drawings besides notes. What is written for them are 236 pictures, 1,530 shapes and
+  lines, 124 groups, 247 controls, and 125 embedded objects and ActiveX controls. The VML has no
+  error against its schema either. LibreOffice finds at least as many shapes in each translation as
+  in its source, but for groups and texts within charts and embedded documents, which it opens in a
+  `.xls`, and for a picture in one damaged file. The pages of 23 files were compared by eye.
+- They have 100,080 formulas. 91,697 give what the file stored. 5,477 others are in four files
   whose values other programs left, are out of date, or come from functions with French arguments.
-  Most of the 358 left are values that LibreOffice stored, which rounds and counts days in its own way,
+  Most of the 355 left are values that LibreOffice stored, which rounds and counts days in its own way,
   results of functions in a language or with a currency that is not known here, and random numbers.
   1,524 read other workbooks, 915 change with the time, and 52 are in circles.
 - What the translation gives has no error against the schemas. 38 files of POI have a twin in the

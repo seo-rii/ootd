@@ -4,31 +4,42 @@
 //! those in an `.xlsb` file, so this module translates them into the parts of such a package, and
 //! the rest of the crate goes on from there.
 
+mod art;
 mod build;
 mod cells;
+mod colors;
 mod crypt;
 mod differences;
-mod drawing;
+mod drawn;
+mod embedded;
 mod filters;
+mod forms;
 mod formula;
 mod globals;
 mod hyperlinks;
 mod kind;
 mod links;
 mod notes;
+mod objects;
 mod page;
+mod pictures;
 mod properties;
 mod rules;
+mod shapes;
 mod sheet;
+mod sizes;
 mod stream;
 mod strings;
 mod styles;
+mod vml;
 
 use crate::Converted;
 use crate::records::damaged;
 use crate::xlsb::Report;
 use build::{Package, Records};
 use crypt::Encryption;
+use drawn::Art;
+use embedded::Companions;
 use globals::{Calculation, Globals, ListedKind, ListedSheet};
 use office_common::{OmError, OmErrorCode, OmResult};
 use office_opc::{CompoundFile, CompoundItem, write_compound_file};
@@ -53,6 +64,8 @@ pub struct OldWorkbook {
     macros: Option<Vec<u8>>,
     /// Data of other applications, and what it is.
     custom: Vec<[Vec<u8>; 2]>,
+    /// The data of embedded objects and controls.
+    companions: Companions,
     /// What the file says about the workbook as a document.
     properties: [Option<Vec<u8>>; 2],
     /// What stands beside the workbook and cannot be read or taken over.
@@ -107,6 +120,7 @@ impl OldWorkbook {
             stream,
             macros: None,
             custom: Vec::new(),
+            companions: Companions::default(),
             properties: [None, None],
             left_out: Vec::new(),
         })
@@ -132,12 +146,12 @@ impl OldWorkbook {
             }
         }
         if let Ok(Some(items)) = file.storage(&["MsoDataStore"]) {
-            for (_, item) in items {
+            for (_, item) in items.items {
                 let CompoundItem::Storage(item) = item else {
                     continue;
                 };
                 let stream = |name: &str| {
-                    let mut item = item.iter();
+                    let mut item = item.items.iter();
                     let stream = item.find(|(other, _)| other.eq_ignore_ascii_case(name));
                     match stream {
                         Some((_, CompoundItem::Stream(stream))) => stream.clone(),
@@ -146,6 +160,12 @@ impl OldWorkbook {
                 };
                 self.custom.push([stream("Item"), stream("Properties")]);
             }
+        }
+        let (companions, is_damaged) = Companions::read(file);
+        self.companions = companions;
+        if is_damaged {
+            let what = "objects of other applications whose data are missing";
+            self.left_out.push(what.to_string());
         }
         if matches!(file.stream("Revision Log"), Ok(Some(_)) | Err(_)) {
             self.left_out.push("the history of changes".to_string());
@@ -197,6 +217,8 @@ impl OldWorkbook {
         let mut styles = Styles::read(&workbook.records, report)?;
         let texts = SharedTexts::read(&workbook.records);
         let scope = globals.scope();
+        let references = globals.references();
+        let mut art = Art::new(&workbook);
 
         let mut package = Package::default();
         let main = package.add(
@@ -226,6 +248,9 @@ impl OldWorkbook {
                 let mut context = Context {
                     globals: &globals,
                     scope: &scope,
+                    references: &references,
+                    art: &mut art,
+                    companions: &self.companions,
                     styles: &mut styles,
                     text_count: texts.count(),
                     package: &mut package,

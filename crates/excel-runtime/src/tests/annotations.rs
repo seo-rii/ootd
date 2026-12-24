@@ -434,6 +434,50 @@ fn the_drawing_of_new_notes_is_in_its_place() {
 }
 
 #[test]
+fn notes_beside_a_drawing_move_when_their_parts_are_named_from_the_root() {
+    let mut book = Book::of(synthetic_workbook_bytes());
+    book.note("A1", "Here");
+    let mut package = save(&book.runtime, book.workbook);
+    let drawing = concat!(
+        r#"<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing">"#,
+        "<xdr:oneCellAnchor><xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff>",
+        "<xdr:row>3</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>",
+        r#"<xdr:ext cx="9525" cy="9525"/><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="A box"/>"#,
+        "<xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr/></xdr:sp><xdr:clientData/></xdr:oneCellAnchor>",
+        "</xdr:wsDr>",
+    );
+    let kind = "application/vnd.openxmlformats-officedocument.drawing+xml";
+    add(
+        &mut package,
+        "xl/drawings/drawing1.xml",
+        Some(kind),
+        drawing,
+    );
+    edit(&mut package, SHEET, |sheet| {
+        sheet.replace(
+            "<legacyDrawing ",
+            r#"<drawing r:id="rId9"/><legacyDrawing "#,
+        )
+    });
+    edit(&mut package, SHEET_RELS, |parts| {
+        assert!(parts.contains("../comments1.xml"));
+        let shapes = format!(
+            r#"<Relationship Id="rId9" Type="{RELATIONSHIPS}/drawing" Target="/xl/drawings/drawing1.xml"/></Relationships>"#
+        );
+        let parts = parts.replace(r#""../"#, r#""/xl/"#);
+        parts.replace("</Relationships>", &shapes)
+    });
+    let parts = text(&package, SHEET_RELS);
+    let mut book = Book::of(package.to_bytes().expect("bytes"));
+    // The place of the note is empty then.
+    book.act("1:1", "Insert", &[]);
+    assert_eq!(book.notes(), "A2 Here");
+    let saved = save(&book.runtime, book.workbook);
+    assert_eq!(text(&saved, SHEET_RELS), parts);
+    assert!(text(&saved, COMMENTS).contains(r#"ref="A2""#));
+}
+
+#[test]
 fn notes_have_boxes_of_other_kinds() {
     // Excel for Mac has made boxes with round corners.
     let mut package = OpcPackage::from_bytes(&threaded_workbook()).expect("package");

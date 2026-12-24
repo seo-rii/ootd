@@ -1,5 +1,6 @@
 //! Workbooks of Excel 97 to 2003, put together from records.
 
+mod old_drawings;
 mod old_sample;
 
 use excel_binary::{Converted, OldWorkbook};
@@ -346,7 +347,7 @@ fn macros_and_properties_come_along() {
     let macros = "_VBA_PROJECT_CUR".to_string();
     sample
         .companions
-        .push((macros, CompoundItem::Storage(project)));
+        .push((macros, CompoundItem::Storage(project.into())));
     // A set with a title.
     let mut summary = [&words(&[0xFFFE, 0, 0, 2])[..], &[0; 16], &[1, 0, 0, 0]].concat();
     summary.extend([

@@ -709,7 +709,7 @@ fn data_spaces() -> CompoundItem {
     let stream =
         |name: &str, parts: &[Vec<u8>]| (name.to_string(), CompoundItem::Stream(parts.concat()));
     let storage = |name: &str, item: (String, CompoundItem)| {
-        (name.to_string(), CompoundItem::Storage(vec![item]))
+        (name.to_string(), CompoundItem::Storage(vec![item].into()))
     };
 
     let entry = [
@@ -733,7 +733,7 @@ fn data_spaces() -> CompoundItem {
         // No name of an algorithm, no block size, and no mode, and the size of what follows.
         numbers(&[0, 0, 0, 4]),
     ];
-    CompoundItem::Storage(vec![
+    let items = vec![
         stream(
             "Version",
             &[prefixed("Microsoft.Container.DataSpaces"), versions],
@@ -747,7 +747,8 @@ fn data_spaces() -> CompoundItem {
             "TransformInfo",
             storage(TRANSFORM, stream("\u{6}Primary", &transform)),
         ),
-    ])
+    ];
+    CompoundItem::Storage(items.into())
 }
 
 #[cfg(test)]

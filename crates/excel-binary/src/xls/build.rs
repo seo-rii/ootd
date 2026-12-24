@@ -186,6 +186,12 @@ impl Package {
         relate(list, kind, target.to_string(), true)
     }
 
+    /// Lets a part lead to a place in the workbook, such as `#Sheet1!A1`.
+    pub fn relate_place(&mut self, part: usize, kind: &str, place: &str) -> String {
+        let list = &mut self.parts[part].relationships;
+        relate(list, kind, place.to_string(), false)
+    }
+
     pub fn finish(self) -> OmResult<OpcPackage> {
         let mut parts = Vec::new();
         let part = |name: String, content_type: Option<&str>, bytes: Vec<u8>| OpcPart {

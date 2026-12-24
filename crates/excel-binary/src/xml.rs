@@ -7,7 +7,7 @@ pub(crate) const RELATIONSHIPS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 /// A document that is written from its start to its end.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Xml {
     text: String,
     open: Vec<&'static str>,

@@ -1,27 +1,36 @@
 //! A worksheet, a macro sheet, or a dialog: what is not in its cells, and in which order the new
 //! format has it.
 
+use super::art::Shape;
 use super::build::{Bytes, Package, Records};
 use super::cells::Cells;
-use super::drawing::Sizes;
+use super::colors::Look;
+use super::drawn::{Art, Drawn};
+use super::embedded::Companions;
 use super::filters::Filters;
-use super::formula::{OLD_COLUMNS, OLD_ROWS, Scope, whole};
+use super::formula::{OLD_COLUMNS, OLD_ROWS, Place, Scope, Widened, whole, widen};
 use super::globals::{Calculation, Globals};
 use super::hyperlinks::Hyperlinks;
-use super::notes::Notes;
+use super::objects::Tokens;
 use super::page::Page;
 use super::rules::Rules;
+use super::sizes::Sizes;
 use super::stream::{Biff, Pieces, Substream};
 use super::styles::{AUTOMATIC, Color, Styles, indexed, rule_color};
 use super::{Report, kind};
+use crate::formula::{self, References, formula_text};
 use crate::records::{COLUMNS, ROWS, Range, damaged};
 use crate::xlsb::kind as new;
 use office_common::OmResult;
+use std::collections::BTreeMap;
 
 /// What sheets need to know, and where they put what stands elsewhere.
 pub(super) struct Context<'a> {
     pub globals: &'a Globals,
     pub scope: &'a Scope,
+    pub references: &'a References,
+    pub art: &'a mut Art,
+    pub companions: &'a Companions,
     pub styles: &'a mut Styles,
     /// How many texts the cells of the workbook share.
     pub text_count: usize,
@@ -33,6 +42,48 @@ pub(super) struct Context<'a> {
     pub number: usize,
     pub name: &'a str,
     pub report: &'a mut Report,
+}
+
+impl Context<'_> {
+    /// How a shape looks, with what it leaves to the workbook.
+    pub fn look<'s>(&'s self, shape: &'s Shape) -> Look<'s> {
+        Look {
+            properties: &shape.properties,
+            defaults: &self.art.group().defaults,
+            palette: self.styles.palette(),
+        }
+    }
+
+    /// The part with a picture, by the number that shapes give it.
+    pub fn picture(&mut self, number: u32) -> Option<usize> {
+        let (pictures, media) = self.art.store();
+        pictures.part(number, media, self.package)
+    }
+
+    /// The tokens of a formula of an object, in the new format.
+    pub fn widened(&self, tokens: &Tokens) -> Option<Widened> {
+        widen(tokens, &[], Place::Name, self.scope).ok()
+    }
+
+    /// The text of a formula of an object.
+    pub fn formula(&self, tokens: &Tokens) -> Option<String> {
+        let widened = self.widened(tokens)?;
+        let tokens = formula::Tokens {
+            tokens: &widened.tokens,
+            extra: &widened.extra,
+        };
+        formula_text(tokens, self.references, formula::Place::default()).ok()
+    }
+
+    /// The name of a macro, which stands after the number of its workbook.
+    pub fn macro_name(&self, tokens: &Tokens) -> Option<String> {
+        let name = self.formula(tokens)?;
+        Some(if name.starts_with('[') || name.starts_with("'[") {
+            name
+        } else {
+            format!("[0]!{name}")
+        })
+    }
 }
 
 /// A range that must lie in the worksheet.
@@ -189,7 +240,7 @@ pub(super) fn sheet(
     let mut links = Hyperlinks::default();
     let mut rules = Rules::default();
     let mut filters = Filters::default();
-    let mut notes = Notes::default();
+    let mut drawn = Drawn::default();
     let mut calculation = Calculation::default();
     for record in records {
         let taken = sheet
@@ -200,7 +251,7 @@ pub(super) fn sheet(
             .and_then(|taken| Ok(taken || links.take(record, context.report)?))
             .and_then(|taken| Ok(taken || rules.take(record, context)?))
             .and_then(|taken| Ok(taken || filters.take(record, context)?))
-            .and_then(|taken| Ok(taken || notes.take(record, context.report)?))
+            .and_then(|taken| Ok(taken || drawn.take(record, context.report)?))
             .and_then(|taken| Ok(taken || sheet.take(record, context)?));
         match taken {
             Ok(true) => {}
@@ -218,11 +269,7 @@ pub(super) fn sheet(
         context.report.leave_out("charts");
     }
 
-    let sizes = if notes.is_empty() {
-        Sizes::default()
-    } else {
-        sheet.sizes()
-    };
+    let heights = sheet.cells.heights();
     let mut out = Records::default();
     out.mark(new::BEGIN_SHEET);
     sheet.write_start(&mut out, context);
@@ -236,7 +283,7 @@ pub(super) fn sheet(
         out.append(std::mem::take(&mut sheet.ignored_errors));
         out.mark(new::END_CELL_IGNORE_ECS);
     }
-    notes.write(&mut out, &stream.drawing, &sizes, context);
+    drawn.write(&mut out, &stream.drawing, || sheet.sizes(heights), context);
     out.mark(new::END_SHEET);
     Ok((out, calculation))
 }
@@ -291,8 +338,6 @@ fn leave_out(kind: u16, report: &mut Report) {
         kind::FEAT_HDR11 | kind::FEATURE11 | kind::FEATURE12 | kind::LIST12 => {
             "tables, whose cells stay as they are".to_string()
         }
-        kind::HF_PICTURE => "pictures in headers and footers".to_string(),
-        kind::BK_HIM | 0x007F => "pictures behind the cells".to_string(),
         kind::CELL_WATCH => "watched cells".to_string(),
         kind::D_CON => "what a sheet consolidates".to_string(),
         other => format!("records of the kind {other:04X} in sheets"),
@@ -538,7 +583,7 @@ impl Sheet {
     }
 
     /// How large columns and rows are where a character of the usual font has seven pixels.
-    fn sizes(&self) -> Sizes {
+    fn sizes(&self, heights: BTreeMap<u32, u32>) -> Sizes {
         let default = match self.default_width {
             (Some(width), _) => u32::from(width),
             (None, characters) => {
@@ -556,7 +601,7 @@ impl Sheet {
         let height = self.default_height.map_or(255, |(height, _)| height);
         Sizes {
             widths: widths.collect(),
-            heights: self.cells.heights(),
+            heights,
             height: u32::from(height) / 15,
         }
     }

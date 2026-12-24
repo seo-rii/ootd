@@ -5,7 +5,7 @@ use super::formula::{Place, Scope, Widened, widen};
 use super::links::Links;
 use super::stream::{Biff, Pieces};
 use super::{Report, kind};
-use crate::formula::has_plain_name;
+use crate::formula::{DefinedName, References, has_plain_name};
 use crate::records::{Range, damaged};
 use crate::xlsb::kind as new;
 use office_common::OmResult;
@@ -270,6 +270,34 @@ impl Globals {
         }
     }
 
+    /// What the text of a formula says about the workbook.
+    pub fn references(&self) -> References {
+        let (books, spans) = (self.links).references(|first, last| self.new_sheets(first, last));
+        let sheets = self.sheets.iter().filter(|sheet| sheet.number.is_some());
+        let names = self.names.iter().map(|name| DefinedName {
+            text: self.new_name(name).0,
+            sheet: name.sheet.and_then(|sheet| self.sheets.get(sheet)?.number),
+        });
+        References {
+            sheets: sheets.map(|sheet| sheet.name.clone()).collect(),
+            books,
+            spans,
+            names: names.collect(),
+            ..References::default()
+        }
+    }
+
+    /// What a name is called now, and whether it only stood for a function that was not known.
+    fn new_name(&self, name: &Name) -> (String, bool) {
+        let (text, is_function) = match name.text.strip_prefix("_xlfn.") {
+            // Excel 2003 did not know these functions, but every later version does.
+            Some(function) if has_plain_name(function) => (function, true),
+            _ => (name.text.as_str(), name.text.starts_with("_xlfn.")),
+        };
+        let free = self.name_that_is_no_cell(text);
+        (free.unwrap_or_else(|| text.to_string()), is_function)
+    }
+
     /// The numbers of the first and the last sheet from one to another that are still there.
     pub fn new_sheets(&self, first: i16, last: i16) -> Option<(i32, i32)> {
         let (first, last) = (usize::try_from(first).ok()?, usize::try_from(last).ok()?);
@@ -389,13 +417,7 @@ impl Globals {
         let scope = self.scope();
         let mut known = BTreeSet::new();
         for name in &self.names {
-            let (text, is_function) = match name.text.strip_prefix("_xlfn.") {
-                // Excel 2003 did not know these functions, but every later version does.
-                Some(function) if has_plain_name(function) => (function, true),
-                _ => (name.text.as_str(), name.text.starts_with("_xlfn.")),
-            };
-            let free = self.name_that_is_no_cell(text);
-            let text = free.as_deref().unwrap_or(text);
+            let (text, is_function) = self.new_name(name);
             let sheet = name.sheet.map(|sheet| {
                 let sheet = self.sheets.get(sheet);
                 sheet.and_then(|sheet| sheet.number)
@@ -427,7 +449,7 @@ impl Globals {
                 .flatten()
                 .map_or(u32::MAX, |sheet| u32::try_from(sheet).unwrap_or(u32::MAX));
             let data = Bytes::default().u32(flags).u8(name.shortcut).u32(sheet);
-            let data = data.text(text).formula(&formula);
+            let data = data.text(&text).formula(&formula);
             let mut data = data.optional_text(name.comment.as_deref());
             if name.flags & IS_MACRO != 0 {
                 data = data.optional_text(None).optional_text(None);

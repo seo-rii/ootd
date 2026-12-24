@@ -47,6 +47,7 @@ pub(crate) const CALC_SAVE_RECALC: u16 = 95;
 pub(crate) const INTL: u16 = 97;
 pub(crate) const OBJ_PROTECT: u16 = 99;
 pub(crate) const COL_INFO: u16 = 125;
+pub(crate) const IM_DATA: u16 = 127;
 pub(crate) const GUTS: u16 = 128;
 pub(crate) const WS_BOOL: u16 = 129;
 pub(crate) const GRID_SET: u16 = 130;

@@ -3,6 +3,7 @@
 use super::build::{Bytes, Package, Records};
 use super::stream::{Biff, Pieces};
 use super::{Report, kind};
+use crate::formula::{Book, DefinedName, SheetSpan};
 use crate::records::damaged;
 use crate::xlsb::kind as new;
 use office_common::OmResult;
@@ -414,6 +415,75 @@ impl Links {
         self.spans.iter().map(is_own).collect()
     }
 
+    /// What the text of a formula says about them.
+    pub fn references(
+        &self,
+        sheet: impl Fn(i16, i16) -> Option<(i32, i32)>,
+    ) -> (Vec<Book>, Vec<SheetSpan>) {
+        let mut number = 0;
+        let mut books = Vec::new();
+        for link in &self.links {
+            let names = link.items.iter().map(|item| item.name.clone());
+            books.push(match &link.source {
+                Source::Itself => Book::Itself,
+                Source::AddIns | Source::Nowhere => Book::Placeholders(names.collect()),
+                source => {
+                    number += 1;
+                    let sheets = match source {
+                        Source::Workbook { sheets, .. } => sheets.clone(),
+                        _ => Vec::new(),
+                    };
+                    let names = link.items.iter().map(|item| DefinedName {
+                        text: item.name.clone(),
+                        sheet: (item.sheet as usize).checked_sub(1),
+                    });
+                    Book::Other {
+                        number,
+                        sheets,
+                        names: names.collect(),
+                    }
+                }
+            });
+        }
+        let spans = self.spans.iter().map(|span| {
+            let (first, last) = self.new_span(span, &sheet);
+            SheetSpan {
+                book: span.link,
+                first,
+                last,
+            }
+        });
+        (books, spans.collect())
+    }
+
+    /// What a formula with only one name of a program links to: the kind of the object, and
+    /// whether it is always up to date.
+    pub fn linked_object(&self, tokens: &[u8]) -> Option<(&str, bool)> {
+        let mut values = Pieces::new(tokens);
+        let kind = values.u8().ok()?;
+        if kind & 0x1F != 0x19 || kind < 0x20 {
+            return None;
+        }
+        let span = self.spans.get(usize::from(values.u16().ok()?))?;
+        let item = usize::from(values.u16().ok()?).checked_sub(1)?;
+        let link = self.links.get(span.link)?;
+        let Source::Program { program, .. } = &link.source else {
+            return None;
+        };
+        Some((program, link.items.get(item)?.has(1)))
+    }
+
+    /// The new numbers of the sheets that a reference names.
+    fn new_span(&self, span: &Span, sheet: impl Fn(i16, i16) -> Option<(i32, i32)>) -> (i32, i32) {
+        let link = self.links.get(span.link);
+        let is_own = link.is_some_and(|link| link.source == Source::Itself);
+        if is_own && span.first >= 0 {
+            sheet(span.first, span.last).unwrap_or((-1, -1))
+        } else {
+            (span.first.into(), span.last.into())
+        }
+    }
+
     /// Adds the parts of the links and gives what the workbook says about them. `sheet` gives
     /// the new number of a sheet, or the one of the next sheet in a direction that is still there.
     pub fn write(
@@ -463,14 +533,7 @@ impl Links {
         }
         let spans = Bytes::default().count(self.spans.len());
         let spans = self.spans.iter().fold(spans, |spans, span| {
-            let link = self.links.get(span.link);
-            let is_own = link.is_some_and(|link| link.source == Source::Itself);
-            let sheets = (i32::from(span.first), i32::from(span.last));
-            let (first, last) = if is_own && span.first >= 0 {
-                sheet(span.first, span.last).unwrap_or((-1, -1))
-            } else {
-                sheets
-            };
+            let (first, last) = self.new_span(span, &sheet);
             spans.count(span.link).i32(first).i32(last)
         });
         out.add(new::EXTERN_SHEET, &spans).mark(new::END_EXTERNALS);

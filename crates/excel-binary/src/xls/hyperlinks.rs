@@ -110,6 +110,48 @@ fn read(range: Range, mut values: Pieces<'_>) -> OmResult<Hyperlink> {
     Ok(link)
 }
 
+/// Where a link of a shape leads.
+pub(super) struct ShapeLink {
+    /// Whether it stays in the workbook.
+    pub is_inside: bool,
+    pub target: String,
+}
+
+/// Reads the link of a shape, which stands after the class that reads it.
+pub(super) fn link_of_shape(data: &[u8]) -> OmResult<ShapeLink> {
+    let mut values = Pieces::new(data);
+    values.skip(16)?;
+    let nowhere = Range {
+        first_row: 0,
+        last_row: 0,
+        first_column: 0,
+        last_column: 0,
+    };
+    let link = read(nowhere, values)?;
+    let is_inside = link.address.is_none();
+    let mut target = link.address.unwrap_or_default();
+    if !link.location.is_empty() {
+        target = format!("{target}#{}", link.location);
+    }
+    if target.is_empty() {
+        return Err(damaged("a link leads nowhere"));
+    }
+    Ok(ShapeLink { is_inside, target })
+}
+
+/// The address of a file that is named by its path, or by an address already.
+pub(super) fn address_of_path(path: &str) -> String {
+    if path.contains("://") {
+        return escaped(path).replace("%25", "%");
+    }
+    let is_absolute = path.starts_with(r"\\") || path.as_bytes().get(1) == Some(&b':');
+    if is_absolute {
+        format!("file:///{}", escaped(path))
+    } else {
+        escaped(&path.replace('\\', "/"))
+    }
+}
+
 fn address(values: &mut Pieces<'_>) -> OmResult<String> {
     let class = values.take(16)?;
     if class == ADDRESS {
@@ -132,12 +174,11 @@ fn address(values: &mut Pieces<'_>) -> OmResult<String> {
         values.skip(2)?;
         path = until_end(&values.characters(size / 2, true)?);
     }
-    let is_absolute = path.starts_with(r"\\") || path.as_bytes().get(1) == Some(&b':');
-    Ok(if is_absolute {
-        format!("file:///{}", escaped(&path))
+    let address = address_of_path(&path);
+    Ok(if address.starts_with("file:") {
+        address
     } else {
-        let path = path.replace('\\', "/");
-        format!("{}{}", "../".repeat(levels.min(64)), escaped(&path))
+        "../".repeat(levels.min(64)) + &address
     })
 }
 

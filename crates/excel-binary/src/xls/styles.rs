@@ -5,6 +5,7 @@
 //! Versions since 2007 add what colors of a theme a format has, in records of their own.
 
 use super::build::{Bytes, Records};
+use super::colors::{FIXED_COLORS, Rgb, numbered};
 use super::stream::{Biff, Pieces};
 use super::{Report, kind};
 use crate::records::Values;
@@ -16,18 +17,6 @@ use std::collections::BTreeMap;
 pub(super) type Color = [u8; 8];
 
 pub(super) const AUTOMATIC: Color = [1, 0, 0, 0, 0, 0, 0, 0xFF];
-
-/// The colors that no palette can change.
-const FIXED_COLORS: [[u8; 3]; 8] = [
-    [0, 0, 0],
-    [0xFF, 0xFF, 0xFF],
-    [0xFF, 0, 0],
-    [0, 0xFF, 0],
-    [0, 0, 0xFF],
-    [0xFF, 0xFF, 0],
-    [0xFF, 0, 0xFF],
-    [0, 0xFF, 0xFF],
-];
 
 /// The color with a number of the palette, or the one that the system has for texts.
 pub(super) fn indexed(index: u16) -> Color {
@@ -94,6 +83,22 @@ struct Font {
     name: String,
 }
 
+/// How a font looks where only its values are of use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct FontLook {
+    pub name: String,
+    /// In 1/20 of a point.
+    pub height: u16,
+    pub is_bold: bool,
+    pub is_italic: bool,
+    pub is_struck: bool,
+    /// Raised is one, and lowered is two.
+    pub script: u16,
+    pub underline: u8,
+    pub color: Rgb,
+    pub is_east_asian: bool,
+}
+
 struct NamedStyle {
     format: usize,
     /// The number and the level of a style that Excel has itself.
@@ -121,7 +126,7 @@ pub(super) struct Styles {
     /// Formats of rules and table styles.
     differences: Vec<Bytes>,
     table_styles: Records,
-    palette: Vec<[u8; 3]>,
+    palette: Vec<Rgb>,
     theme: Option<Vec<u8>>,
     needs_theme: bool,
 }
@@ -353,6 +358,33 @@ impl Styles {
             position if position == self.usual_font => 0,
             position => position,
         }
+    }
+
+    /// How a font looks, by its number in the old workbook.
+    pub fn look(&self, number: u16) -> FontLook {
+        let usual = Font::usual();
+        let font = self.fonts.get(usize::from(self.font(number)));
+        let font = font.unwrap_or(&usual);
+        let pair = |place: usize| u16::from_le_bytes([font.start[place], font.start[place + 1]]);
+        FontLook {
+            name: font.name.clone(),
+            height: pair(0),
+            is_bold: pair(4) >= 600,
+            is_italic: pair(2) & 2 != 0,
+            is_struck: pair(2) & 8 != 0,
+            script: pair(6),
+            underline: font.start[8],
+            color: match font.color {
+                [3, index, ..] => numbered(index.into(), &self.palette),
+                _ => [0; 3],
+            },
+            is_east_asian: matches!(font.start[10], 128..=130 | 134 | 136),
+        }
+    }
+
+    /// The colors from the number 8 on, if the workbook has its own.
+    pub fn palette(&self) -> &[Rgb] {
+        &self.palette
     }
 
     /// Adds a format for rules and gives its number.

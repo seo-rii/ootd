@@ -29,6 +29,7 @@ const ROOT: u8 = 5;
 struct Entry {
     kind: u8,
     name: String,
+    class: [u8; 16],
     left: u32,
     right: u32,
     child: u32,
@@ -196,9 +197,18 @@ impl<'a> CompoundFile<'a> {
         }
     }
 
-    /// What a storage holds that these names lead to, or `None` if there is no such storage. No
-    /// name at all leads to the root storage.
-    pub fn storage(&self, path: &[&str]) -> OmResult<Option<Vec<(String, CompoundItem)>>> {
+    /// The names of the storages in the root storage.
+    pub fn storage_names(&self) -> Vec<&str> {
+        let children = self.children(0).unwrap_or_default().into_iter();
+        let storages = children.filter(|entry| self.entries[*entry].kind == STORAGE);
+        storages
+            .map(|entry| self.entries[entry].name.as_str())
+            .collect()
+    }
+
+    /// The storage that these names lead to, or `None` if there is no such storage. No name at all
+    /// leads to the root storage.
+    pub fn storage(&self, path: &[&str]) -> OmResult<Option<CompoundStorage>> {
         let damaged = || {
             let path = path.join("/");
             OmError::parse(format!(
@@ -223,7 +233,7 @@ impl<'a> CompoundFile<'a> {
     }
 
     /// The items of a storage. No item is in two storages, so nothing goes round in circles.
-    fn items(&self, storage: usize, seen: &mut [bool]) -> Option<Vec<(String, CompoundItem)>> {
+    fn items(&self, storage: usize, seen: &mut [bool]) -> Option<CompoundStorage> {
         if std::mem::replace(&mut seen[storage], true) {
             return None;
         }
@@ -239,7 +249,10 @@ impl<'a> CompoundFile<'a> {
             };
             items.push((entry.name.clone(), item));
         }
-        Some(items)
+        Some(CompoundStorage {
+            class: self.entries[storage].class,
+            items,
+        })
     }
 
     fn content(&self, entry: &Entry) -> Option<Vec<u8>> {
@@ -301,6 +314,7 @@ fn read_entry(entry: &[u8], sector_size: usize) -> Option<Entry> {
     Some(Entry {
         kind,
         name,
+        class: entry[80..96].try_into().ok()?,
         left: number32(entry, 68)?,
         right: number32(entry, 72)?,
         child: number32(entry, 76)?,
@@ -318,10 +332,27 @@ fn compare_names(left: &str, right: &str) -> Ordering {
         .then_with(|| capitals(left).cmp(&capitals(right)))
 }
 
-/// What a storage of a written compound file holds.
+/// A storage with what it holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CompoundStorage {
+    /// The class of the application that knows the content, or only zeros.
+    pub class: [u8; 16],
+    pub items: Vec<(String, CompoundItem)>,
+}
+
+impl From<Vec<(String, CompoundItem)>> for CompoundStorage {
+    fn from(items: Vec<(String, CompoundItem)>) -> Self {
+        Self {
+            class: [0; 16],
+            items,
+        }
+    }
+}
+
+/// What a storage holds under one name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompoundItem {
-    Storage(Vec<(String, CompoundItem)>),
+    Storage(CompoundStorage),
     Stream(Vec<u8>),
 }
 
@@ -333,8 +364,9 @@ struct Writer {
     next_mini: Vec<u32>,
 }
 
-/// Writes a compound file whose root storage holds these items.
-pub fn write_compound_file(items: Vec<(String, CompoundItem)>) -> OmResult<Vec<u8>> {
+/// Writes a compound file with this storage as its root.
+pub fn write_compound_file(root: impl Into<CompoundStorage>) -> OmResult<Vec<u8>> {
+    let root = root.into();
     let mut writer = Writer {
         entries: Vec::new(),
         sectors: Vec::new(),
@@ -343,7 +375,8 @@ pub fn write_compound_file(items: Vec<(String, CompoundItem)>) -> OmResult<Vec<u
         next_mini: Vec::new(),
     };
     writer.entry(ROOT, "Root Entry");
-    writer.entries[0].child = writer.storage(items)?;
+    writer.entries[0].class = root.class;
+    writer.entries[0].child = writer.storage(root.items)?;
     writer.finish()
 }
 
@@ -352,6 +385,7 @@ impl Writer {
         self.entries.push(Entry {
             kind,
             name: name.to_string(),
+            class: [0; 16],
             left: NONE,
             right: NONE,
             child: NONE,
@@ -378,9 +412,10 @@ impl Writer {
         let mut numbers = Vec::with_capacity(items.len());
         for (name, item) in items {
             let number = match item {
-                CompoundItem::Storage(items) => {
+                CompoundItem::Storage(storage) => {
                     let number = self.entry(STORAGE, &name);
-                    self.entries[number].child = self.storage(items)?;
+                    self.entries[number].class = storage.class;
+                    self.entries[number].child = self.storage(storage.items)?;
                     number
                 }
                 CompoundItem::Stream(content) => {
@@ -459,6 +494,7 @@ impl Writer {
             directory.extend(entry_bytes(&Entry {
                 kind: 0,
                 name: String::new(),
+                class: [0; 16],
                 left: NONE,
                 right: NONE,
                 child: NONE,
@@ -566,6 +602,7 @@ fn entry_bytes(entry: &Entry) -> [u8; ENTRY_SIZE] {
     // All nodes of the tree are black.
     put(66, &[entry.kind, u8::from(entry.kind != 0)]);
     put(68, &number_bytes(&[entry.left, entry.right, entry.child]));
+    put(80, &entry.class);
     put(116, &entry.first_sector.to_le_bytes());
     put(120, &entry.size.to_le_bytes());
     bytes
@@ -602,8 +639,11 @@ mod tests {
             .enumerate()
             .map(|(seed, length)| (format!("Stream {length}"), stream(&content(seed, *length))))
             .collect::<Vec<_>>();
-        let inner = vec![("\u{6}Primary".to_string(), stream(b"inside"))];
-        items.push(("Storage".to_string(), CompoundItem::Storage(inner)));
+        let inner = CompoundStorage {
+            class: *b"class of storage",
+            items: vec![("\u{6}Primary".to_string(), stream(b"inside"))],
+        };
+        items.push(("Storage".to_string(), CompoundItem::Storage(inner.clone())));
         let file = write_compound_file(items).expect("file");
         assert_eq!(file.len() % SECTOR_SIZE, 0);
         assert!(CompoundFile::has_signature(&file));
@@ -623,16 +663,17 @@ mod tests {
         let inside = read.children(storage).expect("children")[0];
         let inside = read.content(&read.entries[inside]).expect("content");
         assert_eq!(inside, b"inside");
-        let inner = vec![("\u{6}Primary".to_string(), stream(b"inside"))];
+        assert_eq!(read.storage_names(), ["Storage"]);
         assert_eq!(read.storage(&["storage"]).expect("storage"), Some(inner));
         assert_eq!(read.storage(&["Stream 64"]).expect("no storage"), None);
         let all = read.storage(&[]).expect("root").expect("root");
-        assert_eq!(all.len(), lengths.len() + 1);
+        assert_eq!(all.items.len(), lengths.len() + 1);
     }
 
     #[test]
     fn a_storage_inside_itself_is_damage() {
-        let inner = CompoundItem::Storage(vec![("Stream".to_string(), stream(b"inside"))]);
+        let inner = vec![("Stream".to_string(), stream(b"inside"))];
+        let inner = CompoundItem::Storage(inner.into());
         let file = write_compound_file(vec![("Storage".to_string(), inner)]).expect("file");
         let read = CompoundFile::parse(&file).expect("compound file");
         let storage = read.children(0).expect("children")[0];

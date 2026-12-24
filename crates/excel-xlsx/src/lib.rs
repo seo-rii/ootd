@@ -27091,17 +27091,17 @@ fn rewrite_tracked_worksheet_relationship(
     expected_relationship_type: &str,
     worksheet_part_uri: Option<&str>,
 ) -> OmResult<BytesStart<'static>> {
-    let mut relationship_id = None::<String>;
+    let [mut relationship_id, mut kind, mut target] = [const { None::<String> }; 3];
     for attr in element.attributes() {
         let attr = attr.map_err(xml_error)?;
-        if attr.key.as_ref() == b"Id" {
-            relationship_id = Some(
-                attr.decode_and_unescape_value(decoder)
-                    .map_err(xml_error)?
-                    .into_owned(),
-            );
-            break;
-        }
+        let value = match attr.key.as_ref() {
+            b"Id" => &mut relationship_id,
+            b"Type" => &mut kind,
+            b"Target" => &mut target,
+            _ => continue,
+        };
+        let text = attr.decode_and_unescape_value(decoder).map_err(xml_error)?;
+        *value = Some(text.into_owned());
     }
 
     let Some(relationship_id) = relationship_id.as_deref() else {
@@ -27121,6 +27121,15 @@ fn rewrite_tracked_worksheet_relationship(
             .split('/')
             .filter(|segment| !segment.is_empty())
             .collect::<Vec<_>>();
+        // A target that leads to the part stays as it is written, such as one from the root.
+        let actual_target = target
+            .as_deref()
+            .and_then(|target| normalize_relationship_target(target, &base_segments));
+        if kind.as_deref() == Some(expected_relationship_type)
+            && actual_target.as_deref() == Some(expected_target.trim_start_matches('/'))
+        {
+            return Ok(element.to_owned());
+        }
         let target_segments = expected_target
             .split('/')
             .filter(|segment| !segment.is_empty())
