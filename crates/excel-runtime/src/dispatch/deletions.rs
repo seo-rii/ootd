@@ -149,7 +149,7 @@ impl ExcelRuntime {
             self.in_one_edit(workbook, delete)?
         };
         if changed {
-            self.runtime_workbook_mut(workbook)?.mark_semantic_dirty();
+            self.runtime_workbook_mut(workbook)?.mark_cells_moved();
             self.find_state = None;
             self.cut_copy_mode = None;
             self.clipboard = None;

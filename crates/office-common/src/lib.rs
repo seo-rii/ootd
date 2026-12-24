@@ -7,6 +7,7 @@ use quick_xml::events::{BytesEnd, BytesStart, Event};
 use quick_xml::{NsReader, Writer};
 use serde::{Deserialize, Serialize};
 
+mod address_text;
 mod bytes;
 mod links;
 mod moves;
@@ -16,6 +17,7 @@ mod reference;
 mod retarget;
 mod translate;
 
+pub use address_text::{cell_address, column_letters, push_column, push_row};
 pub use bytes::SharedBytes;
 pub use links::{
     Departure, LinkedBook, ReadElsewhere, SheetPlace, decoded_link_target, renumber_books,

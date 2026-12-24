@@ -214,7 +214,7 @@ impl ExcelRuntime {
         state: WorkbookCalculationState,
     ) -> OmResult<()> {
         let runtime = self.runtime_workbook_mut(workbook)?;
-        let inputs = Arc::new(CalculationInputs::of(&runtime.loaded.state));
+        let inputs = Some(Arc::new(CalculationInputs::of(&runtime.loaded.state)));
         runtime.calculation_snapshot = Some(RuntimeCalculationSnapshot { inputs, state });
         Ok(())
     }
@@ -287,7 +287,7 @@ impl ExcelRuntime {
         };
         let runtime = self.runtime_workbook_mut(workbook)?;
         runtime.calculation_snapshot = Some(RuntimeCalculationSnapshot {
-            inputs: Arc::clone(&memory.inputs),
+            inputs: Some(Arc::clone(&memory.inputs)),
             state: if memory.is_complete() {
                 WorkbookCalculationState::FullyCalculated
             } else {

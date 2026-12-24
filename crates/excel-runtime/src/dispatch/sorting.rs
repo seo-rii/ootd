@@ -347,6 +347,10 @@ impl ExcelRuntime {
                 col_last: col + range.width() - 1,
             })
         });
+        if changed {
+            self.runtime_workbook_mut(place.workbook)?
+                .mark_cells_moved();
+        }
         self.finish_edit(place.workbook, changed)?;
         Ok(Some(data))
     }

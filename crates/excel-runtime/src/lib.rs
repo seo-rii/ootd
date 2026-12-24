@@ -702,7 +702,8 @@ pub struct WorkbookDirtyDomains {
 
 #[derive(Debug, Clone, PartialEq)]
 struct RuntimeCalculationSnapshot {
-    inputs: Arc<calculation_memory::CalculationInputs>,
+    /// What the results come from, or `None` once that is known to be something else.
+    inputs: Option<Arc<calculation_memory::CalculationInputs>>,
     state: WorkbookCalculationState,
 }
 
@@ -759,6 +760,23 @@ impl RuntimeWorkbook {
     fn mark_semantic_dirty(&mut self) {
         self.prompt_dirty = true;
         self.semantic_dirty = true;
+    }
+
+    /// Notes that cells have other places. The last calculation then helps the next one no more
+    /// if these are most of the cells, which it would only keep in memory a second time.
+    fn mark_cells_moved(&mut self) {
+        self.mark_semantic_dirty();
+        let Some(snapshot) = &mut self.calculation_snapshot else {
+            return;
+        };
+        let state = &self.loaded.state;
+        if snapshot
+            .inputs
+            .take_if(|inputs| !inputs.share_most_cells_with(state))
+            .is_some()
+        {
+            self.calculation_memory = None;
+        }
     }
 }
 
@@ -1977,9 +1995,8 @@ impl ExcelRuntime {
         let mut loaded = self.loaded_workbook_for_save_format(runtime, spec.format)?;
         loaded = materialize_state_only_chart_graphs(loaded)?;
         if let Some(calculation_snapshot) = &runtime.calculation_snapshot
-            && calculation_snapshot
-                .inputs
-                .are_those_of(&runtime.loaded.state)
+            && let Some(inputs) = &calculation_snapshot.inputs
+            && inputs.are_those_of(&runtime.loaded.state)
         {
             loaded
                 .calculation_properties
@@ -12313,7 +12330,7 @@ impl ExcelRuntime {
                                 .state
                                 .shift_cells_with_change(sheet_id, rect, direction)?;
                             if changed {
-                                runtime.mark_semantic_dirty();
+                                runtime.mark_cells_moved();
                             }
                             changed
                         };

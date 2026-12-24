@@ -92,6 +92,17 @@ impl CalculationInputs {
         }
     }
 
+    /// Whether the workbook still has most of the cells where they are stored here.
+    pub(super) fn share_most_cells_with(&self, state: &WorkbookState) -> bool {
+        let (mut shared, mut all) = (0, 0);
+        for (sheet_id, data) in state.worksheet_data() {
+            all += data.cells.len();
+            let known = self.cells.get(sheet_id);
+            shared += known.map_or(0, |known| data.cells.count_shared(known));
+        }
+        shared > all / 2
+    }
+
     /// Whether formulas read the same in the workbook now.
     pub(super) fn are_those_of(&self, state: &WorkbookState) -> bool {
         self.cells.len() == state.worksheet_data().len()

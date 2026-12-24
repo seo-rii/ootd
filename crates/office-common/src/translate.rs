@@ -1,10 +1,9 @@
 //! Moving the relative references of a formula as it goes from one cell to another.
 
 use crate::r1c1::{
-    column_index, format_cell_address, format_column_address, format_row_address,
-    formula_name_segment_end,
+    column_index, format_column_address, format_row_address, formula_name_segment_end,
 };
-use crate::{ExcelLimits, is_formula_name_char};
+use crate::{ExcelLimits, is_formula_name_char, push_column, push_row};
 
 /// Moves relative references as copying a cell does: one that leaves the grid becomes `#REF!`.
 pub fn shift_formula_a1_references(formula: &str, row_delta: i64, col_delta: i64) -> String {
@@ -173,12 +172,9 @@ fn shift_formula_a1_references_with(
                             };
                             match (shifted_row, shifted_col) {
                                 (Some(shifted_row), Some(shifted_col)) => {
-                                    output.push_str(&format_cell_address(
-                                        shifted_row as u32,
-                                        shifted_col as u32,
-                                        row_absolute,
-                                        column_absolute,
-                                    ));
+                                    let (row, column) = (shifted_row as u32, shifted_col as u32);
+                                    push_column(&mut output, column, column_absolute);
+                                    push_row(&mut output, row, row_absolute);
                                 }
                                 _ => output.push_str("#REF!"),
                             }

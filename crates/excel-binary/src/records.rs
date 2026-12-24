@@ -217,19 +217,12 @@ impl std::fmt::Display for Range {
 
 /// The letters of a column that is counted from zero.
 pub(crate) fn column_letters(column: u32) -> String {
-    let mut letters = Vec::new();
-    let mut rest = column + 1;
-    while rest > 0 {
-        let digit = u8::try_from((rest - 1) % 26).expect("less than 26");
-        letters.push(char::from(b'A' + digit));
-        rest = (rest - 1) / 26;
-    }
-    letters.iter().rev().collect()
+    office_common::column_letters(column + 1)
 }
 
 /// The address of a cell whose row and column are counted from zero.
 pub(crate) fn address(row: u32, column: u32) -> String {
-    format!("{}{}", column_letters(column), row + 1)
+    office_common::cell_address(row + 1, column + 1, false, false)
 }
 
 /// A list of ranges, as attributes write it.

@@ -3,16 +3,7 @@
 //! R1C1 references are relative to a base cell: `R[-1]C` is the cell above it. Conversion keeps
 //! string literals, quoted sheet names, and bracketed structured or external references unchanged.
 
-use crate::{ExcelLimits, is_formula_name_char};
-
-fn column_letters(mut col: u32) -> String {
-    let mut letters = Vec::new();
-    while col > 0 {
-        letters.push(char::from(b'A' + ((col - 1) % 26) as u8));
-        col = (col - 1) / 26;
-    }
-    letters.iter().rev().collect()
-}
+use crate::{ExcelLimits, cell_address, is_formula_name_char, push_column, push_row};
 
 /// The column index of A1 column letters, or `None` outside the worksheet grid.
 pub(crate) fn column_index(letters: &str) -> Option<u32> {
@@ -31,28 +22,15 @@ pub(crate) fn column_index(letters: &str) -> Option<u32> {
 }
 
 pub(crate) fn format_column_address(col: u32, column_absolute: bool) -> String {
-    format!(
-        "{}{}",
-        if column_absolute { "$" } else { "" },
-        column_letters(col)
-    )
+    let mut address = String::with_capacity(4);
+    push_column(&mut address, col, column_absolute);
+    address
 }
 
 pub(crate) fn format_row_address(row: u32, row_absolute: bool) -> String {
-    format!("{}{row}", if row_absolute { "$" } else { "" })
-}
-
-pub(crate) fn format_cell_address(
-    row: u32,
-    col: u32,
-    row_absolute: bool,
-    column_absolute: bool,
-) -> String {
-    format!(
-        "{}{}",
-        format_column_address(col, column_absolute),
-        format_row_address(row, row_absolute)
-    )
+    let mut address = String::with_capacity(8);
+    push_row(&mut address, row, row_absolute);
+    address
 }
 
 pub fn parse_a1_axis_reference_to_r1c1(
@@ -404,7 +382,7 @@ pub fn convert_formula_r1c1_to_a1(formula: &str, base_row: u32, base_col: u32) -
                 {
                     output.push_str("#REF!");
                 } else {
-                    output.push_str(&format_cell_address(
+                    output.push_str(&cell_address(
                         row as u32,
                         col as u32,
                         row_absolute,

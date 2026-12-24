@@ -225,7 +225,6 @@ dependencies = [
  "quick-xml",
  "regex",
  "sha1",
- "sha2",
  "tempfile",
 ]
 

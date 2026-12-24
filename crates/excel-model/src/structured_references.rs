@@ -7,7 +7,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use office_common::Rect;
+use office_common::{Rect, column_letters};
 
 use super::Table;
 
@@ -561,15 +561,6 @@ fn plain_reference(specifier: &TableSpecifier, table: &Table, cell: Option<(u32,
     } else {
         format!("{first}:{}", corner(rect.row_last, rect.col_last))
     }
-}
-
-fn column_letters(mut column: u32) -> String {
-    let mut letters = Vec::new();
-    while column > 0 {
-        letters.push(char::from(b'A' + ((column - 1) % 26) as u8));
-        column = (column - 1) / 26;
-    }
-    letters.iter().rev().collect()
 }
 
 #[cfg(test)]

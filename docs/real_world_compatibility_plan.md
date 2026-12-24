@@ -296,10 +296,26 @@ is preserved, and Excel refreshes it on open when asked to.
 
 ### Phase 6 — Size and speed
 
-A workbook with an 18 MB worksheet opens in about 1.6 seconds in a release build; opening, editing
-a cell, saving, and opening the result again takes about 7. Next are a
-memory budget per cell, a persistent dependency index so that one edit does not visit the whole
-workbook, and streaming worksheet output. M to L, when a real workload needs it.
+Done (L). Made-up workbooks of 16 columns, of which four hold formulas, in a release build on a
+machine with four cores; memory is the peak of the whole process:
+
+| Step | 100,000 rows, 11 MB file | 1,000,000 rows, 110 MB file |
+|---|---|---|
+| Open | 1.8 s, 369 MB | 20 s, 3.6 GB |
+| Calculate all formulas | 1.9 s | 21 s, 3.0 GB |
+| Write a cell and calculate | 0.3 s | 3.7 s |
+| Insert a row at the top | 2.0 s, 830 MB | 20 s, 8.2 GB |
+| Save after one written cell | 1.7 s, 318 MB | 21 s, 3.0 GB |
+
+- Cells are kept in blocks that copies of a workbook share, so that an edit and its way back cost
+  no copy of the worksheet.
+- `Calculate` only calculates the formulas that a change concerns
+  ([calculation order](interfaces/calculation_order.md#what-is-calculated-again)). What remains of
+  the time after one written cell is the calculation of 100 formulas that read whole columns.
+- A worksheet's XML may have up to 1 GiB, and a program can set less.
+
+A structural edit still visits every cell that moves, and a save compresses with one core. Neither
+is worth more work before a real workload needs it.
 
 ### Alongside every phase — evidence
 

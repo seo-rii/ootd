@@ -9,6 +9,9 @@ pub(crate) use office_common::{
     move_formula_references, sheet_name_needs_quotes, shift_formula_a1_references,
     shift_formula_a1_references_wrapping,
 };
+use office_common::{push_column, push_row};
+
+pub(super) use office_common::cell_address as format_cell_address;
 
 pub(super) fn parse_formula_reference_text(
     input: &str,
@@ -422,34 +425,15 @@ pub(crate) fn format_rect_address_with_flags(
     }
 }
 
-pub(super) fn format_cell_address(
-    row: u32,
-    col: u32,
-    row_absolute: bool,
-    column_absolute: bool,
-) -> String {
-    format!(
-        "{}{}",
-        format_column_address(col, column_absolute),
-        format_row_address(row, row_absolute)
-    )
-}
-
 pub(super) fn format_column_address(col: u32, column_absolute: bool) -> String {
     let mut address = String::new();
-    if column_absolute {
-        address.push('$');
-    }
-    address.push_str(&column_to_letters(col));
+    push_column(&mut address, col, column_absolute);
     address
 }
 
 pub(super) fn format_row_address(row: u32, row_absolute: bool) -> String {
     let mut address = String::new();
-    if row_absolute {
-        address.push('$');
-    }
-    address.push_str(&row.to_string());
+    push_row(&mut address, row, row_absolute);
     address
 }
 
@@ -568,16 +552,6 @@ pub(crate) fn format_rect_r1c1_address_with_flags(
         );
         format!("{start}:{end}")
     }
-}
-
-pub(super) fn column_to_letters(mut col: u32) -> String {
-    let mut letters = Vec::new();
-    while col > 0 {
-        let rem = ((col - 1) % 26) as u8;
-        letters.push((b'A' + rem) as char);
-        col = (col - 1) / 26;
-    }
-    letters.iter().rev().collect()
 }
 
 #[cfg(test)]

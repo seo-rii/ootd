@@ -1,6 +1,6 @@
 //! Rewriting A1 references when whole rows or columns are inserted or deleted.
 
-use crate::{ExcelLimits, is_formula_name_char, is_formula_name_start};
+use crate::{ExcelLimits, is_formula_name_char, is_formula_name_start, push_column, push_row};
 
 /// The axis a structural edit inserts or deletes along.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -578,24 +578,6 @@ fn parse_reference(formula: &str, start: usize) -> Option<(Reference, usize)> {
     None
 }
 
-fn column_label(mut value: u32) -> String {
-    let mut letters = Vec::new();
-    while value > 0 {
-        letters.push(char::from(b'A' + ((value - 1) % 26) as u8));
-        value = (value - 1) / 26;
-    }
-    letters.iter().rev().collect()
-}
-
-fn render_endpoint(endpoint: Endpoint, column: bool) -> String {
-    let dollar = if endpoint.absolute { "$" } else { "" };
-    if column {
-        format!("{dollar}{}", column_label(endpoint.value))
-    } else {
-        format!("{dollar}{}", endpoint.value)
-    }
-}
-
 /// Moves a `first..=last` span on the edited axis.
 fn retarget_span(
     first: u32,
@@ -729,34 +711,30 @@ impl Reference {
     }
 
     pub(crate) fn render(&self) -> String {
-        let cell = |cell: &(Endpoint, Endpoint)| {
-            format!(
-                "{}{}",
-                render_endpoint(cell.0, true),
-                render_endpoint(cell.1, false)
-            )
+        let mut text = String::with_capacity(12);
+        let push = |text: &mut String, ends: [Option<Endpoint>; 2]| {
+            let [column, row] = ends;
+            if let Some(Endpoint { value, absolute }) = column {
+                push_column(text, value, absolute);
+            }
+            if let Some(Endpoint { value, absolute }) = row {
+                push_row(text, value, absolute);
+            }
         };
-        match self {
-            Reference::Cells { first, last: None } => cell(first),
-            Reference::Cells {
-                first,
-                last: Some(last),
-            } => format!("{}:{}", cell(first), cell(last)),
-            Reference::Rows(a, b) => {
-                format!(
-                    "{}:{}",
-                    render_endpoint(*a, false),
-                    render_endpoint(*b, false)
-                )
+        let (first, last) = match *self {
+            Reference::Cells { first, last } => {
+                let ends = |cell: (Endpoint, Endpoint)| [Some(cell.0), Some(cell.1)];
+                (ends(first), last.map(ends))
             }
-            Reference::Columns(a, b) => {
-                format!(
-                    "{}:{}",
-                    render_endpoint(*a, true),
-                    render_endpoint(*b, true)
-                )
-            }
+            Reference::Rows(first, last) => ([None, Some(first)], Some([None, Some(last)])),
+            Reference::Columns(first, last) => ([Some(first), None], Some([Some(last), None])),
+        };
+        push(&mut text, first);
+        if let Some(last) = last {
+            text.push(':');
+            push(&mut text, last);
         }
+        text
     }
 }
 

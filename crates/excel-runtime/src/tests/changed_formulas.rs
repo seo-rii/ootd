@@ -249,7 +249,8 @@ fn a_workbook_that_changed_since_is_saved_without_the_state_of_its_calculation()
     let inputs = |book: &Book| {
         let runtime = book.runtime.runtime_workbook(book.workbook).expect("book");
         let snapshot = runtime.calculation_snapshot.as_ref().expect("snapshot");
-        snapshot.inputs.are_those_of(&runtime.loaded.state)
+        let inputs = snapshot.inputs.as_ref().expect("inputs");
+        inputs.are_those_of(&runtime.loaded.state)
     };
     assert!(inputs(&book));
     let cell = book.range("A1");
@@ -263,6 +264,31 @@ fn a_workbook_that_changed_since_is_saved_without_the_state_of_its_calculation()
     let names = book.object(book.workbook.0, "Names");
     book.call(names, "Add", &[t("Rate"), t("=Sheet1!$A$2")]);
     assert!(!inputs(&book));
+}
+
+#[test]
+fn a_calculation_is_forgotten_when_most_cells_move() {
+    let mut book = Book::new(&["1|2"]);
+    book.set_formula("A2:D1000", "=A1+1");
+    book.calculate();
+    let row = book.range("A990");
+    let row = book.object(row, "EntireRow");
+    book.call(row, "Insert", &[]);
+    book.calculate();
+    let row = book.range("A990");
+    let row = book.object(row, "EntireRow");
+    book.call(row, "Delete", &[]);
+    assert!(book.concerned().is_some_and(|formulas| formulas.len() < 60));
+    book.calculate();
+    let row = book.range("A2");
+    let row = book.object(row, "EntireRow");
+    book.call(row, "Insert", &[]);
+    let runtime = book.runtime.runtime_workbook(book.workbook).expect("book");
+    assert!(runtime.calculation_memory.is_none());
+    let snapshot = runtime.calculation_snapshot.as_ref().expect("snapshot");
+    assert!(snapshot.inputs.is_none());
+    book.calculate();
+    assert_eq!(book.value("A999"), n(998.0));
 }
 
 /// Numbers that look random and are the same in every run.

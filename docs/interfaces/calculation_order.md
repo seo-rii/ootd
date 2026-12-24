@@ -59,6 +59,9 @@ rows takes no more room than one.
   name, order, or visibility, a defined name, a table, the values of a linked workbook, the date
   system, a separator, or which cells an array fills. So they are after a calculation that found a
   cycle, with iteration, and when a change concerns more than half of the formulas.
+- An insertion, a deletion, or a sort that moves most cells of a workbook drops what the last
+  calculation left. All formulas would be calculated anyway, and until then the workbook would
+  take twice the memory.
 - `Worksheet.Calculate` and `Range.Calculate` calculate all formulas of their cells.
 
 Excel keeps the stored values of a file until something changes. OOTD calculates all formulas the

@@ -307,6 +307,23 @@ impl CellMap {
         }
     }
 
+    /// How many cells are stored together with those of another version of the worksheet. None of
+    /// these differs. There may be other cells that do not.
+    pub fn count_shared(&self, other: &Self) -> usize {
+        let mut others = other.blocks.iter().peekable();
+        let mut shared = 0;
+        for block in &self.blocks {
+            while others.next_if(|other| other.first < block.first).is_some() {}
+            if others
+                .peek()
+                .is_some_and(|other| other.is_shared_with(block))
+            {
+                shared += block.cells.len();
+            }
+        }
+        shared
+    }
+
     /// The cells that differ from those of another version of the worksheet: new ones, ones that
     /// are gone, and ones with another value, formula, or style. Each one comes with what it was
     /// and what it is.
@@ -814,6 +831,8 @@ mod tests {
                 .count()
         };
         assert!(shared(&after) >= before.blocks.len() - 3);
+        let cells = after.count_shared(&before);
+        assert!(cells < after.len() && cells >= after.len() - 4 * BLOCK_CELLS);
         let differences = after.differences(&before);
         let found: Vec<_> = differences
             .iter()
