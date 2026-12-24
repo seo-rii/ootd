@@ -140,13 +140,9 @@ pub(crate) fn expanded_name_is(
     namespace == Some(expected_namespace) && local_name.as_ref() == expected_local_name
 }
 
-pub(crate) fn unqualified_attribute_is(
-    resolver: &NamespaceResolver,
-    name: QName<'_>,
-    expected_local_name: &[u8],
-) -> bool {
-    let (namespace, local_name) = resolver.resolve_attribute(name);
-    local_name.as_ref() == expected_local_name && matches!(namespace, ResolveResult::Unbound)
+/// Whether an attribute has the name and no namespace, which is so for each one without a prefix.
+pub(crate) fn unqualified_attribute_is(name: QName<'_>, expected_name: &[u8]) -> bool {
+    name.as_ref() == expected_name
 }
 
 pub(crate) fn namespaced_attribute_is(

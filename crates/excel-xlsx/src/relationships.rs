@@ -296,15 +296,11 @@ pub(super) fn parse_relationship_entries_with_options(
                             .decode_and_unescape_value(reader.decoder())
                             .map_err(xml_error)?
                             .into_owned();
-                        if unqualified_attribute_is(reader.resolver(), attr.key, b"Id") {
+                        if unqualified_attribute_is(attr.key, b"Id") {
                             id = Some(value);
-                        } else if unqualified_attribute_is(reader.resolver(), attr.key, b"Type") {
+                        } else if unqualified_attribute_is(attr.key, b"Type") {
                             relationship_type = Some(value);
-                        } else if unqualified_attribute_is(
-                            reader.resolver(),
-                            attr.key,
-                            b"TargetMode",
-                        ) {
+                        } else if unqualified_attribute_is(attr.key, b"TargetMode") {
                             if value.eq_ignore_ascii_case("External") {
                                 target_mode = Some(value);
                                 external = true;
@@ -315,7 +311,7 @@ pub(super) fn parse_relationship_entries_with_options(
                                     "unsupported relationship TargetMode {value:?}"
                                 )));
                             }
-                        } else if unqualified_attribute_is(reader.resolver(), attr.key, b"Target") {
+                        } else if unqualified_attribute_is(attr.key, b"Target") {
                             target = Some(value);
                         }
                     }

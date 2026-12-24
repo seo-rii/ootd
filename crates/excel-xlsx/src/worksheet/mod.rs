@@ -16,6 +16,7 @@ mod notes;
 mod page_setup;
 mod prune;
 mod sparklines;
+mod structure;
 mod table;
 mod threads;
 mod validations;
@@ -26,13 +27,13 @@ pub(super) use cell_metadata::{
     SHEET_METADATA_CONTENT_TYPE, dynamic_array_cell_metadata_xml, parse_dynamic_array_cell_metadata,
 };
 pub(super) use cell_text::{decode_cell_text, encode_cell_text};
+#[cfg(test)]
+pub(super) use cells::{ParsedWorksheetCells, parse_worksheet_cells, rewrite_worksheet_xml};
 pub(super) use cells::{
     cell_reference, collect_support_part_dimension_coords, format_cell_error,
     parse_bounded_a1_rect, parse_cell_reference, parse_worksheet_cells_with_cell_metadata,
     rect_reference, replay_shifts_on_ref, rewrite_worksheet_xml_with_cell_metadata,
 };
-#[cfg(test)]
-pub(super) use cells::{parse_worksheet_cells, rewrite_worksheet_xml};
 pub(super) use formula_grammar::{file_formula_to_model, model_formula_to_file};
 pub(super) use frame::outside_sheet_data;
 pub(super) use hyperlink_summaries::{

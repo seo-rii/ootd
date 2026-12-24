@@ -41,6 +41,7 @@
     mod formula_grammar;
     mod formula_groups;
     mod source_spellings;
+    mod worksheet_reading;
 
     mod encrypted_ooxml_fixture {
         include!(concat!(
@@ -4324,7 +4325,7 @@
         assert_eq!(
             cells.get(&(4, 2)).expect("B4").value,
             CellValue::Error(CellError::UnknownLexical(
-                "#NOT-A-REAL-ERROR!".to_string()
+                "#NOT-A-REAL-ERROR!".to_string().into()
             ))
         );
     }
@@ -4342,7 +4343,7 @@
         assert_eq!(super::parse_cell_error("#TIMEOUT!"), CellError::Timeout);
         assert_eq!(
             super::parse_cell_error("#NOT-A-REAL-ERROR!"),
-            CellError::UnknownLexical("#NOT-A-REAL-ERROR!".to_string())
+            CellError::UnknownLexical("#NOT-A-REAL-ERROR!".to_string().into())
         );
     }
 
@@ -4352,7 +4353,7 @@
 
         assert_eq!(
             error,
-            CellError::UnknownLexical("#VENDOR-FUTURE!".to_string())
+            CellError::UnknownLexical("#VENDOR-FUTURE!".to_string().into())
         );
         assert_eq!(super::format_cell_error(&error), "#VENDOR-FUTURE!");
     }
@@ -4386,7 +4387,7 @@
         assert_eq!(
             worksheet.cells.get(&(1, 1)).expect("A1").value,
             CellValue::Error(CellError::UnknownLexical(
-                "#VENDOR-FUTURE!".to_string()
+                "#VENDOR-FUTURE!".to_string().into()
             ))
         );
         worksheet.dirty = true;
@@ -4419,7 +4420,7 @@
                 .expect("reopened A1")
                 .value,
             CellValue::Error(CellError::UnknownLexical(
-                "#VENDOR-FUTURE!".to_string()
+                "#VENDOR-FUTURE!".to_string().into()
             ))
         );
     }

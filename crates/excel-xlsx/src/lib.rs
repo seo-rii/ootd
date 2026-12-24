@@ -2182,9 +2182,9 @@ impl XlsxCodec {
                         .decode_and_unescape_value(decoder)
                         .map_err(xml_error)?
                         .into_owned();
-                    let is_name = unqualified_attribute_is(resolver, attr.key, b"name");
-                    let is_state = unqualified_attribute_is(resolver, attr.key, b"state");
-                    if unqualified_attribute_is(resolver, attr.key, b"sheetId") {
+                    let is_name = unqualified_attribute_is(attr.key, b"name");
+                    let is_state = unqualified_attribute_is(attr.key, b"state");
+                    if unqualified_attribute_is(attr.key, b"sheetId") {
                         sheet_id = value.parse::<u64>().ok();
                     } else if namespaced_attribute_is(
                         resolver,
@@ -2228,16 +2228,15 @@ impl XlsxCodec {
                 Ok(rewritten)
             };
             let rewrite_workbook_pr_element = |element: &BytesStart<'_>,
-                                               decoder: quick_xml::encoding::Decoder,
-                                               resolver: &NamespaceResolver|
+                                               decoder: quick_xml::encoding::Decoder|
              -> OmResult<BytesStart<'static>> {
                 let mut rewritten =
                     BytesStart::new(String::from_utf8_lossy(element.name().as_ref()).into_owned());
                 for attr in element.attributes() {
                     let attr = attr.map_err(xml_error)?;
                     let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
-                    if unqualified_attribute_is(resolver, attr.key, b"date1904")
-                        || unqualified_attribute_is(resolver, attr.key, b"isAddin")
+                    if unqualified_attribute_is(attr.key, b"date1904")
+                        || unqualified_attribute_is(attr.key, b"isAddin")
                     {
                         continue;
                     }
@@ -2265,9 +2264,7 @@ impl XlsxCodec {
                     let attr = attr.map_err(xml_error)?;
                     let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
                     let typed_attribute = |local_name: &[u8]| {
-                        resolver.is_some_and(|resolver| {
-                            unqualified_attribute_is(resolver, attr.key, local_name)
-                        })
+                        resolver.is_some() && unqualified_attribute_is(attr.key, local_name)
                     };
                     let iteration_attribute = typed_attribute(b"iterate")
                         || typed_attribute(b"iterateCount")
@@ -2531,7 +2528,6 @@ impl XlsxCodec {
                         .write_event(Event::Start(rewrite_workbook_pr_element(
                             &element,
                             decoder,
-                            &resolver,
                         )?))
                         .map_err(xml_error)?,
                     Event::Empty(element)
@@ -2545,7 +2541,6 @@ impl XlsxCodec {
                         .write_event(Event::Empty(rewrite_workbook_pr_element(
                             &element,
                             decoder,
-                            &resolver,
                         )?))
                         .map_err(xml_error)?,
                     Event::Start(element)
@@ -4130,9 +4125,9 @@ fn parse_workbook_with_mode(
                         .decode_and_unescape_value(reader.decoder())
                         .map_err(xml_error)?
                         .into_owned();
-                    if unqualified_attribute_is(reader.resolver(), attr.key, b"date1904") {
+                    if unqualified_attribute_is(attr.key, b"date1904") {
                         date1904 = parse_ooxml_bool(value.as_str())?;
-                    } else if unqualified_attribute_is(reader.resolver(), attr.key, b"isAddin") {
+                    } else if unqualified_attribute_is(attr.key, b"isAddin") {
                         is_addin = parse_ooxml_bool(value.as_str())?;
                     }
                 }
@@ -4152,46 +4147,36 @@ fn parse_workbook_with_mode(
                         .decode_and_unescape_value(reader.decoder())
                         .map_err(xml_error)?
                         .into_owned();
-                    if unqualified_attribute_is(reader.resolver(), attr.key, b"calcMode") {
+                    if unqualified_attribute_is(attr.key, b"calcMode") {
                         calculation_mode = WorkbookCalculationMode::parse(value.as_str())?;
-                    } else if unqualified_attribute_is(reader.resolver(), attr.key, b"calcId") {
+                    } else if unqualified_attribute_is(attr.key, b"calcId") {
                         calculation_id = Some(value.parse::<u32>().map_err(|_| {
                             OmError::new(
                                 OmErrorCode::Parse,
                                 format!("invalid workbook calculation id: {value}"),
                             )
                         })?);
-                    } else if unqualified_attribute_is(
-                        reader.resolver(),
-                        attr.key,
+                    } else if unqualified_attribute_is(attr.key,
                         b"calcCompleted",
                     ) {
                         calculation_completed = Some(parse_ooxml_bool(value.as_str())?);
-                    } else if unqualified_attribute_is(
-                        reader.resolver(),
-                        attr.key,
+                    } else if unqualified_attribute_is(attr.key,
                         b"fullCalcOnLoad",
                     ) {
                         full_calculation_on_load = Some(parse_ooxml_bool(value.as_str())?);
-                    } else if unqualified_attribute_is(
-                        reader.resolver(),
-                        attr.key,
+                    } else if unqualified_attribute_is(attr.key,
                         b"forceFullCalc",
                     ) {
                         force_full_calculation = Some(parse_ooxml_bool(value.as_str())?);
-                    } else if unqualified_attribute_is(reader.resolver(), attr.key, b"iterate") {
+                    } else if unqualified_attribute_is(attr.key, b"iterate") {
                         iteration.enabled = parse_ooxml_bool(value.as_str())?;
-                    } else if unqualified_attribute_is(
-                        reader.resolver(),
-                        attr.key,
+                    } else if unqualified_attribute_is(attr.key,
                         b"iterateCount",
                     ) {
                         iteration.max_iterations = value.parse::<u32>().map_err(|_| {
                             OmError::parse(format!("invalid workbook iterateCount: {value}"))
                         })?;
-                    } else if unqualified_attribute_is(
-                        reader.resolver(),
-                        attr.key,
+                    } else if unqualified_attribute_is(attr.key,
                         b"iterateDelta",
                     ) {
                         iteration.max_change = value.parse::<f64>().map_err(|_| {
@@ -4221,9 +4206,9 @@ fn parse_workbook_with_mode(
                         .decode_and_unescape_value(reader.decoder())
                         .map_err(xml_error)?
                         .into_owned();
-                    if unqualified_attribute_is(reader.resolver(), attr.key, b"name") {
+                    if unqualified_attribute_is(attr.key, b"name") {
                         name = Some(value);
-                    } else if unqualified_attribute_is(reader.resolver(), attr.key, b"sheetId") {
+                    } else if unqualified_attribute_is(attr.key, b"sheetId") {
                         sheet_id = Some(value.parse::<u64>().map_err(|_| {
                             OmError::parse(format!("invalid workbook sheetId: {value}"))
                         })?);
@@ -4234,7 +4219,7 @@ fn parse_workbook_with_mode(
                         b"id",
                     ) {
                         relationship_id = Some(value);
-                    } else if unqualified_attribute_is(reader.resolver(), attr.key, b"state") {
+                    } else if unqualified_attribute_is(attr.key, b"state") {
                         visibility = parse_sheet_visibility_state(value.as_str())?;
                     }
                 }

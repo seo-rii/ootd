@@ -22,6 +22,7 @@ mod names;
 mod notes;
 mod page_setup;
 mod pivots;
+mod rect_index;
 mod reference_changes;
 mod row_deletions;
 mod rules;
@@ -75,6 +76,7 @@ pub use pivots::{
     PivotTopKind, PivotValue, SlicerCache, SlicerCacheKind, SlicerCrossFilter, SlicerItem,
     SlicerItems, end_of_values, range_with_page_fields,
 };
+pub use rect_index::{FormulaGroupIndex, RectIndex};
 pub use reference_changes::{CutCells, ReferenceChange};
 pub use rules::{
     CellRule, add_range, copied_rules, formulas_agree, have_overlaps, intersection, joined_runs,
@@ -101,6 +103,8 @@ pub use views::{
     Pane, PanePosition, PaneSelection, PaneState, SheetView, ViewKind, WorkbookWindow,
 };
 
+/// What a worksheet knows about one cell. A large workbook has millions of these, so it stays
+/// small: what few cells have is behind a pointer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CellData {
     pub value: CellValue,
@@ -3533,6 +3537,12 @@ mod tests {
                 inputs: BTreeSet::new(),
             },
         );
+    }
+
+    #[test]
+    fn a_cell_stays_small() {
+        assert!(size_of::<CellValue>() <= 24);
+        assert!(size_of::<CellData>() <= 72);
     }
 
     #[test]

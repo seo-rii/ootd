@@ -7,7 +7,6 @@ use std::ops::Range;
 use office_common::{IsoDateTime, OmResult};
 use quick_xml::NsReader;
 use quick_xml::events::{BytesStart, Event};
-use quick_xml::name::NamespaceResolver;
 
 use super::cells::{cell_reference, parse_cell_reference};
 use crate::xml::{resolved_element_is, unqualified_attribute_is};
@@ -42,12 +41,10 @@ impl StartTag {
         })
     }
 
-    fn value(&self, resolver: &NamespaceResolver, name: &[u8]) -> Option<String> {
+    fn value(&self, name: &[u8]) -> Option<String> {
         self.attributes
             .iter()
-            .find(|(key, _)| {
-                unqualified_attribute_is(resolver, quick_xml::name::QName(key.as_slice()), name)
-            })
+            .find(|(key, _)| unqualified_attribute_is(quick_xml::name::QName(key.as_slice()), name))
             .map(|(_, value)| String::from_utf8_lossy(value).into_owned())
     }
 
@@ -138,7 +135,7 @@ pub(crate) fn normalize_worksheet_cell_records(
                 let self_closing = matches!(event, Event::Empty(_));
                 let tag = StartTag::read(element, start..end, self_closing)?;
                 previous_col = 0;
-                match tag.value(reader.resolver(), b"r") {
+                match tag.value(b"r") {
                     Some(value) => {
                         let Ok(row) = value.trim().parse::<u32>() else {
                             return Ok(None);
@@ -173,7 +170,7 @@ pub(crate) fn normalize_worksheet_cell_records(
                 let end = reader.buffer_position() as usize;
                 let self_closing = matches!(event, Event::Empty(_));
                 let mut tag = StartTag::read(element, start..end, self_closing)?;
-                let reference = tag.value(reader.resolver(), b"r");
+                let reference = tag.value(b"r");
                 let row = match (current_row, reference.as_deref()) {
                     (Some(row), _) => row,
                     (None, Some(reference)) => match parse_cell_reference(reference, None) {
@@ -197,11 +194,11 @@ pub(crate) fn normalize_worksheet_cell_records(
                         previous_col + 1
                     }
                 };
-                if tag.value(reader.resolver(), b"s").as_deref() == Some("") {
+                if tag.value(b"s").as_deref() == Some("") {
                     tag.remove(b"s");
                 }
                 let cell = OpenCell {
-                    cell_type: tag.value(reader.resolver(), b"t"),
+                    cell_type: tag.value(b"t"),
                     tag,
                     value: None,
                     has_inline_item: false,

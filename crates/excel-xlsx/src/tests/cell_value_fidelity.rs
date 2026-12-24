@@ -137,7 +137,7 @@ fn expected_matrix_cells() -> Vec<(u32, Option<CellData>)> {
         (
             8,
             constant(CellValue::Error(CellError::UnknownLexical(
-                "#VENDOR!".to_string(),
+                "#VENDOR!".to_string().into(),
             ))),
         ),
         (9, constant(CellValue::Text("shared".to_string()))),
@@ -567,7 +567,7 @@ fn save_rejects_empty_unknown_error_lexical_before_serialization() {
     worksheet.cells.insert(
         (1, 1),
         CellData {
-            value: CellValue::Error(CellError::UnknownLexical(String::new())),
+            value: CellValue::Error(CellError::UnknownLexical(Box::default())),
             formula: None,
             style_id: None,
         },

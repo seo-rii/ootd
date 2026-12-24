@@ -1,14 +1,9 @@
 use super::super::{
-    WorksheetSupportParts,
-    dialect::{
-        STRICT_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE, STRICT_SPREADSHEETML_NAMESPACE,
-        TRANSITIONAL_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE,
-    },
-    io_error,
+    WorksheetSupportParts, io_error,
     shared_strings::parse_preserved_text_item,
     xml::{
-        decode_general_reference, expanded_name_is, namespaced_attribute_is, qualified_name_like,
-        resolved_element_is, unqualified_attribute_is,
+        decode_general_reference, expanded_name_is, qualified_name_like, resolved_element_is,
+        unqualified_attribute_is,
     },
     xml_error,
 };
@@ -23,11 +18,12 @@ use super::frame::outside_sheet_data;
 use super::prune::prune_emptied_containers;
 use super::read_presentation;
 use super::sparklines::read_sparklines;
+use super::structure::StructureReader;
 use super::validations::read_validations;
 use crate::xml_tree::parse_node_without;
 use excel_model::{
-    CellData, ColumnLayout, DEFAULT_STYLE, FormulaGroup, FormulaGroupKind, RowLayout, SheetFormat,
-    WorksheetData, WorksheetStructuralOwners,
+    CellData, DEFAULT_STYLE, FormulaGroup, FormulaGroupKind, RectIndex, SheetFormat, WorksheetData,
+    WorksheetStructuralOwners,
 };
 use office_common::{
     CellError, CellValue, ExcelLimits, FormulaSource, IsoDateTime, OmError, OmErrorCode, OmResult,
@@ -36,13 +32,12 @@ use office_common::{
 };
 use quick_xml::escape::partial_escape;
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
-use quick_xml::name::NamespaceResolver;
 use quick_xml::{NsReader, Writer};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Write};
 
-const EXCEL_MAX_ROW_INDEX: u32 = ExcelLimits::MAX_ROW_INDEX;
-const EXCEL_MAX_COLUMN_INDEX: u32 = ExcelLimits::MAX_COLUMN_INDEX;
+pub(super) const EXCEL_MAX_ROW_INDEX: u32 = ExcelLimits::MAX_ROW_INDEX;
+pub(super) const EXCEL_MAX_COLUMN_INDEX: u32 = ExcelLimits::MAX_COLUMN_INDEX;
 const SPREADSHEET_DRAWING_NAMESPACE: &[u8] =
     b"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 const EXCEL_2010_SPREADSHEET_NAMESPACE: &[u8] =
@@ -275,13 +270,6 @@ struct PendingFormulaGroup {
 
 fn rect_contains(rect: &Rect, (row, col): (u32, u32)) -> bool {
     row >= rect.row_first && row <= rect.row_last && col >= rect.col_first && col <= rect.col_last
-}
-
-fn rects_overlap(left: &Rect, right: &Rect) -> bool {
-    left.row_first <= right.row_last
-        && right.row_first <= left.row_last
-        && left.col_first <= right.col_last
-        && right.col_first <= left.col_last
 }
 
 fn replay_shifts_on_rect(shifts: &[StructuralShift], rect: Rect) -> Option<Rect> {
@@ -570,7 +558,6 @@ pub(crate) fn rect_reference(rect: &Rect) -> String {
 /// owning cell immediately; shared and data-table formulas are recorded when the cell closes.
 fn begin_formula_element(
     element: &BytesStart<'_>,
-    resolver: &NamespaceResolver,
     decoder: quick_xml::encoding::Decoder,
     cell: Option<(u32, u32, &mut Option<Rect>)>,
     is_dynamic_array_cell: bool,
@@ -589,21 +576,21 @@ fn begin_formula_element(
             .decode_and_unescape_value(decoder)
             .map_err(xml_error)?
             .into_owned();
-        if unqualified_attribute_is(resolver, attr.key, b"t") {
+        if unqualified_attribute_is(attr.key, b"t") {
             formula_type = Some(value);
-        } else if unqualified_attribute_is(resolver, attr.key, b"ref") {
+        } else if unqualified_attribute_is(attr.key, b"ref") {
             formula_reference = Some(value);
-        } else if unqualified_attribute_is(resolver, attr.key, b"si") {
+        } else if unqualified_attribute_is(attr.key, b"si") {
             shared_index = Some(value);
-        } else if unqualified_attribute_is(resolver, attr.key, b"r1") {
+        } else if unqualified_attribute_is(attr.key, b"r1") {
             inputs[0] = Some(value);
-        } else if unqualified_attribute_is(resolver, attr.key, b"r2") {
+        } else if unqualified_attribute_is(attr.key, b"r2") {
             inputs[1] = Some(value);
-        } else if unqualified_attribute_is(resolver, attr.key, b"dt2D") {
+        } else if unqualified_attribute_is(attr.key, b"dt2D") {
             has_two_inputs = is_true(value.as_bytes());
-        } else if unqualified_attribute_is(resolver, attr.key, b"del1") {
+        } else if unqualified_attribute_is(attr.key, b"del1") {
             are_deleted[0] = is_true(value.as_bytes());
-        } else if unqualified_attribute_is(resolver, attr.key, b"del2") {
+        } else if unqualified_attribute_is(attr.key, b"del2") {
             are_deleted[1] = is_true(value.as_bytes());
         }
     }
@@ -793,7 +780,7 @@ fn resolve_formula_groups(
     formula_groups: &mut BTreeMap<(u32, u32), FormulaGroup>,
     shared_formula_masters: &BTreeMap<u32, (u32, u32)>,
     shared_formula_children: Vec<((u32, u32), u32)>,
-    spill_ranges: &BTreeMap<(u32, u32), Rect>,
+    spills: &RectIndex<(u32, u32)>,
     worksheet_part_uri: &str,
 ) -> OmResult<()> {
     for (child, shared_index) in shared_formula_children {
@@ -815,24 +802,23 @@ fn resolve_formula_groups(
         group.members.insert(child);
     }
 
-    let data_table_overlaps = |anchor: (u32, u32), owns: &dyn Fn(&Rect) -> bool| {
-        formula_groups.iter().any(|(other_anchor, other)| {
-            *other_anchor != anchor && other.kind != FormulaGroupKind::Shared && owns(&other.range)
-        })
+    let arrays = formula_groups
+        .iter()
+        .filter(|(_, group)| group.kind != FormulaGroupKind::Shared)
+        .map(|(&anchor, group)| (group.range, anchor));
+    let arrays = RectIndex::new(arrays);
+    let is_taken = |anchor: (u32, u32), range: Rect| {
+        spills.any_overlapping(range, |_| true)
+            || arrays.any_overlapping(range, |&other| other != anchor)
     };
     for (&anchor, group) in formula_groups.iter() {
         let conflict = match group.kind {
             FormulaGroupKind::Shared => std::iter::once(anchor)
                 .chain(group.members.iter().copied())
-                .find(|&key| {
-                    spill_ranges.values().any(|range| rect_contains(range, key))
-                        || data_table_overlaps(anchor, &|range| rect_contains(range, key))
-                }),
-            FormulaGroupKind::DataTable | FormulaGroupKind::LegacyArray => (spill_ranges
-                .values()
-                .any(|range| rects_overlap(range, &group.range))
-                || data_table_overlaps(anchor, &|range| rects_overlap(range, &group.range)))
-            .then_some(anchor),
+                .find(|&key| is_taken(anchor, Rect::single_cell(key.0, key.1))),
+            FormulaGroupKind::DataTable | FormulaGroupKind::LegacyArray => {
+                is_taken(anchor, group.range).then_some(anchor)
+            }
         };
         if let Some(key) = conflict {
             return Err(OmError::parse(format!(
@@ -842,6 +828,26 @@ fn resolve_formula_groups(
         }
     }
     Ok(())
+}
+
+/// The cells that were read, to find one that comes twice.
+///
+/// The cells of a worksheet are in order, except in a few files. Those that are not go into a set.
+#[derive(Default)]
+struct SeenCells {
+    in_order: Vec<(u32, u32)>,
+    others: BTreeSet<(u32, u32)>,
+}
+
+impl SeenCells {
+    /// Takes in a cell, and tells whether it is new.
+    fn add(&mut self, cell: (u32, u32)) -> bool {
+        if self.in_order.last().is_none_or(|&last| last < cell) {
+            self.in_order.push(cell);
+            return true;
+        }
+        self.in_order.binary_search(&cell).is_err() && self.others.insert(cell)
+    }
 }
 
 #[cfg(test)]
@@ -873,15 +879,15 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
     let mut reader = NsReader::from_reader(Cursor::new(worksheet_xml));
     reader.config_mut().trim_text(false);
     let mut buffer = Vec::new();
-    let mut cells = BTreeMap::new();
+    let mut cells = Vec::new();
     let mut dynamic_array_formulas = BTreeSet::new();
     let mut spill_ranges = BTreeMap::new();
     let mut formula_groups = BTreeMap::new();
     let mut shared_formula_masters = BTreeMap::new();
     let mut shared_formula_children = Vec::new();
     let mut current_formula_group = None::<PendingFormulaGroup>;
-    let mut seen_cells = BTreeSet::new();
-    let mut current_row = None;
+    let mut seen_cells = SeenCells::default();
+    let mut structure = StructureReader::new(spreadsheet_namespace, worksheet_part_uri);
     let mut current_field = None;
     let mut current_inline_item = None::<CurrentInlineStringItem>;
     let mut pending_inline_item = None::<PendingInlineStringItem>;
@@ -933,49 +939,11 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
             })?;
             cell.6 = Some(parsed);
         }
-        match reader.read_resolved_event_into(&mut buffer) {
-            Ok((namespace, Event::Start(element)))
-                if resolved_element_is(
-                    &namespace,
-                    element.local_name(),
-                    spreadsheet_namespace.as_bytes(),
-                    b"row",
-                ) =>
-            {
-                let mut row_index = None;
-                for attr in element.attributes() {
-                    let attr = attr.map_err(xml_error)?;
-                    let value = attr
-                        .decode_and_unescape_value(reader.decoder())
-                        .map_err(xml_error)?
-                        .into_owned();
-                    if unqualified_attribute_is(reader.resolver(), attr.key, b"r") {
-                        let parsed = value.parse::<u32>().map_err(|_| {
-                            OmError::parse(format!(
-                                "{worksheet_part_uri}: invalid worksheet row index: {value}"
-                            ))
-                        })?;
-                        if parsed == 0 || parsed > EXCEL_MAX_ROW_INDEX {
-                            return Err(OmError::parse(format!(
-                                "{worksheet_part_uri}: invalid worksheet row index: {value}"
-                            )));
-                        }
-                        row_index = Some(parsed);
-                    }
-                }
-                current_row = row_index;
-            }
-            Ok((namespace, Event::End(element)))
-                if resolved_element_is(
-                    &namespace,
-                    element.local_name(),
-                    spreadsheet_namespace.as_bytes(),
-                    b"row",
-                ) =>
-            {
-                current_row = None;
-            }
-            Ok((namespace, Event::Start(element)))
+        let event = reader.read_event_into(&mut buffer).map_err(xml_error)?;
+        let (namespace, event) = reader.resolver().resolve_event(event);
+        structure.read(&namespace, &event, reader.resolver(), reader.decoder())?;
+        match (namespace, event) {
+            (namespace, Event::Start(element))
                 if resolved_element_is(
                     &namespace,
                     element.local_name(),
@@ -993,13 +961,13 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         .decode_and_unescape_value(reader.decoder())
                         .map_err(xml_error)?
                         .into_owned();
-                    if unqualified_attribute_is(reader.resolver(), attr.key, b"r") {
+                    if unqualified_attribute_is(attr.key, b"r") {
                         reference = Some(value);
-                    } else if unqualified_attribute_is(reader.resolver(), attr.key, b"t") {
+                    } else if unqualified_attribute_is(attr.key, b"t") {
                         cell_type = Some(value);
-                    } else if unqualified_attribute_is(reader.resolver(), attr.key, b"s") {
+                    } else if unqualified_attribute_is(attr.key, b"s") {
                         style_index = Some(value);
-                    } else if unqualified_attribute_is(reader.resolver(), attr.key, b"cm") {
+                    } else if unqualified_attribute_is(attr.key, b"cm") {
                         cell_metadata = Some(value);
                     }
                 }
@@ -1010,14 +978,14 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     )
                 })?;
                 validate_cell_type(cell_type.as_deref(), worksheet_part_uri, reference.as_str())?;
-                let (row, col) =
-                    parse_cell_reference(reference.as_str(), current_row).map_err(|error| {
+                let (row, col) = parse_cell_reference(reference.as_str(), structure.row())
+                    .map_err(|error| {
                         OmError::new(
                             error.code,
                             format!("{worksheet_part_uri}: {}", error.message),
                         )
                     })?;
-                if let Some(row_index) = current_row
+                if let Some(row_index) = structure.row()
                     && row != row_index
                 {
                     return Err(OmError::parse(format!(
@@ -1044,7 +1012,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     .transpose()?;
                 current_cell_is_dynamic_array =
                     cell_metadata.is_some_and(|index| dynamic_array_cell_metadata.contains(&index));
-                if !seen_cells.insert((row, col)) {
+                if !seen_cells.add((row, col)) {
                     return Err(OmError::parse(format!(
                         "{worksheet_part_uri}: duplicate worksheet cell coordinate: {reference}"
                     )));
@@ -1061,7 +1029,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     None,
                 ));
             }
-            Ok((namespace, Event::Empty(element)))
+            (namespace, Event::Empty(element))
                 if resolved_element_is(
                     &namespace,
                     element.local_name(),
@@ -1078,11 +1046,11 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         .decode_and_unescape_value(reader.decoder())
                         .map_err(xml_error)?
                         .into_owned();
-                    if unqualified_attribute_is(reader.resolver(), attr.key, b"r") {
+                    if unqualified_attribute_is(attr.key, b"r") {
                         reference = Some(value);
-                    } else if unqualified_attribute_is(reader.resolver(), attr.key, b"t") {
+                    } else if unqualified_attribute_is(attr.key, b"t") {
                         cell_type = Some(value);
-                    } else if unqualified_attribute_is(reader.resolver(), attr.key, b"s") {
+                    } else if unqualified_attribute_is(attr.key, b"s") {
                         style_index = Some(value);
                     }
                 }
@@ -1093,14 +1061,14 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     )
                 })?;
                 validate_cell_type(cell_type.as_deref(), worksheet_part_uri, reference.as_str())?;
-                let (row, col) =
-                    parse_cell_reference(reference.as_str(), current_row).map_err(|error| {
+                let (row, col) = parse_cell_reference(reference.as_str(), structure.row())
+                    .map_err(|error| {
                         OmError::new(
                             error.code,
                             format!("{worksheet_part_uri}: {}", error.message),
                         )
                     })?;
-                if let Some(row_index) = current_row
+                if let Some(row_index) = structure.row()
                     && row != row_index
                 {
                     return Err(OmError::parse(format!(
@@ -1116,23 +1084,23 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         })
                     })
                     .transpose()?;
-                if !seen_cells.insert((row, col)) {
+                if !seen_cells.add((row, col)) {
                     return Err(OmError::parse(format!(
                         "{worksheet_part_uri}: duplicate worksheet cell coordinate: {reference}"
                     )));
                 }
                 if style_id.is_some() {
-                    cells.insert(
+                    cells.push((
                         (row, col),
                         CellData {
                             value: CellValue::Blank,
                             formula: None,
                             style_id,
                         },
-                    );
+                    ));
                 }
             }
-            Ok((namespace, Event::Start(element)))
+            (namespace, Event::Start(element))
                 if resolved_element_is(
                     &namespace,
                     element.local_name(),
@@ -1142,7 +1110,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
             {
                 begin_formula_element(
                     &element,
-                    reader.resolver(),
                     reader.decoder(),
                     current_cell
                         .as_mut()
@@ -1153,7 +1120,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                 )?;
                 current_field = Some("formula");
             }
-            Ok((namespace, Event::Empty(element)))
+            (namespace, Event::Empty(element))
                 if resolved_element_is(
                     &namespace,
                     element.local_name(),
@@ -1163,7 +1130,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
             {
                 begin_formula_element(
                     &element,
-                    reader.resolver(),
                     reader.decoder(),
                     current_cell
                         .as_mut()
@@ -1173,7 +1139,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     worksheet_part_uri,
                 )?;
             }
-            Ok((namespace, Event::Start(element)))
+            (namespace, Event::Start(element))
                 if current_inline_item.is_none()
                     && resolved_element_is(
                         &namespace,
@@ -1187,7 +1153,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                 }
                 current_field = Some("value");
             }
-            Ok((namespace, Event::Empty(element)))
+            (namespace, Event::Empty(element))
                 if current_inline_item.is_none()
                     && resolved_element_is(
                         &namespace,
@@ -1200,7 +1166,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     begin_cell_value_element(cell.0, cell.1, &mut cell.5, worksheet_part_uri)?;
                 }
             }
-            Ok((namespace, Event::Start(element)))
+            (namespace, Event::Start(element))
                 if resolved_element_is(
                     &namespace,
                     element.local_name(),
@@ -1260,7 +1226,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     namespace_declarations,
                 });
             }
-            Ok((namespace, Event::Empty(element)))
+            (namespace, Event::Empty(element))
                 if resolved_element_is(
                     &namespace,
                     element.local_name(),
@@ -1323,7 +1289,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     inner_end: None,
                 });
             }
-            Ok((namespace, Event::End(element)))
+            (namespace, Event::End(element))
                 if resolved_element_is(
                     &namespace,
                     element.local_name(),
@@ -1341,7 +1307,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     inner_end: Some(event_start),
                 });
             }
-            Ok((namespace, Event::End(element)))
+            (namespace, Event::End(element))
                 if resolved_element_is(
                     &namespace,
                     element.local_name(),
@@ -1356,7 +1322,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
             {
                 current_field = None;
             }
-            Ok((_, Event::Text(text))) => {
+            (_, Event::Text(text)) => {
                 if let Some(field) = current_field {
                     if let Some(cell) = current_cell.as_mut() {
                         match field {
@@ -1370,7 +1336,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     }
                 }
             }
-            Ok((_, Event::GeneralRef(reference))) => {
+            (_, Event::GeneralRef(reference)) => {
                 if let Some(field) = current_field
                     && let Some(cell) = current_cell.as_mut()
                 {
@@ -1382,7 +1348,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     }
                 }
             }
-            Ok((_, Event::CData(text))) => {
+            (_, Event::CData(text)) => {
                 if let Some(field) = current_field {
                     if let Some(cell) = current_cell.as_mut() {
                         match field {
@@ -1396,7 +1362,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                     }
                 }
             }
-            Ok((namespace, Event::End(element)))
+            (namespace, Event::End(element))
                 if resolved_element_is(
                     &namespace,
                     element.local_name(),
@@ -1431,7 +1397,7 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                         || !formula.is_empty()
                         || style_id.is_some()
                     {
-                        cells.insert(
+                        cells.push((
                             (row, col),
                             CellData {
                                 value: cell_value,
@@ -1445,602 +1411,62 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
                                 },
                                 style_id,
                             },
-                        );
+                        ));
                     }
                     if let Some(spill_range) = spill_range {
-                        let anchor = (row, col);
-                        if spill_ranges.values().any(|existing: &Rect| {
-                            existing.row_first <= spill_range.row_last
-                                && spill_range.row_first <= existing.row_last
-                                && existing.col_first <= spill_range.col_last
-                                && spill_range.col_first <= existing.col_last
-                        }) {
-                            return Err(OmError::new(
-                                OmErrorCode::Parse,
-                                format!(
-                                    "overlapping array formula spill range at {}",
-                                    cell_reference(row, col),
-                                ),
-                            ));
-                        }
-                        dynamic_array_formulas.insert(anchor);
-                        spill_ranges.insert(anchor, spill_range);
+                        dynamic_array_formulas.insert((row, col));
+                        spill_ranges.insert((row, col), spill_range);
                     }
                 }
             }
-            Ok((_, Event::Eof)) => break,
-            Ok(_) => {}
-            Err(error) => return Err(xml_error(error)),
+            (_, Event::Eof) => break,
+            _ => {}
         }
         buffer.clear();
     }
 
+    // A tree that is made of all cells at once has no half-empty nodes, unlike one that grows.
+    let mut cells = cells.into_iter().collect::<BTreeMap<_, CellData>>();
+    let spills = RectIndex::new(spill_ranges.iter().map(|(&anchor, &range)| (range, anchor)));
+    for (&anchor, &range) in &spill_ranges {
+        if spills.any_overlapping(range, |&other| other < anchor) {
+            return Err(OmError::parse(format!(
+                "overlapping array formula spill range at {}",
+                cell_reference(anchor.0, anchor.1),
+            )));
+        }
+    }
     resolve_formula_groups(
         &mut formula_groups,
         &shared_formula_masters,
         shared_formula_children,
-        &spill_ranges,
+        &spills,
         worksheet_part_uri,
     )?;
 
     let mut spill_owners = BTreeMap::new();
-    for &cell in cells.keys() {
-        for (&anchor, spill_range) in &spill_ranges {
-            if cell != anchor
-                && cell.0 >= spill_range.row_first
-                && cell.0 <= spill_range.row_last
-                && cell.1 >= spill_range.col_first
-                && cell.1 <= spill_range.col_last
-            {
+    for (&anchor, range) in &spill_ranges {
+        let rows = (range.row_first, range.col_first)..=(range.row_last, range.col_last);
+        for (&cell, _) in cells.range(rows) {
+            if cell != anchor && range.contains(cell.0, cell.1) {
                 spill_owners.insert(cell, anchor);
-                break;
             }
         }
-    }
-
-    let parse_merged_range =
-        |element: &BytesStart<'_>, decoder: quick_xml::encoding::Decoder| -> OmResult<Rect> {
-            let mut reference = None;
-            for attr in element.attributes() {
-                let attr = attr.map_err(xml_error)?;
-                if attr.key.as_ref() == b"ref" {
-                    reference = Some(
-                        attr.decode_and_unescape_value(decoder)
-                            .map_err(xml_error)?
-                            .into_owned(),
-                    );
-                }
-            }
-            let reference = reference.ok_or_else(|| {
-                OmError::parse(format!(
-                    "{worksheet_part_uri}: worksheet mergeCell is missing an A1 range reference"
-                ))
-            })?;
-            parse_bounded_a1_rect(&reference, worksheet_part_uri, "merged-cell")
-        };
-    let office_document_relationships_namespace =
-        if spreadsheet_namespace == STRICT_SPREADSHEETML_NAMESPACE {
-            STRICT_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE
-        } else {
-            TRANSITIONAL_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE
-        };
-    let parse_table_relationship_id = |element: &BytesStart<'_>,
-                                       resolver: &NamespaceResolver,
-                                       decoder: quick_xml::encoding::Decoder|
-     -> OmResult<String> {
-        let mut relationship_id = None;
-        for attr in element.attributes() {
-            let attr = attr.map_err(xml_error)?;
-            if namespaced_attribute_is(
-                resolver,
-                attr.key,
-                office_document_relationships_namespace.as_bytes(),
-                b"id",
-            ) {
-                if relationship_id.is_some() {
-                    return Err(OmError::parse(format!(
-                        "{worksheet_part_uri}: worksheet tablePart has duplicate relationship IDs"
-                    )));
-                }
-                relationship_id = Some(
-                    attr.decode_and_unescape_value(decoder)
-                        .map_err(xml_error)?
-                        .into_owned(),
-                );
-            }
-        }
-        let relationship_id = relationship_id.ok_or_else(|| {
-            OmError::parse(format!(
-                "{worksheet_part_uri}: worksheet tablePart is missing a relationship ID"
-            ))
-        })?;
-        if relationship_id.trim().is_empty() {
-            return Err(OmError::parse(format!(
-                "{worksheet_part_uri}: worksheet tablePart relationship ID cannot be empty"
-            )));
-        }
-        Ok(relationship_id)
-    };
-    let parse_row_metadata = |element: &BytesStart<'_>,
-                              resolver: &NamespaceResolver,
-                              decoder: quick_xml::encoding::Decoder|
-     -> OmResult<(u32, bool, Option<StyleId>, RowLayout)> {
-        let mut row_index = None;
-        let mut has_metadata = false;
-        let mut style = None;
-        let mut layout = RowLayout::default();
-        let mut has_custom_format = false;
-        for attr in element.attributes() {
-            let attr = attr.map_err(xml_error)?;
-            if unqualified_attribute_is(resolver, attr.key, b"r") {
-                if row_index.is_some() {
-                    return Err(OmError::parse(format!(
-                        "{worksheet_part_uri}: worksheet row has duplicate r attributes"
-                    )));
-                }
-                let value = attr
-                    .decode_and_unescape_value(decoder)
-                    .map_err(xml_error)?
-                    .into_owned();
-                let parsed = value.parse::<u32>().map_err(|_| {
-                    OmError::parse(format!(
-                        "{worksheet_part_uri}: invalid worksheet row index: {value}"
-                    ))
-                })?;
-                if parsed == 0 || parsed > EXCEL_MAX_ROW_INDEX {
-                    return Err(OmError::parse(format!(
-                        "{worksheet_part_uri}: worksheet row index exceeds Excel grid: {value}"
-                    )));
-                }
-                row_index = Some(parsed);
-            } else {
-                has_metadata = true;
-                if unqualified_attribute_is(resolver, attr.key, b"s") {
-                    style = style_attribute(&attr.value);
-                } else if unqualified_attribute_is(resolver, attr.key, b"customFormat") {
-                    has_custom_format = is_true(&attr.value);
-                } else if unqualified_attribute_is(resolver, attr.key, b"ht") {
-                    layout.height = number_attribute(&attr.value);
-                } else if unqualified_attribute_is(resolver, attr.key, b"customHeight") {
-                    layout.custom_height = is_true(&attr.value);
-                } else if unqualified_attribute_is(resolver, attr.key, b"hidden") {
-                    layout.hidden = is_true(&attr.value);
-                }
-            }
-        }
-        let row_index = row_index.ok_or_else(|| {
-            OmError::parse(format!(
-                "{worksheet_part_uri}: worksheet row is missing an r attribute"
-            ))
-        })?;
-        Ok((
-            row_index,
-            has_metadata,
-            style.filter(|_| has_custom_format),
-            layout,
-        ))
-    };
-    let parse_column_metadata_range = |element: &BytesStart<'_>,
-                                       resolver: &NamespaceResolver,
-                                       decoder: quick_xml::encoding::Decoder|
-     -> OmResult<(Rect, Option<StyleId>, ColumnLayout)> {
-        let mut first = None;
-        let mut last = None;
-        let mut style = None;
-        let mut layout = ColumnLayout::default();
-        for attr in element.attributes() {
-            let attr = attr.map_err(xml_error)?;
-            let target = if unqualified_attribute_is(resolver, attr.key, b"min") {
-                &mut first
-            } else if unqualified_attribute_is(resolver, attr.key, b"max") {
-                &mut last
-            } else {
-                if unqualified_attribute_is(resolver, attr.key, b"style") {
-                    style = style_attribute(&attr.value);
-                } else if unqualified_attribute_is(resolver, attr.key, b"width") {
-                    layout.width = number_attribute(&attr.value);
-                } else if unqualified_attribute_is(resolver, attr.key, b"customWidth") {
-                    layout.custom_width = is_true(&attr.value);
-                } else if unqualified_attribute_is(resolver, attr.key, b"bestFit") {
-                    layout.best_fit = is_true(&attr.value);
-                } else if unqualified_attribute_is(resolver, attr.key, b"hidden") {
-                    layout.hidden = is_true(&attr.value);
-                }
-                continue;
-            };
-            if target.is_some() {
-                return Err(OmError::parse(format!(
-                    "{worksheet_part_uri}: worksheet column metadata has a duplicate range attribute"
-                )));
-            }
-            let value = attr
-                .decode_and_unescape_value(decoder)
-                .map_err(xml_error)?
-                .into_owned();
-            *target = Some(value.parse::<u32>().map_err(|_| {
-                OmError::parse(format!(
-                    "{worksheet_part_uri}: invalid worksheet column metadata range: {value}"
-                ))
-            })?);
-        }
-        let first = first.ok_or_else(|| {
-            OmError::parse(format!(
-                "{worksheet_part_uri}: worksheet column metadata is missing min"
-            ))
-        })?;
-        let last = last.ok_or_else(|| {
-            OmError::parse(format!(
-                "{worksheet_part_uri}: worksheet column metadata is missing max"
-            ))
-        })?;
-        if first == 0 || first > last || last > EXCEL_MAX_COLUMN_INDEX {
-            return Err(OmError::parse(format!(
-                "{worksheet_part_uri}: invalid worksheet column metadata range: {first}:{last}"
-            )));
-        }
-        let range = Rect {
-            row_first: 1,
-            row_last: EXCEL_MAX_ROW_INDEX,
-            col_first: first,
-            col_last: last,
-        };
-        Ok((range, style, layout))
-    };
-    let mut metadata_reader = NsReader::from_reader(Cursor::new(worksheet_xml));
-    metadata_reader.config_mut().trim_text(false);
-    let mut metadata_buffer = Vec::new();
-    let mut element_depth = 0usize;
-    let mut sheet_data_depth = None;
-    let mut row_depth = None;
-    let mut current_row_metadata = None::<(u32, bool)>;
-    let mut cols_depth = None;
-    let mut merge_cells_depth = None;
-    let mut table_parts_depth = None;
-    let mut merged_ranges = Vec::new();
-    let mut table_relationship_ids = Vec::new();
-    let mut seen_table_relationship_ids = BTreeSet::new();
-    let mut seen_row_indices = BTreeSet::new();
-    let mut row_metadata_ranges = Vec::new();
-    let mut column_metadata_ranges = Vec::new();
-    let mut row_styles = BTreeMap::new();
-    let mut column_styles = Vec::new();
-    let mut row_layouts = BTreeMap::new();
-    let mut column_layouts = Vec::new();
-    let mut sheet_format = SheetFormat::default();
-    loop {
-        match metadata_reader.read_resolved_event_into(&mut metadata_buffer) {
-            Ok((namespace, Event::Start(element))) => {
-                let is_merge_cells = resolved_element_is(
-                    &namespace,
-                    element.local_name(),
-                    spreadsheet_namespace.as_bytes(),
-                    b"mergeCells",
-                );
-                let is_table_parts = resolved_element_is(
-                    &namespace,
-                    element.local_name(),
-                    spreadsheet_namespace.as_bytes(),
-                    b"tableParts",
-                );
-                let is_sheet_data = resolved_element_is(
-                    &namespace,
-                    element.local_name(),
-                    spreadsheet_namespace.as_bytes(),
-                    b"sheetData",
-                );
-                let is_cols = resolved_element_is(
-                    &namespace,
-                    element.local_name(),
-                    spreadsheet_namespace.as_bytes(),
-                    b"cols",
-                );
-                if element_depth == 1 && element.local_name().as_ref() == b"sheetFormatPr" {
-                    sheet_format = parse_sheet_format(&element)?;
-                }
-                if element_depth == 1 && is_sheet_data {
-                    sheet_data_depth = Some(element_depth + 1);
-                } else if element_depth == 1 && is_cols {
-                    cols_depth = Some(element_depth + 1);
-                } else if sheet_data_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"row",
-                    )
-                {
-                    let (row_index, has_metadata, style, layout) = parse_row_metadata(
-                        &element,
-                        metadata_reader.resolver(),
-                        metadata_reader.decoder(),
-                    )?;
-                    row_styles.extend(style.map(|style| (row_index, style)));
-                    if layout != RowLayout::default() || sheet_format.rows_hidden {
-                        row_layouts.insert(row_index, layout);
-                    }
-                    if !seen_row_indices.insert(row_index) {
-                        return Err(OmError::parse(format!(
-                            "{worksheet_part_uri}: duplicate worksheet row index: {row_index}"
-                        )));
-                    }
-                    row_depth = Some(element_depth + 1);
-                    current_row_metadata = Some((row_index, has_metadata));
-                } else if row_depth == Some(element_depth) {
-                    if !resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"c",
-                    ) && let Some((_, has_metadata)) = current_row_metadata.as_mut()
-                    {
-                        *has_metadata = true;
-                    }
-                } else if cols_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"col",
-                    )
-                {
-                    let (range, style, layout) = parse_column_metadata_range(
-                        &element,
-                        metadata_reader.resolver(),
-                        metadata_reader.decoder(),
-                    )?;
-                    column_metadata_ranges.push(range);
-                    column_styles.extend(style.map(|style| (range, style)));
-                    if layout != ColumnLayout::default() {
-                        column_layouts.push((range, layout));
-                    }
-                } else if element_depth == 1 && is_merge_cells {
-                    merge_cells_depth = Some(element_depth + 1);
-                } else if element_depth == 1 && is_table_parts {
-                    table_parts_depth = Some(element_depth + 1);
-                } else if table_parts_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"tablePart",
-                    )
-                {
-                    let relationship_id = parse_table_relationship_id(
-                        &element,
-                        metadata_reader.resolver(),
-                        metadata_reader.decoder(),
-                    )?;
-                    if !seen_table_relationship_ids.insert(relationship_id.clone()) {
-                        return Err(OmError::parse(format!(
-                            "{worksheet_part_uri}: duplicate worksheet tablePart relationship ID: {relationship_id}"
-                        )));
-                    }
-                    table_relationship_ids.push(relationship_id);
-                } else if merge_cells_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"mergeCell",
-                    )
-                {
-                    merged_ranges.push(parse_merged_range(&element, metadata_reader.decoder())?);
-                }
-                element_depth += 1;
-            }
-            Ok((namespace, Event::Empty(element))) => {
-                if element_depth == 1 && element.local_name().as_ref() == b"sheetFormatPr" {
-                    sheet_format = parse_sheet_format(&element)?;
-                }
-                if sheet_data_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"row",
-                    )
-                {
-                    let (row_index, has_metadata, style, layout) = parse_row_metadata(
-                        &element,
-                        metadata_reader.resolver(),
-                        metadata_reader.decoder(),
-                    )?;
-                    row_styles.extend(style.map(|style| (row_index, style)));
-                    if layout != RowLayout::default() || sheet_format.rows_hidden {
-                        row_layouts.insert(row_index, layout);
-                    }
-                    if !seen_row_indices.insert(row_index) {
-                        return Err(OmError::parse(format!(
-                            "{worksheet_part_uri}: duplicate worksheet row index: {row_index}"
-                        )));
-                    }
-                    if has_metadata {
-                        row_metadata_ranges.push(Rect {
-                            row_first: row_index,
-                            row_last: row_index,
-                            col_first: 1,
-                            col_last: EXCEL_MAX_COLUMN_INDEX,
-                        });
-                    }
-                } else if row_depth == Some(element_depth) {
-                    if !resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"c",
-                    ) && let Some((_, has_metadata)) = current_row_metadata.as_mut()
-                    {
-                        *has_metadata = true;
-                    }
-                } else if cols_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"col",
-                    )
-                {
-                    let (range, style, layout) = parse_column_metadata_range(
-                        &element,
-                        metadata_reader.resolver(),
-                        metadata_reader.decoder(),
-                    )?;
-                    column_metadata_ranges.push(range);
-                    column_styles.extend(style.map(|style| (range, style)));
-                    if layout != ColumnLayout::default() {
-                        column_layouts.push((range, layout));
-                    }
-                } else if table_parts_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"tablePart",
-                    )
-                {
-                    let relationship_id = parse_table_relationship_id(
-                        &element,
-                        metadata_reader.resolver(),
-                        metadata_reader.decoder(),
-                    )?;
-                    if !seen_table_relationship_ids.insert(relationship_id.clone()) {
-                        return Err(OmError::parse(format!(
-                            "{worksheet_part_uri}: duplicate worksheet tablePart relationship ID: {relationship_id}"
-                        )));
-                    }
-                    table_relationship_ids.push(relationship_id);
-                } else if merge_cells_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"mergeCell",
-                    )
-                {
-                    merged_ranges.push(parse_merged_range(&element, metadata_reader.decoder())?);
-                }
-            }
-            Ok((_, Event::Text(text))) => {
-                if row_depth == Some(element_depth)
-                    && let Some((_, has_metadata)) = current_row_metadata.as_mut()
-                    && !text.xml_content().map_err(xml_error)?.trim().is_empty()
-                {
-                    *has_metadata = true;
-                }
-            }
-            Ok((_, Event::CData(text))) => {
-                if row_depth == Some(element_depth)
-                    && let Some((_, has_metadata)) = current_row_metadata.as_mut()
-                    && !text.xml_content().map_err(xml_error)?.trim().is_empty()
-                {
-                    *has_metadata = true;
-                }
-            }
-            Ok((_, Event::GeneralRef(reference))) => {
-                decode_general_reference(&reference, worksheet_part_uri)?;
-                if row_depth == Some(element_depth)
-                    && let Some((_, has_metadata)) = current_row_metadata.as_mut()
-                {
-                    *has_metadata = true;
-                }
-            }
-            Ok((namespace, Event::End(element))) => {
-                if row_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"row",
-                    )
-                {
-                    let (row_index, has_metadata) =
-                        current_row_metadata.take().ok_or_else(|| {
-                            OmError::parse(format!(
-                                "{worksheet_part_uri}: worksheet row metadata state is incomplete"
-                            ))
-                        })?;
-                    if has_metadata {
-                        row_metadata_ranges.push(Rect {
-                            row_first: row_index,
-                            row_last: row_index,
-                            col_first: 1,
-                            col_last: EXCEL_MAX_COLUMN_INDEX,
-                        });
-                    }
-                    row_depth = None;
-                }
-                if sheet_data_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"sheetData",
-                    )
-                {
-                    sheet_data_depth = None;
-                }
-                if cols_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"cols",
-                    )
-                {
-                    cols_depth = None;
-                }
-                if merge_cells_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"mergeCells",
-                    )
-                {
-                    merge_cells_depth = None;
-                }
-                if table_parts_depth == Some(element_depth)
-                    && resolved_element_is(
-                        &namespace,
-                        element.local_name(),
-                        spreadsheet_namespace.as_bytes(),
-                        b"tableParts",
-                    )
-                {
-                    table_parts_depth = None;
-                }
-                element_depth = element_depth.saturating_sub(1);
-            }
-            Ok((_, Event::Eof)) => break,
-            Ok(_) => {
-                if row_depth == Some(element_depth)
-                    && let Some((_, has_metadata)) = current_row_metadata.as_mut()
-                {
-                    *has_metadata = true;
-                }
-            }
-            Err(error) => return Err(xml_error(error)),
-        }
-        metadata_buffer.clear();
     }
 
     // An empty cell that names no style says something after all where its row or column has one:
     // that it has the default format.
-    for key in seen_cells {
-        let inherited = row_styles.get(&key.0).or_else(|| {
-            column_styles
+    let mut structural_owners = structure.finish();
+    let SeenCells { in_order, others } = seen_cells;
+    for key in in_order.into_iter().chain(others) {
+        let inherited = structural_owners.row_styles.get(&key.0).or_else(|| {
+            structural_owners
+                .column_styles
                 .iter()
-                .find(|(range, _): &&(Rect, StyleId)| {
-                    (range.col_first..=range.col_last).contains(&key.1)
-                })
+                .find(|(range, _)| (range.col_first..=range.col_last).contains(&key.1))
                 .map(|(_, style)| style)
         });
-        let is_spilled = || {
-            spill_ranges.values().any(|range| {
-                (range.row_first..=range.row_last).contains(&key.0)
-                    && (range.col_first..=range.col_last).contains(&key.1)
-            })
-        };
+        let is_spilled = || spills.any_overlapping(Rect::single_cell(key.0, key.1), |_| true);
         if inherited.is_some_and(|style| *style != DEFAULT_STYLE)
             && !cells.contains_key(&key)
             && !is_spilled()
@@ -2056,18 +1482,6 @@ pub(crate) fn parse_worksheet_cells_with_cell_metadata(
         }
     }
 
-    let mut structural_owners = WorksheetStructuralOwners {
-        merged_ranges,
-        row_metadata_ranges,
-        column_metadata_ranges,
-        row_styles,
-        column_styles,
-        row_layouts,
-        column_layouts,
-        sheet_format,
-        table_relationship_ids,
-        ..WorksheetStructuralOwners::default()
-    };
     read_worksheet_filters(worksheet_xml, &mut structural_owners);
     read_presentation(worksheet_xml, &mut structural_owners);
     read_worksheet_rules(worksheet_xml, worksheet_part_uri, &mut structural_owners)?;
@@ -2101,26 +1515,7 @@ fn read_worksheet_rules(
     Ok(())
 }
 
-/// The style that a row or column names, unless it is no style number.
-fn style_attribute(value: &[u8]) -> Option<StyleId> {
-    std::str::from_utf8(value)
-        .ok()?
-        .trim()
-        .parse()
-        .ok()
-        .map(StyleId)
-}
-
-fn number_attribute(value: &[u8]) -> Option<f64> {
-    std::str::from_utf8(value)
-        .ok()?
-        .trim()
-        .parse()
-        .ok()
-        .filter(|value: &f64| value.is_finite())
-}
-
-fn is_true(value: &[u8]) -> bool {
+pub(super) fn is_true(value: &[u8]) -> bool {
     matches!(value, b"1" | b"true")
 }
 
@@ -2132,22 +1527,6 @@ pub(super) fn default_column_width(format: &SheetFormat) -> Option<f64> {
     format.column_width.or(format
         .base_column_characters
         .map(|characters| characters + COLUMN_PADDING))
-}
-
-fn parse_sheet_format(element: &BytesStart<'_>) -> OmResult<SheetFormat> {
-    let mut format = SheetFormat::default();
-    for attr in element.attributes() {
-        let attr = attr.map_err(xml_error)?;
-        match attr.key.as_ref() {
-            b"baseColWidth" => format.base_column_characters = number_attribute(&attr.value),
-            b"defaultColWidth" => format.column_width = number_attribute(&attr.value),
-            b"defaultRowHeight" => format.row_height = number_attribute(&attr.value),
-            b"customHeight" => format.custom_height = is_true(&attr.value),
-            b"zeroHeight" => format.rows_hidden = is_true(&attr.value),
-            _ => {}
-        }
-    }
-    Ok(format)
 }
 
 #[derive(Debug)]

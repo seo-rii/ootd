@@ -222,7 +222,8 @@ pub enum CellError {
     Python,
     Timeout,
     Unknown,
-    UnknownLexical(String),
+    /// Text that is none of the errors above. The box keeps every cell value small.
+    UnknownLexical(Box<String>),
 }
 
 impl CellError {
@@ -245,7 +246,7 @@ impl CellError {
             "#PYTHON!" => Self::Python,
             "#TIMEOUT!" => Self::Timeout,
             "#UNKNOWN!" => Self::Unknown,
-            _ => Self::UnknownLexical(value.to_string()),
+            _ => Self::UnknownLexical(Box::new(value.to_string())),
         }
     }
 
@@ -287,7 +288,12 @@ pub enum IsoDateTimeOffsetPolicy {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct IsoDateTime {
+pub struct IsoDateTime(Box<IsoDateTimeParts>);
+
+/// The parts of a date, kept apart because cells with such a value are rare and the space of a
+/// cell is that of its largest value.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct IsoDateTimeParts {
     lexical: String,
     year: u16,
     month: u8,
@@ -426,7 +432,7 @@ impl IsoDateTime {
         let year = u16::try_from(year).map_err(|_| invalid())?;
         let month = u8::try_from(month).map_err(|_| invalid())?;
         let day = u8::try_from(day).map_err(|_| invalid())?;
-        Ok(Self {
+        Ok(Self(Box::new(IsoDateTimeParts {
             lexical: value,
             year,
             month,
@@ -436,15 +442,15 @@ impl IsoDateTime {
             second,
             fractional_second,
             offset_minutes,
-        })
+        })))
     }
 
     pub fn as_str(&self) -> &str {
-        &self.lexical
+        &self.0.lexical
     }
 
     pub fn into_string(self) -> String {
-        self.lexical
+        self.0.lexical
     }
 
     /// Converts the ISO value to an Excel serial only under explicit workbook and offset policies.
@@ -476,9 +482,9 @@ impl IsoDateTime {
             } + i64::from(leap_year && month > 2);
             days_before_year + days_before_month + day - 1
         };
-        let year = i64::from(self.year);
-        let month = i64::from(self.month);
-        let day = i64::from(self.day);
+        let year = i64::from(self.0.year);
+        let month = i64::from(self.0.month);
+        let day = i64::from(self.0.day);
         let date_day = absolute_day(year, month, day);
         let mut serial_day = match date_system {
             ExcelDateSystem::Date1900 => {
@@ -490,20 +496,20 @@ impl IsoDateTime {
             }
             ExcelDateSystem::Date1904 => date_day - absolute_day(1904, 1, 1),
         } as f64;
-        let fractional_second = if self.fractional_second.is_empty() {
+        let fractional_second = if self.0.fractional_second.is_empty() {
             0.0
         } else {
-            format!("0.{}", self.fractional_second)
+            format!("0.{}", self.0.fractional_second)
                 .parse::<f64>()
                 .expect("validated ISO fractional second")
         };
-        let seconds = f64::from(self.hour) * 3_600.0
-            + f64::from(self.minute) * 60.0
-            + f64::from(self.second)
+        let seconds = f64::from(self.0.hour) * 3_600.0
+            + f64::from(self.0.minute) * 60.0
+            + f64::from(self.0.second)
             + fractional_second;
         serial_day += seconds / 86_400.0;
         if offset_policy == IsoDateTimeOffsetPolicy::NormalizeToUtc {
-            serial_day -= f64::from(self.offset_minutes.unwrap_or(0)) / 1_440.0;
+            serial_day -= f64::from(self.0.offset_minutes.unwrap_or(0)) / 1_440.0;
         }
         serial_day
     }
@@ -535,7 +541,7 @@ enum RichTextTarget {
     Phonetic,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 struct PreservedRichTextOoxml {
     raw_item_xml: Vec<u8>,
     inner_start: usize,
@@ -553,15 +559,20 @@ struct PreservedRichTextOoxmlWire {
     namespace_declarations: Vec<(String, String)>,
 }
 
+/// Text with the OOXML that it was read from. Copies refer to the same content.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct RichTextValue {
+#[serde(transparent)]
+pub struct RichTextValue(Arc<RichTextContent>);
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+struct RichTextContent {
     display_text: String,
     phonetic_text: String,
     source: RichTextSource,
     spreadsheet_namespace: String,
     #[serde(skip)]
     requires_raw_preservation: bool,
-    preserved_xml: Arc<PreservedRichTextOoxml>,
+    preserved_xml: PreservedRichTextOoxml,
 }
 
 #[derive(Deserialize)]
@@ -589,7 +600,7 @@ impl<'de> Deserialize<'de> for RichTextValue {
             wire.spreadsheet_namespace,
         )
         .map_err(<D::Error as serde::de::Error>::custom)?;
-        if parsed.display_text != wire.display_text || parsed.phonetic_text != wire.phonetic_text {
+        if parsed.as_str() != wire.display_text || parsed.phonetic_text() != wire.phonetic_text {
             return Err(<D::Error as serde::de::Error>::custom(
                 "preserved rich-text projection does not match its OOXML payload",
             ));
@@ -1197,27 +1208,27 @@ impl RichTextValue {
             std::borrow::Cow::Borrowed(_) => text,
             std::borrow::Cow::Owned(decoded) => decoded,
         };
-        Ok(Self {
+        Ok(Self(Arc::new(RichTextContent {
             display_text: decode(display_text),
             phonetic_text: decode(phonetic_text),
             source,
             spreadsheet_namespace,
             requires_raw_preservation,
-            preserved_xml: Arc::new(PreservedRichTextOoxml {
+            preserved_xml: PreservedRichTextOoxml {
                 raw_item_xml,
                 inner_start,
                 inner_end,
                 root_attributes,
                 namespace_declarations,
-            }),
-        })
+            },
+        })))
     }
 
     fn validate_preserved_ooxml(&self) -> OmResult<()> {
-        if self.spreadsheet_namespace.is_empty()
-            || self.preserved_xml.raw_item_xml.is_empty()
-            || self.preserved_xml.inner_start > self.preserved_xml.inner_end
-            || self.preserved_xml.inner_end > self.preserved_xml.raw_item_xml.len()
+        if self.0.spreadsheet_namespace.is_empty()
+            || self.0.preserved_xml.raw_item_xml.is_empty()
+            || self.0.preserved_xml.inner_start > self.0.preserved_xml.inner_end
+            || self.0.preserved_xml.inner_end > self.0.preserved_xml.raw_item_xml.len()
         {
             return Err(OmError::invalid_argument(
                 "invalid preserved rich-text OOXML metadata",
@@ -1227,44 +1238,47 @@ impl RichTextValue {
     }
 
     pub fn as_str(&self) -> &str {
-        &self.display_text
+        &self.0.display_text
     }
 
     pub fn phonetic_text(&self) -> &str {
-        &self.phonetic_text
+        &self.0.phonetic_text
     }
 
     pub fn source(&self) -> RichTextSource {
-        self.source
+        self.0.source
     }
 
     pub fn spreadsheet_namespace(&self) -> &str {
-        &self.spreadsheet_namespace
+        &self.0.spreadsheet_namespace
     }
 
     pub fn requires_raw_preservation(&self) -> bool {
-        self.requires_raw_preservation
+        self.0.requires_raw_preservation
     }
 
     pub fn raw_item_xml(&self) -> &[u8] {
-        &self.preserved_xml.raw_item_xml
+        &self.0.preserved_xml.raw_item_xml
     }
 
     pub fn raw_inner_xml(&self) -> &[u8] {
-        &self.preserved_xml.raw_item_xml
-            [self.preserved_xml.inner_start..self.preserved_xml.inner_end]
+        &self.0.preserved_xml.raw_item_xml
+            [self.0.preserved_xml.inner_start..self.0.preserved_xml.inner_end]
     }
 
     pub fn root_attributes(&self) -> &[(String, String)] {
-        &self.preserved_xml.root_attributes
+        &self.0.preserved_xml.root_attributes
     }
 
     pub fn namespace_declarations(&self) -> &[(String, String)] {
-        &self.preserved_xml.namespace_declarations
+        &self.0.preserved_xml.namespace_declarations
     }
 
     pub fn into_string(self) -> String {
-        self.display_text
+        match Arc::try_unwrap(self.0) {
+            Ok(content) => content.display_text,
+            Err(content) => content.display_text.clone(),
+        }
     }
 }
 
@@ -2126,7 +2140,7 @@ mod tests {
 
     #[test]
     fn validate_rejects_empty_unknown_error_lexical() {
-        let error = CellValue::Error(CellError::UnknownLexical(String::new()))
+        let error = CellValue::Error(CellError::UnknownLexical(Box::default()))
             .validate()
             .expect_err("empty unknown error lexical must fail validation");
         assert_eq!(error.code, OmErrorCode::InvalidArgument);
@@ -2135,7 +2149,7 @@ mod tests {
             "worksheet cell error lexical must not be empty"
         );
         assert_eq!(
-            CellValue::Error(CellError::UnknownLexical(String::new())).validation_detail(),
+            CellValue::Error(CellError::UnknownLexical(Box::default())).validation_detail(),
             Some("error lexical must not be empty".to_string())
         );
         assert_eq!(
@@ -2143,10 +2157,11 @@ mod tests {
             Some("numeric value must be finite".to_string())
         );
         assert_eq!(
-            CellValue::Error(CellError::UnknownLexical("#VENDOR!".to_string())).validation_detail(),
+            CellValue::Error(CellError::UnknownLexical("#VENDOR!".to_string().into()))
+                .validation_detail(),
             None
         );
-        CellValue::Error(CellError::UnknownLexical("#VENDOR!".to_string()))
+        CellValue::Error(CellError::UnknownLexical("#VENDOR!".to_string().into()))
             .validate()
             .expect("non-empty unknown error lexical remains valid");
     }

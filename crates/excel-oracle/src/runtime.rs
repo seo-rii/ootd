@@ -409,7 +409,9 @@ mod tests {
 
     #[test]
     fn unknown_cell_error_observation_keeps_exact_lexical() {
-        let observed = observe_cell_error(CellError::UnknownLexical("#VENDOR-FUTURE!".to_string()));
+        let observed = observe_cell_error(CellError::UnknownLexical(
+            "#VENDOR-FUTURE!".to_string().into(),
+        ));
 
         assert_eq!(observed.code, "#VENDOR-FUTURE!");
         assert_eq!(observed.cv_err, 2048);
