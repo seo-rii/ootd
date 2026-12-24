@@ -32,18 +32,21 @@ pub struct LoadLimits {
 }
 
 impl Default for LoadLimits {
+    /// Enough for a worksheet of a million rows and sixteen columns with formulas: some 700 MB of
+    /// XML, of which Excel makes a file of 120 MB. A program that opens files of strangers with
+    /// little memory sets less, since such a workbook needs several times its XML.
     fn default() -> Self {
         Self {
-            max_archive_bytes: 128 * 1024 * 1024,
+            max_archive_bytes: 512 * 1024 * 1024,
             max_entries: 10_000,
             max_part_name_bytes: 1_024,
-            max_entry_uncompressed_bytes: 64 * 1024 * 1024,
-            max_total_uncompressed_bytes: 256 * 1024 * 1024,
+            max_entry_uncompressed_bytes: 1024 * 1024 * 1024,
+            max_total_uncompressed_bytes: 2048 * 1024 * 1024,
             max_compression_ratio: 1_000,
             max_xml_depth: 256,
-            max_xml_events: 5_000_000,
-            max_xml_text_bytes: 32 * 1024 * 1024,
-            max_xml_attribute_bytes: 16 * 1024 * 1024,
+            max_xml_events: 128 * 1024 * 1024,
+            max_xml_text_bytes: 512 * 1024 * 1024,
+            max_xml_attribute_bytes: 512 * 1024 * 1024,
             max_xml_attributes_per_element: 256,
         }
     }

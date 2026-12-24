@@ -624,6 +624,8 @@ Completed slices:
 - Added an explicit `from_bytes_with_limits` override path and structured `ResourceLimit` errors;
   the default `from_bytes` path is bounded and preflights EOCD/ZIP64 entry counts before opening the
   central directory.
+  The defaults leave room for a worksheet of a million rows (1 GiB for a part, 2 GiB for the
+  package); a program that opens files of strangers with little memory sets less.
 - Added canonical, ASCII-case-insensitive OPC part identities across load, lookup, mutation,
   content-type override resolution, and serialization; ambiguous case/percent-encoding duplicates
   and non-canonical URI spellings are rejected before package state is exposed.
