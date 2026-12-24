@@ -248,6 +248,11 @@ impl Widener<'_> {
             }
             0x18 => {
                 let other = self.tokens.u8()?;
+                // A name that only formulas of pivot tables have.
+                if other == 0x1D {
+                    self.put(&[token, other]);
+                    return self.copy(4);
+                }
                 return Err(Refused(format!("it has the token 18 {other:02X}")));
             }
             other => return Err(Refused(format!("it has the token {other:02X}"))),

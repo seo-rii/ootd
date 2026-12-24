@@ -43,7 +43,7 @@ struct Name {
 }
 
 /// The names that Excel has itself, by their numbers.
-const OWN_NAMES: [&str; 14] = [
+pub(super) const OWN_NAMES: [&str; 14] = [
     "Consolidate_Area",
     "Auto_Open",
     "Auto_Close",
@@ -303,6 +303,13 @@ impl Globals {
         (free.unwrap_or_else(|| text.to_string()), is_function)
     }
 
+    /// What a name of the old workbook is called now.
+    pub fn renamed(&self, text: &str) -> String {
+        let mut names = self.names.iter();
+        let name = names.find(|name| name.text.eq_ignore_ascii_case(text));
+        name.map_or_else(|| text.to_string(), |name| self.new_name(name).0)
+    }
+
     /// The numbers of the first and the last sheet from one to another that are still there.
     pub fn new_sheets(&self, first: i16, last: i16) -> Option<(i32, i32)> {
         let (first, last) = (usize::try_from(first).ok()?, usize::try_from(last).ok()?);
@@ -341,11 +348,12 @@ impl Globals {
     }
 
     /// The records of the workbook part. `sheets` are the relationships of its sheets, and
-    /// `links` is what [`Links::write`] gave.
+    /// `links` and `caches` are what [`Links::write`] and those of pivot tables gave.
     pub fn write(
         &self,
         sheets: &[String],
         links: Records,
+        caches: Records,
         calculation: &Calculation,
         report: &mut Report,
     ) -> Records {
@@ -383,6 +391,7 @@ impl Globals {
         if let Some(size) = settings.size {
             out.add(new::OLE_SIZE, &Bytes::default().range(size));
         }
+        out.append(caches);
         if settings.extended & 1 != 0 {
             out.add(new::FILE_RECOVER, &Bytes::default().u32(1_u32));
         }

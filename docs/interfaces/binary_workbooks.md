@@ -40,7 +40,7 @@ that hides the values behind data bars, which means the opposite.
 | Tables, sparklines, connections, query tables | translated | left out; Excel 2003 had no sparklines |
 | Pictures, shapes, controls, embedded objects, pictures behind the cells and in headers | taken over | translated, see below |
 | Charts, chart sheets | taken over | translated, see below |
-| Pivot tables and their caches | left out: the cells stay as they are | left out: the cells stay as they are |
+| Pivot tables and their caches | translated, see below | translated, see below |
 | Slicers, timelines, saved views of users, web publishing, consolidation, cube metadata, ranges that only some users may edit, the history of changes | left out | left out |
 | Smart tags, `x14ac` row and column hints, the calculation chain | dropped without a word: Excel no longer uses them or makes them again | the same |
 
@@ -114,10 +114,30 @@ DrawingML chart, which is what Excel 2007 writes for it:
 - A label of a point that somebody moved in a version before 2007 stands at its usual place, for the
   old format says where it is in units that only a drawn chart has.
 
+### Pivot Tables
+
+A pivot table shows data from a cache, which has its own copy of them. In a `.xls`, the cache stands
+in a stream of its own beside the workbook, and in both formats several tables can share one.
+
+- Tables come with their fields, items, captions, lines, subtotals, orders, formats, and styles, and
+  caches with the kinds of values that their fields have, groups of numbers, dates, and items,
+  calculated fields and items, and all records. They are not calculated again: the cells show what
+  they showed.
+- The data can come from cells or a name of this workbook or of another one, or from several ranges
+  that are put together. A `.xlsb` can also name a connection.
+- The data of a multidimensional server, and those that a `.xls` got from a database, are not
+  translated. Such a cache is left out with its tables, whose cells stay as they are. This is
+  listed, as it is for a table or a cache that is damaged.
+- Of a `.xls`, two things that Excel 2007 stores with tables are left out and listed: filters by
+  labels, values, or dates, and to which part of a table a conditional format belongs. The items
+  that a filter hides stay hidden. That a chart belongs to a pivot table is listed too; the chart
+  itself is translated.
+- Which part of a table was selected is not kept.
+
 ## What Is Left Out Is Said
 
 `ExcelRuntime::left_out_when_opened` lists everything that the workbook had in its file and has no
-longer: `pivot tables, whose cells stay as they are`,
+longer: `tables, whose cells stay as they are`,
 `the formula of Sheet1!A1: it has the token 02`. The list is empty for `.xlsx` files and for most
 binary ones.
 
@@ -152,8 +172,9 @@ Hosts that work with bytes open these files like others. `OpenWorkbookSpec::form
 `crates/excel-binary/tests/sample/mod.rs` puts a `.xlsb` workbook together record by record, with
 formulas, a table, a note, rules, and settings, and `tests/old_sample/mod.rs` does the same for
 `.xls`. LibreOffice opens both. The tests compare their translation with the XML that is expected,
-cut them off at many places, and change their bytes: nothing may panic. Drawings and charts
-(`tests/old_drawings`, `tests/old_charts`) and the tokens of formulas have tests of their own.
+cut them off at many places, and change their bytes: nothing may panic. Drawings, charts, and pivot
+tables (`tests/old_drawings`, `tests/old_charts`, `tests/old_pivots`, `tests/pivots`) and the tokens
+of formulas have tests of their own.
 
 **`.xlsb`.** The corpus has 82 files from calamine, pandas, Apache POI, and LibreOffice. 76 open;
 five are damaged on purpose, and nobody knows the password of one. All 76 can be saved, edited, and
@@ -166,14 +187,16 @@ the other 20 it reads the source differently: it leaves names and names of funct
 pivot tables, looks for linked workbooks beside the file, keeps no format of cells with TRUE and
 FALSE, gives shapes other sizes, and in one file finds nothing at all.
 
+Three of the files have pivot tables, all of which are translated.
+
 **`.xls`.** There are 820 files, from the same sources. 738 open, and all of them can be saved,
 edited, and recalculated. Of the others, 24 are from Excel 95 or before, 24 are no workbooks but web
 pages, texts, or encrypted blobs with that name, 33 are damaged, most of them on purpose, and nobody
 knows the password of one. Six files are encrypted, in all three ways, and the other five open.
 
-- Something is left out of 59 of them: pivot tables of 19, and in a few files what else the table
-  above names, or something damaged. Shapes without a place are in four, handles without a
-  counterpart in two, and groups with controls in three.
+- Something is left out of 41 of them: in a few files what else the table above names, or something
+  damaged. Shapes without a place are in three, handles without a counterpart in two, and groups with
+  controls in three.
 - 84 files have drawings besides notes. What is written for them are 236 pictures, 1,530 shapes and
   lines, 124 groups, 247 controls, and 125 embedded objects and ActiveX controls. The VML has no
   error against its schema either. LibreOffice finds at least as many shapes in each translation as
@@ -183,6 +206,12 @@ knows the password of one. Six files are encrypted, in all three ways, and the o
   drew them from the source and from the translation, and the pictures were compared by eye. They show
   the same, but for what LibreOffice reads in only one of the two formats: data tables, moved labels,
   formats that later versions added, number formats of dates and labels, and charts without a height.
+- 19 files have pivot tables. Those of 18 are translated: 23 tables, whose items have the same order,
+  names, and marks as in the source. The other file is damaged and lacks the data of its tables. Five
+  of the files have a twin that Excel 2016 wrote in the XML format. The caches and tables are the
+  same as there, but for the numbers of the caches and what Excel 2010 and later versions add.
+  No stage of the sweep fails for any of the 19 files or for the three `.xlsb` files. They copy,
+  move, and delete the sheets with the tables too.
 - They have 100,080 formulas. 91,697 give what the file stored. 5,477 others are in four files
   whose values other programs left, are out of date, or come from functions with French arguments.
   Most of the 355 left are values that LibreOffice stored, which rounds and counts days in its own way,

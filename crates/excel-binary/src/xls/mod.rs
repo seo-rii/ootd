@@ -24,6 +24,7 @@ mod notes;
 mod objects;
 mod page;
 mod pictures;
+mod pivots;
 mod properties;
 mod rules;
 mod shapes;
@@ -44,6 +45,7 @@ use embedded::Companions;
 use globals::{Globals, ListedKind, ListedSheet};
 use office_common::{OmError, OmErrorCode, OmResult};
 use office_opc::{CompoundFile, CompoundItem, write_compound_file};
+use pivots::Caches;
 use properties::add_properties;
 use sheet::Context;
 use stream::{Substream, record_at, substream, too_old};
@@ -67,6 +69,8 @@ pub struct OldWorkbook {
     custom: Vec<[Vec<u8>; 2]>,
     /// The data of embedded objects and controls.
     companions: Companions,
+    /// The data of pivot tables.
+    caches: pivots::Streams,
     /// What the file says about the workbook as a document.
     properties: [Option<Vec<u8>>; 2],
     /// What stands beside the workbook and cannot be read or taken over.
@@ -122,6 +126,7 @@ impl OldWorkbook {
             macros: None,
             custom: Vec::new(),
             companions: Companions::default(),
+            caches: pivots::Streams::new(),
             properties: [None, None],
             left_out: Vec::new(),
         })
@@ -162,6 +167,16 @@ impl OldWorkbook {
                 self.custom.push([stream("Item"), stream("Properties")]);
             }
         }
+        // A stream that is missing is noticed where the workbook speaks of it.
+        if let Ok(Some(items)) = file.storage(&["_SX_DB_CUR"]) {
+            for (name, item) in items.items {
+                if let (Some(number), CompoundItem::Stream(stream)) =
+                    (pivots::stream_number(&name), item)
+                {
+                    self.caches.insert(number, stream);
+                }
+            }
+        }
         let (companions, is_damaged) = Companions::read(file);
         self.companions = companions;
         if is_damaged {
@@ -185,6 +200,12 @@ impl OldWorkbook {
         let Some(stream) = encryption.decrypt(&self.stream, password)? else {
             return Ok(false);
         };
+        for stream in self.caches.values_mut() {
+            // One that is damaged stays as it is, and is noticed later.
+            if let Ok(Some(readable)) = encryption.decrypt(stream, password) {
+                *stream = readable;
+            }
+        }
         self.stream = stream;
         self.encryption = None;
         Ok(true)
@@ -228,6 +249,14 @@ impl OldWorkbook {
             Vec::new(),
         );
         package.relate_root("officeDocument", main);
+        let mut caches = Caches::write(
+            &workbook.records,
+            &self.caches,
+            &globals,
+            &mut package,
+            main,
+            report,
+        );
         let mut calculation = None;
         let mut relationships = Vec::new();
         for (old_number, sheet) in globals.sheets.iter().enumerate() {
@@ -249,6 +278,7 @@ impl OldWorkbook {
                 art: &mut art,
                 companions: &self.companions,
                 styles: &mut styles,
+                caches: &mut caches,
                 text_count: texts.count(),
                 package: &mut package,
                 part,
@@ -271,7 +301,7 @@ impl OldWorkbook {
         let links = globals.links.write(&mut package, main, |first, last| {
             globals.new_sheets(first, last)
         });
-        let records = globals.write(&relationships, links, &calculation, report);
+        let records = globals.write(&relationships, links, caches.records, &calculation, report);
         package.set_bytes(main, records.into_bytes());
         if let Some(theme) = styles.theme() {
             let part = package.add(

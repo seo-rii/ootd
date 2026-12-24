@@ -2,6 +2,7 @@
 
 mod old_charts;
 mod old_drawings;
+mod old_pivots;
 mod old_sample;
 
 use excel_binary::{Converted, OldWorkbook};

@@ -41,7 +41,7 @@ Not implemented yet:
 - a complete Excel object model facade,
 - shapes and page breaks as objects; they are preserved and move with edits, but have no typed API,
 - typed PivotTable, pivot cache, refresh, and PivotChart integration,
-- pivot tables of `.xls` and `.xlsb` files, and writing these formats,
+- writing `.xls` and `.xlsb` files,
 - full Excel calculation parity, and results observed in desktop Excel: the behavioral runner exists,
   but no real Excel run or Windows capture bundle is pinned yet,
 - broader Office applications beyond the current Excel-first slice.

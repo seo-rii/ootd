@@ -419,8 +419,15 @@ fn views(xml: &mut Xml, records: &[Record<'_>], report: &mut Report) -> OmResult
             continue;
         }
         view(&mut list, record.values())?;
-        for record in children(records, &mut position, kind::END_WS_VIEW) {
+        let inner = children(records, &mut position, kind::END_WS_VIEW);
+        let mut position = 0;
+        while let Some(record) = inner.get(position) {
+            position += 1;
             match record.kind {
+                // Which part of a pivot table was selected does not matter to anyone later.
+                kind::BEGIN_SX_SELECT => {
+                    children(inner, &mut position, kind::END_SX_SELECT);
+                }
                 kind::PANE => pane(&mut list, record.values())?,
                 kind::SEL => selection(&mut list, record.values())?,
                 other => report.leave_out_kind("the view of a sheet", other),

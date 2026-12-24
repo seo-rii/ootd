@@ -115,6 +115,13 @@ pub(super) fn substream(stream: &[u8], place: usize) -> OmResult<Substream<'_>> 
     Ok(substream)
 }
 
+/// Reads a stream that has nothing but records up to its end.
+pub(super) fn records_of(stream: &[u8]) -> OmResult<Substream<'_>> {
+    let mut substream = Substream::default();
+    read(stream, &mut 0, &mut substream, 0)?;
+    Ok(substream)
+}
+
 fn opened<'a>(data: &[u8]) -> OmResult<Substream<'a>> {
     let mut values = Values::new(data);
     let version = values.u16()?;

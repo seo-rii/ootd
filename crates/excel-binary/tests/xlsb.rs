@@ -1,5 +1,6 @@
 //! Workbooks in the binary format, put together from records.
 
+mod pivots;
 mod sample;
 
 use excel_binary::{Converted, convert, is_binary_workbook};

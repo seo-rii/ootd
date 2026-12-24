@@ -146,7 +146,10 @@ pub(super) fn chart(stream: &Substream<'_>, size: Box, context: &mut Context<'_>
     let mut fonts = Vec::new();
     let mut page = Page::default();
     for record in &stream.records {
-        if record.kind == sheet_kind::FONT {
+        if record.kind == sheet_kind::SX_VIEW_LINK {
+            let what = "which pivot tables charts belong to";
+            context.report.leave_out(what);
+        } else if record.kind == sheet_kind::FONT {
             // One that is damaged still has its number.
             let font = context.styles.read_font(record.pieces());
             fonts.push(font.unwrap_or_else(|_| context.styles.look(0)));

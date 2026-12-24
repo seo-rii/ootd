@@ -423,26 +423,46 @@ impl OldSample {
                 &checked[16..],
             ],
         );
+        let encrypt = |stream: &mut Vec<u8>| encrypt(stream, &key);
         let mut stream = self.stream(&start);
-        let blocks = u32::try_from(stream.len().div_ceil(1024)).unwrap();
-        let mask = (0..blocks).flat_map(|block| mixed(&key(block), &[0; 1024]));
-        let mask = mask.collect::<Vec<_>>();
-        let mut place = 0;
-        while place < stream.len() {
-            let number = |at: usize| u16::from_le_bytes([stream[at], stream[at + 1]]);
-            let (kind, size) = (number(place), usize::from(number(place + 2)));
-            // How much of the record stays as it is.
-            let readable = match kind {
-                0x0809 | 0x2F => size,
-                0x85 => 4,
-                _ => 0,
-            };
-            for at in place + 4 + readable..place + 4 + size {
-                stream[at] ^= mask[at];
+        encrypt(&mut stream);
+        let mut sample = Self {
+            companions: self.companions.clone(),
+            ..Self::default()
+        };
+        for (name, item) in &mut sample.companions {
+            // The data of pivot tables.
+            if let ("_SX_DB_CUR", CompoundItem::Storage(storage)) = (name.as_str(), item) {
+                for (_, item) in &mut storage.items {
+                    if let CompoundItem::Stream(stream) = item {
+                        encrypt(stream);
+                    }
+                }
             }
-            place += 4 + size;
         }
-        self.file_with(stream)
+        sample.file_with(stream)
+    }
+}
+
+/// Encrypts the data of the records in a stream. Each 1,024 bytes have a key of their own.
+fn encrypt(stream: &mut [u8], key: &impl Fn(u32) -> Vec<u8>) {
+    let blocks = u32::try_from(stream.len().div_ceil(1024)).unwrap();
+    let mask = (0..blocks).flat_map(|block| mixed(&key(block), &[0; 1024]));
+    let mask = mask.collect::<Vec<_>>();
+    let mut place = 0;
+    while place < stream.len() {
+        let number = |at: usize| u16::from_le_bytes([stream[at], stream[at + 1]]);
+        let (kind, size) = (number(place), usize::from(number(place + 2)));
+        // How much of the record stays as it is.
+        let readable = match kind {
+            0x0809 | 0x2F => size,
+            0x85 => 4,
+            _ => 0,
+        };
+        for at in place + 4 + readable..place + 4 + size {
+            stream[at] ^= mask[at];
+        }
+        place += 4 + size;
     }
 }
 

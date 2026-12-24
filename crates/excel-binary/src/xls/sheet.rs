@@ -13,6 +13,7 @@ use super::globals::{Calculation, Globals};
 use super::hyperlinks::Hyperlinks;
 use super::objects::Tokens;
 use super::page::Page;
+use super::pivots::{Caches, Tables};
 use super::rules::Rules;
 use super::sizes::Sizes;
 use super::stream::{Biff, Pieces, Substream};
@@ -32,6 +33,7 @@ pub(super) struct Context<'a> {
     pub art: &'a mut Art,
     pub companions: &'a Companions,
     pub styles: &'a mut Styles,
+    pub caches: &'a mut Caches,
     /// How many texts the cells of the workbook share.
     pub text_count: usize,
     pub package: &'a mut Package,
@@ -245,7 +247,11 @@ pub(super) fn sheet(
     let mut filters = Filters::default();
     let mut drawn = Drawn::default();
     let mut calculation = Calculation::default();
+    let mut tables = Tables::default();
     for record in records {
+        if tables.take(record) {
+            continue;
+        }
         let taken = sheet
             .cells
             .take(record)
@@ -296,6 +302,7 @@ pub(super) fn sheet(
     }
     drawn.write(&mut out, &stream.drawing, || sheet.sizes(heights), context);
     out.mark(new::END_SHEET);
+    tables.write(context);
     Ok((out, calculation))
 }
 

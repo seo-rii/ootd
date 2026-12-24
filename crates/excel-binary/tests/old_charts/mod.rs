@@ -549,6 +549,22 @@ fn what_later_versions_said_counts_only_while_it_is_theirs() {
 
 /// A drawing goes on behind a chart where a shape is too large for one record.
 #[test]
+fn a_chart_of_a_pivot_table_keeps_its_data_and_loses_its_table() {
+    let mut chart = columns_and_line();
+    let link = [&words(&[0x0858, 0, 0])[..], &short_text("Sales")].concat();
+    let mut records = OldRecords::default();
+    records.add(0x0858, &[&link]);
+    // After the record that begins the chart.
+    chart.0.splice(20..20, records.0);
+    let converted = opened_with(&framed(&chart));
+    let what = "which pivot tables charts belong to";
+    assert_eq!(converted.left_out, [what]);
+    let plain = opened_with(&framed(&columns_and_line()));
+    let chart = part(&converted, "xl/charts/chart1.xml");
+    assert_eq!(chart, chart_of(&plain));
+}
+
+#[test]
 fn shapes_behind_a_chart_are_not_lost() {
     let mut shapes = framed(&columns_and_line());
     let corners = place([6, 0], [1, 0], [7, 0], [3, 0]);

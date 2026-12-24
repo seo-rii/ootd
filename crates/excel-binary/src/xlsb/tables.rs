@@ -11,7 +11,7 @@ use office_common::OmResult;
 const X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 
 /// A text in an attribute that can have several lines.
-fn name_text(text: &str) -> String {
+pub(super) fn name_text(text: &str) -> String {
     xstring(text).replace('\n', "_x000a_")
 }
 

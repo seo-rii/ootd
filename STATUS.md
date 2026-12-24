@@ -250,8 +250,8 @@ in the [real-world compatibility plan](docs/real_world_compatibility_plan.md).
   password to modify, certificates, and rights management remain unsupported.
 - Binary workbooks: `.xlsb` and `.xls` files (Excel 97 to 2003) are translated into a package of the
   XML format when they are opened, with their formulas, formats, rules, notes, links, macros,
-  settings, pictures, shapes, controls, embedded objects, and charts, and a `.xlsb` file also with
-  its tables. Encrypted `.xls` files open with their password. Pivot tables, slicers, a few rare
+  settings, pictures, shapes, controls, embedded objects, charts, and pivot tables, and a `.xlsb`
+  file also with its tables. Encrypted `.xls` files open with their password. Slicers, a few rare
   features, and tables of `.xls` files are left out: this is listed, and a save asks for
   `DisplayAlerts = False` then. The workbook can be saved as `.xlsx` or `.xlsm`, not in the binary
   format. The contract is `docs/interfaces/binary_workbooks.md`.

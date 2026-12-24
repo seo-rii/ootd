@@ -256,7 +256,7 @@ impl Link {
 }
 
 /// The kind of relationship that a path needs, and the path as an address.
-fn address_of(path: &str) -> (String, String) {
+pub(super) fn address_of(path: &str) -> (String, String) {
     let usual = "externalLinkPath".to_string();
     let Some(encoded) = path.strip_prefix('\u{1}') else {
         return (usual, escaped(&plain(path, '/')));

@@ -231,8 +231,9 @@ pub(super) fn move_pivot_tables(bytes: &[u8]) -> Result<Probe, Failure> {
     if pivot_tables.all(|count| count == 0) {
         return Ok(probe);
     }
-    // The content types of a package are known once it is read again.
-    let original = OpcPackage::from_bytes(bytes)?;
+    // Saved, since a binary workbook has other parts, and read again, since the content types of a
+    // package are known after that.
+    let original = OpcPackage::from_bytes(&saved(&runtime, workbook)?)?;
     let before = problems(&original);
     let sheets = runtime.worksheets(workbook)?.to_vec();
     for index in sheets_of(&original, &runtime, workbook)? {

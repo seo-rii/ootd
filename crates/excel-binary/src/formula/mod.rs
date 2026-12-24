@@ -135,6 +135,27 @@ pub(crate) fn formula_text(
     references: &References,
     place: Place,
 ) -> Result<String, NoText> {
+    text_with_names(formula, references, place, &[])
+}
+
+/// The text of a formula of a pivot cache, which refers to nothing but fields and items. `names`
+/// are what it calls them.
+pub(crate) fn pivot_formula_text(formula: Tokens<'_>, names: &[String]) -> Result<String, NoText> {
+    text_with_names(formula, &References::default(), Place::default(), names)
+}
+
+/// How formulas of pivot caches write the name of a field or an item.
+pub(crate) fn field_name(name: &str) -> String {
+    let name = sheet_qualifier_text(name);
+    name.strip_suffix('!').unwrap_or(&name).to_string()
+}
+
+fn text_with_names(
+    formula: Tokens<'_>,
+    references: &References,
+    place: Place,
+    pivot_names: &[String],
+) -> Result<String, NoText> {
     if formula.tokens.len() > MAX_TOKEN_BYTES {
         return no_text("it is too long");
     }
@@ -143,6 +164,7 @@ pub(crate) fn formula_text(
         extra: Values::new(formula.extra),
         references,
         place,
+        pivot_names,
         stack: Vec::new(),
         space: Spaces::default(),
     };
@@ -168,6 +190,7 @@ struct Writer<'a> {
     extra: Values<'a>,
     references: &'a References,
     place: Place,
+    pivot_names: &'a [String],
     stack: Vec<String>,
     space: Spaces,
 }
@@ -339,6 +362,14 @@ impl Writer<'_> {
             }
             0x18 => match self.tokens.u8()? {
                 0x19 => self.table(),
+                0x1D => {
+                    let name = self.tokens.u32()? as usize;
+                    let Some(name) = self.pivot_names.get(name) else {
+                        return no_text("it refers to a field that does not exist");
+                    };
+                    self.push(name);
+                    Ok(())
+                }
                 other => no_text(format!("it has the token 18 {other:02X}")),
             },
             0x19 => self.attribute(),

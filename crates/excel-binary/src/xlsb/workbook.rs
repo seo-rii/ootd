@@ -1,7 +1,7 @@
 //! `workbook.bin`: the sheets, names, and settings of a workbook.
 
 use super::passwords::PasswordHash;
-use super::{PIVOT_TABLES, Report, children, kind, records_of};
+use super::{Report, children, kind, records_of};
 use crate::formula::{Book, DefinedName, Place, References, SheetSpan, Tokens, formula_text};
 use crate::records::{Record, Values, damaged};
 use crate::xml::{MAIN, RELATIONSHIPS, Xml, number, xstring};
@@ -45,6 +45,10 @@ pub(super) struct Workbook<'a> {
     names: Vec<Name<'a>>,
     pub links: Vec<Link>,
     pub spans: Vec<SheetSpan>,
+    /// The numbers and the relationships of the caches of pivot tables.
+    pub caches: Vec<(u32, String)>,
+    /// Whether days are counted from 1904.
+    pub is_1904: bool,
 }
 
 fn sheet(values: Values<'_>) -> OmResult<ListedSheet> {
@@ -124,11 +128,17 @@ impl<'a> Workbook<'a> {
             names: Vec::new(),
             links: Vec::new(),
             spans: Vec::new(),
+            caches: Vec::new(),
+            is_1904: false,
         };
         for record in &workbook.records {
             let mut values = record.values();
             match record.kind {
                 kind::BUNDLE_SH => workbook.sheets.push(sheet(values)?),
+                kind::WB_PROP => workbook.is_1904 = values.u8()? & 1 != 0,
+                kind::BEGIN_PIVOT_CACHE_ID => {
+                    workbook.caches.push((values.u32()?, values.text()?));
+                }
                 kind::SUP_SELF => workbook.links.push(Link::Itself),
                 kind::SUP_SAME | kind::SUP_ADDIN => {
                     workbook.links.push(Link::Placeholders(Vec::new()));
@@ -197,7 +207,13 @@ impl<'a> Workbook<'a> {
         }
     }
 
-    pub fn write(&self, references: &References, report: &mut Report) -> OmResult<Vec<u8>> {
+    /// Writes the workbook. `caches` are the relationships to the caches that it still has.
+    pub fn write(
+        &self,
+        references: &References,
+        caches: &BTreeSet<String>,
+        report: &mut Report,
+    ) -> OmResult<Vec<u8>> {
         let mut xml = Xml::new();
         xml.start("workbook").attribute("xmlns", MAIN);
         xml.attribute("xmlns:r", RELATIONSHIPS);
@@ -283,7 +299,16 @@ impl<'a> Workbook<'a> {
                 }
                 kind::BEGIN_PIVOT_CACHE_IDS => {
                     children(&self.records, &mut position, kind::END_PIVOT_CACHE_IDS);
-                    report.leave_out(PIVOT_TABLES);
+                    let mut list = Xml::piece();
+                    for (number, id) in &self.caches {
+                        if caches.contains(id) {
+                            list.start("pivotCache").attribute("cacheId", number);
+                            list.attribute("r:id", id).end();
+                        }
+                    }
+                    if !list.is_empty() {
+                        xml.start("pivotCaches").insert(list).end();
+                    }
                 }
                 kind::USER_BOOK_VIEW => {
                     report.leave_out("the views that users saved");

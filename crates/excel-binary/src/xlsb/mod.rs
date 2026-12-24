@@ -15,6 +15,7 @@ pub(crate) mod kind;
 mod metadata;
 pub(crate) mod package;
 mod passwords;
+mod pivots;
 mod rules;
 mod sparklines;
 mod strings;
@@ -183,6 +184,15 @@ fn companion_type(relationship: &str) -> Option<&'static str> {
         "queryTable" => {
             "application/vnd.openxmlformats-officedocument.spreadsheetml.queryTable+xml"
         }
+        "pivotCacheDefinition" => {
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml"
+        }
+        "pivotCacheRecords" => {
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheRecords+xml"
+        }
+        "pivotTable" => {
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml"
+        }
         _ => return None,
     })
 }
@@ -253,6 +263,7 @@ pub fn convert(package: &OpcPackage) -> OmResult<Converted> {
     let later_formats = styles.map_or_else(|| Ok(Vec::new()), styles::later_formats)?;
     let mut outcomes = Vec::new();
     outcomes.resize_with(parts.count(), || Outcome::Kept);
+    let caches = pivots::pivots(&parts, main, &workbook, &mut outcomes, &mut report);
 
     let mut has_metadata = false;
     if let Some(part) = parts.target(main, "sheetMetadata") {
@@ -354,6 +365,7 @@ pub fn convert(package: &OpcPackage) -> OmResult<Converted> {
             "comments" => comments::comments(bytes, &fonts).ok(),
             "connections" => connections::connections(bytes, &mut report).ok(),
             "queryTable" => connections::query_table(bytes, &mut report).ok(),
+            // They belong to a cache that could not be translated.
             "pivotCacheDefinition" | "pivotCacheRecords" | "pivotTable" => {
                 report.leave_out(PIVOT_TABLES);
                 outcomes[part] = Outcome::LeftOut;
@@ -378,7 +390,7 @@ pub fn convert(package: &OpcPackage) -> OmResult<Converted> {
         } else {
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"
         },
-        bytes: workbook.write(&references, &mut report)?,
+        bytes: workbook.write(&references, &caches, &mut report)?,
     };
     let new_texts = match (texts, companion_type("sharedStrings")) {
         (Some(part), Some(content_type)) => {
