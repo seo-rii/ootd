@@ -10,7 +10,7 @@ contract. Normal load value `xlNormalLoad = 0` follows
 
 | Argument | Accepted | Rejected before read |
 |---|---|---|
-| `Filename` | A string path of an `.xlsx`, `.xlsm`, `.xltx`, `.xltm`, or [`.xlsb`](binary_workbooks.md) file. The content counts, not the extension | Missing filename or a non-string value |
+| `Filename` | A string path of an `.xlsx`, `.xlsm`, `.xltx`, `.xltm`, or [`.xlsb` or `.xls`](binary_workbooks.md) file. The content counts, not the extension | Missing filename or a non-string value |
 | `UpdateLinks` | Omitted, `0`, or `false`; OOTD performs no external link update | `3`, `true`, or any other nonzero value |
 | `ReadOnly` | Omitted/`false` or `true`; this controls runtime mutation and save policy | Non-boolean values |
 | `Format` | Omitted | Any provided text-import format |

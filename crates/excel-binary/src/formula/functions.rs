@@ -243,6 +243,14 @@ pub(crate) fn function(number: u16) -> Option<(&'static str, Option<usize>)> {
     Some((name, (arguments != V).then_some(usize::from(arguments))))
 }
 
+/// Whether a function has a number, although Excel 2003 did not know it. Its workbooks have a name
+/// for each such function in their formulas.
+pub(crate) fn has_plain_name(name: &str) -> bool {
+    let is_new = |number: &u16| matches!(number, 380..=383 | 477..=484);
+    let mut functions = FUNCTIONS.iter().filter(|function| is_new(&function.0));
+    functions.any(|function| function.1.eq_ignore_ascii_case(name))
+}
+
 /// The name of a command that only macro sheets can use.
 pub(crate) fn command(number: u16) -> Option<&'static str> {
     let index = COMMANDS.binary_search_by_key(&number, |command| command.0);
@@ -262,5 +270,6 @@ mod tests {
         assert_eq!(function(480), Some(("IFERROR", Some(2))));
         assert_eq!(function(255), None);
         assert_eq!(command(0), Some("BEEP"));
+        assert!(has_plain_name("IFERROR") && !has_plain_name("SUM"));
     }
 }

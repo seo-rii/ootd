@@ -5,9 +5,11 @@
 
 mod formula;
 mod records;
+mod xls;
 mod xlsb;
 mod xml;
 
+pub use xls::OldWorkbook;
 pub use xlsb::{convert, is_binary_workbook};
 
 /// A workbook in the XML format.

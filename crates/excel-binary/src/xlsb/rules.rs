@@ -31,6 +31,7 @@ fn base(ranges: &[Range], sheet: usize) -> Place {
             .map(|range| range.first_column)
             .min()
             .unwrap_or(0),
+        is_rule: true,
     }
 }
 

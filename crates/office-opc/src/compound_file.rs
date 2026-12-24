@@ -1,5 +1,5 @@
 //! Compound files: storages and streams in one file, as `[MS-CFB]` describes them. Encrypted OOXML
-//! packages are in such a file.
+//! packages are in such a file, and so are the workbooks of Excel 97 to 2003.
 
 use office_common::{OmError, OmResult};
 use std::cmp::Ordering;
@@ -194,6 +194,52 @@ impl<'a> CompoundFile<'a> {
                 .map(Some),
             _ => Err(damaged()),
         }
+    }
+
+    /// What a storage holds that these names lead to, or `None` if there is no such storage. No
+    /// name at all leads to the root storage.
+    pub fn storage(&self, path: &[&str]) -> OmResult<Option<Vec<(String, CompoundItem)>>> {
+        let damaged = || {
+            let path = path.join("/");
+            OmError::parse(format!(
+                "the storage {path} of the compound file is damaged"
+            ))
+        };
+        let mut storage = 0;
+        for name in path {
+            let children = self.children(storage).ok_or_else(damaged)?;
+            let mut children = children.into_iter();
+            let found = children.find(|entry| {
+                let entry = &self.entries[*entry];
+                entry.kind == STORAGE && compare_names(&entry.name, name) == Ordering::Equal
+            });
+            let Some(found) = found else {
+                return Ok(None);
+            };
+            storage = found;
+        }
+        let mut seen = vec![false; self.entries.len()];
+        self.items(storage, &mut seen).ok_or_else(damaged).map(Some)
+    }
+
+    /// The items of a storage. No item is in two storages, so nothing goes round in circles.
+    fn items(&self, storage: usize, seen: &mut [bool]) -> Option<Vec<(String, CompoundItem)>> {
+        if std::mem::replace(&mut seen[storage], true) {
+            return None;
+        }
+        let mut items = Vec::new();
+        for number in self.children(storage)? {
+            let entry = &self.entries[number];
+            let item = if entry.kind == STORAGE {
+                CompoundItem::Storage(self.items(number, seen)?)
+            } else if std::mem::replace(&mut seen[number], true) {
+                return None;
+            } else {
+                CompoundItem::Stream(self.content(entry)?)
+            };
+            items.push((entry.name.clone(), item));
+        }
+        Some(items)
     }
 
     fn content(&self, entry: &Entry) -> Option<Vec<u8>> {
@@ -577,6 +623,23 @@ mod tests {
         let inside = read.children(storage).expect("children")[0];
         let inside = read.content(&read.entries[inside]).expect("content");
         assert_eq!(inside, b"inside");
+        let inner = vec![("\u{6}Primary".to_string(), stream(b"inside"))];
+        assert_eq!(read.storage(&["storage"]).expect("storage"), Some(inner));
+        assert_eq!(read.storage(&["Stream 64"]).expect("no storage"), None);
+        let all = read.storage(&[]).expect("root").expect("root");
+        assert_eq!(all.len(), lengths.len() + 1);
+    }
+
+    #[test]
+    fn a_storage_inside_itself_is_damage() {
+        let inner = CompoundItem::Storage(vec![("Stream".to_string(), stream(b"inside"))]);
+        let file = write_compound_file(vec![("Storage".to_string(), inner)]).expect("file");
+        let read = CompoundFile::parse(&file).expect("compound file");
+        let storage = read.children(0).expect("children")[0];
+        let mut looping = CompoundFile::parse(&file).expect("compound file");
+        looping.entries[storage].child = storage as u32;
+        assert!(looping.storage(&[]).is_err());
+        assert!(read.storage(&[]).is_ok());
     }
 
     #[test]

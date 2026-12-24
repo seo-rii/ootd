@@ -50,8 +50,7 @@ fn group(
 ) -> OmResult<bool> {
     let place = Place {
         sheet: Some(sheet),
-        row: 0,
-        column: 0,
+        ..Place::default()
     };
     let dates = Header::read(&mut values)?.formulas.pop();
     let flags = values.u16()?;

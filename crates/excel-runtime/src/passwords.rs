@@ -3,7 +3,7 @@
 use super::ExcelRuntime;
 use super::dispatch::arguments::no_arguments;
 use office_common::{OmError, OmErrorCode, OmResult, OmValue, OpenWorkbookSpec, WorkbookHandle};
-use office_opc::{DEFAULT_PASSWORD, EncryptedPackage, MAX_PASSWORD_LENGTH, encrypt_package};
+use office_opc::{DEFAULT_PASSWORD, MAX_PASSWORD_LENGTH, encrypt_package};
 
 /// What `Workbook.Password` gives in place of the password.
 const HIDDEN: &str = "********";
@@ -30,19 +30,16 @@ impl WorkbookPassword {
     }
 }
 
-/// The package in a file, and the password if it is encrypted. Without one, the password is tried
-/// that Office knows itself. A file that is not encrypted needs none.
-pub(crate) fn opened(
-    bytes: Vec<u8>,
+/// What a file has once `decrypt` was given its password. Without one, the password is tried that
+/// Office knows itself.
+pub(crate) fn decrypted<T>(
     password: Option<&str>,
-) -> OmResult<(Vec<u8>, Option<WorkbookPassword>)> {
-    let Some(encrypted) = EncryptedPackage::read(&bytes)? else {
-        return Ok((bytes, None));
-    };
+    decrypt: impl FnOnce(&str) -> OmResult<Option<T>>,
+) -> OmResult<(T, WorkbookPassword)> {
     let given = password.filter(|password| !password.is_empty());
     let password = given.unwrap_or(DEFAULT_PASSWORD);
-    match encrypted.decrypt(password)? {
-        Some(package) => Ok((package, Some(WorkbookPassword(password.to_string())))),
+    match decrypt(password)? {
+        Some(content) => Ok((content, WorkbookPassword(password.to_string()))),
         None => Err(OmError::new(
             OmErrorCode::PasswordRequired,
             if given.is_some() {

@@ -14,7 +14,7 @@ stay in the contracts under `interfaces/`.
 | 3. Restructure | insert and delete rows, columns, and cells, with everything that refers to them | mostly reached |
 | 4. Format | read and change how cells look: number formats, fonts, fills, borders, sizes, merges | mostly reached |
 | 5. Work with content | use tables, filters, validation, comments, and page setup as objects | mostly reached |
-| 6. Every Excel file | `.xlsb`, `.xls`, encrypted, and signed workbooks | started: encrypted workbooks, `.xlsb` |
+| 6. Every Excel file | `.xlsb`, `.xls`, encrypted, and signed workbooks | mostly reached: encrypted workbooks, `.xlsb`, `.xls` without charts and pictures |
 
 Levels 1 to 3 are about files; levels 4 and 5 are about programs that automate Excel.
 
@@ -96,6 +96,14 @@ differ from what Excel stored and three call functions that do not exist. LibreO
 the files and of their translations, and shows no difference in 53. In the others it does not read
 names of the source, refreshes pivot tables, or gives shapes other sizes. With `.xlsb`, 2,168 of
 2,212 files (98.0%) open and 2,166 can be saved.
+
+Then came `.xls`, with 820 more files from the same sources. 738 open, and all of them can be saved
+as `.xlsx`, edited, and recalculated. Of the others, 24 are from Excel 95 or before, 24 are no
+workbooks but have the name of one, 33 are damaged, and nobody knows the password of one. In 583 of
+the 738 nothing is left out. Of their 100,080 formulas, 90,618 give what the file stored, 1,524 need
+another workbook, and 915 change with every calculation. The evidence is in
+[Binary workbooks](interfaces/binary_workbooks.md). The results that differ in test workbooks for
+functions are the next row of phase 4.
 
 **Filters and orders that the files record.** Applying the 34 active filters again hides exactly the
 rows that the files hide in 33 cases; the other one filters by icon, which is refused. Of 30
@@ -261,7 +269,11 @@ The contracts are [Tables](interfaces/tables.md),
 | Agile and standard decryption with a password, and encryption again when saving (done) | M | protected business files |
 | `.xlsb` reading into the same model (done, but for pivot tables) | L | 76 files next to the corpus |
 | Pivot tables and slicers of `.xlsb` files | M | 3 files next to the corpus |
-| `.xls` (BIFF8) reading | XL | archives before 2007 |
+| `.xls` (BIFF8) reading: everything but the rows below (done) | XL | 731 files next to the corpus |
+| Results that Excel stored in `.xls` test workbooks and OOTD does not get | M | about 20 files next to the corpus |
+| Pictures, shapes, and controls of `.xls` files | L | 90 files next to the corpus |
+| Charts and chart sheets of `.xls` files | L | 34 files next to the corpus |
+| Pivot tables of `.xls` files | L | 19 files next to the corpus |
 | Explicit signature removal, so that a signed workbook can be saved | S | 2 files in the corpus |
 
 ### Phase 5 — Pivot tables

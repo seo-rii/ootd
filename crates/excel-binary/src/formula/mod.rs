@@ -10,6 +10,7 @@ mod tests;
 
 use crate::records::{COLUMNS, ROWS, Values, column_letters};
 use crate::xml::number;
+pub(crate) use functions::has_plain_name;
 use functions::{command, function};
 use office_common::{sheet_name_needs_quotes, sheet_qualifier_text};
 use std::collections::BTreeMap;
@@ -71,6 +72,8 @@ pub(crate) struct Place {
     pub sheet: Option<usize>,
     pub row: u32,
     pub column: u32,
+    /// Whether it is the formula of a rule, where references to other sheets are distances too.
+    pub is_rule: bool,
 }
 
 /// The tokens of a formula, and the values that did not fit into them.
@@ -419,7 +422,7 @@ impl Writer<'_> {
                 let span = self.tokens.u16()?;
                 let sheets = self.sheets(span)?;
                 // Formulas of names have distances here, and stand nowhere: they count from A1.
-                let is_distance = self.place.sheet.is_none();
+                let is_distance = self.place.is_rule || self.place.sheet.is_none();
                 let reference = match kind {
                     0x3A => {
                         let corner = self.corner(is_distance)?;

@@ -218,6 +218,16 @@ fn underline(xml: &mut Xml, code: u16) {
     };
 }
 
+/// The kind of a font. Some programs write it the way Windows does, in the upper half of the
+/// number, and some leave a number there that means nothing.
+fn family_of(family: u8) -> u8 {
+    match family {
+        0..=14 => family,
+        16..96 => family >> 4,
+        _ => 0,
+    }
+}
+
 pub(super) fn font(xml: &mut Xml, values: Values<'_>) -> OmResult<()> {
     font_with(xml, "font", "name", values)
 }
@@ -234,7 +244,7 @@ pub(super) fn font_with(
     let weight = values.u16()?;
     let script = values.u16()?;
     let line = values.u8()?;
-    let family = values.u8()?;
+    let family = family_of(values.u8()?);
     let charset = values.u8()?;
     values.skip(1)?;
     let mut font_color = Xml::piece();
@@ -299,9 +309,13 @@ fn fill(xml: &mut Xml, mut values: Values<'_>) -> OmResult<()> {
     } else {
         xml.start("patternFill");
         xml.attribute("patternType", named(&PATTERNS, pattern, "fill pattern")?);
-        if pattern > 0 && pattern != 0x11 {
-            color(xml, "fgColor", &mut values)?;
-            color(xml, "bgColor", &mut values)?;
+        let (fore, back) = (values.take(8)?, values.take(8)?);
+        // The second fill of every workbook has the colors that a fill has anyway.
+        let is_usual = matches!(fore, [0 | 1, ..] | [2 | 3, 64, ..])
+            && matches!(back, [0 | 1, ..] | [2 | 3, 65, ..]);
+        if pattern > 0 && !(pattern == 0x11 && is_usual) {
+            color(xml, "fgColor", &mut Values::new(fore))?;
+            color(xml, "bgColor", &mut Values::new(back))?;
         }
         xml.end();
     }
@@ -584,7 +598,7 @@ fn difference_font(properties: &Properties<'_>) -> OmResult<Xml> {
         xml.value("name", xstring(&short_text(name)?));
     }
     if let Some(family) = properties.byte(0x23)? {
-        xml.value("family", family);
+        xml.value("family", family_of(family));
     }
     if let Some(charset) = properties.byte(0x22)? {
         xml.value("charset", charset);

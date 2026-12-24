@@ -18,9 +18,9 @@ the run. `--stage NAME` runs one stage alone after `open`, and can be repeated.
 `saveUnchanged` work with the encrypted file itself, so the saved one is encrypted again; the other
 stages work with the package inside it. An encrypted workbook that no password fits is refused.
 
-Directories are searched for `.xlsx`, `.xlsm`, `.xltx`, `.xltm`, and `.xlsb` files. When something of
-a `.xlsb` file is left out, the `open` stage passes and its message lists it. All stages run with
-`DisplayAlerts` off, so such a workbook can be saved
+Directories are searched for `.xlsx`, `.xlsm`, `.xltx`, `.xltm`, `.xlsb`, `.xls`, and `.xlt` files.
+When something of a binary file is left out, the `open` stage passes and its message lists it. All
+stages run with `DisplayAlerts` off, so such a workbook can be saved
 ([Binary workbooks](../interfaces/binary_workbooks.md)).
 
 ## Stages

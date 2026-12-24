@@ -1,14 +1,18 @@
-//! Workbooks in the binary format, which are translated when they are opened.
+//! Workbooks in the binary formats, which are translated when they are opened.
 
 use super::*;
 use office_common::OmResult;
 use office_opc::{encrypt_package, is_encrypted_package};
+use old_sample::OldSample;
 use sample::{Records, numbers, sample, sample_with, words};
 use std::path::PathBuf;
 use tempfile::TempDir;
 
 #[path = "../../../excel-binary/tests/sample/mod.rs"]
 mod sample;
+
+#[path = "../../../excel-binary/tests/old_sample/mod.rs"]
+mod old_sample;
 
 fn t(text: impl Into<String>) -> OmValue {
     OmValue::Text(text.into())
@@ -74,6 +78,14 @@ fn sample_bytes() -> Vec<u8> {
     sample().to_bytes().expect("bytes")
 }
 
+/// The workbook in both formats: a name for its file, its bytes, and what `FileFormat` is.
+fn samples() -> [(&'static str, Vec<u8>, f64); 2] {
+    [
+        ("book.xlsb", sample_bytes(), 50.0),
+        ("book.xls", OldSample::default().file(), 56.0),
+    ]
+}
+
 /// The workbook, with a formula in its second sheet that cannot be read.
 fn sample_with_unknown_formula() -> Vec<u8> {
     let mut sheet = Records::default();
@@ -92,10 +104,16 @@ fn sample_with_unknown_formula() -> Vec<u8> {
 
 #[test]
 fn cells_and_objects_are_there_after_opening() {
-    let mut files = Files::with("book.xlsb", &sample_bytes());
-    let workbook = files.open("book.xlsb");
-    assert_eq!(files.value(workbook, "FileFormat"), OmValue::Number(50.0));
-    assert_eq!(files.value(workbook, "Name"), t("book.xlsb"));
+    for (name, bytes, format) in samples() {
+        cells_and_objects_are_there(name, &bytes, format);
+    }
+}
+
+fn cells_and_objects_are_there(name: &str, bytes: &[u8], format: f64) {
+    let mut files = Files::with(name, bytes);
+    let workbook = files.open(name);
+    assert_eq!(files.value(workbook, "FileFormat"), OmValue::Number(format));
+    assert_eq!(files.value(workbook, "Name"), t(name));
     assert_eq!(files.value(workbook, "Saved"), OmValue::Bool(true));
     let left_out = files.runtime.left_out_when_opened(WorkbookHandle(workbook));
     assert_eq!(left_out.unwrap(), Vec::<String>::new());
@@ -116,14 +134,23 @@ fn cells_and_objects_are_there_after_opening() {
     let note = files.get(price, "Comment", &[]);
     let text = files.runtime.dispatch_invoke(note, "Text", &[]);
     assert_eq!(text.unwrap(), t("Without tax"));
-    let table = files.get(price, "ListObject", &[]);
-    assert_eq!(files.value(table, "Name"), t("Prices"));
+    // Excel 2003 had no tables with a name.
+    if format == 50.0 {
+        let table = files.get(price, "ListObject", &[]);
+        assert_eq!(files.value(table, "Name"), t("Prices"));
+    }
 }
 
 #[test]
 fn formulas_follow_new_values() {
-    let mut files = Files::with("book.xlsb", &sample_bytes());
-    let workbook = files.open("book.xlsb");
+    for (name, bytes, _) in samples() {
+        formulas_follow(name, &bytes);
+    }
+}
+
+fn formulas_follow(name: &str, bytes: &[u8]) {
+    let mut files = Files::with(name, bytes);
+    let workbook = files.open(name);
     let price = files.cell(workbook, "Data", "B3");
     files
         .runtime
@@ -146,8 +173,14 @@ fn formulas_follow_new_values() {
 
 #[test]
 fn the_binary_file_stays_and_another_format_is_written() {
-    let mut files = Files::with("book.xlsb", &sample_bytes());
-    let workbook = files.open("book.xlsb");
+    for (name, bytes, format) in samples() {
+        another_format_is_written(name, &bytes, format);
+    }
+}
+
+fn another_format_is_written(source: &str, bytes: &[u8], format: f64) {
+    let mut files = Files::with(source, bytes);
+    let workbook = files.open(source);
     let error = files
         .runtime
         .dispatch_invoke(workbook, "Save", &[])
@@ -155,14 +188,15 @@ fn the_binary_file_stays_and_another_format_is_written() {
     assert_eq!(error.code, OmErrorCode::Unsupported);
     for (name, format) in [
         ("copy.xlsb", OmValue::Missing),
+        ("copy.xls", OmValue::Missing),
         ("copy", OmValue::Missing),
-        ("copy.xlsx", OmValue::Number(50.0)),
+        ("copy.xlsx", OmValue::Number(format)),
     ] {
         let error = files.save_as(workbook, name, format).unwrap_err();
         assert_eq!(error.code, OmErrorCode::Unsupported, "{name}");
         assert!(!files.path(name).exists(), "{name}");
     }
-    assert_eq!(fs::read(files.path("book.xlsb")).unwrap(), sample_bytes());
+    assert_eq!(fs::read(files.path(source)).unwrap(), bytes);
 
     files
         .save_as(workbook, "copy.xlsx", OmValue::Missing)
@@ -223,9 +257,15 @@ fn what_was_not_read_is_named_before_it_gets_lost() {
 #[test]
 fn an_encrypted_binary_workbook_needs_its_password() {
     let encrypted = encrypt_package(&sample_bytes(), "secret").expect("encrypted");
+    needs_its_password(&encrypted, FileFormat::Xlsb);
+    let encrypted = OldSample::default().encrypted_file("secret");
+    needs_its_password(&encrypted, FileFormat::Xls);
+}
+
+fn needs_its_password(encrypted: &[u8], format: FileFormat) {
     let mut runtime = ExcelRuntime::new();
     let spec = |format_hint| OpenWorkbookSpec {
-        bytes: encrypted.clone(),
+        bytes: encrypted.to_vec(),
         format_hint,
         read_only: false,
         profile: ExcelProfile::Excel365,
@@ -235,7 +275,7 @@ fn an_encrypted_binary_workbook_needs_its_password() {
     let error = runtime.open_workbook_with_password(spec(Some(FileFormat::Xlsx)), "secret");
     assert_eq!(error.unwrap_err().code, OmErrorCode::InvalidArgument);
     let workbook = runtime
-        .open_workbook_with_password(spec(Some(FileFormat::Xlsb)), "secret")
+        .open_workbook_with_password(spec(Some(format)), "secret")
         .expect("opened");
     let saved = runtime.save_workbook(
         workbook,
@@ -251,11 +291,23 @@ fn an_encrypted_binary_workbook_needs_its_password() {
 #[test]
 fn a_damaged_binary_workbook_is_not_opened() {
     let package = sample_with(&[("xl/workbook.bin", vec![0x83])]);
-    let error = ExcelRuntime::new().open_workbook(OpenWorkbookSpec {
-        bytes: package.to_bytes().expect("bytes"),
-        format_hint: None,
-        read_only: false,
-        profile: ExcelProfile::Excel365,
-    });
-    assert_eq!(error.unwrap_err().code, OmErrorCode::Parse);
+    let package = package.to_bytes().expect("bytes");
+    let sample = OldSample::default();
+    let stream = sample.stream(&Default::default());
+    let cut = sample.file_with(stream[..stream.len() / 2].to_vec());
+    let older = vec![0x09, 0x04, 0x06, 0, 0, 0, 0x10, 0, 0, 0, 0x0A, 0, 0, 0];
+    for (bytes, code) in [
+        (package, OmErrorCode::Parse),
+        (cut, OmErrorCode::Parse),
+        (b"<html></html>".to_vec(), OmErrorCode::Parse),
+        (older, OmErrorCode::Unsupported),
+    ] {
+        let error = ExcelRuntime::new().open_workbook(OpenWorkbookSpec {
+            bytes,
+            format_hint: None,
+            read_only: false,
+            profile: ExcelProfile::Excel365,
+        });
+        assert_eq!(error.unwrap_err().code, code);
+    }
 }

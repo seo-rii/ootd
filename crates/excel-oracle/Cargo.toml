@@ -7,6 +7,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+excel-binary = { path = "../excel-binary" }
 excel-runtime = { path = "../excel-runtime" }
 office-codegen = { path = "../office-codegen" }
 office-common = { path = "../office-common" }

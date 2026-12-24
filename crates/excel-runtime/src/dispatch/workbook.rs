@@ -1,9 +1,10 @@
 use super::super::{
-    ExcelRuntime, RuntimeNamesScope, RuntimeSheetTemplate, VBA_PROJECT_PART_NAME, XL_EXCEL_12,
-    XL_OPEN_XML_STRICT_WORKBOOK, XL_OPEN_XML_TEMPLATE, XL_OPEN_XML_TEMPLATE_MACRO_ENABLED,
-    XL_OPEN_XML_WORKBOOK, XL_OPEN_XML_WORKBOOK_MACRO_ENABLED, file_format_from_path,
-    file_format_to_excel_value, om_value_is_omitted, unsupported_execution_backend,
-    validate_check_spelling_args, validate_export_as_fixed_format_args, validate_optional_bool_arg,
+    ExcelRuntime, RuntimeNamesScope, RuntimeSheetTemplate, VBA_PROJECT_PART_NAME, XL_EXCEL_8,
+    XL_EXCEL_12, XL_OPEN_XML_STRICT_WORKBOOK, XL_OPEN_XML_TEMPLATE,
+    XL_OPEN_XML_TEMPLATE_MACRO_ENABLED, XL_OPEN_XML_WORKBOOK, XL_OPEN_XML_WORKBOOK_MACRO_ENABLED,
+    file_format_from_path, file_format_to_excel_value, om_value_is_omitted,
+    unsupported_execution_backend, validate_check_spelling_args,
+    validate_export_as_fixed_format_args, validate_optional_bool_arg,
     validate_optional_integer_arg, validate_optional_text_arg, validate_print_out_args,
     validate_print_preview_args,
 };
@@ -231,6 +232,7 @@ impl ExcelRuntime {
                         }
                         match *format as i32 {
                             XL_EXCEL_12 => FileFormat::Xlsb,
+                            XL_EXCEL_8 => FileFormat::Xls,
                             XL_OPEN_XML_WORKBOOK => FileFormat::Xlsx,
                             XL_OPEN_XML_WORKBOOK_MACRO_ENABLED => FileFormat::Xlsm,
                             XL_OPEN_XML_TEMPLATE => FileFormat::Xltx,

@@ -110,11 +110,7 @@ pub(super) fn objects(
     records: &[Record<'_>],
     shared: &mut Shared<'_>,
 ) -> OmResult<()> {
-    let nowhere = Place {
-        sheet: None,
-        row: 0,
-        column: 0,
-    };
+    let nowhere = Place::default();
     let mut list = Xml::piece();
     for record in records {
         if record.kind != kind::OLE_OBJECT {

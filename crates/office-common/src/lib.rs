@@ -197,6 +197,8 @@ pub enum FileFormat {
     StrictXlsx,
     /// The binary format, which can be opened but not saved.
     Xlsb,
+    /// The format of Excel 97 to 2003, which can be opened but not saved.
+    Xls,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

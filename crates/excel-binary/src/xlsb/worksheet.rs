@@ -8,7 +8,7 @@ use super::strings::{SharedStrings, phonetic_properties};
 use super::styles::color;
 use super::{Report, Sheet, SheetKind, children, extras, kind, records_of};
 use crate::formula::{Place, Tokens, error_text, formula_text};
-use crate::records::{Range, Record, Values, address, addresses, damaged};
+use crate::records::{Range, Record, Values, address, addresses, damaged, short_number};
 use crate::xml::{MAIN, RELATIONSHIPS, Xml, number, xstring};
 use office_common::OmResult;
 use std::collections::{BTreeMap, BTreeSet};
@@ -600,20 +600,6 @@ struct Cells<'a, 'b> {
     group_count: usize,
 }
 
-/// A number of two kinds in four bytes ([MS-XLSB] 2.5.123).
-fn short_number(value: u32) -> f64 {
-    let number = if value & 2 != 0 {
-        f64::from(value.cast_signed() >> 2)
-    } else {
-        f64::from_bits(u64::from(value & !3) << 32)
-    };
-    if value & 1 != 0 {
-        number / 100.0
-    } else {
-        number
-    }
-}
-
 impl Cells<'_, '_> {
     fn write(
         &mut self,
@@ -712,8 +698,15 @@ impl Cells<'_, '_> {
                 number(short_number(values.u32()?))
             }
             kind::CELL_REAL | kind::FMLA_NUM => {
-                kind_attribute(xml, None);
-                number(values.f64()?)
+                let value = values.f64()?;
+                // Some programs write what is no number, which the XML format cannot say.
+                let is_number = value.is_finite();
+                kind_attribute(xml, (!is_number).then_some("e"));
+                if is_number {
+                    number(value)
+                } else {
+                    "#NUM!".to_string()
+                }
             }
             kind::CELL_BOOL | kind::FMLA_BOOL => {
                 kind_attribute(xml, Some("b"));
@@ -776,6 +769,7 @@ impl Cells<'_, '_> {
             sheet: Some(self.sheet),
             row,
             column,
+            ..Place::default()
         };
         let Some(first) = tokens.shared_with() else {
             if let Some(text) = self.text(tokens, place) {
@@ -1142,17 +1136,4 @@ fn ignored_errors(xml: &mut Xml, records: &[Record<'_>]) -> OmResult<()> {
     }
     xml.end();
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn short_numbers_are_whole_or_have_thirty_bits() {
-        assert_eq!(short_number(0x402A_0000), 13.0);
-        assert_eq!(short_number(0x4072_F001), 3.03);
-        assert_eq!(short_number(10 << 2 | 2), 10.0);
-        assert_eq!(short_number((-5_i32 << 2).cast_unsigned() | 3), -0.05);
-    }
 }

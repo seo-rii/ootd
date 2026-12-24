@@ -1,32 +1,47 @@
 # Binary Workbook Contract
 
-Excel writes workbooks in two binary formats: `.xlsb` since 2007, and `.xls` before. OOTD opens
-`.xlsb` and saves it as `.xlsx` or `.xlsm`. It writes neither of the two. `.xls` is not read yet.
+Excel writes workbooks in two binary formats: `.xlsb` since 2007, and `.xls` before. OOTD opens both
+and saves them as `.xlsx` or `.xlsm`. It writes neither of the two. Workbooks of Excel 95 and before,
+which have other records, are refused.
 
 ## How It Works
 
+The crate `excel-binary` translates a binary workbook into a package of the XML format when it is
+opened, which the codec loads like any other. So every feature of the runtime works with these
+workbooks, and no other crate knows about records.
+
 A `.xlsb` file is a package with the same parts and relationships as `.xlsx`. Where `.xlsx` has
-elements, it has records. The crate `excel-binary` translates each such part when the workbook is
-opened, and takes the others (drawings, charts, the theme, macros, pictures, custom XML) over as
-they are. The result is a package of the XML format, which the codec loads like any other. So every
-feature of the runtime works with these workbooks, and no other crate knows about records.
+elements, it has records. Each such part is translated, and the others (drawings, charts, the theme,
+macros, pictures, custom XML) are taken over as they are.
 
-The format follows
-[MS-XLSB](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xlsb/acc8aa92-1f02-4167-99f5-84f9f676b95a).
-Where files from Excel and the specification disagree, the files count. That was so for the runs of
-phonetic text and for the start of a conditional format, which has eight more bytes.
+A `.xls` file is a compound file with one stream of records for the whole workbook. Excel 2007 made
+the records of `.xlsb` from them, with wider numbers for rows and columns. The translation takes the
+same way: it widens each record and puts them into the parts of a `.xlsb` package, which only exists
+in memory, and that is translated as above. So both formats share the code for formulas, formats,
+rules, and settings.
 
-| Content | State |
-|---|---|
-| Cells, shared strings with fonts, all kinds of formulas (shared, array, dynamic array, data table) | translated |
-| Formats, named styles, table styles, colors | translated |
-| Rows, columns, merges, views, panes, protection, scenarios, page setup, breaks, headers | translated |
-| Names, external links with what they remember, connections, query tables | translated |
-| Tables, filters, orders, conditional formats, validations, sparklines, links, notes | translated |
-| Chart sheets, macro sheets, dialog sheets, embedded objects, controls | translated |
-| Pivot tables and their caches | left out: the cells stay as they are |
-| Slicers, timelines, saved views of users, web publishing, consolidation, cube metadata, ranges that only some users may edit | left out |
-| Smart tags, `x14ac` row and column hints, the calculation chain | dropped without a word: Excel no longer uses them or makes them again |
+The formats follow
+[MS-XLSB](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xlsb/acc8aa92-1f02-4167-99f5-84f9f676b95a)
+and
+[MS-XLS](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xls/cd03cb5f-ca02-4934-a391-bb674cb8aa06).
+Where files from Excel and the specifications disagree, the files count. That was so for the runs of
+phonetic text, for the start of a conditional format, which has eight more bytes, and for the bit
+that hides the values behind data bars, which means the opposite.
+
+| Content | `.xlsb` | `.xls` |
+|---|---|---|
+| Cells, shared strings with fonts, all kinds of formulas (shared, array, dynamic array, data table) | translated | translated |
+| Formats, named styles, table styles, colors | translated | translated, with the colors and themes that Excel 2007 adds |
+| Rows, columns, merges, views, panes, protection, scenarios, page setup, breaks, headers | translated | translated |
+| Names, external links with what they remember | translated | translated |
+| Conditional formats, validations, filters, links, notes | translated | translated |
+| Macros, custom XML | taken over | taken over |
+| Properties of the document | taken over | translated |
+| Tables, sparklines, connections, query tables | translated | left out; Excel 2003 had no sparklines |
+| Pictures, shapes, controls, embedded objects, charts, chart sheets | taken over | left out for now, but for the boxes of notes |
+| Pivot tables and their caches | left out: the cells stay as they are | left out: the cells stay as they are |
+| Slicers, timelines, saved views of users, web publishing, consolidation, cube metadata, ranges that only some users may edit, the history of changes | left out | left out |
+| Smart tags, `x14ac` row and column hints, the calculation chain | dropped without a word: Excel no longer uses them or makes them again | the same |
 
 - Formulas are written from their tokens as the user typed them, with their spaces and line breaks.
   Functions of later versions keep the prefixes that `.xlsx` has too (`_xlfn.`). A name of the
@@ -35,14 +50,29 @@ phonetic text and for the start of a conditional format, which has eight more by
   is left out. The cell keeps its value.
 - A workbook with a VBA project or a macro sheet is treated as `.xlsm`, any other as `.xlsx`. A
   sheet without a number, or with that of another, gets a new one.
-- An encrypted `.xlsb` is decrypted first; see [Encrypted workbooks](encrypted_ooxml.md).
+- An encrypted `.xlsb` is decrypted first; see [Encrypted workbooks](encrypted_ooxml.md). In an
+  encrypted `.xls` only the records are encrypted: with RC4 as Excel 97 did it, with RC4 of the
+  CryptoAPI, or with the XOR obfuscation of Excel 95. All three are read. What is saved is encrypted
+  with the same password in the way of today.
+
+Some things are particular to `.xls`:
+
+- Whole rows and columns, which had 256 columns and 65,536 rows, are whole rows and columns again.
+- Excel 2007 writes what Excel 2003 did not know into additional records, which are read too. Colors
+  among them count only while a checksum says that the formats they belong to are still the same: a
+  program that does not know them can have changed those.
+- Excel 2003 applied only the first conditional format that fits, so rules without additional
+  records get `stopIfTrue`.
+- A sheet name with more than 31 characters, which some programs write, is shortened. Formulas refer
+  to sheets by number, so they follow.
+- Texts of the document properties are read with the code page that they name.
 
 ## What Is Left Out Is Said
 
 `ExcelRuntime::left_out_when_opened` lists everything that the workbook had in its file and has no
 longer: `pivot tables, whose cells stay as they are`,
 `the formula of Sheet1!A1: it has the token 02`. The list is empty for `.xlsx` files and for most
-`.xlsb` files.
+binary ones.
 
 As long as it is not empty, every save fails with `InvalidState` and names what would get lost,
 unless `Application.DisplayAlerts` is `False`. Excel would ask here, and nobody can answer. After
@@ -52,7 +82,9 @@ Damage is handled by what it hits:
 
 - A workbook, sheet, style, or text part that breaks off or contradicts itself is refused with
   `Parse`. So are links between them that lead nowhere.
-- A table, a note, a rule, a view, or a setting that is damaged is left out and listed.
+- A table, a note, a rule, a view, or a setting that is damaged is left out and listed. So is a
+  single damaged record of a `.xls` file, such as one cell or one format. A stream that ends within a
+  record is refused.
 - Reading is bounded: a count is checked against the bytes that are there before anything is
   allocated, and formulas have at most 16,384 bytes.
 
@@ -60,23 +92,24 @@ Damage is handled by what it hits:
 
 | Member | Behavior |
 |---|---|
-| `Workbooks.Open` | Opens a `.xlsb` file by its content, whatever its name is |
-| `Workbook.FileFormat` | `50` (`xlExcel12`) until the workbook is saved in another format |
+| `Workbooks.Open` | Opens a `.xlsb` or `.xls` file by its content, whatever its name is |
+| `Workbook.FileFormat` | `50` (`xlExcel12`) or `56` (`xlExcel8`) until the workbook is saved in another format |
 | `Workbook.Save`, `SaveCopyAs` | Fail with `Unsupported`: the binary file is never overwritten |
-| `Workbook.SaveAs`, `Close` with a file name | Write `.xlsx` or `.xlsm`. The name says which, or `FileFormat` does. `50`, a name that ends in `.xlsb`, and a name without an extension fail with `Unsupported` |
+| `Workbook.SaveAs`, `Close` with a file name | Write `.xlsx` or `.xlsm`. The name says which, or `FileFormat` does. `50`, `56`, a name that ends in `.xlsb` or `.xls`, and a name without an extension fail with `Unsupported` |
 
 Hosts that work with bytes open these files like others. `OpenWorkbookSpec::format_hint` can be
-`FileFormat::Xlsb`; `SaveWorkbookSpec::format` cannot.
+`FileFormat::Xlsb` or `FileFormat::Xls`; `SaveWorkbookSpec::format` cannot.
 
 ## Evidence
 
-`crates/excel-binary/tests/sample/mod.rs` puts a workbook together record by record, with formulas,
-a table, a note, rules, and settings. LibreOffice opens it as `.xlsb`. The tests compare its
-translation with the XML that is expected, cut it off at every byte, and set every byte to three
-other values: nothing may panic. The tokens of formulas have tests of their own.
+`crates/excel-binary/tests/sample/mod.rs` puts a `.xlsb` workbook together record by record, with
+formulas, a table, a note, rules, and settings, and `tests/old_sample/mod.rs` does the same for
+`.xls`. LibreOffice opens both. The tests compare their translation with the XML that is expected,
+cut them off at many places, and change their bytes: nothing may panic. The tokens of formulas have
+tests of their own.
 
-The corpus has 82 `.xlsb` files from calamine, pandas, Apache POI, and LibreOffice. 76 open; five
-are damaged on purpose, and nobody knows the password of one. All 76 can be saved, edited, and
+**`.xlsb`.** The corpus has 82 files from calamine, pandas, Apache POI, and LibreOffice. 76 open;
+five are damaged on purpose, and nobody knows the password of one. All 76 can be saved, edited, and
 recalculated. Of 2,170 formulas, 2,165 give what Excel stored. Two do not: one intersects with a
 union, and one names a worksheet of another workbook that does not exist, where Excel gives `#REF!`
 and OOTD gives 0. Three call functions that do not exist. What the translation gives has no error
@@ -85,3 +118,25 @@ translations. In 53 it shows the same cells, formats, rules, notes, shapes, name
 the other 20 it reads the source differently: it leaves names and names of functions out, refreshes
 pivot tables, looks for linked workbooks beside the file, keeps no format of cells with TRUE and
 FALSE, gives shapes other sizes, and in one file finds nothing at all.
+
+**`.xls`.** There are 820 files, from the same sources. 738 open, and all of them can be saved,
+edited, and recalculated. Of the others, 24 are from Excel 95 or before, 24 are no workbooks but web
+pages, texts, or encrypted blobs with that name, 33 are damaged, most of them on purpose, and nobody
+knows the password of one. Six files are encrypted, in all three ways, and the other five open.
+
+- Something is left out of 155 of them: pictures, shapes, or controls of 85, charts of 30, pivot
+  tables of 19, chart sheets of 12, and in a few files what else the table above names.
+- They have 100,080 formulas. 90,618 give what the file stored. 5,475 others are in four files
+  whose values other programs left, are out of date, or come from functions with French arguments.
+  Most of the rest are in test workbooks of functions, and are listed as work in the
+  [plan](../real_world_compatibility_plan.md).
+- What the translation gives has no error against the schemas. 38 files of POI have a twin in the
+  XML format: cells, formulas, formats, rules, names, and page setups are the same, but where the
+  twins themselves differ, and but for `[0]!Name`, which is written as `Name`.
+- LibreOffice read 695 of the files and of their translations. In 459 it shows the same. The other
+  236 were looked through by kinds of differences: it adds names for filters, applies the format of
+  a row to cells that say nothing of their own, reads the 56 colors where Excel 2007 added exact
+  ones, writes names of functions in other ways, and calculates outdated values again. One of them
+  was an error of the translation, and is corrected: references to other sheets in rules.
+- Random damage in 40 copies of each smaller file led to an error or a workbook, and never to a
+  panic.

@@ -87,6 +87,7 @@ fn text(pieces: &[&[u8]]) -> String {
         sheet: Some(0),
         row: 4,
         column: 2,
+        ..Place::default()
     };
     text_at(&built(pieces), place).unwrap()
 }
@@ -178,6 +179,7 @@ fn distances_count_from_the_cell_and_go_around_the_edges() {
         sheet: Some(0),
         row,
         column,
+        ..Place::default()
     };
     let one_up_and_left = cell(0x4C, ROWS - 1, 0x3FFF, RELATIVE);
     let formula = built(&[&one_up_and_left]);
@@ -193,6 +195,14 @@ fn sheets_are_named_and_quoted() {
     assert_eq!(text(&[&at(2)]), "#REF!A1");
     assert_eq!(text(&[&at(4)]), "[1]There!A1");
     assert_eq!(text(&[&at(5)]), "'[1]There:It''s'!A1");
+    // Rules count from their first cell.
+    let rule = Place {
+        is_rule: true,
+        sheet: Some(0),
+        row: 4,
+        column: 2,
+    };
+    assert_eq!(text_at(&built(&[&at(0)]), rule).unwrap(), "Data!C5");
     let gone = [&[0x3C, 0, 0][..], &[0; 6]].concat();
     assert_eq!(text(&[&gone]), "Data!#REF!");
 }
@@ -202,8 +212,7 @@ fn names_say_where_they_belong_unless_that_is_clear() {
     let name = |index: u8| [0x43, index, 0, 0, 0];
     let place = |sheet| Place {
         sheet: Some(sheet),
-        row: 0,
-        column: 0,
+        ..Place::default()
     };
     assert_eq!(text(&[&name(1)]), "Total");
     assert_eq!(text(&[&name(2)]), "'Jan 24'!Total");

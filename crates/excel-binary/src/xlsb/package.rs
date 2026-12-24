@@ -13,7 +13,7 @@ const CONTENT_TYPES: &str = "http://schemas.openxmlformats.org/package/2006/cont
 const CONTENT_TYPES_PART: &str = "[Content_Types].xml";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Relationship {
+pub(crate) struct Relationship {
     pub id: String,
     /// A web address, whose last part says what the target is.
     pub kind: String,
@@ -24,6 +24,16 @@ pub(super) struct Relationship {
 }
 
 impl Relationship {
+    pub fn new(id: String, kind: String, target: String, is_external: bool) -> Self {
+        Self {
+            id,
+            kind,
+            target,
+            is_external,
+            part: None,
+        }
+    }
+
     pub fn name(&self) -> &str {
         self.kind.rsplit('/').next().unwrap_or_default()
     }
@@ -310,7 +320,7 @@ fn unused_id(relationships: &[Relationship]) -> String {
     ids.find(|id| !is_used(id)).unwrap_or_default()
 }
 
-fn relationships_part(relationships: &[Relationship]) -> Vec<u8> {
+pub(crate) fn relationships_part(relationships: &[Relationship]) -> Vec<u8> {
     let mut xml = crate::xml::Xml::new();
     xml.start("Relationships").attribute("xmlns", RELATIONSHIPS);
     for relationship in relationships {
@@ -332,7 +342,7 @@ fn extension(name: &str) -> Option<String> {
 }
 
 /// Names the type of each part: by its extension if all parts that end in it are the same.
-fn content_types_part(parts: &[OpcPart]) -> Vec<u8> {
+pub(crate) fn content_types_part(parts: &[OpcPart]) -> Vec<u8> {
     let mut defaults = BTreeMap::<String, Option<&str>>::new();
     for part in parts {
         if let Some(extension) = extension(&part.name) {

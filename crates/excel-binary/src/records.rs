@@ -176,6 +176,16 @@ pub(crate) struct Range {
 
 impl Range {
     fn new(first_row: u32, last_row: u32, first_column: u32, last_column: u32) -> OmResult<Self> {
+        Self::try_new(first_row, last_row, first_column, last_column)
+            .ok_or_else(|| damaged("a range lies outside the worksheet"))
+    }
+
+    pub fn try_new(
+        first_row: u32,
+        last_row: u32,
+        first_column: u32,
+        last_column: u32,
+    ) -> Option<Self> {
         let is_in_grid = first_row <= last_row
             && last_row < ROWS
             && first_column <= last_column
@@ -186,9 +196,12 @@ impl Range {
             first_column,
             last_column,
         };
-        is_in_grid
-            .then_some(range)
-            .ok_or_else(|| damaged("a range lies outside the worksheet"))
+        is_in_grid.then_some(range)
+    }
+
+    pub fn contains(&self, row: u32, column: u32) -> bool {
+        (self.first_row..=self.last_row).contains(&row)
+            && (self.first_column..=self.last_column).contains(&column)
     }
 }
 
@@ -223,6 +236,20 @@ pub(crate) fn address(row: u32, column: u32) -> String {
 pub(crate) fn addresses(ranges: &[Range]) -> String {
     let ranges = ranges.iter().map(ToString::to_string);
     ranges.collect::<Vec<_>>().join(" ")
+}
+
+/// A number of two kinds in four bytes ([MS-XLSB] 2.5.123).
+pub fn short_number(value: u32) -> f64 {
+    let number = if value & 2 != 0 {
+        f64::from(value.cast_signed() >> 2)
+    } else {
+        f64::from_bits(u64::from(value & !3) << 32)
+    };
+    if value & 1 != 0 {
+        number / 100.0
+    } else {
+        number
+    }
 }
 
 #[cfg(test)]
@@ -262,5 +289,13 @@ mod tests {
             Values::new(&[0xFF; 4]).optional_text().expect("no text"),
             None
         );
+    }
+
+    #[test]
+    fn short_numbers_are_whole_or_have_thirty_bits() {
+        assert_eq!(short_number(0x402A_0000), 13.0);
+        assert_eq!(short_number(0x4072_F001), 3.03);
+        assert_eq!(short_number(10 << 2 | 2), 10.0);
+        assert_eq!(short_number((-5_i32 << 2).cast_unsigned() | 3), -0.05);
     }
 }

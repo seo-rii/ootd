@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
+use excel_binary::OldWorkbook;
 use excel_runtime::{ExcelRuntime, RuntimeClock, RuntimeEnvironment};
 use office_common::{
     CellValue, ExcelProfile, FileFormat, NameScope, OmArray, OmError, OmErrorCode, OmResult,
@@ -243,7 +244,7 @@ pub fn probe_workbook(
             None => open(bytes)?,
         };
         on_producer(&producer(&runtime, workbook)?);
-        // Workbooks in the binary format can have something that is not translated.
+        // Workbooks in the binary formats can have something that is not translated.
         Ok(Probe {
             refusals: runtime.left_out_when_opened(workbook)?.to_vec(),
             ..Probe::default()
@@ -334,17 +335,33 @@ fn open_with_password(bytes: &[u8], password: &str) -> OmResult<(ExcelRuntime, W
 
 /// The package in an encrypted workbook and the password that opens it.
 fn decrypted(bytes: &[u8], passwords: &[String]) -> OmResult<Option<(Vec<u8>, String)>> {
+    let mut known = std::iter::once(DEFAULT_PASSWORD).chain(passwords.iter().map(String::as_str));
+    if let Some(mut workbook) = OldWorkbook::read(bytes)? {
+        if !workbook.is_encrypted() {
+            return Ok(None);
+        }
+        // The other stages get what is in it in the XML format.
+        for password in known {
+            if workbook.decrypt(password)? {
+                let package = workbook.convert()?.package.to_bytes()?;
+                return Ok(Some((package, password.to_string())));
+            }
+        }
+        return Err(no_password_fits());
+    }
     let Some(encrypted) = EncryptedPackage::read(bytes)? else {
         return Ok(None);
     };
-    let known = std::iter::once(DEFAULT_PASSWORD).chain(passwords.iter().map(String::as_str));
-    for password in known {
-        if let Some(package) = encrypted.decrypt(password)? {
-            return Ok(Some((package, password.to_string())));
-        }
-    }
+    let fitting = known.find_map(|password| match encrypted.decrypt(password) {
+        Ok(package) => package.map(|package| Ok((package, password.to_string()))),
+        Err(error) => Some(Err(error)),
+    });
+    fitting.ok_or_else(no_password_fits)?.map(Some)
+}
+
+fn no_password_fits() -> OmError {
     let message = "the workbook is encrypted, and no given password fits";
-    Err(OmError::new(OmErrorCode::PasswordRequired, message))
+    OmError::new(OmErrorCode::PasswordRequired, message)
 }
 
 fn save(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> OmResult<Vec<u8>> {
@@ -866,7 +883,7 @@ pub fn discover_workbooks(roots: &[PathBuf]) -> std::io::Result<Vec<PathBuf>> {
             }
         } else if metadata.is_file()
             && path.extension().is_some_and(|extension| {
-                ["xlsx", "xlsm", "xltx", "xltm", "xlsb"]
+                ["xlsx", "xlsm", "xltx", "xltm", "xlsb", "xls", "xlt"]
                     .iter()
                     .any(|known| extension.eq_ignore_ascii_case(known))
             })

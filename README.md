@@ -32,7 +32,7 @@ Implemented so far:
 - tables as `ListObjects`, filters that hide rows, and sorting,
 - data validation and conditional formats, and what cells show with them,
 - links, notes, threaded comments, page setups, print areas, and frozen panes,
-- opening `.xlsb` workbooks, and opening and saving workbooks that a password protects,
+- opening `.xlsb` and `.xls` workbooks, and opening and saving workbooks that a password protects,
 - `corpus-sweep` in `excel-oracle`, which opens, saves, edits, and recalculates a directory of real workbooks and counts what fails,
 - `office-capture` support for Windows capture bundle planning and materialization.
 
@@ -41,7 +41,7 @@ Not implemented yet:
 - a complete Excel object model facade,
 - shapes and page breaks as objects; they are preserved and move with edits, but have no typed API,
 - typed PivotTable, pivot cache, refresh, and PivotChart integration,
-- `.xls` files, and writing `.xlsb` files,
+- charts, pictures, and shapes of `.xls` files, and writing `.xls` and `.xlsb` files,
 - full Excel calculation parity, and results observed in desktop Excel: the behavioral runner exists,
   but no real Excel run or Windows capture bundle is pinned yet,
 - broader Office applications beyond the current Excel-first slice.
@@ -54,7 +54,7 @@ Not implemented yet:
 - `crates/office-opc`: Open Packaging Conventions support with raw package entry preservation.
 - `crates/office-capture`: Windows capture bundle planning, output layout, and execution artifacts.
 - `crates/excel-model`: canonical workbook, worksheet, and cell state.
-- `crates/excel-binary`: translation of `.xlsb` workbooks into packages of the XML format.
+- `crates/excel-binary`: translation of `.xlsb` and `.xls` workbooks into packages of the XML format.
 - `crates/excel-xlsx`: focused XLSX reader/writer support on top of the model and OPC layers.
 - `crates/excel-runtime`: runtime orchestration and workbook/session APIs.
 - `docs/`: repository documentation and spec intake notes.

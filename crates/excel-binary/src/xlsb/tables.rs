@@ -90,6 +90,7 @@ pub(super) fn table(part: &[u8], sheet: usize, shared: &mut Shared<'_>) -> OmRes
                     sheet: Some(sheet),
                     row: range.map_or(0, |(row, _)| row),
                     column: range.map_or(0, |(_, column)| column),
+                    ..Place::default()
                 };
                 columns(&mut xml, inner, place, shared)?;
             }

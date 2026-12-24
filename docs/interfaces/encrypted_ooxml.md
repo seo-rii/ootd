@@ -13,7 +13,7 @@ the same password. The format follows
 | Agile: AES in CBC mode with 128, 192, or 256 bits, and SHA-1, SHA-256, SHA-384, or SHA-512 | Excel 2010 and later | read |
 | Standard: AES with 128, 192, or 256 bits, and SHA-1 | Excel 2007 | read |
 | Agile with another cipher, with cipher feedback, or for certificates alone; Standard with RC4; extensible | configured by an administrator, or by other programs | refused: `EncryptedWorkbookUnsupported` |
-| A `.xls` file with a password | Excel before 2007 | not a workbook that OOTD reads |
+| A `.xls` file with a password: RC4, RC4 of the CryptoAPI, or XOR | Excel 97 to 2003, and later versions in that format | read; see [Binary workbooks](binary_workbooks.md) |
 
 - A wrong password is told apart from a damaged file by the verifier that the file holds. A wrong
   or missing password gives `PasswordRequired`, damage gives `Parse`.

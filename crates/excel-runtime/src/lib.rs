@@ -11,7 +11,7 @@ mod sheet_copies;
 pub use environment::{RuntimeClock, RuntimeDateOrder, RuntimeEnvironment, RuntimeLocale};
 pub use recalculation::{CalculationCell, CalculationCellError, CalculationReport};
 
-use other_formats::OtherFormat;
+use other_formats::{OpenedFile, OtherFormat};
 use dispatch::{
     AnnotationPart, CellFormatPart, FilterPart,
     PagePart, RulePart, RulePlace, RuntimeSheets, SortPart, TablePart,
@@ -286,6 +286,7 @@ const XL_WBA_TEMPLATE_CHART: i32 = -4109;
 const XL_WBA_TEMPLATE_EXCEL4_MACRO_SHEET: i32 = 3;
 const XL_WBA_TEMPLATE_EXCEL4_INTL_MACRO_SHEET: i32 = 4;
 const XL_EXCEL_12: i32 = 50;
+const XL_EXCEL_8: i32 = 56;
 const XL_OPEN_XML_WORKBOOK: i32 = 51;
 const XL_OPEN_XML_WORKBOOK_MACRO_ENABLED: i32 = 52;
 const XL_OPEN_XML_TEMPLATE_MACRO_ENABLED: i32 = 53;
@@ -1693,9 +1694,11 @@ impl ExcelRuntime {
         source_path: Option<PathBuf>,
         external_data_policy: ExternalDataPolicy,
     ) -> OmResult<WorkbookHandle> {
-        let (bytes, password) = passwords::opened(spec.bytes, password)?;
-        let package = OpcPackage::from_bytes(&bytes)?;
-        let (package, other_format) = other_formats::translated(package)?;
+        let OpenedFile {
+            package,
+            password,
+            other_format,
+        } = OpenedFile::read(spec.bytes, password)?;
         let mut loaded = self.codec.load_package(
             package,
             LoadOptions {
@@ -25371,6 +25374,7 @@ fn file_format_to_excel_value(format: FileFormat) -> i32 {
         FileFormat::Xltm => XL_OPEN_XML_TEMPLATE_MACRO_ENABLED,
         FileFormat::StrictXlsx => XL_OPEN_XML_STRICT_WORKBOOK,
         FileFormat::Xlsb => XL_EXCEL_12,
+        FileFormat::Xls => XL_EXCEL_8,
     }
 }
 
@@ -25389,6 +25393,7 @@ fn file_format_from_path(path: &Path, current_format: FileFormat) -> Option<File
         Some("xltx") => Some(FileFormat::Xltx),
         Some("xltm") => Some(FileFormat::Xltm),
         Some("xlsb") => Some(FileFormat::Xlsb),
+        Some("xls") => Some(FileFormat::Xls),
         _ => None,
     }
 }
@@ -25402,8 +25407,8 @@ fn workbook_main_content_type(format: FileFormat) -> OmResult<&'static str> {
         FileFormat::StrictXlsx => Err(OmError::unsupported(
             "strict OOXML workbook save conversion is not implemented",
         )),
-        FileFormat::Xlsb => Err(OmError::unsupported(
-            "workbooks cannot be saved in the binary format",
+        FileFormat::Xlsb | FileFormat::Xls => Err(OmError::unsupported(
+            "workbooks cannot be saved in the binary formats",
         )),
     }
 }

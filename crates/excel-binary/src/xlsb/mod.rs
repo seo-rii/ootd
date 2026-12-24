@@ -11,9 +11,9 @@ mod externals;
 mod extras;
 mod filters;
 mod future;
-mod kind;
+pub(crate) mod kind;
 mod metadata;
-mod package;
+pub(crate) mod package;
 mod passwords;
 mod rules;
 mod sparklines;
@@ -37,7 +37,7 @@ use worksheet::Shared;
 
 const BINARY_WORKBOOK: &str = "application/vnd.ms-excel.sheet.binary.macroEnabled.main";
 
-const PIVOT_TABLES: &str = "pivot tables, whose cells stay as they are";
+pub(crate) const PIVOT_TABLES: &str = "pivot tables, whose cells stay as they are";
 
 /// Whether a package holds a workbook in the binary format.
 pub fn is_binary_workbook(package: &OpcPackage) -> bool {
@@ -105,13 +105,13 @@ struct Sheet<'a> {
 
 /// What the binary workbook has and the translation does not know.
 #[derive(Debug, Default)]
-struct Report {
-    left_out: Vec<String>,
+pub(crate) struct Report {
+    pub(crate) left_out: Vec<String>,
     known: BTreeSet<String>,
 }
 
 impl Report {
-    fn leave_out(&mut self, what: impl Into<String>) {
+    pub(crate) fn leave_out(&mut self, what: impl Into<String>) {
         let what = what.into();
         if self.known.insert(what.clone()) {
             self.left_out.push(what);

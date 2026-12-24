@@ -2,9 +2,10 @@
 //! when they are opened, and can be saved in it.
 
 use super::ExcelRuntime;
-use excel_binary::Converted;
+use super::passwords::{WorkbookPassword, decrypted};
+use excel_binary::{Converted, OldWorkbook};
 use office_common::{FileFormat, OmError, OmResult, WorkbookHandle};
-use office_opc::OpcPackage;
+use office_opc::{EncryptedPackage, OpcPackage};
 
 /// What a workbook was before it was translated.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,14 +15,60 @@ pub(crate) struct OtherFormat {
     left_out: Vec<String>,
 }
 
-/// A package in the XML format, and what it was before.
-pub(crate) fn translated(package: OpcPackage) -> OmResult<(OpcPackage, Option<OtherFormat>)> {
-    if !excel_binary::is_binary_workbook(&package) {
-        return Ok((package, None));
+/// A workbook in the XML format, and what its file was before.
+pub(crate) struct OpenedFile {
+    pub package: OpcPackage,
+    /// The password if the file is encrypted.
+    pub password: Option<WorkbookPassword>,
+    pub other_format: Option<OtherFormat>,
+}
+
+impl OpenedFile {
+    /// Reads a file in any format that is known. A file that is not encrypted needs no password.
+    pub(crate) fn read(bytes: Vec<u8>, password: Option<&str>) -> OmResult<Self> {
+        if let Some(mut workbook) = OldWorkbook::read(&bytes)? {
+            let mut fits = None;
+            if workbook.is_encrypted() {
+                let decrypt = |password: &str| Ok(workbook.decrypt(password)?.then_some(()));
+                fits = Some(decrypted(password, decrypt)?.1);
+            }
+            return Ok(Self::translated(workbook.convert()?, FileFormat::Xls, fits));
+        }
+        let (package, password) = match EncryptedPackage::read(&bytes)? {
+            Some(encrypted) => {
+                let decrypt = |password: &str| encrypted.decrypt(password);
+                let (package, password) = decrypted(password, decrypt)?;
+                (OpcPackage::from_bytes(&package)?, Some(password))
+            }
+            None if !bytes.starts_with(b"PK") => {
+                let message = "the file is no workbook in a format of Excel that can be opened";
+                return Err(OmError::parse(message));
+            }
+            None => (OpcPackage::from_bytes(&bytes)?, None),
+        };
+        if excel_binary::is_binary_workbook(&package) {
+            let converted = excel_binary::convert(&package)?;
+            return Ok(Self::translated(converted, FileFormat::Xlsb, password));
+        }
+        Ok(Self {
+            package,
+            password,
+            other_format: None,
+        })
     }
-    let Converted { package, left_out } = excel_binary::convert(&package)?;
-    let format = FileFormat::Xlsb;
-    Ok((package, Some(OtherFormat { format, left_out })))
+
+    fn translated(
+        converted: Converted,
+        format: FileFormat,
+        password: Option<WorkbookPassword>,
+    ) -> Self {
+        let Converted { package, left_out } = converted;
+        Self {
+            package,
+            password,
+            other_format: Some(OtherFormat { format, left_out }),
+        }
+    }
 }
 
 impl OtherFormat {
@@ -55,9 +102,9 @@ impl ExcelRuntime {
         workbook: WorkbookHandle,
         format: FileFormat,
     ) -> OmResult<()> {
-        if format == FileFormat::Xlsb {
+        if matches!(format, FileFormat::Xlsb | FileFormat::Xls) {
             return Err(OmError::unsupported(
-                "workbooks cannot be saved in the binary format; save as .xlsx or .xlsm",
+                "workbooks cannot be saved in the binary formats; save as .xlsx or .xlsm",
             ));
         }
         let left_out = self.left_out_when_opened(workbook)?;
