@@ -2435,25 +2435,11 @@ impl WorkbookState {
                 classify(None, qualifier)
             })?;
         let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
-        // Merged ranges and row and column metadata move, and the ones on deleted cells go. A band
-        // that cuts through a merged range is refused. A merged range that loses rows or columns
-        // shrinks. Whether the value of a deleted top-left cell moves to the new one is not
-        // established, so that deletion is refused.
+        // Merged ranges and row and column metadata move, and the ones on deleted cells go. A merged
+        // range that loses rows or columns shrinks, and is empty when its first cell goes, as in
+        // Excel. A band that cuts through one is refused, because Excel unmerges it.
         let merged_blocks = |range: &&Rect| {
-            // Excel unmerges ranges that a partial shift crosses.
-            shift.cuts(**range)
-                || shift.partially_deletes(**range)
-                    && (!shift.is_whole()
-                        || shift
-                            .shift_cell((range.row_first, range.col_first))
-                            .is_none()
-                            && worksheet
-                                .cells
-                                .get(&(range.row_first, range.col_first))
-                                .is_some_and(|cell| {
-                                    cell.formula.is_some()
-                                        || !matches!(cell.value, CellValue::Blank)
-                                }))
+            shift.cuts(**range) || !shift.is_whole() && shift.partially_deletes(**range)
         };
         if let Some(merged_range) = worksheet
             .structural_owners
@@ -2499,7 +2485,7 @@ impl WorkbookState {
         let fixed_arrays = worksheet
             .formula_groups
             .iter()
-            .filter(|(_, group)| group.kind == FormulaGroupKind::LegacyArray)
+            .filter(|(_, group)| group.kind != FormulaGroupKind::Shared)
             .map(|(&anchor, group)| (anchor, group.range));
         for (anchor, range) in worksheet
             .spill_ranges
@@ -2531,24 +2517,13 @@ impl WorkbookState {
             }
         }
         for (&anchor, group) in &worksheet.formula_groups {
-            match group.kind {
-                FormulaGroupKind::Shared
-                    if moves_cells
-                        && std::iter::once(anchor)
-                            .chain(group.members.iter().copied())
-                            .any(|(row, col)| affected_rect.contains(row, col)) =>
-                {
-                    unshared_groups.insert((sheet_id, anchor));
-                }
-                FormulaGroupKind::Shared | FormulaGroupKind::LegacyArray => {}
-                FormulaGroupKind::DataTable => {
-                    if affected_rect.overlaps(&group.range) {
-                        protected_keys.push((
-                            affected_rect.row_first.max(group.range.row_first),
-                            affected_rect.col_first.max(group.range.col_first),
-                        ));
-                    }
-                }
+            if moves_cells
+                && group.kind == FormulaGroupKind::Shared
+                && std::iter::once(anchor)
+                    .chain(group.members.iter().copied())
+                    .any(|(row, col)| affected_rect.contains(row, col))
+            {
+                unshared_groups.insert((sheet_id, anchor));
             }
         }
         protected_keys.sort_unstable();
@@ -3572,10 +3547,10 @@ mod tests {
                 "shift",
                 state.shift_cells_with_change(
                     SheetId(3),
-                    Rect::single_cell(1, 5),
+                    Rect::single_cell(7, 5),
                     CellShiftDirection::Down,
                 ),
-                "cannot insert data table cell R6C5; formula group anchor is R6C5",
+                "cannot insert data table cell R7C5; formula group anchor is R6C5",
             ),
             (
                 "fill source",

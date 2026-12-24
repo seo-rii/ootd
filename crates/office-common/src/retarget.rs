@@ -656,7 +656,7 @@ impl Reference {
         // Cells that shift do not move whole rows or columns.
         let is_whole = shift.band().is_some() && !matches!(self, Reference::Cells { .. });
         match self.ends_on(axis) {
-            Some((first, last)) if !is_whole && !(stays(first) && stays(last)) => {
+            Some((first, last)) if !(is_whole || stays(first) && stays(last)) => {
                 Err(RetargetBlocker::RelativeReference)
             }
             _ => Ok(Retargeted::Unchanged),

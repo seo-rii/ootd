@@ -91,7 +91,9 @@ computes its text, but moving a child (cut, fill, sort) is refused with
 
 ## Mutation Preflight
 
-Data tables and legacy arrays change only as a whole, as in Excel, and no command does that yet.
+Data tables and legacy arrays change only as a whole, as in Excel. `Range.Insert`/`Delete` moves one
+with all of its cells or takes all of it away, and saves the range where it is then. No other command
+changes a whole one yet.
 Every public cell-payload command reaches the group check through the same spill preflight, so a
 rejected command changes nothing:
 
@@ -99,7 +101,7 @@ rejected command changes nothing:
 - `ClearContents` and `Clear`;
 - Replace, rearrange, sort, fill, copy, and cut (sources and destinations), and paste-special
   materialization;
-- `Range.Insert`/`Delete`, whose shift corridor may not cut a data table or an array.
+- `Range.Insert`/`Delete`, when it would cut a data table or an array.
 
 The error is `InvalidState` with the message
 `cannot <operation> <data table cell|legacy array cell> R<r>C<c>; formula group anchor is R<r>C<c>`.
@@ -126,5 +128,5 @@ covered by `formula_group_members_reject_structural_and_transfer_commands` and
 ## Remaining Boundaries
 
 - Codec-only consumers (without the runtime) see shared children as cached values.
-- No command removes or replaces a whole data table or legacy array yet, so their cells stay
-  read-only for payload edits.
+- No command but `Range.Insert`/`Delete` moves or removes a whole data table or legacy array yet, so
+  their cells stay read-only for payload edits.

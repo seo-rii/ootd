@@ -399,6 +399,40 @@ fn data_tables_take_their_input_from_the_moved_cell() {
 }
 
 #[test]
+fn data_tables_move_and_go_as_a_whole() {
+    let sheet = r#"<sheetData><row r="1"><c r="A1"><v>5</v></c></row><row r="3"><c r="C3"><f>A1*10</f><v>50</v></c></row><row r="4"><c r="B4"><v>1</v></c><c r="C4"><f t="dataTable" ref="C4:C5" dt2D="0" dtr="0" r1="A1" ca="1"/><v>10</v></c></row><row r="5"><c r="B5"><v>2</v></c><c r="C5"><v>20</v></c></row></sheetData>"#;
+    let mut book = book_of(sheet, "<sheetData/>", "");
+    let edit = |book: &mut Book, address: &str, member: &str| {
+        let cells = book.cells("Sheet1", address);
+        book.runtime.dispatch_invoke(cells, member, &[])
+    };
+    edit(&mut book, "A2:XFD3", "Insert").expect("rows above the table");
+    edit(&mut book, "B1:B1048576", "Insert").expect("a column before the table");
+    let table =
+        r#"<c r="D6"><f t="dataTable" ref="D6:D7" dt2D="0" dtr="0" r1="A1" ca="1"/><v>10</v></c>"#;
+    assert_contains(&book.saved_sheet(), &[table, "<f>A1*10</f>"], &[]);
+    for (address, member) in [
+        ("A7:XFD7", "Insert"),
+        ("A7:XFD7", "Delete"),
+        ("D6", "Insert"),
+    ] {
+        let refused = edit(&mut book, address, member).map(|_| ());
+        // Cells shift down for the last one, and the table with them.
+        assert_eq!(refused.is_ok(), address == "D6", "{address} {member}");
+    }
+    let mut book = Book::open(book.save().to_bytes().expect("bytes"));
+    assert_contains(&book.saved_sheet(), &[r#"ref="D7:D8""#], &["D6:D7"]);
+    edit(&mut book, "A1:XFD2", "Delete").expect("rows with the input cell");
+    assert_contains(
+        &book.saved_sheet(),
+        &[r#"ref="D5:D6" dt2D="0" dtr="0" r1="A1" ca="1" del1="1"/>"#],
+        &[],
+    );
+    edit(&mut book, "D1:D1048576", "Delete").expect("the column of the table");
+    assert_contains(&book.saved_sheet(), &["<v>1</v>"], &["dataTable"]);
+}
+
+#[test]
 fn references_to_cells_that_are_gone_survive_a_save() {
     let names = r#"<definedNames><definedName name="Gone">Data!#REF!</definedName></definedNames>"#;
     let content = formulas("A", &["Data!A1+Data!B1", "SUM(Data!A1:Data!A3)"]);

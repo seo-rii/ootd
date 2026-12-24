@@ -190,8 +190,9 @@ absolute parts move, so `Sheet1!$H1` becomes `Sheet1!$I1` when a column is inser
 (`Sheet1:Sheet3!A1`) stay too when one worksheet of the span is edited, as in Excel.
 
 Ranges grow, shrink, or move as references do. Ranges and hyperlinks on deleted rows or columns
-are removed, and `mergeCells@count` and `dataValidations@count` follow. A merge that shrinks to one
-cell is removed. A selection or pane origin on deleted cells returns to A1. The model's structural
+are removed, and `mergeCells@count` and `dataValidations@count` follow. A merge that loses its first
+cell loses the value with it and stays merged, as in Excel, and one that shrinks to one cell is
+removed. A selection or pane origin on deleted cells returns to A1. The model's structural
 inventory moves with the shift, save checks the worksheet's hyperlink snapshot against the
 replayed refs, and a successful save rebases the source XML and clears the record.
 
@@ -209,9 +210,7 @@ The shift is refused atomically, as before, when it would need to rewrite any of
   sheet-qualified reference in one to the edited sheet that would move.
 
 It is also refused when it would:
-- delete the first cell of a merged range that keeps other cells, while the first cell holds a
-  value or formula. What Excel leaves in the merge needs Oracle evidence;
-- move or delete part of an array or of a pivot table, or any cell of a data table;
+- move or delete part of an array, of a data table, or of a pivot table;
 - delete a table's header row or all of its data rows, or change only a part of a table;
 - move a chart source in R1C1 form;
 - move a sheet that hosts a drawing object whose anchor kind is not two-cell, one-cell, or

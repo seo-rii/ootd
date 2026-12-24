@@ -43,6 +43,16 @@ struct Target<'a, 'b> {
     is_result: bool,
 }
 
+impl Target<'_, '_> {
+    /// The range of the data table that starts at the cell.
+    fn data_table_range(&self) -> Option<Rect> {
+        let group = self.group.filter(|(anchor, group)| {
+            group.kind == FormulaGroupKind::DataTable && *anchor == self.key
+        });
+        group.map(|(_, group)| group.range)
+    }
+}
+
 impl<'a> CellWriter<'a> {
     pub(super) fn new(
         worksheet: &'a WorksheetData,
@@ -398,7 +408,7 @@ impl<'a> CellWriter<'a> {
             match content {
                 CellContent::Other(raw) => out.extend_from_slice(raw),
                 CellContent::Formula(element) if keeps_formula => {
-                    out.extend_from_slice(element.raw);
+                    self.write_kept_formula(out, target, element)?;
                 }
                 CellContent::Formula(element) => {
                     if let Some(formula) = formula.take() {
@@ -420,6 +430,34 @@ impl<'a> CellWriter<'a> {
             self.write_value(out, target, None)?;
         }
         end_tag(out, prefix, "c");
+        Ok(())
+    }
+
+    /// Writes the formula element of the source, which a data table names its range on.
+    fn write_kept_formula(
+        &self,
+        out: &mut Vec<u8>,
+        target: &Target<'_, '_>,
+        element: &Element<'a>,
+    ) -> OmResult<()> {
+        let range = target
+            .data_table_range()
+            .map(|range| rect_reference(&range));
+        let attributes = element.attributes().collect::<OmResult<Vec<_>>>()?;
+        let is_moved = |range: &String| {
+            attributes
+                .iter()
+                .any(|(name, value)| *name == "ref" && value != range)
+        };
+        let Some(range) = range.filter(is_moved) else {
+            out.extend_from_slice(element.raw);
+            return Ok(());
+        };
+        let mut tag = StartTag::new(out, target.prefix, "f");
+        for (name, value) in &attributes {
+            tag.attribute(name, if *name == "ref" { &range } else { value });
+        }
+        tag.close();
         Ok(())
     }
 
@@ -456,6 +494,7 @@ impl<'a> CellWriter<'a> {
                 ("si", Some(group.shared_index?.to_string())),
             ])
         });
+        let table_range = target.data_table_range();
         let left_its_group = target.group.is_none()
             && array_range.is_none()
             && self.worksheet.dirty_cells.contains(&key);
@@ -466,6 +505,10 @@ impl<'a> CellWriter<'a> {
             if array_range.is_some() && is_of_group
                 || left_its_group && (is_of_group || name == "aca")
             {
+                continue;
+            }
+            if let Some(range) = table_range.filter(|_| name == "ref") {
+                tag.attribute(name, &rect_reference(&range));
                 continue;
             }
             for (missing, value) in shared.iter_mut().flatten() {

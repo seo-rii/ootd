@@ -172,9 +172,28 @@ fn deleted_columns_take_their_rules_links_and_merges_along() {
         ],
         &["hyperlink"],
     );
-    // What happens to a value in the first cell of a merge is not known, so that is refused.
+    // The value goes with the first cell of a merge, and the rest stays merged.
     let mut book = Book::new(sheet);
-    assert!(book.edit("Columns", 1.0, "Delete").is_err());
+    book.edit("Rows", 3.0, "Insert").expect("insert row");
+    let title = OmValue::Text("Title".to_string());
+    for address in ["A4", "B6"] {
+        let cell = [OmValue::Text(address.to_string())];
+        let cell = book.runtime.dispatch_invoke(book.sheet, "Range", &cell);
+        let cell = expect_object_handle(cell.expect("Range"));
+        let written = book
+            .runtime
+            .dispatch_set(cell, "Value2", title.clone(), &[]);
+        written.expect("Value2");
+    }
+    book.edit("Columns", 1.0, "Delete").expect("delete column");
+    book.edit("Rows", 6.0, "Delete").expect("delete row");
+    assert_eq!(book.value("A4"), OmValue::Empty);
+    assert_eq!(book.value("A6"), OmValue::Empty);
+    assert_contains(
+        &book.saved_sheet(),
+        &[r#"<mergeCells count="1"><mergeCell ref="A4:B4"/></mergeCells>"#],
+        &["Title"],
+    );
 }
 
 #[test]
