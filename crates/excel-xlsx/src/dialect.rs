@@ -11,7 +11,6 @@ pub(crate) const STRICT_SPREADSHEETML_NAMESPACE: &str =
     "http://purl.oclc.org/ooxml/spreadsheetml/main";
 pub(crate) const TRANSITIONAL_DRAWINGML_NAMESPACE: &str =
     "http://schemas.openxmlformats.org/drawingml/2006/main";
-pub(crate) const STRICT_DRAWINGML_NAMESPACE: &str = "http://purl.oclc.org/ooxml/drawingml/main";
 pub(crate) const TRANSITIONAL_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 pub(crate) const STRICT_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE: &str =
@@ -75,42 +74,27 @@ const STRICT_COMMENTS_RELATIONSHIP_TYPE: &str =
 const STRICT_TABLE_RELATIONSHIP_TYPE: &str =
     "http://purl.oclc.org/ooxml/officeDocument/relationships/table";
 
-const XLSX_MAIN_CONTENT_TYPE: &str =
+pub(crate) const XLSX_MAIN_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
-const STRICT_MAIN_CONTENT_TYPE: &str =
+pub(crate) const STRICT_MAIN_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.main+xml";
 const XLSM_MAIN_CONTENT_TYPE: &str = "application/vnd.ms-excel.sheet.macroEnabled.main+xml";
 const XLTX_MAIN_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml";
 const XLTM_MAIN_CONTENT_TYPE: &str = "application/vnd.ms-excel.template.macroEnabled.main+xml";
 
-/// OOXML namespace and relationship dialect used by a loaded workbook package.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum OoxmlDialect {
-    #[default]
+/// The namespaces and relationship types that the file of a workbook has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OoxmlDialect {
     Transitional,
     Strict,
 }
 
 impl OoxmlDialect {
-    pub fn spreadsheetml_namespace(self) -> &'static str {
+    pub(crate) fn spreadsheetml_namespace(self) -> &'static str {
         match self {
             Self::Transitional => TRANSITIONAL_SPREADSHEETML_NAMESPACE,
             Self::Strict => STRICT_SPREADSHEETML_NAMESPACE,
-        }
-    }
-
-    pub fn drawingml_namespace(self) -> &'static str {
-        match self {
-            Self::Transitional => TRANSITIONAL_DRAWINGML_NAMESPACE,
-            Self::Strict => STRICT_DRAWINGML_NAMESPACE,
-        }
-    }
-
-    pub fn office_document_relationships_namespace(self) -> &'static str {
-        match self {
-            Self::Transitional => TRANSITIONAL_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE,
-            Self::Strict => STRICT_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE,
         }
     }
 }
@@ -213,17 +197,12 @@ const RELATIONSHIP_TYPES: &[(OoxmlRelationshipKind, &str, Option<&str>)] = &[
     ),
 ];
 
-pub(crate) fn relationship_type(
-    dialect: OoxmlDialect,
-    kind: OoxmlRelationshipKind,
-) -> Option<&'static str> {
+/// The relationship type in the Transitional dialect, which every workbook in memory has.
+pub(crate) fn relationship_type(kind: OoxmlRelationshipKind) -> &'static str {
     RELATIONSHIP_TYPES
         .iter()
-        .find(|(candidate, _, _)| *candidate == kind)
-        .and_then(|(_, transitional, strict)| match dialect {
-            OoxmlDialect::Transitional => Some(*transitional),
-            OoxmlDialect::Strict => *strict,
-        })
+        .find_map(|(candidate, transitional, _)| (*candidate == kind).then_some(*transitional))
+        .expect("every kind has a Transitional type")
 }
 
 pub(crate) fn classify_relationship_type(
@@ -242,12 +221,8 @@ pub(crate) fn classify_relationship_type(
         })
 }
 
-pub(crate) fn relationship_type_is(
-    dialect: OoxmlDialect,
-    actual: &str,
-    kind: OoxmlRelationshipKind,
-) -> bool {
-    relationship_type(dialect, kind) == Some(actual)
+pub(crate) fn relationship_type_is(actual: &str, kind: OoxmlRelationshipKind) -> bool {
+    relationship_type(kind) == actual
 }
 
 pub(crate) fn validate_known_relationship_dialect<'a>(
@@ -258,7 +233,8 @@ pub(crate) fn validate_known_relationship_dialect<'a>(
     for relationship_type in relationship_types {
         if let Some((actual_dialect, kind)) = classify_relationship_type(relationship_type)
             && actual_dialect != dialect
-            && !relationship_type_is(dialect, relationship_type, kind)
+            // VML has the same type in both.
+            && kind != OoxmlRelationshipKind::VmlDrawing
         {
             return Err(OmError::parse(format!(
                 "{context} contains a {actual_dialect:?} {kind:?} relationship in a {dialect:?} workbook: {relationship_type}"

@@ -303,8 +303,6 @@ pub struct WorksheetStructuralOwners {
     pub page_setup: PageSetup,
     /// Where the worksheet's pivot tables are, page fields included.
     pub pivot_table_ranges: Vec<Rect>,
-    /// Whether the worksheet has drawings, notes, or controls that were kept without being decoded.
-    pub undecoded_drawings: bool,
 }
 
 /// The cells a raw drawing anchor covers: `Some(None)` for an `absoluteAnchor`, which is not tied
@@ -2433,12 +2431,6 @@ impl WorkbookState {
         let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
         // Merged ranges and row and column metadata move, and the ones on deleted cells go. A band
         // that cuts through a merged range is refused.
-        if worksheet.structural_owners.undecoded_drawings {
-            return Err(OmError::unsupported(format!(
-                "Range.{member} structural retarget is not implemented for the undecoded drawings of worksheet {}",
-                sheet_id.0,
-            )));
-        }
         // A merged range that loses rows or columns shrinks. Whether the value of a deleted
         // top-left cell moves to the new one is not established, so that deletion is refused.
         let merged_blocks = |range: &&Rect| {

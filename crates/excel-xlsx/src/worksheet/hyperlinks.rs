@@ -5,7 +5,8 @@ use super::cells::{parse_bounded_a1_rect, rect_reference};
 use super::layout_changes::{child_edit, relationships_declaration, worksheet_children};
 use super::outside_sheet_data;
 use crate::dialect::{
-    OoxmlDialect, OoxmlRelationshipKind, relationship_type, relationship_type_is,
+    OoxmlRelationshipKind, TRANSITIONAL_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE, relationship_type,
+    relationship_type_is,
 };
 use crate::package_parts::PartRelationships;
 use crate::relationships::RelationshipEntry;
@@ -168,7 +169,6 @@ struct LinkWriter<'a> {
     part_uri: &'a str,
     entries: &'a [RelationshipEntry],
     relationships: &'a mut PartRelationships,
-    relationship_type: Option<&'static str>,
     prefix: &'a str,
     declaration: &'a str,
     /// The relationships that are still needed.
@@ -258,9 +258,7 @@ impl LinkWriter<'_> {
         if let Some(id) = self.added.get(&target) {
             return Ok(Some(id.clone()));
         }
-        let relationship_type = self.relationship_type.ok_or_else(|| {
-            OmError::unsupported("hyperlink relationships are not defined for this dialect")
-        })?;
+        let relationship_type = relationship_type(OoxmlRelationshipKind::Hyperlink);
         let id = self.relationships.add_external(relationship_type, &target);
         self.added.insert(target, id.clone());
         Ok(Some(id))
@@ -272,7 +270,6 @@ pub(super) fn save_hyperlinks(
     package: &mut OpcPackage,
     part_uri: &str,
     worksheet: &WorksheetData,
-    dialect: OoxmlDialect,
 ) -> OmResult<()> {
     if !worksheet.layout_changes.hyperlinks {
         return Ok(());
@@ -289,13 +286,12 @@ pub(super) fn save_hyperlinks(
     let declaration = relationships_declaration(
         &xml,
         &children,
-        dialect.office_document_relationships_namespace(),
+        TRANSITIONAL_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE,
     );
     let mut writer = LinkWriter {
         part_uri,
         entries: &entries,
         relationships: &mut relationships,
-        relationship_type: relationship_type(dialect, OoxmlRelationshipKind::Hyperlink),
         prefix: &prefix,
         declaration: &declaration,
         used: BTreeSet::new(),
@@ -332,11 +328,8 @@ pub(super) fn save_hyperlinks(
         [open, content, close].concat()
     };
     for entry in &entries {
-        let is_link = relationship_type_is(
-            dialect,
-            &entry.relationship_type,
-            OoxmlRelationshipKind::Hyperlink,
-        );
+        let is_link =
+            relationship_type_is(&entry.relationship_type, OoxmlRelationshipKind::Hyperlink);
         if is_link && !used.contains(&entry.id) {
             relationships.remove(&entry.id);
         }

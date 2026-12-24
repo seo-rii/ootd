@@ -9,7 +9,7 @@
         ChartTickMark, ChartView3DModel, CommentPartSummary, DrawingAnchorKind, DrawingAnchorSummary,
         DrawingCellMarkerSummary, DrawingOpaqueRelationshipSummary, DrawingPointSummary,
         DrawingSizeSummary, DxfSummary, FileFormat, FillSummary, FontSummary,
-        HYPERLINK_RELATIONSHIP_TYPE, OoxmlDialect, OpcPackage, PivotPackagePartKind,
+        HYPERLINK_RELATIONSHIP_TYPE, OpcPackage, PivotPackagePartKind,
         STYLES_RELATIONSHIP_TYPE, SheetDrawingSupportParts, THEME_RELATIONSHIP_TYPE,
         VML_DRAWING_RELATIONSHIP_TYPE, WORKBOOK_RELS_PART_NAME,
         WorksheetCommentSummary,
@@ -1756,7 +1756,6 @@
             .load(&source_bytes, CommonLoadOptions::default())
             .expect("load Strict workbook");
         assert_eq!(loaded.detected_format, FileFormat::StrictXlsx);
-        assert_eq!(loaded.support_parts.ooxml_dialect, OoxmlDialect::Strict);
         assert_eq!(
             loaded.support_parts.workbook_part_uri.as_deref(),
             Some("documents/book/main.xml")
@@ -3495,19 +3494,11 @@
     }
 
     #[test]
-    fn table_relationship_bindings_resolve_both_dialects_and_fail_closed() {
-        for (dialect, spreadsheet_namespace, relationship_type) in [
-            (
-                OoxmlDialect::Transitional,
-                "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
-                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table",
-            ),
-            (
-                OoxmlDialect::Strict,
-                "http://purl.oclc.org/ooxml/spreadsheetml/main",
-                "http://purl.oclc.org/ooxml/officeDocument/relationships/table",
-            ),
-        ] {
+    fn table_relationship_bindings_resolve_and_fail_closed() {
+        {
+            let spreadsheet_namespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+            let relationship_type =
+                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table";
             let mut package =
                 OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("base table package");
             package
@@ -3522,7 +3513,7 @@
                     )
                     .into_bytes().into(),
                 })
-                .expect("add dialect table relationship");
+                .expect("add table relationship");
             package
                 .add_part(OpcPart {
                     name: "xl/tables/table1.xml".to_string(),
@@ -3534,7 +3525,7 @@
                     bytes: format!(r#"<table xmlns="{spreadsheet_namespace}" ref="D4:E5"/>"#)
                         .into_bytes().into(),
                 })
-                .expect("add dialect table part");
+                .expect("add table part");
             let mut owners = excel_model::WorksheetStructuralOwners {
                 table_relationship_ids: vec!["rIdTable1".to_string()],
                 ..excel_model::WorksheetStructuralOwners::default()
@@ -3544,11 +3535,10 @@
                 &mut owners,
                 "xl/worksheets/sheet1.xml",
                 &package,
-                dialect,
             )
-            .expect("resolve dialect table relationship");
+            .expect("resolve table relationship");
 
-            assert_eq!(owners.tables.len(), 1, "{dialect:?}");
+            assert_eq!(owners.tables.len(), 1);
             assert_eq!(owners.tables[0].relationship_id, "rIdTable1");
             assert_eq!(owners.tables[0].part_uri, "xl/tables/table1.xml");
             assert_eq!(
@@ -3636,7 +3626,6 @@
                 &mut owners,
                 "xl/worksheets/sheet1.xml",
                 &package,
-                OoxmlDialect::Transitional,
             )
             .expect_err("invalid table relationship binding must fail closed");
 
@@ -4769,7 +4758,6 @@
             let error = parse_workbook(
                 workbook_xml.as_bytes(),
                 &relationships,
-                OoxmlDialect::Transitional,
             )
             .expect_err(label);
 
@@ -4797,7 +4785,6 @@
   </sheets>
 </workbook>"#,
             &relationships,
-            OoxmlDialect::Transitional,
         )
         .expect("workbook sheets");
 
@@ -4823,7 +4810,6 @@
   </sheets>
 </workbook>"#,
             &relationships,
-            OoxmlDialect::Transitional,
         )
         .expect("workbook date1904");
 
@@ -4845,7 +4831,6 @@
   </sheets>
 </workbook>"#,
             &relationships,
-            OoxmlDialect::Transitional,
         )
         .expect("workbook isAddin");
 
@@ -4871,7 +4856,6 @@
   </definedNames>
 </workbook>"#,
             &relationships,
-            OoxmlDialect::Transitional,
         )
         .expect("workbook defined names");
 
@@ -17858,7 +17842,6 @@
             }],
             &package,
             "xl/workbook.xml",
-            OoxmlDialect::Transitional,
         )
         .expect_err("collect should fail when explicit styles part is missing");
 
@@ -17882,7 +17865,6 @@
             }],
             &package,
             "xl/workbook.xml",
-            OoxmlDialect::Transitional,
         )
         .expect_err("collect should fail when explicit theme part is missing");
 
@@ -54127,7 +54109,6 @@
         let error = super::collect_worksheet_support_parts(
             "xl/worksheets/sheet1.xml",
             &package,
-            OoxmlDialect::Transitional,
         )
         .expect_err("collect should fail when explicit worksheet comment part is missing");
 
@@ -54150,7 +54131,6 @@
         let error = super::collect_worksheet_support_parts(
             "xl/worksheets/sheet1.xml",
             &package,
-            OoxmlDialect::Transitional,
         )
         .expect_err("collect should fail when explicit worksheet VML drawing part is missing");
 
@@ -54172,7 +54152,6 @@
         let error = super::collect_worksheet_support_parts(
             "xl/worksheets/missing.xml",
             &package,
-            OoxmlDialect::Transitional,
         )
         .expect_err("collect should fail when worksheet part is missing");
 
@@ -54191,7 +54170,6 @@
         let error = super::collect_worksheet_support_parts(
             "xl/worksheets/sheet1.xml",
             &package,
-            OoxmlDialect::Transitional,
         )
         .expect_err("collect should fail when tracked relationship ids lose their rels part");
 
@@ -54216,7 +54194,6 @@
         let support_parts = super::collect_worksheet_support_parts(
             "xl/worksheets/sheet1.xml",
             &package,
-            OoxmlDialect::Transitional,
         )
         .expect("worksheet support parts");
 
@@ -54257,7 +54234,6 @@
         let support_parts = super::collect_sheet_drawing_support_parts(
             "xl/worksheets/sheet1.xml",
             &package,
-            OoxmlDialect::Transitional,
         )
         .expect("sheet drawing support parts");
 
@@ -54296,7 +54272,6 @@
         let error = super::ensure_single_worksheet_support_parts_present(
             &package,
             &worksheet_support,
-            OoxmlDialect::Transitional,
         )
         .expect_err("ensure should fail when worksheet relationships part is missing");
 
@@ -54334,7 +54309,6 @@
         let error = super::ensure_single_worksheet_support_parts_present(
             &package,
             &worksheet_support,
-            OoxmlDialect::Transitional,
         )
         .expect_err("ensure should fail when worksheet comment part is missing");
 
@@ -54368,7 +54342,6 @@
         let error = super::ensure_single_worksheet_support_parts_present(
             &package,
             &worksheet_support,
-            OoxmlDialect::Transitional,
         )
         .expect_err("ensure should fail when worksheet VML drawing part is missing");
 
@@ -54402,7 +54375,6 @@
         let error = super::ensure_single_worksheet_support_parts_present(
             &package,
             &worksheet_support,
-            OoxmlDialect::Transitional,
         )
         .expect_err("ensure should fail when worksheet part is missing");
 

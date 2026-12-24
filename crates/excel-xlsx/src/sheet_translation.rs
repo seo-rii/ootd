@@ -7,8 +7,9 @@ use super::package_parts::{PartRelationships, add_part, unused_part_uri};
 use super::sheet_reading::{shared_strings_part_uri, workbook_relationships};
 use super::xml_tree::{Node, appended, parse_node, replace_spans, with_attributes};
 use super::{
-    LoadedXlsxWorkbook, OoxmlRelationshipKind, discover_workbook_main_document,
-    ensure_dynamic_array_cell_metadata, relationship_type, xml_error,
+    LoadedXlsxWorkbook, OoxmlRelationshipKind, TRANSITIONAL_SPREADSHEETML_NAMESPACE,
+    discover_workbook_main_document, ensure_dynamic_array_cell_metadata, relationship_type,
+    xml_error,
 };
 use office_common::{OmError, OmResult, StyleId};
 use office_opc::OpcPackage;
@@ -292,7 +293,7 @@ fn add_shared_strings(package: &mut OpcPackage) -> OmResult<String> {
     } else {
         usual
     };
-    let namespace = document.dialect.spreadsheetml_namespace();
+    let namespace = TRANSITIONAL_SPREADSHEETML_NAMESPACE;
     let xml = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
          <sst xmlns=\"{}\" count=\"0\" uniqueCount=\"0\"/>",
@@ -304,8 +305,7 @@ fn add_shared_strings(package: &mut OpcPackage) -> OmResult<String> {
         SHARED_STRINGS_CONTENT_TYPE,
         xml.into_bytes(),
     )?;
-    let kind = relationship_type(document.dialect, OoxmlRelationshipKind::SharedStrings)
-        .ok_or_else(|| OmError::unsupported("the dialect has no shared strings"))?;
+    let kind = relationship_type(OoxmlRelationshipKind::SharedStrings);
     let mut relationships = PartRelationships::of(package, &document.part_uri)?;
     relationships.add_part(kind, &part_uri);
     relationships.save(package)?;

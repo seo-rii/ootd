@@ -17,7 +17,7 @@ use super::state_validation::record_source_duplicate_objects;
 use super::worksheet::worksheet_children;
 use super::xml_tree::{Node, appended, parse_node, parse_root, replace_spans, with_attributes};
 use super::{
-    LoadedXlsxWorkbook, OoxmlDialect, build_chart_model_overlay, discover_workbook_main_document,
+    LoadedXlsxWorkbook, build_chart_model_overlay, discover_workbook_main_document,
     format_sheet_visibility_state, relationship_target_mode_is_external,
 };
 use crate::chart_graph::relative_relationship_target;
@@ -399,13 +399,6 @@ impl LoadedXlsxWorkbook {
         index: usize,
         places: (&BookPlace, &BookPlace),
     ) -> OmResult<Vec<SheetId>> {
-        let is_strict =
-            |workbook: &Self| workbook.support_parts.ooxml_dialect == OoxmlDialect::Strict;
-        if is_strict(self) || is_strict(source) {
-            return Err(OmError::unsupported(
-                "Strict OOXML worksheet collection mutation is not implemented",
-            ));
-        }
         let source_document = discover_workbook_main_document(&source.package)?;
         let source_entries = workbook_relationships(&source.package, &source_document)?;
         let mut links = LinkNumbers::new(source, copies, places.0, places.1);

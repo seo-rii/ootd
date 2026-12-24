@@ -36,5 +36,5 @@ and reopen. Strict-specific format and relationship rules are documented in
 ## Remaining Dialect Scope
 
 Strict and Transitional main-document discovery is implemented, including exact relationship,
-namespace, and content-type agreement. General Strict graph mutation and cross-dialect conversion
-remain OOTD-021 work. Arbitrary XML prefixes below the validated roots remain OOTD-015/OOTD-049.
+namespace, and content-type agreement. Strict workbooks take every
+edit and can be saved as Transitional ones; the reverse remains OOTD-021 work. Arbitrary XML prefixes below the validated roots remain OOTD-015/OOTD-049.

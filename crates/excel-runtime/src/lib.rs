@@ -25351,7 +25351,7 @@ fn workbook_main_content_type(format: FileFormat) -> OmResult<&'static str> {
         FileFormat::Xltx => Ok(WORKBOOK_XLTX_CONTENT_TYPE),
         FileFormat::Xltm => Ok(WORKBOOK_XLTM_CONTENT_TYPE),
         FileFormat::StrictXlsx => Err(OmError::unsupported(
-            "strict OOXML workbook save conversion is not implemented",
+            "a Transitional workbook cannot be saved as a Strict one",
         )),
         FileFormat::Xlsb | FileFormat::Xls => Err(OmError::unsupported(
             "workbooks cannot be saved in the binary formats",
@@ -25369,13 +25369,6 @@ fn retag_loaded_workbook_format(
 ) -> OmResult<LoadedXlsxWorkbook> {
     if format == loaded.detected_format && loaded.state.model().format == format {
         return Ok(loaded.clone());
-    }
-    let source_is_strict = loaded.detected_format == FileFormat::StrictXlsx
-        || loaded.state.model().format == FileFormat::StrictXlsx;
-    if source_is_strict != (format == FileFormat::StrictXlsx) {
-        return Err(OmError::unsupported(
-            "Strict and Transitional OOXML conversion is not implemented",
-        ));
     }
     let source_is_macro_enabled = format_allows_vba_project(loaded.detected_format)
         || format_allows_vba_project(loaded.state.model().format);
@@ -25395,6 +25388,7 @@ fn retag_loaded_workbook_format(
         .unwrap_or(WORKBOOK_PART_NAME);
 
     let mut retagged = loaded.clone();
+    retagged.leave_strict_dialect()?;
     let content_types_xml = retagged
         .package
         .part(CONTENT_TYPES_PART_NAME)

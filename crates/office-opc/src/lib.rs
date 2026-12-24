@@ -495,6 +495,18 @@ impl OpcPackage {
         Ok(())
     }
 
+    /// Shows `update` the name, the content type, and the bytes of each part, to change the latter
+    /// two.
+    pub fn update_parts(
+        &mut self,
+        mut update: impl FnMut(&str, &mut Option<String>, &mut SharedBytes) -> OmResult<()>,
+    ) -> OmResult<()> {
+        for part in &mut self.parts {
+            update(&part.name, &mut part.content_type, &mut part.bytes)?;
+        }
+        Ok(())
+    }
+
     pub fn add_part(&mut self, mut part: OpcPart) -> OmResult<()> {
         let canonical_name = canonical_part_name(&part.name, OmErrorCode::InvalidArgument)?;
         for existing_name in canonical_part_names(&self.parts, OmErrorCode::InvalidArgument)? {

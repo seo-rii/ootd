@@ -7,7 +7,8 @@ use super::layout_changes::{child_edit, relationships_declaration, worksheet_chi
 use super::outside_sheet_data;
 use super::threads::{read_threads, save_threads};
 use crate::dialect::{
-    OoxmlDialect, OoxmlRelationshipKind, relationship_type, relationship_type_is,
+    OoxmlRelationshipKind, TRANSITIONAL_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE,
+    TRANSITIONAL_SPREADSHEETML_NAMESPACE, relationship_type, relationship_type_is,
 };
 use crate::package_parts::{
     PartRelationships, add_part, add_part_by_extension, remove_part, unused_part_uri,
@@ -74,15 +75,11 @@ struct NoteParts {
     has_more_comments: bool,
 }
 
-fn note_parts(
-    entries: &[RelationshipEntry],
-    drawing_id: Option<&str>,
-    dialect: OoxmlDialect,
-) -> NoteParts {
+fn note_parts(entries: &[RelationshipEntry], drawing_id: Option<&str>) -> NoteParts {
     let of_kind = |kind| {
         entries
             .iter()
-            .filter(move |entry| relationship_type_is(dialect, &entry.relationship_type, kind))
+            .filter(move |entry| relationship_type_is(&entry.relationship_type, kind))
     };
     let mut comments = of_kind(OoxmlRelationshipKind::Comments);
     NoteParts {
@@ -182,9 +179,8 @@ pub(super) fn read_notes(
     package: &OpcPackage,
     part_uri: &str,
     entries: &[RelationshipEntry],
-    dialect: OoxmlDialect,
 ) -> OmResult<Vec<Note>> {
-    let parts = note_parts(entries, None, dialect);
+    let parts = note_parts(entries, None);
     let comments = parts
         .comments
         .and_then(|comments| package.part(&comments.target));
@@ -195,7 +191,7 @@ pub(super) fn read_notes(
     let drawing = match package.part(part_uri) {
         Some(part) => {
             let id = legacy_drawing_id(&part.bytes)?;
-            note_parts(entries, id.as_deref(), dialect).drawing
+            note_parts(entries, id.as_deref()).drawing
         }
         None => None,
     };
@@ -462,7 +458,6 @@ pub(super) fn save_notes(
     package: &mut OpcPackage,
     part_uri: &str,
     worksheet: &WorksheetData,
-    dialect: OoxmlDialect,
 ) -> OmResult<()> {
     if !worksheet.layout_changes.notes {
         return Ok(());
@@ -476,7 +471,7 @@ pub(super) fn save_notes(
     let shifts = &worksheet.structural_shifts;
     let mut relationships = PartRelationships::of(package, part_uri)?;
     let drawing_id = legacy_drawing_id(&xml)?;
-    let parts = note_parts(&relationships.entries()?, drawing_id.as_deref(), dialect);
+    let parts = note_parts(&relationships.entries()?, drawing_id.as_deref());
     if parts.has_more_comments {
         return Err(OmError::unsupported(
             "changing the notes of a worksheet with more than one comments part is not implemented",
@@ -493,17 +488,12 @@ pub(super) fn save_notes(
             .map(|part| part.bytes.clone())
             .ok_or_else(|| OmError::invalid_state(format!("the package has no {part_uri}")))
     };
-    let type_of = |kind| {
-        relationship_type(dialect, kind).ok_or_else(|| {
-            OmError::unsupported("note relationships are not defined for this dialect")
-        })
-    };
 
     let source = match &parts.comments {
         Some(comments) => bytes_of(package, &comments.target)?,
         None => format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<comments xmlns=\"{}\"><authors/><commentList/></comments>",
-            dialect.spreadsheetml_namespace()
+            TRANSITIONAL_SPREADSHEETML_NAMESPACE
         )
         .into_bytes().into(),
     };
@@ -522,7 +512,7 @@ pub(super) fn save_notes(
         None => {
             let uri = unused_part_uri(package, "xl/comments", "xml");
             add_part(package, &uri, COMMENTS_CONTENT_TYPE, written)?;
-            relationships.add_part(type_of(OoxmlRelationshipKind::Comments)?, &uri);
+            relationships.add_part(relationship_type(OoxmlRelationshipKind::Comments), &uri);
         }
     }
 
@@ -554,7 +544,7 @@ pub(super) fn save_notes(
         if vml::has_shapes(&new) {
             let uri = unused_part_uri(package, "xl/drawings/vmlDrawing", "vml");
             add_part_by_extension(package, &uri, VML_CONTENT_TYPE, new.into_bytes())?;
-            let kind = type_of(OoxmlRelationshipKind::VmlDrawing)?;
+            let kind = relationship_type(OoxmlRelationshipKind::VmlDrawing);
             legacy_drawing = Some(Some(relationships.add_part(kind, &uri)));
         }
     }
@@ -565,7 +555,7 @@ pub(super) fn save_notes(
     let children = worksheet_children(&xml)?;
     let element = id.map_or_else(Vec::new, |id| {
         let prefix = String::from_utf8_lossy(&root_element_prefix(&xml)).into_owned();
-        let namespace = dialect.office_document_relationships_namespace();
+        let namespace = TRANSITIONAL_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE;
         let declaration = relationships_declaration(&xml, &children, namespace);
         format!("<{prefix}legacyDrawing{declaration} r:id=\"{id}\"/>").into_bytes()
     });

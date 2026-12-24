@@ -90,8 +90,9 @@ Active order:
 22. `OOTD-060`/`OOTD-020` complete (2026-07-28, synthetic): exact Strict/Transitional root,
    SpreadsheetML namespace, core relationship, and main-content-type tables now drive discovery
    and format detection. Strict same-dialect load/no-op/cell edit/save/reopen and runtime SaveAs are
-   covered; mixed dialects and unknown content types fail closed. Cross-dialect conversion and
-   Strict chart/drawing/structural mutation remain explicitly unsupported.
+   covered; mixed dialects and unknown content types fail closed. Since 2026-12-24 (`OOTD-021`),
+   Strict packages are translated on load and back on save, so charts, drawings, and structural
+   edits work in them, and they convert to Transitional. The reverse remains unsupported.
 23. `OOTD-015`/`OOTD-049` stage 1 complete (2026-07-28, synthetic): workbook core, shared-string,
    and worksheet-cell parsing now uses namespace URI plus local name; arbitrary valid prefixes and
    relationship-attribute prefixes load correctly. Targeted rewrites inherit existing owner

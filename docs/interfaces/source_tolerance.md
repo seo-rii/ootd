@@ -70,6 +70,6 @@ do not match their type are still refused.
   none of the extensions a `Choice` requires. Hancom Office wraps fonts and cell formats this way.
   The part itself keeps both.
 - A Strict workbook may use the Transitional VML relationship type, because VML has no Strict form.
-- A Strict drawing graph is kept without being decoded, and the worksheet is marked with
-  `undecoded_drawings`. Row and column edits on it are `Unsupported`, because they would have to
-  move the drawing's anchors.
+- A Strict workbook may have plain numbers for percentages in its drawings, as Excel 2010 and 2013
+  write them, and Transitional drawings, themes, and property parts. See
+  [Strict And Transitional OOXML Dialects](ooxml_dialect.md).

@@ -105,7 +105,7 @@ impl ExcelRuntime {
     }
 }
 
-/// Why a chart sheet has no chart: that of a Strict workbook is kept but not decoded.
+/// Why a chart sheet has no chart: it has none, or one that was kept without being decoded.
 pub(crate) fn undecoded_chart_sheet() -> OmError {
     OmError::unsupported("a chart sheet whose chart is not decoded is not supported as an object")
 }

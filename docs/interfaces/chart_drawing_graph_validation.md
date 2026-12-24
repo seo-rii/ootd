@@ -80,6 +80,6 @@ inventory. Exact host-XML `<drawing r:id>` ownership beyond the recorded relatio
 a later QName/owner-aware rewrite boundary.
 
 Public DTO fields remain open until OOTD-054; this preflight prevents those mutations from being
-serialized but does not prevent their temporary construction. Strict OOXML chart/drawing decoding
-and mutation remain unsupported, and the current evidence is synthetic rather than desktop Excel
-Oracle evidence.
+serialized but does not prevent their temporary construction. The graph of a Strict workbook
+is validated in its Transitional form, see [OOXML dialects](ooxml_dialect.md). The current evidence is
+synthetic rather than desktop Excel Oracle evidence.

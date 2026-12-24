@@ -3,8 +3,8 @@
 use super::package_parts::PartRelationships;
 use super::sheet_copies::copy_part;
 use super::sheet_reading::workbook_relationships;
-use super::{LoadedXlsxWorkbook, OoxmlDialect, discover_workbook_main_document};
-use office_common::{OmError, OmResult};
+use super::{LoadedXlsxWorkbook, discover_workbook_main_document};
+use office_common::OmResult;
 use office_opc::{CompressionMethod, OpcPackage, OpcPart};
 
 const WORKBOOK: &str = "xl/workbook.xml";
@@ -28,11 +28,6 @@ impl LoadedXlsxWorkbook {
         const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
         const PACKAGE: &str = "http://schemas.openxmlformats.org/package/2006";
         const TYPES: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml";
-        if self.support_parts.ooxml_dialect == OoxmlDialect::Strict {
-            return Err(OmError::unsupported(
-                "a new workbook like a Strict OOXML one is not implemented",
-            ));
-        }
         let is_taken = |name: &str| {
             let mut sheets = self.state.worksheets().iter();
             sheets.any(|sheet| sheet.name.eq_ignore_ascii_case(name))

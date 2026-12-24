@@ -79,6 +79,7 @@
     mod sorting;
     mod sparklines;
     mod special_cells;
+    mod strict_workbooks;
     mod threads;
     mod tables;
     mod typed_operators;
@@ -2387,18 +2388,6 @@
             .expect("reopen saved Strict workbook");
         assert_eq!(reopened.detected_format, FileFormat::StrictXlsx);
 
-        let conversion_error = runtime
-            .save_workbook(
-                workbook,
-                SaveWorkbookSpec {
-                    format: FileFormat::Xlsx,
-                    profile: ExcelProfile::Excel365,
-                    lossless: true,
-                },
-            )
-            .expect_err("Strict-to-Transitional conversion must fail closed");
-        assert_eq!(conversion_error.code, OmErrorCode::Unsupported);
-        assert!(conversion_error.message.contains("Strict and Transitional"));
     }
 
     #[test]
@@ -2411,7 +2400,7 @@
         fs::create_dir_all(&base_dir).expect("create Strict SaveAs directory");
         let source_path = base_dir.join("source.xlsx");
         let target_path = base_dir.join("target.xlsx");
-        let rejected_target_path = base_dir.join("transitional.xlsx");
+        let transitional_path = base_dir.join("transitional.xlsx");
         fs::write(&source_path, strict_synthetic_workbook_bytes())
             .expect("write Strict source workbook");
 
@@ -2455,18 +2444,24 @@
             .expect("reopen Strict SaveAs target");
         assert_eq!(saved.detected_format, FileFormat::StrictXlsx);
 
-        let conversion_error = runtime
+        runtime
             .dispatch_invoke(
                 workbook,
                 "SaveAs",
                 &[
-                    OmValue::Text(rejected_target_path.to_string_lossy().into_owned()),
+                    OmValue::Text(transitional_path.to_string_lossy().into_owned()),
                     OmValue::Number(f64::from(super::XL_OPEN_XML_WORKBOOK)),
                 ],
             )
-            .expect_err("explicit Transitional SaveAs must fail");
-        assert_eq!(conversion_error.code, OmErrorCode::Unsupported);
-        assert!(!rejected_target_path.exists());
+            .expect("explicit Transitional SaveAs");
+        let saved = ExcelRuntime::new()
+            .codec
+            .load(
+                &fs::read(&transitional_path).expect("read Transitional SaveAs target"),
+                LoadOptions::default(),
+            )
+            .expect("reopen Transitional SaveAs target");
+        assert_eq!(saved.detected_format, FileFormat::Xlsx);
 
         fs::remove_dir_all(&base_dir).expect("cleanup Strict SaveAs fixture");
     }

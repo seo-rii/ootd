@@ -147,7 +147,6 @@ worksheet whose drawing names another part that is missing is refused.
   with a table or pivot table while the workbook has any, for a slicer may be about it;
 - pivot tables of a database or another connection that would go to another workbook, for the
   connection would have to come along;
-- Strict workbooks, whose list of worksheets cannot be changed yet;
 - a worksheet that refers to parts that are not in its package.
 
 ## Limits

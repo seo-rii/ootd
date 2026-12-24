@@ -208,10 +208,9 @@ fn an_international_macro_sheet_loads_as_a_macro_sheet() {
     assert_eq!(text(&saved, "xl/macrosheets/intlsheet1.xml"), macro_sheet);
 }
 
-/// A Strict workbook with a drawing keeps it untouched, takes cell edits, and refuses the row
-/// inserts that would have to move the drawing.
+/// A Strict workbook keeps an empty drawing, and VML with its Transitional relationship type.
 #[test]
-fn a_strict_drawing_is_kept_without_being_decoded() {
+fn a_strict_workbook_keeps_its_drawings() {
     const STRICT: &str = "http://purl.oclc.org/ooxml/officeDocument/relationships";
     let strict = |xml: String| {
         xml.replace(OFFICE, STRICT).replace(
@@ -236,7 +235,7 @@ fn a_strict_drawing_is_kept_without_being_decoded() {
             relationships.replace(
             "</Relationships>",
             &format!(
-                r#"<Relationship Id="rId2" Type="{STRICT}/sharedStrings" Target="sharedStrings.xml"/><Relationship Id="rId3" Type="{STRICT}/chartsheet" Target="chartsheets/sheet1.xml"/></Relationships>"#
+                r#"<Relationship Id="rId2" Type="{STRICT}/sharedStrings" Target="sharedStrings.xml"/></Relationships>"#
             ),
         )
         },
@@ -263,28 +262,6 @@ fn a_strict_drawing_is_kept_without_being_decoded() {
             r#"<Relationships xmlns="{RELATIONSHIPS}"><Relationship Id="rId1" Type="{STRICT}/drawing" Target="../drawings/drawing1.xml"/><Relationship Id="rId2" Type="{OFFICE}/vmlDrawing" Target="../drawings/vmlDrawing1.vml"/></Relationships>"#
         ),
     );
-    edit(&mut package, "xl/workbook.xml", |workbook| {
-        let sheet = format!(
-            r#"<sheet xmlns:r="{STRICT}" name="Chart1" sheetId="9" r:id="rId3"/></sheets>"#
-        );
-        workbook.replace("</sheets>", &sheet)
-    });
-    add(
-        &mut package,
-        "xl/chartsheets/sheet1.xml",
-        Some("application/vnd.openxmlformats-officedocument.spreadsheetml.chartsheet+xml"),
-        &format!(
-            r#"<chartsheet xmlns="http://purl.oclc.org/ooxml/spreadsheetml/main" xmlns:r="{STRICT}"><drawing r:id="rId1"/></chartsheet>"#
-        ),
-    );
-    add(
-        &mut package,
-        "xl/chartsheets/_rels/sheet1.xml.rels",
-        None,
-        &format!(
-            r#"<Relationships xmlns="{RELATIONSHIPS}"><Relationship Id="rId1" Type="{STRICT}/drawing" Target="../drawings/drawing1.xml"/></Relationships>"#
-        ),
-    );
     let drawing =
         r#"<xdr:wsDr xmlns:xdr="http://purl.oclc.org/ooxml/drawingml/spreadsheetDrawing"/>"#;
     add(
@@ -305,9 +282,6 @@ fn a_strict_drawing_is_kept_without_being_decoded() {
         .expect("add VML part");
 
     let (mut runtime, workbook, sheet) = open(package.to_bytes().expect("bytes"));
-    let chart_sheet = runtime.dispatch_get(workbook.0, "Sheets", &[OmValue::Number(2.0)]);
-    let error = chart_sheet.expect_err("its chart is not decoded");
-    assert_eq!(error.code, OmErrorCode::Unsupported);
     let a1 = expect_object_handle(
         runtime
             .dispatch_invoke(sheet, "Range", &[OmValue::Text("A1".to_string())])
@@ -316,8 +290,6 @@ fn a_strict_drawing_is_kept_without_being_decoded() {
     runtime
         .dispatch_set(a1, "Value2", OmValue::Number(7.0), &[])
         .expect("edit cell");
-    let refused = insert_row(&mut runtime, sheet, 1.0).expect_err("undecoded drawing");
-    assert_eq!(refused.code, OmErrorCode::Unsupported);
     let saved = save(&runtime, workbook);
     assert_eq!(text(&saved, "xl/drawings/drawing1.xml"), drawing);
     assert!(text(&saved, "xl/worksheets/sheet1.xml").contains("<v>7</v>"));

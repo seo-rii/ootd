@@ -21,7 +21,8 @@ use super::filters::{
 use super::formula_grammar::{file_formula_to_model, model_formula_to_file};
 use super::layout_changes::replace_table_parts;
 use crate::dialect::{
-    OoxmlDialect, OoxmlRelationshipKind, relationship_type, relationship_type_is,
+    OoxmlDialect, OoxmlRelationshipKind, TRANSITIONAL_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE,
+    TRANSITIONAL_SPREADSHEETML_NAMESPACE, relationship_type, relationship_type_is,
     validate_known_relationship_dialect,
 };
 use crate::package_parts::{PartRelationships, add_part, remove_part, unused_part_uri};
@@ -38,7 +39,6 @@ pub(crate) fn resolve_table_structural_owners(
     structural_owners: &mut WorksheetStructuralOwners,
     worksheet_part_uri: &str,
     package: &OpcPackage,
-    dialect: OoxmlDialect,
 ) -> OmResult<()> {
     let relationship_part_uri =
         relationships_part_uri_for_part(worksheet_part_uri).ok_or_else(|| {
@@ -66,7 +66,7 @@ pub(crate) fn resolve_table_structural_owners(
         )
     })?;
     validate_known_relationship_dialect(
-        dialect,
+        OoxmlDialect::Transitional,
         relationship_entries
             .iter()
             .map(|relationship| relationship.relationship_type.as_str()),
@@ -85,7 +85,6 @@ pub(crate) fn resolve_table_structural_owners(
     }
     for relationship in relationship_entries.iter().filter(|relationship| {
         relationship_type_is(
-            dialect,
             &relationship.relationship_type,
             OoxmlRelationshipKind::Table,
         )
@@ -110,7 +109,6 @@ pub(crate) fn resolve_table_structural_owners(
                 ))
             })?;
         if !relationship_type_is(
-            dialect,
             &relationship.relationship_type,
             OoxmlRelationshipKind::Table,
         ) {
@@ -158,7 +156,7 @@ pub(crate) fn resolve_table_structural_owners(
         }
         tables.push(parse_table(
             table_part.bytes.as_slice(),
-            dialect.spreadsheetml_namespace(),
+            TRANSITIONAL_SPREADSHEETML_NAMESPACE,
             relationship_id,
             &table_part.name,
         )?);
@@ -524,9 +522,8 @@ pub(crate) fn save_tables(
     package: &mut OpcPackage,
     worksheet_part_uri: &str,
     worksheet: &WorksheetData,
-    dialect: OoxmlDialect,
 ) -> OmResult<()> {
-    let namespace = dialect.spreadsheetml_namespace();
+    let namespace = TRANSITIONAL_SPREADSHEETML_NAMESPACE;
     let mut new_tables = Vec::new();
     for table in &worksheet.structural_owners.tables {
         if table.part_uri.is_empty() {
@@ -555,11 +552,7 @@ pub(crate) fn save_tables(
         .collect::<BTreeSet<_>>();
     for entry in relationships.entries()? {
         if kept.contains(entry.id.as_str())
-            || !relationship_type_is(
-                dialect,
-                &entry.relationship_type,
-                OoxmlRelationshipKind::Table,
-            )
+            || !relationship_type_is(&entry.relationship_type, OoxmlRelationshipKind::Table)
         {
             continue;
         }
@@ -574,10 +567,7 @@ pub(crate) fn save_tables(
         .map(|table| table.relationship_id.clone())
         .collect::<Vec<_>>();
     if !new_tables.is_empty() {
-        let relationship_type = relationship_type(dialect, OoxmlRelationshipKind::Table)
-            .ok_or_else(|| {
-                OmError::unsupported("table relationships are not defined for this dialect")
-            })?;
+        let relationship_type = relationship_type(OoxmlRelationshipKind::Table);
         for table in new_tables {
             let part_uri = unused_part_uri(package, "xl/tables/table", "xml");
             let blank = format!(
@@ -595,7 +585,7 @@ pub(crate) fn save_tables(
     let xml = replace_table_parts(
         &source.bytes,
         &ids,
-        dialect.office_document_relationships_namespace(),
+        TRANSITIONAL_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE,
     )?;
     package.replace_part_bytes(worksheet_part_uri, xml)
 }

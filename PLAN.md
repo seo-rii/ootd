@@ -197,7 +197,8 @@ Wave 2 exit gate:
    Strict/Transitional namespace·relationship·content-type table을 package-derived dialect로
    연결했다. Strict 비표준 main/shared-string/calc-chain fixture의 load/no-op/cell edit/reopen,
    runtime same-format SaveAs, mixed dialect·duplicate root·unknown content-type fail-closed를
-   고정했다. Strict↔Transitional 변환과 Strict drawing/chart/worksheet-structure mutation은
+   고정했다. 2026-12-24부터 Strict 패키지는 열 때 Transitional로 옮기고 저장할 때 되돌리므로
+   drawing/chart/worksheet-structure mutation과 Strict→Transitional 변환이 된다. 반대 방향은
    `Unsupported`이며 실제 Excel evidence는 아직 없다. 세부 계약은
    `docs/interfaces/ooxml_dialect.md`에 있다.
 3. `OOTD-015` + `OOTD-049` 1단계 완료 (2026-07-28, synthetic): workbook core,
@@ -242,8 +243,8 @@ Wave 2 exit gate:
    남아 있다. 세부 계약은 `docs/interfaces/excel_grid_limits.md`에 있다.
    **다음:** 남은 package/model invariant `OOTD-031`~`OOTD-033`을 닫은 뒤 공통 reference AST
    `OOTD-018`/`OOTD-048`을 완료한다.
-9. `OOTD-021`: bounded Strict preservation과 일반 target-format capability를 분리하고,
-   drawing/chart 등 남은 Strict graph와 cross-dialect conversion을 단계적으로 구현한다.
+9. `OOTD-021`: Strict graph 편집과 Strict→Transitional 변환은 2026-12-24에 완료했다. 남은 것은
+   Transitional→Strict 변환과 실제 Excel에서 여는 증거다.
 10. `OOTD-029` 완료 (2026-07-28, synthetic): `[Content_Types].xml`은 package content-types
    namespace의 `Types` root만 수용하고 arbitrary bound prefix를 해석한다. 같은 namespace의
    direct `Default`/`Override`만 typed declaration으로 사용하며 required unqualified attribute,

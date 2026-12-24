@@ -4,7 +4,6 @@
 //! source has got new columns.
 
 use super::LoadedXlsxWorkbook;
-use super::dialect::OoxmlDialect;
 use super::package_parts::{PartRelationships, add_part, remove_part, unused_part_uri};
 use super::pivot_caches::{CACHE_RELATIONSHIP, caches_of, is_pivot_table};
 use super::relationships::RelationshipEntry;
@@ -136,15 +135,6 @@ fn source_attributes(source: &PivotSource) -> OmResult<Vec<(&str, Option<String>
 }
 
 impl LoadedXlsxWorkbook {
-    fn ensure_pivots_can_be_made(&self) -> OmResult<()> {
-        match self.support_parts.ooxml_dialect {
-            OoxmlDialect::Transitional => Ok(()),
-            OoxmlDialect::Strict => Err(OmError::unsupported(
-                "pivot tables cannot be made in a Strict workbook",
-            )),
-        }
-    }
-
     /// What a part says is not to follow the changes that were made before.
     fn follows_changes_after(&mut self, part_uri: &str, known_changes: usize) {
         let changes = known_changes.min(self.state.reference_changes.len());
@@ -169,7 +159,6 @@ impl LoadedXlsxWorkbook {
         version: u32,
         known_changes: usize,
     ) -> OmResult<String> {
-        self.ensure_pivots_can_be_made()?;
         let attributes = source_attributes(source)?.into_iter();
         let attributes = attributes.filter_map(|(name, value)| {
             let value = value?;
@@ -204,7 +193,6 @@ impl LoadedXlsxWorkbook {
         source: &PivotSource,
         known_changes: usize,
     ) -> OmResult<String> {
-        self.ensure_pivots_can_be_made()?;
         let xml = self.pivot_part_bytes(part_uri)?;
         let root = parse_node(&xml, None)?;
         // Another cache has other records and is not the one that slicers are for.
@@ -286,7 +274,6 @@ impl LoadedXlsxWorkbook {
         new: &NewPivotTable<'_>,
         cache_part_uri: &str,
     ) -> OmResult<String> {
-        self.ensure_pivots_can_be_made()?;
         let cache = self.read_pivot_cache_definition(cache_part_uri)?;
         let number = cache
             .cache_id

@@ -3348,6 +3348,7 @@ mod tests {
                 },
             ])
             .expect("chart-graph test package should have valid part identities"),
+            strict_source: None,
             detected_format: FileFormat::Xlsx,
             calculation_properties: Default::default(),
             support_parts: Default::default(),

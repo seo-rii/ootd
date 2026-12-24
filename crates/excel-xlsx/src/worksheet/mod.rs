@@ -47,7 +47,6 @@ pub use layout_changes::DEFAULT_ROW_HEIGHT;
 pub(super) use layout_changes::{worksheet_children, write_layout_changes};
 pub(super) use normalize::normalize_worksheet_cell_records;
 
-use super::dialect::OoxmlDialect;
 use super::package_parts::PartRelationships;
 use excel_model::{WorksheetData, WorksheetStructuralOwners};
 use office_common::OmResult;
@@ -85,12 +84,11 @@ pub(super) fn read_owned_parts(
     owners: &mut WorksheetStructuralOwners,
     part_uri: &str,
     package: &OpcPackage,
-    dialect: OoxmlDialect,
 ) -> OmResult<()> {
-    table::resolve_table_structural_owners(owners, part_uri, package, dialect)?;
+    table::resolve_table_structural_owners(owners, part_uri, package)?;
     let entries = PartRelationships::of(package, part_uri)?.entries()?;
     owners.hyperlinks = hyperlinks::read_hyperlinks(package, part_uri, &entries)?;
-    owners.notes = notes::read_notes(package, part_uri, &entries, dialect)?;
+    owners.notes = notes::read_notes(package, part_uri, &entries)?;
     owners.number_annotations();
     Ok(())
 }
@@ -100,11 +98,10 @@ pub(super) fn save_owned_parts(
     package: &mut OpcPackage,
     part_uri: &str,
     worksheet: &WorksheetData,
-    dialect: OoxmlDialect,
 ) -> OmResult<()> {
-    table::save_tables(package, part_uri, worksheet, dialect)?;
-    hyperlinks::save_hyperlinks(package, part_uri, worksheet, dialect)?;
-    notes::save_notes(package, part_uri, worksheet, dialect)
+    table::save_tables(package, part_uri, worksheet)?;
+    hyperlinks::save_hyperlinks(package, part_uri, worksheet)?;
+    notes::save_notes(package, part_uri, worksheet)
 }
 
 #[cfg(test)]

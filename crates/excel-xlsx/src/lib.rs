@@ -61,6 +61,7 @@ mod sheet_reading;
 mod sheet_translation;
 mod slicer_caches;
 mod state_validation;
+mod strict;
 mod structural_shift;
 mod styles;
 mod support_snapshot;
@@ -71,13 +72,14 @@ mod xml;
 mod xml_tree;
 
 use external_data::collect_external_data_inventory;
-pub use dialect::OoxmlDialect;
+use strict::StrictSource;
 pub use book_links::BookPlace;
 pub use new_pivots::NewPivotTable;
 pub use pivot_charts::{PivotChartCategories, PivotChartData, PivotChartSeries};
 pub use package_parts::parts_owned_by;
 use dialect::{
-    OoxmlRelationshipKind, classify_relationship_type, relationship_type,
+    OoxmlDialect, OoxmlRelationshipKind,
+    TRANSITIONAL_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE, TRANSITIONAL_SPREADSHEETML_NAMESPACE, classify_relationship_type, relationship_type,
     relationship_type_is, validate_known_relationship_dialect, validate_xml_root_namespace,
     workbook_format,
 };
@@ -344,7 +346,9 @@ impl WorkbookCalculationProperties {
 #[derive(Debug, Clone)]
 pub struct LoadedXlsxWorkbook {
     pub state: WorkbookState,
+    /// The parts of the file, in the Transitional dialect also if the file is a Strict one.
     pub package: OpcPackage,
+    strict_source: Option<StrictSource>,
     pub detected_format: FileFormat,
     pub calculation_properties: WorkbookCalculationProperties,
     pub support_parts: WorkbookSupportParts,
@@ -463,7 +467,6 @@ fn ensure_supported_codec_profile(profile: ExcelProfile, operation: &str) -> OmR
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct WorkbookSupportParts {
-    pub ooxml_dialect: OoxmlDialect,
     pub pivot_inventory: PivotPackageInventory,
     pub content_types_source_bytes: Option<SharedBytes>,
     pub content_types_summary: Option<ContentTypesPartSummary>,
@@ -1693,6 +1696,10 @@ impl XlsxCodec {
         }
         record_source_dangling_relationships(&mut package);
         let main_document = discover_workbook_main_document(&package)?;
+        let strict_source = match main_document.dialect {
+            OoxmlDialect::Transitional => None,
+            OoxmlDialect::Strict => Some(StrictSource::translate(&mut package)?),
+        };
         let active_content_inventory = collect_active_content_inventory(&package)?;
         let digital_signature_inventory = collect_digital_signature_inventory(&package)?;
         let external_data_inventory = collect_external_data_inventory(&package)?;
@@ -1718,7 +1725,7 @@ impl XlsxCodec {
             .transpose()?
             .unwrap_or_default();
         validate_known_relationship_dialect(
-            main_document.dialect,
+            OoxmlDialect::Transitional,
             relationship_entries
                 .iter()
                 .map(|relationship| relationship.relationship_type.as_str()),
@@ -1731,7 +1738,6 @@ impl XlsxCodec {
         let parsed_workbook = parse_workbook(
             workbook_part.bytes.as_slice(),
             &relationships,
-            main_document.dialect,
         )?;
         let date1904 = parsed_workbook.date1904;
         let is_addin = parsed_workbook.is_addin;
@@ -1770,7 +1776,6 @@ impl XlsxCodec {
             &relationship_entries,
             &package,
             &main_document.part_uri,
-            main_document.dialect,
         )?;
         let workbook_display_name = "Workbook";
         let (charts, drawings, chart_sheets) = build_chart_model_overlay(
@@ -1809,6 +1814,7 @@ impl XlsxCodec {
         let loaded = LoadedXlsxWorkbook {
             state,
             package,
+            strict_source,
             detected_format,
             calculation_properties,
             support_parts,
@@ -1849,9 +1855,15 @@ impl XlsxCodec {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
+        let bytes_of = |mut package: OpcPackage| {
+            if let Some(strict_source) = &workbook.strict_source {
+                strict_source.restore(&mut package)?;
+            }
+            package.to_bytes()
+        };
         match options.active_content_policy {
             ActiveContentPolicy::Preserve => Ok(ActiveContentSaveOutput {
-                bytes: self.save_preserving_active_content(workbook, options)?,
+                bytes: bytes_of(self.save_preserving_active_content(workbook, options)?)?,
                 audit: ActiveContentAuditManifest::observed(
                     ActiveContentPolicy::Preserve,
                     detected_kinds,
@@ -1863,15 +1875,15 @@ impl XlsxCodec {
                 ))
             }
             ActiveContentPolicy::Refuse => Ok(ActiveContentSaveOutput {
-                bytes: self.save_preserving_active_content(workbook, options)?,
+                bytes: bytes_of(self.save_preserving_active_content(workbook, options)?)?,
                 audit: ActiveContentAuditManifest::observed(
                     ActiveContentPolicy::Refuse,
                     detected_kinds,
                 ),
             }),
             ActiveContentPolicy::Strip => {
-                let preserved_bytes = self.save_preserving_active_content(workbook, options)?;
-                let mut package = OpcPackage::from_bytes(&preserved_bytes)?;
+                let preserved = self.save_preserving_active_content(workbook, options)?;
+                let mut package = OpcPackage::from_bytes(&preserved.to_bytes()?)?;
                 package.inherit_source_defects(&workbook.package);
                 let main_document = discover_workbook_main_document(&package)?;
                 let (package, mut audit) =
@@ -1880,7 +1892,7 @@ impl XlsxCodec {
                 package.validate_content_types_for_save()?;
                 ensure_package_relationship_closure(&package)?;
                 Ok(ActiveContentSaveOutput {
-                    bytes: package.to_bytes()?,
+                    bytes: bytes_of(package)?,
                     audit,
                 })
             }
@@ -1891,7 +1903,7 @@ impl XlsxCodec {
         &self,
         workbook: &LoadedXlsxWorkbook,
         options: SaveOptions,
-    ) -> OmResult<Vec<u8>> {
+    ) -> OmResult<OpcPackage> {
         ensure_supported_codec_profile(options.profile, "XlsxCodec::save")?;
         if !options.lossless {
             return Err(OmError::unsupported(
@@ -1920,17 +1932,6 @@ impl XlsxCodec {
             &workbook.support_parts,
         )?;
         let has_state_only_chart_graphs = chart_graph::has_state_only_chart_graphs(workbook);
-        if workbook.support_parts.ooxml_dialect == OoxmlDialect::Strict
-            && (has_state_only_chart_graphs
-                || !workbook.pending_drawing_relationship_graphs.is_empty()
-                || !workbook.pending_chart_relationship_graphs.is_empty()
-                || workbook.state.charts.values().any(|chart| chart.dirty)
-                || workbook.state.drawings.values().any(|drawing| drawing.dirty))
-        {
-            return Err(OmError::unsupported(
-                "Strict OOXML chart and drawing graph mutation is not implemented",
-            ));
-        }
         let mut materialized_workbook = if has_state_only_chart_graphs {
             let mut materialized = workbook.clone();
             chart_graph::materialize_state_only_chart_graphs_in_place(&mut materialized)?;
@@ -1946,15 +1947,6 @@ impl XlsxCodec {
             None => (workbook, workbook.package.clone()),
         };
         let main_document = discover_workbook_main_document(&package)?;
-        if workbook.support_parts.ooxml_dialect != main_document.dialect {
-            return Err(OmError::new(
-                OmErrorCode::InvalidState,
-                format!(
-                    "discovered {:?} OOXML dialect does not match the loaded {:?} snapshot",
-                    main_document.dialect, workbook.support_parts.ooxml_dialect
-                ),
-            ));
-        }
         if workbook
             .support_parts
             .workbook_part_uri
@@ -1998,7 +1990,6 @@ impl XlsxCodec {
         let saved_workbook = parse_workbook_with_mode(
             workbook_xml.as_slice(),
             &workbook_relationships,
-            main_document.dialect,
             WorkbookParseMode::PendingSaveRewrite,
         )?;
         if saved_workbook.worksheets.len() != workbook.state.worksheets().len() {
@@ -2126,11 +2117,6 @@ impl XlsxCodec {
                             || saved.name != current.name
                             || saved.visibility != current.visibility
                     });
-        if main_document.dialect == OoxmlDialect::Strict && worksheet_structure_changed {
-            return Err(OmError::unsupported(
-                "Strict OOXML worksheet collection mutation is not implemented",
-            ));
-        }
         // A name states its worksheet by the place, and that may have changed.
         let scopes = |names: &DefinedNameTable| {
             names.iter().map(|name| name.scope).collect::<Vec<_>>()
@@ -2189,9 +2175,7 @@ impl XlsxCodec {
                     } else if namespaced_attribute_is(
                         resolver,
                         attr.key,
-                        main_document
-                            .dialect
-                            .office_document_relationships_namespace()
+                        TRANSITIONAL_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE
                             .as_bytes(),
                         b"id",
                     ) {
@@ -2372,13 +2356,13 @@ impl XlsxCodec {
                     Event::Start(element) | Event::Empty(element) => expanded_name_is(
                         namespace.as_deref(),
                         element.local_name(),
-                        main_document.dialect.spreadsheetml_namespace().as_bytes(),
+                        TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                         local_name,
                     ),
                     Event::End(element) => expanded_name_is(
                         namespace.as_deref(),
                         element.local_name(),
-                        main_document.dialect.spreadsheetml_namespace().as_bytes(),
+                        TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                         local_name,
                     ),
                     _ => false,
@@ -2396,7 +2380,7 @@ impl XlsxCodec {
                             expanded_name_is(
                                 namespace.as_deref(),
                                 element.local_name(),
-                                main_document.dialect.spreadsheetml_namespace().as_bytes(),
+                                TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                                 element.local_name().as_ref(),
                             ) && follows_calc_pr(element.local_name().as_ref())
                         }
@@ -2465,7 +2449,7 @@ impl XlsxCodec {
                             && expanded_name_is(
                                 namespace.as_deref(),
                                 element.local_name(),
-                                main_document.dialect.spreadsheetml_namespace().as_bytes(),
+                                TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                                 b"definedNames",
                             ) =>
                     {
@@ -2477,7 +2461,7 @@ impl XlsxCodec {
                             && expanded_name_is(
                                 namespace.as_deref(),
                                 element.local_name(),
-                                main_document.dialect.spreadsheetml_namespace().as_bytes(),
+                                TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                                 b"definedNames",
                             ) => {}
                     Event::Start(_) if skip_defined_names_depth > 0 => {
@@ -2492,7 +2476,7 @@ impl XlsxCodec {
                             && expanded_name_is(
                                 namespace.as_deref(),
                                 element.local_name(),
-                                main_document.dialect.spreadsheetml_namespace().as_bytes(),
+                                TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                                 b"workbook",
                             ) =>
                     {
@@ -2522,7 +2506,7 @@ impl XlsxCodec {
                             && expanded_name_is(
                                 namespace.as_deref(),
                                 element.local_name(),
-                                main_document.dialect.spreadsheetml_namespace().as_bytes(),
+                                TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                                 b"workbookPr",
                             ) => writer
                         .write_event(Event::Start(rewrite_workbook_pr_element(
@@ -2535,7 +2519,7 @@ impl XlsxCodec {
                             && expanded_name_is(
                                 namespace.as_deref(),
                                 element.local_name(),
-                                main_document.dialect.spreadsheetml_namespace().as_bytes(),
+                                TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                                 b"workbookPr",
                             ) => writer
                         .write_event(Event::Empty(rewrite_workbook_pr_element(
@@ -2549,7 +2533,7 @@ impl XlsxCodec {
                             && expanded_name_is(
                                 namespace.as_deref(),
                                 element.local_name(),
-                                main_document.dialect.spreadsheetml_namespace().as_bytes(),
+                                TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                                 b"calcPr",
                             ) =>
                     {
@@ -2568,7 +2552,7 @@ impl XlsxCodec {
                             && expanded_name_is(
                                 namespace.as_deref(),
                                 element.local_name(),
-                                main_document.dialect.spreadsheetml_namespace().as_bytes(),
+                                TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                                 b"calcPr",
                             ) =>
                     {
@@ -2587,7 +2571,7 @@ impl XlsxCodec {
                             && expanded_name_is(
                                 namespace.as_deref(),
                                 element.local_name(),
-                                main_document.dialect.spreadsheetml_namespace().as_bytes(),
+                                TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                                 b"sheet",
                             ) => writer
                         .write_event(Event::Start(rewrite_sheet_element(
@@ -2602,7 +2586,7 @@ impl XlsxCodec {
                             && expanded_name_is(
                                 namespace.as_deref(),
                                 element.local_name(),
-                                main_document.dialect.spreadsheetml_namespace().as_bytes(),
+                                TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                                 b"sheet",
                             ) => writer
                         .write_event(Event::Empty(rewrite_sheet_element(
@@ -2689,7 +2673,6 @@ impl XlsxCodec {
         parse_workbook(
             final_workbook_part.bytes.as_slice(),
             &workbook_relationships,
-            main_document.dialect,
         )?;
         let mut dirty_worksheet_ids = BTreeSet::new();
         let mut worksheet_xml_rewrite_recovery_ids = BTreeSet::new();
@@ -2794,15 +2777,7 @@ impl XlsxCodec {
                 rewrite_tracked_comment_relationships(
                     rels_xml.as_slice(),
                     &support_parts.comment_relationships,
-                    relationship_type(
-                        workbook.support_parts.ooxml_dialect,
-                        OoxmlRelationshipKind::Comments,
-                    )
-                    .ok_or_else(|| {
-                        OmError::invalid_state(
-                            "comment relationship is unavailable for dialect",
-                        )
-                    })?,
+                    relationship_type(OoxmlRelationshipKind::Comments),
                     support_parts.worksheet_part_uri.as_deref(),
                 )?,
             )?;
@@ -2827,15 +2802,7 @@ impl XlsxCodec {
                 rewrite_tracked_worksheet_relationships(
                     rels_xml.as_slice(),
                     &support_parts.legacy_drawing_relationships,
-                    relationship_type(
-                        workbook.support_parts.ooxml_dialect,
-                        OoxmlRelationshipKind::VmlDrawing,
-                    )
-                    .ok_or_else(|| {
-                        OmError::invalid_state(
-                            "VML drawing relationship is unavailable for dialect",
-                        )
-                    })?,
+                    relationship_type(OoxmlRelationshipKind::VmlDrawing),
                     support_parts.worksheet_part_uri.as_deref(),
                 )?,
             )?;
@@ -2867,7 +2834,6 @@ impl XlsxCodec {
             &workbook.worksheet_support_parts,
             None,
             &worksheet_xml_rewrite_recovery_ids,
-            workbook.support_parts.ooxml_dialect,
         )?;
         let ensure_sheet_drawing_part_bytes = |package: &OpcPackage,
                                                part_uri: &str,
@@ -3221,10 +3187,7 @@ impl XlsxCodec {
             let bytes = rewrite_worksheet_xml_with_cell_metadata(
                 sheet_data,
                 shifted_support_parts.as_deref(),
-                workbook
-                    .support_parts
-                    .ooxml_dialect
-                    .spreadsheetml_namespace(),
+                TRANSITIONAL_SPREADSHEETML_NAMESPACE,
                 &save_cell_metadata,
             )?;
             package.replace_part_bytes(part_uri, write_layout_changes(bytes, sheet_data)?)?;
@@ -3232,7 +3195,6 @@ impl XlsxCodec {
                 &mut package,
                 part_uri,
                 sheet_data,
-                workbook.support_parts.ooxml_dialect,
             )?;
             if !sheet_data.layout_changes.notes {
                 structural_shift::shift_threaded_comment_parts(
@@ -3882,7 +3844,6 @@ impl XlsxCodec {
             &workbook.worksheet_support_parts,
             Some(&workbook.state),
             &BTreeSet::new(),
-            workbook.support_parts.ooxml_dialect,
         )?;
         ensure_pivot_package_inventory_preserved(
             &package,
@@ -3912,7 +3873,7 @@ impl XlsxCodec {
             package.validate_content_types_for_save()?;
             ensure_package_relationship_closure(&package)?;
         }
-        package.to_bytes()
+        Ok(package)
     }
 
     pub fn prepare_save(
@@ -4019,12 +3980,10 @@ enum WorkbookParseMode {
 fn parse_workbook(
     workbook_xml: &[u8],
     relationships: &BTreeMap<String, RelationshipEntry>,
-    dialect: OoxmlDialect,
 ) -> OmResult<ParsedWorkbook> {
     parse_workbook_with_mode(
         workbook_xml,
         relationships,
-        dialect,
         WorkbookParseMode::Strict,
     )
 }
@@ -4032,13 +3991,12 @@ fn parse_workbook(
 fn parse_workbook_with_mode(
     workbook_xml: &[u8],
     relationships: &BTreeMap<String, RelationshipEntry>,
-    dialect: OoxmlDialect,
     mode: WorkbookParseMode,
 ) -> OmResult<ParsedWorkbook> {
     validate_xml_root_namespace(
         workbook_xml,
         b"workbook",
-        dialect.spreadsheetml_namespace(),
+        TRANSITIONAL_SPREADSHEETML_NAMESPACE,
         "workbook.xml",
     )?;
     let mut reader = NsReader::from_reader(Cursor::new(workbook_xml));
@@ -4068,7 +4026,7 @@ fn parse_workbook_with_mode(
                 if resolved_element_is(
                     &namespace,
                     element.local_name(),
-                    dialect.spreadsheetml_namespace().as_bytes(),
+                    TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                     b"definedName",
                 ) =>
             {
@@ -4078,7 +4036,7 @@ fn parse_workbook_with_mode(
                 if resolved_element_is(
                     &namespace,
                     element.local_name(),
-                    dialect.spreadsheetml_namespace().as_bytes(),
+                    TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                     b"definedName",
                 ) =>
             {
@@ -4102,7 +4060,7 @@ fn parse_workbook_with_mode(
                 if resolved_element_is(
                     &namespace,
                     element.local_name(),
-                    dialect.spreadsheetml_namespace().as_bytes(),
+                    TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                     b"definedName",
                 ) =>
             {
@@ -4114,7 +4072,7 @@ fn parse_workbook_with_mode(
                 if resolved_element_is(
                     &namespace,
                     element.local_name(),
-                    dialect.spreadsheetml_namespace().as_bytes(),
+                    TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                     b"workbookPr",
                 ) =>
             {
@@ -4136,7 +4094,7 @@ fn parse_workbook_with_mode(
                 if resolved_element_is(
                     &namespace,
                     element.local_name(),
-                    dialect.spreadsheetml_namespace().as_bytes(),
+                    TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                     b"calcPr",
                 ) =>
             {
@@ -4192,7 +4150,7 @@ fn parse_workbook_with_mode(
                 if resolved_element_is(
                     &namespace,
                     element.local_name(),
-                    dialect.spreadsheetml_namespace().as_bytes(),
+                    TRANSITIONAL_SPREADSHEETML_NAMESPACE.as_bytes(),
                     b"sheet",
                 ) =>
             {
@@ -4215,7 +4173,7 @@ fn parse_workbook_with_mode(
                     } else if namespaced_attribute_is(
                         reader.resolver(),
                         attr.key,
-                        dialect.office_document_relationships_namespace().as_bytes(),
+                        TRANSITIONAL_OFFICE_DOCUMENT_RELATIONSHIPS_NAMESPACE.as_bytes(),
                         b"id",
                     ) {
                         relationship_id = Some(value);
@@ -4280,7 +4238,7 @@ fn parse_workbook_with_mode(
                         "duplicate workbook sheet relationship id: {relationship_id}"
                     )));
                 }
-                let kind = workbook_sheet_kind(&relationship.relationship_type, dialect)?;
+                let kind = workbook_sheet_kind(&relationship.relationship_type)?;
                 sheet_positions.push(Some(SheetId(sheet_id)));
                 worksheets.push(WorksheetModel {
                     id: SheetId(sheet_id),
@@ -4401,22 +4359,18 @@ fn parse_workbook_with_mode(
 
 fn workbook_sheet_kind(
     relationship_type_value: &str,
-    dialect: OoxmlDialect,
 ) -> OmResult<SheetKind> {
     if relationship_type_is(
-        dialect,
         relationship_type_value,
         OoxmlRelationshipKind::Worksheet,
     ) {
         Ok(SheetKind::Worksheet)
     } else if relationship_type_is(
-        dialect,
         relationship_type_value,
         OoxmlRelationshipKind::ChartSheet,
     ) {
         Ok(SheetKind::ChartSheet)
     } else if relationship_type_is(
-        dialect,
         relationship_type_value,
         OoxmlRelationshipKind::DialogSheet,
     ) {
@@ -4428,7 +4382,7 @@ fn workbook_sheet_kind(
         Ok(SheetKind::MacroSheet)
     } else {
         Err(OmError::parse(format!(
-            "unsupported workbook sheet relationship type for {dialect:?} OOXML: {relationship_type_value}"
+            "unsupported workbook sheet relationship type: {relationship_type_value}"
         )))
     }
 }
@@ -5132,7 +5086,6 @@ fn collect_workbook_support_parts(
     relationships: &[RelationshipEntry],
     package: &OpcPackage,
     workbook_part_uri: &str,
-    dialect: OoxmlDialect,
 ) -> OmResult<WorkbookSupportParts> {
     let content_types_source_bytes = package
         .part("[Content_Types].xml")
@@ -5166,7 +5119,6 @@ fn collect_workbook_support_parts(
         .iter()
         .find(|relationship| {
             relationship_type_is(
-                dialect,
                 &relationship.relationship_type,
                 OoxmlRelationshipKind::Styles,
             )
@@ -5187,14 +5139,6 @@ fn collect_workbook_support_parts(
                     format!("explicit styles part is missing: {styles_part_uri}"),
                 )
             })?;
-            if dialect == OoxmlDialect::Strict {
-                validate_xml_root_namespace(
-                    styles_part.bytes.as_slice(),
-                    b"styleSheet",
-                    dialect.spreadsheetml_namespace(),
-                    styles_part_uri,
-                )?;
-            }
             parse_stylesheet_summary(
                 styles_part.bytes.as_slice(),
             )
@@ -5204,7 +5148,6 @@ fn collect_workbook_support_parts(
         .iter()
         .filter(|relationship| {
             relationship_type_is(
-                dialect,
                 &relationship.relationship_type,
                 OoxmlRelationshipKind::Theme,
             )
@@ -5226,14 +5169,6 @@ fn collect_workbook_support_parts(
                 format!("explicit theme part is missing: {theme_part_uri}"),
             )
         })?;
-        if dialect == OoxmlDialect::Strict {
-            validate_xml_root_namespace(
-                theme_part.bytes.as_slice(),
-                b"theme",
-                dialect.drawingml_namespace(),
-                theme_part_uri,
-            )?;
-        }
         theme_summaries.insert(
             theme_part_uri.clone(),
             parse_theme_part_summary(theme_part.bytes.as_slice())
@@ -5246,21 +5181,18 @@ fn collect_workbook_support_parts(
         .iter()
         .find(|relationship| {
             relationship_type_is(
-                dialect,
                 &relationship.relationship_type,
                 OoxmlRelationshipKind::CalcChain,
             )
         })
         .map(|relationship| relationship.target.clone())
         .or_else(|| {
-            (dialect == OoxmlDialect::Transitional && package.contains(CALC_CHAIN_PART_NAME))
-                .then(|| CALC_CHAIN_PART_NAME.to_string())
+            package.contains(CALC_CHAIN_PART_NAME).then(|| CALC_CHAIN_PART_NAME.to_string())
         });
     let calc_chain_relationship = relationships
         .iter()
         .find(|relationship| {
             relationship_type_is(
-                dialect,
                 &relationship.relationship_type,
                 OoxmlRelationshipKind::CalcChain,
             )
@@ -5275,13 +5207,12 @@ fn collect_workbook_support_parts(
         validate_xml_root_namespace(
             calc_chain_part.bytes.as_slice(),
             b"calcChain",
-            dialect.spreadsheetml_namespace(),
+            TRANSITIONAL_SPREADSHEETML_NAMESPACE,
             calc_chain_part_uri,
         )?;
     }
 
     let support_parts = WorkbookSupportParts {
-        ooxml_dialect: dialect,
         pivot_inventory: collect_pivot_package_inventory(package)?,
         content_types_source_bytes,
         content_types_summary,
@@ -5299,7 +5230,7 @@ fn collect_workbook_support_parts(
         theme_summaries,
         calc_chain_relationship,
         calc_chain_part_uri,
-        cell_metadata: collect_workbook_cell_metadata(relationships, package, dialect)?,
+        cell_metadata: collect_workbook_cell_metadata(relationships, package)?,
     };
     ensure_support_parts_present(package, &support_parts)?;
     Ok(support_parts)
@@ -5309,11 +5240,9 @@ fn collect_workbook_support_parts(
 fn collect_workbook_cell_metadata(
     relationships: &[RelationshipEntry],
     package: &OpcPackage,
-    dialect: OoxmlDialect,
 ) -> OmResult<WorkbookCellMetadata> {
     let mut metadata_relationships = relationships.iter().filter(|relationship| {
         relationship_type_is(
-            dialect,
             &relationship.relationship_type,
             OoxmlRelationshipKind::SheetMetadata,
         )
@@ -5340,14 +5269,14 @@ fn collect_workbook_cell_metadata(
     validate_xml_root_namespace(
         part.bytes.as_slice(),
         b"metadata",
-        dialect.spreadsheetml_namespace(),
+        TRANSITIONAL_SPREADSHEETML_NAMESPACE,
         &part.name,
     )?;
     Ok(WorkbookCellMetadata {
         part_uri: Some(part.name.clone()),
         dynamic_array_indices: parse_dynamic_array_cell_metadata(
             part.bytes.as_slice(),
-            dialect.spreadsheetml_namespace(),
+            TRANSITIONAL_SPREADSHEETML_NAMESPACE,
             &part.name,
         )?,
     })
@@ -5369,8 +5298,7 @@ fn ensure_dynamic_array_cell_metadata(
             "adding dynamic-array metadata to the existing cell-metadata part {part_uri} is not implemented"
         )));
     }
-    let relationship_type = relationship_type(main_document.dialect, OoxmlRelationshipKind::SheetMetadata)
-        .ok_or_else(|| OmError::unsupported("sheetMetadata relationships are not defined for this dialect"))?;
+    let relationship_type = relationship_type(OoxmlRelationshipKind::SheetMetadata);
     let workbook_directory = main_document
         .part_uri
         .rsplit_once('/')
@@ -5394,7 +5322,7 @@ fn ensure_dynamic_array_cell_metadata(
         name: part_uri.clone(),
         content_type: Some(SHEET_METADATA_CONTENT_TYPE.to_string()),
         compression: CompressionMethod::Deflated,
-        bytes: dynamic_array_cell_metadata_xml(main_document.dialect.spreadsheetml_namespace()).into(),
+        bytes: dynamic_array_cell_metadata_xml(TRANSITIONAL_SPREADSHEETML_NAMESPACE).into(),
     })?;
     let content_types = package
         .part("[Content_Types].xml")
@@ -5439,7 +5367,6 @@ fn ensure_dynamic_array_cell_metadata(
 fn collect_worksheet_support_parts(
     worksheet_part_uri: &str,
     package: &OpcPackage,
-    dialect: OoxmlDialect,
 ) -> OmResult<WorksheetSupportParts> {
     let worksheet_part = package.part(worksheet_part_uri).ok_or_else(|| {
         OmError::new(
@@ -5534,12 +5461,12 @@ fn collect_worksheet_support_parts(
     };
     let Some(relationships_part_uri) = worksheet_relationships_part_uri(worksheet_part_uri) else {
         let support_parts = empty_support_parts(None);
-        ensure_single_worksheet_support_parts_present(package, &support_parts, dialect)?;
+        ensure_single_worksheet_support_parts_present(package, &support_parts)?;
         return Ok(support_parts);
     };
     if !package.contains(&relationships_part_uri) {
         let support_parts = empty_support_parts(None);
-        ensure_single_worksheet_support_parts_present(package, &support_parts, dialect)?;
+        ensure_single_worksheet_support_parts_present(package, &support_parts)?;
         return Ok(support_parts);
     }
 
@@ -5568,7 +5495,7 @@ fn collect_worksheet_support_parts(
         true,
     )?;
     validate_known_relationship_dialect(
-        dialect,
+        OoxmlDialect::Transitional,
         relationship_entries
             .iter()
             .map(|relationship| relationship.relationship_type.as_str()),
@@ -5582,7 +5509,6 @@ fn collect_worksheet_support_parts(
         .iter()
         .filter(|relationship| {
             relationship_type_is(
-                dialect,
                 &relationship.relationship_type,
                 OoxmlRelationshipKind::Comments,
             )
@@ -5619,7 +5545,6 @@ fn collect_worksheet_support_parts(
                 .find(|relationship| {
                     relationship.id == relationship_id
                         && relationship_type_is(
-                            dialect,
                             &relationship.relationship_type,
                             OoxmlRelationshipKind::Hyperlink,
                         )
@@ -5640,7 +5565,6 @@ fn collect_worksheet_support_parts(
                 .find(|relationship| {
                     relationship.id == *relationship_id
                         && relationship_type_is(
-                            dialect,
                             &relationship.relationship_type,
                             OoxmlRelationshipKind::VmlDrawing,
                         )
@@ -5655,7 +5579,6 @@ fn collect_worksheet_support_parts(
         .iter()
         .filter(|relationship| {
             relationship_type_is(
-                dialect,
                 &relationship.relationship_type,
                 OoxmlRelationshipKind::Comments,
             )
@@ -5669,7 +5592,6 @@ fn collect_worksheet_support_parts(
         .iter()
         .filter(|relationship| {
             relationship_type_is(
-                dialect,
                 &relationship.relationship_type,
                 OoxmlRelationshipKind::VmlDrawing,
             )
@@ -5718,7 +5640,7 @@ fn collect_worksheet_support_parts(
             .map(|relationship| relationship.relationship_id.clone())
             .collect(),
     };
-    ensure_single_worksheet_support_parts_present(package, &support_parts, dialect)?;
+    ensure_single_worksheet_support_parts_present(package, &support_parts)?;
     Ok(support_parts)
 }
 
@@ -5729,7 +5651,6 @@ fn relationship_target_mode_is_external(target_mode: Option<&str>) -> bool {
 fn collect_sheet_drawing_support_parts(
     sheet_part_uri: &str,
     package: &OpcPackage,
-    dialect: OoxmlDialect,
 ) -> OmResult<SheetDrawingSupportParts> {
     let sheet_part = package.part(sheet_part_uri).ok_or_else(|| {
         OmError::new(
@@ -5739,15 +5660,6 @@ fn collect_sheet_drawing_support_parts(
     })?;
     let drawing_relationship_ids =
         parse_worksheet_relationship_ids(sheet_part.bytes.as_slice(), b"drawing")?;
-    // A Strict drawing graph is not decoded. Its parts are kept as they are, and the worksheet is
-    // marked so that structural edits, which would have to move its anchors, are refused.
-    if dialect == OoxmlDialect::Strict && !drawing_relationship_ids.is_empty() {
-        return Ok(SheetDrawingSupportParts {
-            sheet_part_uri: Some(sheet_part_uri.to_string()),
-            sheet_part_source_bytes: Some(sheet_part.bytes.clone()),
-            ..SheetDrawingSupportParts::default()
-        });
-    }
     let Some(relationships_part_uri) = worksheet_relationships_part_uri(sheet_part_uri) else {
         if drawing_relationship_ids.is_empty() {
             return Ok(SheetDrawingSupportParts {
@@ -5797,7 +5709,7 @@ fn collect_sheet_drawing_support_parts(
     let relationship_entries =
         parse_relationship_entries(relationships_part.bytes.as_slice(), &base_segments)?;
     validate_known_relationship_dialect(
-        dialect,
+        OoxmlDialect::Transitional,
         relationship_entries
             .iter()
             .map(|relationship| relationship.relationship_type.as_str()),
@@ -5810,7 +5722,6 @@ fn collect_sheet_drawing_support_parts(
             .find(|relationship| {
                 relationship.id == *relationship_id
                     && relationship_type_is(
-                        dialect,
                         &relationship.relationship_type,
                         OoxmlRelationshipKind::Drawing,
                     )
@@ -7151,7 +7062,7 @@ fn ensure_support_parts_present_with_options(
     };
     if let Some(workbook_relationships) = workbook_relationships.as_ref() {
         validate_known_relationship_dialect(
-            support_parts.ooxml_dialect,
+            OoxmlDialect::Transitional,
             workbook_relationships
                 .iter()
                 .map(|relationship| relationship.relationship_type.as_str()),
@@ -7220,11 +7131,7 @@ fn ensure_support_parts_present_with_options(
         }
     };
     if let Some(styles_relationship) = &support_parts.styles_relationship {
-        let expected_relationship_type = relationship_type(
-            support_parts.ooxml_dialect,
-            OoxmlRelationshipKind::Styles,
-        )
-        .ok_or_else(|| OmError::invalid_state("styles relationship is unavailable for dialect"))?;
+        let expected_relationship_type = relationship_type(OoxmlRelationshipKind::Styles);
         ensure_relationship_binding(styles_relationship, expected_relationship_type)?;
     }
     if let Some(styles_part) = &support_parts.styles_part_uri
@@ -7245,14 +7152,6 @@ fn ensure_support_parts_present_with_options(
                 format!("explicit styles part is missing: {styles_part}"),
             )
         })?;
-        if support_parts.ooxml_dialect == OoxmlDialect::Strict {
-            validate_xml_root_namespace(
-                actual_part.bytes.as_slice(),
-                b"styleSheet",
-                support_parts.ooxml_dialect.spreadsheetml_namespace(),
-                styles_part,
-            )?;
-        }
         let actual_summary = parse_stylesheet_summary(actual_part.bytes.as_slice())
         .map_err(|error| OmError::new(error.code, format!("{styles_part}: {}", error.message)))?;
         if let Some(inconsistency) = actual_summary
@@ -7272,11 +7171,7 @@ fn ensure_support_parts_present_with_options(
         }
     }
     for theme_relationship in &support_parts.theme_relationships {
-        let expected_relationship_type = relationship_type(
-            support_parts.ooxml_dialect,
-            OoxmlRelationshipKind::Theme,
-        )
-        .ok_or_else(|| OmError::invalid_state("theme relationship is unavailable for dialect"))?;
+        let expected_relationship_type = relationship_type(OoxmlRelationshipKind::Theme);
         ensure_relationship_binding(theme_relationship, expected_relationship_type)?;
     }
     for theme_part in &support_parts.theme_part_uris {
@@ -7294,14 +7189,6 @@ fn ensure_support_parts_present_with_options(
                 format!("explicit theme part is missing: {theme_part}"),
             )
         })?;
-        if support_parts.ooxml_dialect == OoxmlDialect::Strict {
-            validate_xml_root_namespace(
-                actual_part.bytes.as_slice(),
-                b"theme",
-                support_parts.ooxml_dialect.drawingml_namespace(),
-                theme_part,
-            )?;
-        }
         let actual_summary = parse_theme_part_summary(actual_part.bytes.as_slice())
         .map_err(|error| OmError::new(error.code, format!("{theme_part}: {}", error.message)))?;
         if &actual_summary != expected_summary {
@@ -7316,13 +7203,7 @@ fn ensure_support_parts_present_with_options(
         support_parts.calc_chain_part_uri.as_deref(),
     ) && package.contains(calc_chain_part_uri)
     {
-        let expected_relationship_type = relationship_type(
-            support_parts.ooxml_dialect,
-            OoxmlRelationshipKind::CalcChain,
-        )
-        .ok_or_else(|| {
-            OmError::invalid_state("calculation-chain relationship is unavailable for dialect")
-        })?;
+        let expected_relationship_type = relationship_type(OoxmlRelationshipKind::CalcChain);
         ensure_relationship_binding(calc_chain_relationship, expected_relationship_type)?;
         let calc_chain_part = package.part(calc_chain_part_uri).ok_or_else(|| {
             OmError::new(
@@ -7333,7 +7214,7 @@ fn ensure_support_parts_present_with_options(
         validate_xml_root_namespace(
             calc_chain_part.bytes.as_slice(),
             b"calcChain",
-            support_parts.ooxml_dialect.spreadsheetml_namespace(),
+            TRANSITIONAL_SPREADSHEETML_NAMESPACE,
             calc_chain_part_uri,
         )?;
     }
@@ -21295,13 +21176,11 @@ fn parse_theme_part_summary(theme_xml: &[u8]) -> OmResult<ThemePartSummary> {
 fn ensure_single_worksheet_support_parts_present(
     package: &OpcPackage,
     support_parts: &WorksheetSupportParts,
-    dialect: OoxmlDialect,
 ) -> OmResult<()> {
     ensure_single_worksheet_support_parts_present_with_options(
         package,
         support_parts,
         false,
-        dialect,
     )
 }
 
@@ -21310,7 +21189,6 @@ fn ensure_worksheet_support_parts_present_for_save(
     support_parts: &BTreeMap<SheetId, WorksheetSupportParts>,
     rewritten_state: Option<&WorkbookState>,
     worksheet_xml_rewrite_recovery_ids: &BTreeSet<SheetId>,
-    dialect: OoxmlDialect,
 ) -> OmResult<()> {
     for (sheet_id, worksheet_support_parts) in support_parts {
         // The snapshot describes the source worksheet. After the rewrite (`rewritten_state`),
@@ -21325,7 +21203,7 @@ fn ensure_worksheet_support_parts_present_for_save(
         {
             // The links and notes are those of the model, so the parts only have to agree.
             let part_uri = worksheet_support_parts.worksheet_part_uri.as_deref();
-            collect_worksheet_support_parts(part_uri.unwrap_or_default(), package, dialect)?;
+            collect_worksheet_support_parts(part_uri.unwrap_or_default(), package)?;
             continue;
         }
         // `save_owned_parts` adds and removes the relationships of tables.
@@ -21336,7 +21214,6 @@ fn ensure_worksheet_support_parts_present_for_save(
             package,
             &expected,
             worksheet_xml_rewrite_recovery_ids.contains(sheet_id),
-            dialect,
         )?;
     }
     Ok(())
@@ -21346,7 +21223,6 @@ fn ensure_single_worksheet_support_parts_present_with_options(
     package: &OpcPackage,
     support_parts: &WorksheetSupportParts,
     skip_worksheet_xml_validation: bool,
-    dialect: OoxmlDialect,
 ) -> OmResult<()> {
     let relationship_entries = if let Some(rels_part) = &support_parts.relationships_part_uri {
         if !package.contains(rels_part) {
@@ -21387,7 +21263,7 @@ fn ensure_single_worksheet_support_parts_present_with_options(
     };
     if let Some(relationship_entries) = relationship_entries.as_ref() {
         validate_known_relationship_dialect(
-            dialect,
+            OoxmlDialect::Transitional,
             relationship_entries
                 .iter()
                 .map(|relationship| relationship.relationship_type.as_str()),
@@ -21718,13 +21594,7 @@ fn ensure_single_worksheet_support_parts_present_with_options(
         }
     };
     for binding in &support_parts.hyperlink_bindings {
-        let expected_relationship_type = relationship_type(
-            dialect,
-            OoxmlRelationshipKind::Hyperlink,
-        )
-        .ok_or_else(|| {
-            OmError::invalid_state("hyperlink relationship is unavailable for dialect")
-        })?;
+        let expected_relationship_type = relationship_type(OoxmlRelationshipKind::Hyperlink);
         ensure_relationship_binding(
             binding.relationship_id.as_str(),
             binding.target.as_str(),
@@ -21733,13 +21603,7 @@ fn ensure_single_worksheet_support_parts_present_with_options(
         )?;
     }
     for binding in &support_parts.legacy_drawing_relationships {
-        let expected_relationship_type = relationship_type(
-            dialect,
-            OoxmlRelationshipKind::VmlDrawing,
-        )
-        .ok_or_else(|| {
-            OmError::invalid_state("VML drawing relationship is unavailable for dialect")
-        })?;
+        let expected_relationship_type = relationship_type(OoxmlRelationshipKind::VmlDrawing);
         ensure_relationship_binding(
             binding.relationship_id.as_str(),
             binding.target.as_str(),
@@ -21748,13 +21612,7 @@ fn ensure_single_worksheet_support_parts_present_with_options(
         )?;
     }
     for binding in &support_parts.comment_relationships {
-        let expected_relationship_type = relationship_type(
-            dialect,
-            OoxmlRelationshipKind::Comments,
-        )
-        .ok_or_else(|| {
-            OmError::invalid_state("comment relationship is unavailable for dialect")
-        })?;
+        let expected_relationship_type = relationship_type(OoxmlRelationshipKind::Comments);
         ensure_relationship_binding(
             binding.relationship_id.as_str(),
             binding.target.as_str(),

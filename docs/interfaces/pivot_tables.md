@@ -183,8 +183,8 @@ cells, page fields included. The first two are refused for a part of one, as in 
 pivot table shows any more leaves the workbook with its records.
 
 Sources outside the workbook, several ranges, `PivotTableWizard`, and `PivotTable.Location` are not
-supported, nor are new pivot tables in Strict workbooks. A pivot table with slicers cannot be removed,
-and one with a timeline cannot get another cache either. Values can still be written into cells of a
+supported. A pivot table with slicers cannot be removed, and one with a timeline cannot get another
+cache either. Values can still be written into cells of a
 pivot table, which Excel refuses.
 
 What new parts look like was found in the workbooks that Excel has saved, for each version by itself.

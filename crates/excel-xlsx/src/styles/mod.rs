@@ -14,7 +14,9 @@ pub use differential::{DifferentialFont, DifferentialFormat};
 pub(crate) use editor::read_differential_formats;
 
 use super::chart_graph;
-use super::dialect::{OoxmlRelationshipKind, relationship_type};
+use super::dialect::{
+    OoxmlRelationshipKind, TRANSITIONAL_SPREADSHEETML_NAMESPACE, relationship_type,
+};
 use super::{
     BorderSummary, CellFormatSummary, FillSummary, FontSummary, LoadedXlsxWorkbook,
     StylesheetSummary, WorkbookSupportRelationship, parse_stylesheet_summary,
@@ -528,9 +530,7 @@ impl LoadedXlsxWorkbook {
         ) {
             (Some(part_uri), Some(summary)) => (styles_bytes(source, part_uri)?, summary),
             _ => {
-                default_xml = editor::default_stylesheet(
-                    source.support_parts.ooxml_dialect.spreadsheetml_namespace(),
-                );
+                default_xml = editor::default_stylesheet(TRANSITIONAL_SPREADSHEETML_NAMESPACE);
                 source_summary = parse_stylesheet_summary(&default_xml)?;
                 (&default_xml[..], &source_summary)
             }
@@ -549,9 +549,7 @@ impl LoadedXlsxWorkbook {
         let (xml, summary) = match (part_uri, self.support_parts.styles_summary.as_ref()) {
             (Some(part_uri), Some(summary)) => (styles_bytes(self, part_uri)?, summary),
             _ => {
-                default_xml = editor::default_stylesheet(
-                    self.support_parts.ooxml_dialect.spreadsheetml_namespace(),
-                );
+                default_xml = editor::default_stylesheet(TRANSITIONAL_SPREADSHEETML_NAMESPACE);
                 default_summary = parse_stylesheet_summary(&default_xml)?;
                 (&default_xml[..], &default_summary)
             }
@@ -618,10 +616,7 @@ impl LoadedXlsxWorkbook {
             .workbook_relationships_part_uri
             .clone()
             .ok_or_else(missing)?;
-        let relationship_type =
-            relationship_type(support.ooxml_dialect, OoxmlRelationshipKind::Styles).ok_or_else(
-                || OmError::unsupported("styles relationships are not defined for this dialect"),
-            )?;
+        let relationship_type = relationship_type(OoxmlRelationshipKind::Styles);
         let directory = workbook_part
             .rsplit_once('/')
             .map_or(String::new(), |(directory, _)| format!("{directory}/"));

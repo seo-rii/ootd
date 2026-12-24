@@ -1,7 +1,7 @@
 # Strict And Transitional OOXML Dialects
 
-OOTD treats the OOXML dialect as package-derived state. It does not infer Strict from a file
-extension or convert namespaces by changing only the workbook content type.
+The dialect of a workbook is what its package says. OOTD does not infer Strict from a file extension,
+and does not convert a workbook by changing only its content type.
 
 ## Detection Contract
 
@@ -27,51 +27,68 @@ cannot be represented by the current `FileFormat` enum, and macro-enabled conten
 combined with the Strict relationship dialect; both combinations return `Unsupported`. Unknown
 main content types return a parse error instead of falling back to XLSX/XLSM.
 
+## Translation
+
+The codec works on one dialect only. When a Strict package is opened, its parts are translated to the
+Transitional form, and when it is saved they are translated back. Everything between the two, from
+cells to charts and pivot tables, knows only Transitional names. `LoadedXlsxWorkbook::package` holds
+the translated package; `detected_format` says `StrictXlsx`.
+
+What is translated, in the parts whose content type is XML and in relationship parts:
+
+- the names of namespaces and relationship types, in `xmlns`, `Type`, and `uri` attributes. The two
+  dialects name them by one rule: `http://purl.oclc.org/ooxml/<family>/<rest>` is
+  `http://schemas.openxmlformats.org/<family>/2006/<rest>`, apart from `extendedProperties` and
+  `customProperties`, which the Transitional form writes with a hyphen;
+- percentages of DrawingML and of charts, which the Strict schemas write as `75%`, and the Transitional
+  ones as `75000` or `75`;
+- the main content type, where the package has the one of ECMA-376.
+
+VML, dialog sheets, and custom toolbars have no Strict form. Their names stay as they are in both
+directions. Text and formulas are never touched.
+
+A part that has not changed gets its own bytes back, so a workbook that is opened and saved is the
+same. A part that has changed keeps its way of writing percentages: Excel 2010 and 2013 write plain
+numbers into Strict DrawingML, later versions write `%`, and all of them write plain numbers into
+charts. New parts are written as later versions of Excel write them.
+
 ## Relationship Contract
 
-An explicit table maps the following core relationship kinds for both dialects:
-
-- office document, worksheet, chart sheet;
-- shared strings, styles, theme, and calculation chain;
-- drawing, chart, hyperlink, and comments.
-
-Dialog-sheet and VML relationship types are Transitional-only, and a Strict workbook uses the
-Transitional VML type, because VML has no Strict form. Other known relationship types from the
-opposite dialect fail closed. Unknown vendor relationship types remain opaque unless a typed owner
-requires them, so lossless preservation does not turn into suffix-based type guessing.
+Relationship types that the codec knows must be those of the dialect of the package, and no part may
+have the SpreadsheetML namespace of the other one. A package that mixes them does not open. A
+Transitional theme, drawing, or property part in a Strict package is read, and keeps its names.
+Unknown vendor relationship types remain opaque unless a typed owner requires them, so lossless
+preservation does not turn into suffix-based type guessing.
 
 Shared strings are resolved from the workbook relationship graph and may live at a nonstandard
-part URI. The historical fixed `xl/sharedStrings.xml` fallback remains Transitional-only for
-synthetic and legacy packages that omit the relationship.
+part URI. The fixed `xl/sharedStrings.xml` stands in for packages that omit the relationship.
 
-## Supported Strict Save Boundary
+## Saving
 
-The current Strict capability is preserve-only:
+- `Save`, `SaveAs` with the same format, and `.xlsx` paths without a format keep a Strict workbook
+  Strict, with every edit that a Transitional workbook takes.
+- `SaveAs` with a Transitional format, such as `xlOpenXMLWorkbook`, writes the translated package. The
+  attributes `conformance` and `dateCompatibility`, which only the Strict schema knows, go away. A cell
+  with an ISO date (`t="d"`) stays one, for both schemas have them.
+- A Transitional workbook cannot be saved as a Strict one, and neither can `.xlsb`, `.xls`, or
+  macro-enabled workbooks. That returns `Unsupported` before output.
+- Worksheets copied between workbooks of both dialects take the dialect of the workbook they go to. A
+  new workbook made from a worksheet is Transitional.
 
-- load and no-op save preserve the discovered main part, owner relationships, namespaces, and
-  unchanged part bytes;
-- a worksheet cell edit rewrites the existing Strict worksheet without changing its dialect;
-- calculation-state rewrite and calculation-chain removal use the Strict relationship graph;
-- runtime `Save`, same-format `SaveAs`, and `.xlsx` path inference retain `StrictXlsx`;
-- explicit or inferred Strict-to-Transitional and Transitional-to-Strict conversion returns
-  `Unsupported` before output.
-
-A Strict chart/drawing graph is kept without being decoded, so the workbook loads, saves, and takes
-cell edits, while row and column edits on its worksheet return `Unsupported`. Strict chart/drawing
-graph decoding and mutation, state-only graph materialization, and worksheet
-collection restructuring are not yet dialect-aware and return `Unsupported`. `supports_format`
-continues to report `false` for `StrictXlsx` because it represents general target-format capability,
-not this bounded same-dialect preservation path.
+`supports_format` continues to report `false` for `StrictXlsx`, because it is about formats that any
+workbook can be saved in.
 
 ## Verification
 
-Synthetic regressions use a nonstandard `documents/book/main.xml`, Strict root/workbook/worksheet/
-shared-string/calculation-chain namespaces, a relocated shared-string part, and a relocated
-calculation chain. They cover clean save, targeted cell edit, chain invalidation, Strict URI
-retention, reopen, both accepted Strict main content types, mixed-dialect rejection, duplicate
-root relationships, unknown content type, and runtime SaveAs behavior.
+Synthetic tests make the same edits in a Transitional workbook and in its Strict twin, and compare
+the saved packages part by part: inserted and deleted rows and columns under charts and shapes,
+renamed, added, copied, and deleted worksheets, chart sheets, moved charts, and calculated cells. They
+also cover unchanged bytes, both main content types, copies between the dialects, conversion, and
+mixed packages.
 
-No real desktop Excel observation is pinned yet. This surface remains `Preserve-only`, not
-`Oracle-verified`. Workbook core, shared-string, and worksheet-cell arbitrary prefixes are covered
-by the bounded OOTD-015/OOTD-049 slice in `spreadsheetml_qnames.md`; remaining parser families and
-structural validation stay open. Broader Strict object graphs and conversion remain OOTD-021.
+Of the files in the [corpus sweep](../test-protocols/real_file_corpus_sweep.md), 23 are Strict, saved by
+Excel 2010 to 365 and by other programs. All of them pass every stage, apart from two refusals that
+Transitional workbooks have too. Their saved forms were checked for names of the other dialect, and
+against the schemas after a separate translation.
+
+The results have not been opened with desktop Excel yet.
