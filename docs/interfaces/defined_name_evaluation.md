@@ -60,7 +60,10 @@ that scope before the lookup moves on to the workbook scope, so `=ROWS(Print_Are
 sheet names and cell values Excel saved in its `externalLink` part, as Excel reads them while the
 link is not updated. `'[1]Sheet 1'!A1`, ranges, and the file-name form `[Book2.xlsx]Sheet1!A1`
 (matched against the link target's file name, with any path before the bracket ignored) resolve
-the same way, and an uncached cell is blank. Nothing opens the linked file. A formula whose
+the same way, and an uncached cell is blank. When the link says that Excel could not get a sheet
+(`refreshError`) and has no value of it at all, the sheet does not exist, and references to its cells
+give `#REF!`, as in the two files of the corpus that have such formulas. Nothing opens the linked
+file. A formula whose
 external reference has no cache (a missing link, a DDE or OLE link, or an unknown sheet) keeps
 its saved value and is reported as external.
 

@@ -132,6 +132,12 @@ fn parse_external_book_cache(
                 b"sheetData" => {
                     sheet = attribute(&element, &reader, b"sheetId")
                         .and_then(|id| id.parse::<usize>().ok());
+                    let has_failed = attribute(&element, &reader, b"refreshError");
+                    if let (Some(cache), Some(sheet)) = (cache.as_mut(), sheet)
+                        && matches!(has_failed.as_deref(), Some("1" | "true"))
+                    {
+                        cache.failed_sheets.insert(sheet);
+                    }
                 }
                 b"cell" => {
                     cell = sheet.and_then(|sheet| {

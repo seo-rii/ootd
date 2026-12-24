@@ -368,11 +368,10 @@ impl<'a> FormulaEvaluator<'a> {
             self.context
                 .note_area(sheet_id, Rect::single_cell(row, col));
         }
-        let Some(cell) = self
-            .state
-            .formula_sheet_data(sheet_id)
-            .and_then(|worksheet| worksheet.cells.get(&(row, col)))
-        else {
+        let Some(worksheet) = self.state.formula_sheet_data(sheet_id) else {
+            return Ok(CellValue::Error(CellError::Ref));
+        };
+        let Some(cell) = worksheet.cells.get(&(row, col)) else {
             return Ok(CellValue::Blank);
         };
         let Some(formula) = cell.formula.as_ref() else {

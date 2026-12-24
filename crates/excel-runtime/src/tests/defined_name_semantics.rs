@@ -453,6 +453,67 @@ fn external_workbook_references_read_cached_link_values() {
 }
 
 #[test]
+fn external_sheets_that_excel_did_not_find_give_ref() {
+    let fixture = external_data_fixture::package_with_external_data(&synthetic_workbook_bytes());
+    let mut package = office_opc::OpcPackage::from_bytes(&fixture).expect("parse fixture");
+    // The third sheet has values from the time before the link was lost.
+    package
+        .replace_part_bytes(
+            "xl/externalLinks/externalLink1.xml",
+            br#"<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><externalBook r:id="rIdPath"><sheetNames><sheetName val="Gone"/><sheetName val="Empty"/><sheetName val="Old"/></sheetNames><sheetDataSet><sheetData sheetId="0" refreshError="1"/><sheetData sheetId="1"/><sheetData sheetId="2" refreshError="1"><row r="1"><cell r="A1"><v>42</v></cell></row></sheetData></sheetDataSet></externalBook></externalLink>"#
+                .to_vec(),
+        )
+        .expect("replace link cache");
+    let mut runtime = ExcelRuntime::new();
+    let workbook = runtime
+        .open_workbook(OpenWorkbookSpec {
+            bytes: package.to_bytes().expect("serialize fixture"),
+            format_hint: None,
+            profile: ExcelProfile::Excel365,
+            read_only: false,
+        })
+        .expect("open");
+    let sheet = expect_object_handle(
+        runtime
+            .dispatch_get(runtime.root_application(), "ActiveSheet", &[])
+            .expect("ActiveSheet"),
+    );
+    let name = "[1]Gone!$A$1";
+    add_name(&mut runtime, workbook, NameScope::Workbook, "Lost", name);
+
+    let lost = OmValue::Error(CellError::Ref);
+    let cases = [
+        ("R1", "=[1]Gone!A1", lost.clone()),
+        ("R2", "=SUM('[1]Gone'!A1:B2,5)", lost.clone()),
+        ("R3", "=IFERROR([1]Gone!B7,5)", OmValue::Number(5.0)),
+        ("R4", "=Lost", lost),
+        ("R5", "=[1]Empty!A1", OmValue::Number(0.0)),
+        ("R6", "=[1]Old!A1+[1]Old!A2", OmValue::Number(42.0)),
+        (
+            "R7",
+            "=IFNA(VLOOKUP(1,[1]Gone!A1:B2,2,0),1)",
+            OmValue::Error(CellError::Ref),
+        ),
+    ];
+    for (address, formula, _) in &cases {
+        let cell = range(&mut runtime, sheet, address);
+        let formula = OmValue::Text(formula.to_string());
+        runtime
+            .dispatch_set(cell, "Formula", formula, &[])
+            .expect(address);
+    }
+    let report = runtime
+        .calculate_workbook_with_report(workbook)
+        .expect("calculate");
+    assert!(report.external.is_empty(), "{report:?}");
+    for (address, formula, expected) in cases {
+        let cell = range(&mut runtime, sheet, address);
+        let actual = runtime.dispatch_get(cell, "Value2", &[]).expect("value");
+        assert_eq!(actual, expected, "{formula}");
+    }
+}
+
+#[test]
 fn external_workbook_names_read_their_cached_references() {
     let mut package = office_opc::OpcPackage::from_bytes(
         &external_data_fixture::package_with_external_data(&synthetic_workbook_bytes()),

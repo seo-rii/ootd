@@ -210,6 +210,22 @@ fn a_range_binds_tighter_than_an_intersection() {
 }
 
 #[test]
+fn an_intersection_with_a_union_has_the_cells_of_each_area() {
+    check_formulas(
+        &seeds(),
+        &[
+            ("=SUM(B1:C3 (B1,C3))", number(31.0)),
+            ("=SUM((B1:C3 (B1,C3)))", number(31.0)),
+            ("=SUM((B1,C3) B1:C3,(B2))", number(33.0)),
+            ("=SUM((B1:B2,B2:C3) B2:B3)", number(7.0)),
+            ("=AREAS((B1:C3 (B1,C3,Y9)))", number(2.0)),
+            ("=((B1:C3 (B1,C3)) (B1))+1", number(2.0)),
+            ("=SUM(B1:B2 (C1,C3))", error(CellError::Null)),
+        ],
+    );
+}
+
+#[test]
 fn cells_of_a_deleted_sheet_are_a_deleted_reference() {
     check_formulas(
         &seeds(),

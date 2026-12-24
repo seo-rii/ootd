@@ -667,6 +667,8 @@ pub struct ExternalBookCache {
     pub sheet_names: Vec<String>,
     /// Cached cell values, one entry per sheet in `sheet_names` order.
     pub sheets: Vec<WorksheetData>,
+    /// The sheets, by their place, whose values Excel could not get when it last tried.
+    pub failed_sheets: BTreeSet<usize>,
     pub defined_names: Vec<ExternalDefinedName>,
 }
 
@@ -1662,16 +1664,16 @@ impl WorkbookState {
     }
 
     /// The cells a formula reads for a sheet id: a worksheet of this workbook, or the cached
-    /// values of an external sheet.
+    /// values of an external sheet. There are none for an external sheet that does not exist:
+    /// Excel could not get its values, and never had any.
     pub fn formula_sheet_data(&self, sheet_id: SheetId) -> Option<&WorksheetData> {
         let Some((book, sheet)) = Self::external_sheet(sheet_id) else {
             return self.worksheet_data.get(&sheet_id);
         };
-        self.external_books
-            .get(book.checked_sub(1)?)?
-            .as_ref()?
-            .sheets
-            .get(sheet)
+        let cache = self.external_books.get(book.checked_sub(1)?)?.as_ref()?;
+        let data = cache.sheets.get(sheet)?;
+        let is_lost = data.cells.is_empty() && cache.failed_sheets.contains(&sheet);
+        (!is_lost).then_some(data)
     }
 
     pub fn replace_worksheet_data_for_sheet(

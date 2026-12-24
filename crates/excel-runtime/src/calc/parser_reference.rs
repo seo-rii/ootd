@@ -197,7 +197,11 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     ) -> Result<Option<FormulaReference>, FormulaEvalError> {
         let end = self.call_end(self.index)?;
         // A call in parentheses is an expression.
-        if self.input[self.index..end].contains('(') {
+        let group = &self.input[self.index..end];
+        let has_call = group
+            .match_indices('(')
+            .any(|(open, _)| group[..open].ends_with(is_formula_name_char));
+        if has_call {
             self.index = start;
             return Ok(None);
         }

@@ -279,6 +279,7 @@ impl WorkbookState {
             target: Some(target.to_string()),
             sheet_names: sheet_names.map(|sheet| sheet.name.clone()).collect(),
             sheets,
+            failed_sheets: BTreeSet::new(),
             defined_names: names.into_values().collect(),
         }
     }

@@ -222,14 +222,20 @@ fn cache_xml(cache: &ExternalBookCache, prefix: &str) -> String {
     if !cache.sheets.is_empty() {
         xml.push_str(&format!("<{prefix}sheetDataSet>"));
         for (index, data) in cache.sheets.iter().enumerate() {
-            push_sheet_data(&mut xml, prefix, index, data);
+            let has_failed = cache.failed_sheets.contains(&index);
+            push_sheet_data(&mut xml, prefix, (index, has_failed), data);
         }
         xml.push_str(&format!("</{prefix}sheetDataSet>"));
     }
     xml
 }
 
-fn push_sheet_data(xml: &mut String, prefix: &str, index: usize, data: &WorksheetData) {
+fn push_sheet_data(
+    xml: &mut String,
+    prefix: &str,
+    (index, has_failed): (usize, bool),
+    data: &WorksheetData,
+) {
     let mut row = None;
     let mut cells = String::new();
     for (&(cell_row, column), cell) in &data.cells {
@@ -248,11 +254,16 @@ fn push_sheet_data(xml: &mut String, prefix: &str, index: usize, data: &Workshee
             "<{prefix}cell r=\"{reference}\"{kind}><{prefix}v>{text}</{prefix}v></{prefix}cell>"
         ));
     }
+    let failed = if has_failed {
+        " refreshError=\"1\""
+    } else {
+        ""
+    };
     if row.is_none() {
-        xml.push_str(&format!("<{prefix}sheetData sheetId=\"{index}\"/>"));
+        xml.push_str(&format!("<{prefix}sheetData sheetId=\"{index}\"{failed}/>"));
     } else {
         xml.push_str(&format!(
-            "<{prefix}sheetData sheetId=\"{index}\">{cells}</{prefix}row></{prefix}sheetData>"
+            "<{prefix}sheetData sheetId=\"{index}\"{failed}>{cells}</{prefix}row></{prefix}sheetData>"
         ));
     }
 }
@@ -261,6 +272,7 @@ fn push_sheet_data(xml: &mut String, prefix: &str, index: usize, data: &Workshee
 /// new. Of two values for a cell, the one of `newer` counts, if there is one.
 fn merge(cache: &mut ExternalBookCache, other: &ExternalBookCache, is_newer: bool) -> bool {
     let before = cache.clone();
+    let known_sheets = cache.sheet_names.len();
     let mut places = Vec::new();
     for name in &other.sheet_names {
         let mut names = cache.sheet_names.iter();
@@ -274,6 +286,16 @@ fn merge(cache: &mut ExternalBookCache, other: &ExternalBookCache, is_newer: boo
     cache
         .sheets
         .resize_with(sheet_count, WorksheetData::default);
+    for (index, &place) in places.iter().enumerate() {
+        if !is_newer && place < known_sheets {
+            continue;
+        }
+        if other.failed_sheets.contains(&index) {
+            cache.failed_sheets.insert(place);
+        } else {
+            cache.failed_sheets.remove(&place);
+        }
+    }
     for (data, &place) in other.sheets.iter().zip(&places) {
         let own = &mut cache.sheets[place].cells;
         for (key, cell) in &data.cells {
@@ -803,7 +825,7 @@ mod tests {
             target: Some(target.to_string()),
             sheet_names: sheets.iter().map(|(name, _)| (*name).to_string()).collect(),
             sheets: data.collect(),
-            defined_names: Vec::new(),
+            ..ExternalBookCache::default()
         }
     }
 
@@ -884,6 +906,23 @@ mod tests {
              <x:sheetDataSet><x:sheetData sheetId=\"0\"><x:row r=\"1\"><x:cell r=\"A1\"><x:v>9</x:v></x:cell><x:cell r=\"B1\"><x:v>2</x:v></x:cell></x:row></x:sheetData>\
              <x:sheetData sheetId=\"1\"/><x:sheetData sheetId=\"2\"><x:row r=\"2\"><x:cell r=\"A2\"><x:v>3</x:v></x:cell></x:row></x:sheetData></x:sheetDataSet>"
         );
+    }
+
+    #[test]
+    fn a_link_keeps_which_sheets_are_lost() {
+        let mut known = cache("x.xlsx", &[("One", &[]), ("Gone", &[])]);
+        known.failed_sheets = [1].into();
+        let mut more = cache("x.xlsx", &[("Lost", &[]), ("gone", &[]), ("one", &[])]);
+        more.failed_sheets = [0, 2].into();
+        assert!(merge(&mut known, &more, false));
+        assert_eq!(known.failed_sheets, [1, 2].into());
+        assert!(
+            cache_xml(&known, "").contains(r#"<sheetData sheetId="2" refreshError="1"/>"#),
+            "{}",
+            cache_xml(&known, "")
+        );
+        assert!(merge(&mut known, &more, true));
+        assert_eq!(known.failed_sheets, [0, 2].into());
     }
 
     #[test]

@@ -179,9 +179,8 @@ of formulas have tests of their own.
 
 **`.xlsb`.** The corpus has 82 files from calamine, pandas, Apache POI, and LibreOffice. 76 open;
 five are damaged on purpose, and nobody knows the password of one. All 76 can be saved, edited, and
-recalculated. Of 2,170 formulas, 2,165 give what Excel stored. Two do not: one intersects with a
-union, and one names a worksheet of another workbook that does not exist, where Excel gives `#REF!`
-and OOTD gives 0. Three call functions that do not exist. What the translation gives has no error
+recalculated. Of 2,170 formulas, 2,167 give what Excel stored, and the other three call functions
+that do not exist. What the translation gives has no error
 against the ECMA-376 schemas, and openpyxl opens it. LibreOffice reads 73 of the files and of their
 translations. In 53 it shows the same cells, formats, rules, notes, shapes, names, and filters. In
 the other 20 it reads the source differently: it leaves names and names of functions out, refreshes
