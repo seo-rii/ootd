@@ -20,7 +20,7 @@ use other_formats::{OpenedFile, OtherFormat};
 use dispatch::{
     AnnotationPart, CellFormatPart, FilterPart, LookPart,
     PagePart, PivotPart, RulePart, RulePlace, RuntimeSheets, SortPart, TablePart,
-    RANGE_ANNOTATION_MEMBERS, WORKSHEET_ANNOTATION_MEMBERS, WORKSHEET_LIST_MEMBERS,
+    RANGE_ANNOTATION_MEMBERS, RANGE_ARRAY_MEMBERS, WORKSHEET_ANNOTATION_MEMBERS, WORKSHEET_LIST_MEMBERS,
     undecoded_chart_sheet,
 };
 use calc::{
@@ -2777,6 +2777,11 @@ impl ExcelRuntime {
             } if member == "Validation" => self.range_validation(workbook, &range, args),
             RuntimeObjectKind::Range {
                 workbook, range, ..
+            } if RANGE_ARRAY_MEMBERS.contains(&member) => {
+                self.dispatch_get_range_array(workbook, &range, member, args)
+            }
+            RuntimeObjectKind::Range {
+                workbook, range, ..
             } if member == "FormatConditions" => {
                 self.range_format_conditions(workbook, &range, args)
             }
@@ -4411,6 +4416,9 @@ impl ExcelRuntime {
                     workbook, &range, projection, member, &value, args,
                 )? {
                     return Ok(());
+                }
+                if RANGE_ARRAY_MEMBERS.contains(&member) {
+                    return self.dispatch_set_range_array(workbook, &range, member, &value, args);
                 }
                 if range.areas().len() == 1 {
                     let (sheet_id, rect) = Self::range_set_single_area(&range)?;
@@ -11521,7 +11529,7 @@ impl ExcelRuntime {
                         )));
                     }
                     let (sheet_id, rects) = Self::range_set_single_sheet_rects(&range)?;
-                    let (source_keys, replacements) = {
+                    let filled = {
                         let runtime = self.runtime_workbook(workbook)?;
                         if runtime.read_only {
                             return Err(OmError::new(
@@ -11533,13 +11541,17 @@ impl ExcelRuntime {
                             runtime.worksheet(sheet_id)?,
                             &rects,
                             member,
-                        )
+                        )?
                     };
                     {
                         let runtime = self.runtime_workbook_mut(workbook)?;
                         let state = &mut runtime.loaded.state;
-                        let changed =
-                            state.fill_cells_with_change(sheet_id, source_keys, replacements)?;
+                        let changed = state.fill_cells_with_change(
+                            sheet_id,
+                            filled.sources,
+                            filled.cells,
+                            filled.arrays,
+                        )?;
                         let worksheet = state.worksheet_data_for_sheet_mut(sheet_id)?;
                         if dispatch::fill_rules(worksheet, &rects, member) || changed {
                             runtime.mark_semantic_dirty();

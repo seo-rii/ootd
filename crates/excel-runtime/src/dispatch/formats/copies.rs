@@ -10,9 +10,9 @@ use super::super::super::{
 use super::super::arguments::names_worksheet;
 use super::values;
 use excel_model::{
-    CellData, CellRule, ColumnLayout, ConditionalFormat, CopyPath, CutCells, DEFAULT_STYLE,
-    DataValidation, Hyperlink, Note, RowLayout, SparklineGroup, WorkbookState, WorksheetData,
-    ranges_of_cells,
+    ArrayFormula, ArrayKind, CellData, CellRule, ColumnLayout, ConditionalFormat, CopiedArrays,
+    CopyPath, CutCells, DEFAULT_STYLE, DataValidation, Hyperlink, Note, RowLayout, SparklineGroup,
+    WorkbookState, WorksheetData, ranges_of_cells,
 };
 use excel_xlsx::{CellFill, CellFormat, NumberFormat, StyleRequest};
 use office_common::r1c1::{convert_formula_a1_to_r1c1, convert_formula_r1c1_to_a1};
@@ -24,6 +24,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The most cells that one copy handles one by one.
 const MAX_COPIED_CELLS: u64 = 1 << 21;
+
+/// What of the content of the copied cells goes to the destination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CopiedContent {
+    Formulas,
+    Values,
+    Nothing,
+}
 
 /// What of the format of the copied cells goes to the destination.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +96,7 @@ pub(crate) struct CopyRequest {
     pub(crate) target: CellPlace,
     pub(crate) path: CopyPath,
     pub(crate) skips_blanks: bool,
+    pub(crate) content: CopiedContent,
     pub(crate) formats: CopiedFormats,
     pub(crate) rules: CopiedRules,
     /// Whether the source is left empty.
@@ -164,6 +173,8 @@ struct CopiedLine<T> {
 #[derive(Debug)]
 pub(crate) struct CellCopy {
     pub(crate) cells: Vec<CopiedCell>,
+    /// The array formulas among what is copied, where formulas are.
+    pub(crate) arrays: CopiedArrays,
     request: CopyRequest,
     rows: Vec<CopiedLine<RowLayout>>,
     columns: Vec<CopiedLine<Option<ColumnLayout>>>,
@@ -178,6 +189,9 @@ pub(crate) struct CellCopy {
 /// A copy in the styles of the destination.
 struct PlacedCopy {
     replacements: BTreeMap<Key, Option<CellData>>,
+    arrays: Vec<ArrayFormula>,
+    /// Whether the cells keep their content and get other styles only.
+    only_restyles: bool,
     rows: Vec<(u32, Option<StyleId>, Option<RowLayout>)>,
     columns: Vec<(u32, Option<StyleId>, Option<ColumnLayout>)>,
     merges: Option<Vec<Rect>>,
@@ -217,10 +231,13 @@ impl PlacedCopy {
     }
 
     fn write(self, state: &mut WorkbookState, target: CellPlace, cuts: bool) -> OmResult<bool> {
-        let mut changed = if cuts {
-            state.cut_cells_with_change(target.sheet_id, self.replacements)?
+        let (cells, arrays) = (self.replacements, self.arrays);
+        let mut changed = if self.only_restyles {
+            state.restyle_cells_with_change(target.sheet_id, cells)?
+        } else if cuts {
+            state.cut_cells_with_change(target.sheet_id, cells, arrays)?
         } else {
-            state.copy_cells_with_change(target.sheet_id, self.replacements)?
+            state.copy_cells_with_change(target.sheet_id, cells, arrays)?
         };
         let worksheet = state.worksheet_data_for_sheet_mut(target.sheet_id)?;
         for (row, style, layout) in self.rows {
@@ -311,19 +328,31 @@ fn fill_parts(worksheet: &WorksheetData, rect: Rect, member: &str) -> Vec<(Rect,
         .collect()
 }
 
-/// The cells that `FillDown`, `FillRight`, `FillUp`, or `FillLeft` copies, and what it makes of
-/// the others.
+/// What `FillDown`, `FillRight`, `FillUp`, or `FillLeft` makes of cells.
+pub(crate) struct FilledCells {
+    /// The cells that are copied.
+    pub(crate) sources: BTreeSet<Key>,
+    /// What the others become.
+    pub(crate) cells: BTreeMap<Key, Option<CellData>>,
+    /// The array formulas among them.
+    pub(crate) arrays: Vec<ArrayFormula>,
+}
+
 pub(crate) fn filled_cells(
     worksheet: &WorksheetData,
     rects: &[Rect],
     member: &str,
-) -> (BTreeSet<Key>, BTreeMap<Key, Option<CellData>>) {
+) -> OmResult<FilledCells> {
     let mut source_keys = BTreeSet::new();
     let mut filled = BTreeMap::<Key, Option<CellData>>::new();
+    let mut formulas = BTreeMap::<Key, ArrayFormula>::new();
     let parts = rects
         .iter()
         .flat_map(|rect| fill_parts(worksheet, *rect, member));
     for (from, to) in parts {
+        let arrays = worksheet.copied_arrays(&CopyPath::between(from, to, false))?;
+        formulas.retain(|(row, col), _| !to.contains(*row, *col));
+        formulas.extend(arrays.formulas.iter().map(|array| (array.anchor, *array)));
         for key in (to.row_first..=to.row_last)
             .flat_map(|row| (to.col_first..=to.col_last).map(move |col| (row, col)))
         {
@@ -337,6 +366,11 @@ pub(crate) fn filled_cells(
                 .get(&source_key)
                 .map_or_else(|| worksheet.cells.get(&source_key), Option::as_ref);
             let cell = match source {
+                Some(source) if arrays.awaiting.contains(&key) => Some(CellData {
+                    value: CellValue::Blank,
+                    formula: None,
+                    style_id: source.style_id,
+                }),
                 Some(source) => Some(CellData {
                     formula: source
                         .formula
@@ -357,7 +391,11 @@ pub(crate) fn filled_cells(
             filled.insert(key, cell);
         }
     }
-    (source_keys, filled)
+    Ok(FilledCells {
+        sources: source_keys,
+        cells: filled,
+        arrays: formulas.into_values().collect(),
+    })
 }
 
 /// Gives the cells that `FillDown`, `FillRight`, `FillUp`, or `FillLeft` fills the rules and
@@ -558,7 +596,7 @@ impl ExcelRuntime {
             .chain([path.source_key((to.rect.row_first, to.rect.col_first))])
             .collect();
         if request.cuts {
-            source_state.validate_cut_source_cells(from.sheet_id, &source_keys)?;
+            source_state.validate_cut_source_cells(from.sheet_id, &source_keys, from.rect)?;
             source.ensure_restyle_fits(from.rect)?;
             let pivots = &source.structural_owners.pivot_table_ranges;
             if pivots.iter().any(|pivot| pivot.overlaps(&from.rect)) {
@@ -577,8 +615,20 @@ impl ExcelRuntime {
                     "cutting sparklines and pasting them in another workbook is not supported",
                 ));
             }
-        } else {
+        } else if request.content == CopiedContent::Formulas {
             source_state.validate_copy_source_cells(from.sheet_id, &source_keys)?;
+        }
+        let arrays = if request.content == CopiedContent::Formulas {
+            source.copied_arrays(path)?
+        } else {
+            CopiedArrays::default()
+        };
+        if !has_formats {
+            for array in &arrays.formulas {
+                if let ArrayKind::Fixed(range) = array.kind {
+                    target.ensure_array_is_unmerged(range)?;
+                }
+            }
         }
         if runtime.read_only {
             return Err(OmError::invalid_state("cannot modify a read-only workbook"));
@@ -715,6 +765,7 @@ impl ExcelRuntime {
         }
         Ok(CellCopy {
             cells,
+            arrays,
             request,
             rows,
             columns,
@@ -742,10 +793,14 @@ impl ExcelRuntime {
             ..
         } = copy.request;
         let operation = if cuts { "cut" } else { "copy into" };
-        self.editable_workbook(target.workbook)?
-            .loaded
-            .state
-            .validate_transfer_target_cells(target.sheet_id, contents.keys(), operation)?;
+        let state = &self.editable_workbook(target.workbook)?.loaded.state;
+        if copy.request.content != CopiedContent::Nothing {
+            let is_one_sheet =
+                (source.workbook, source.sheet_id) == (target.workbook, target.sheet_id);
+            let moved = (cuts && is_one_sheet).then_some(source.rect);
+            let keys = contents.keys();
+            state.validate_transfer_target_cells(target.sheet_id, keys, moved, operation)?;
+        }
         let mut placed = self.styled_copy(copy, contents)?;
         if !cuts {
             let runtime = self.editable_workbook(target.workbook)?;
@@ -787,13 +842,16 @@ impl ExcelRuntime {
                 "moving a table to another workbook is not supported",
             ));
         }
-        let worksheet = source_state.worksheet_data_for_sheet(source.sheet_id)?;
+        // So do array formulas, whose results are filled in anew beside them.
+        let worksheet = source_state.worksheet_data_for_sheet_mut(source.sheet_id)?;
+        source_changed |= worksheet.lift_arrays(source.rect);
         // The destination may cover a part of the source, and is written once.
         let emptied = known_cells(worksheet, source.rect)
             .filter(|key| !(is_one_sheet && placed.replacements.contains_key(key)))
             .map(|key| (key, None))
             .collect();
-        source_changed |= source_state.cut_cells_with_change(source.sheet_id, emptied)?;
+        source_changed |=
+            source_state.cut_cells_with_change(source.sheet_id, emptied, Vec::new())?;
         let worksheet = source_state.worksheet_data_for_sheet_mut(source.sheet_id)?;
         source_changed |= worksheet.clear_formats(source.rect)?;
         source_changed |= worksheet.clear_validations(&[source.rect]);
@@ -1025,6 +1083,8 @@ impl ExcelRuntime {
             .collect();
         Ok(PlacedCopy {
             replacements,
+            arrays: copy.arrays.formulas,
+            only_restyles: copy.request.content == CopiedContent::Nothing,
             rows,
             columns,
             merges: copy.merges,

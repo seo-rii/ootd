@@ -85,7 +85,7 @@ fn range_cut_destination_rejects_spill_after_normal_destination_atomically() {
     );
     let destination = expect_object_handle(
         runtime
-            .dispatch_invoke(active_sheet, "Range", &[OmValue::Text("I10".to_string())])
+            .dispatch_invoke(active_sheet, "Range", &[OmValue::Text("I11".to_string())])
             .expect("Range.Cut destination"),
     );
 
@@ -95,8 +95,8 @@ fn range_cut_destination_rejects_spill_after_normal_destination_atomically() {
         workbook,
         source,
         destination,
-        "R10C10",
-        "cut into spill anchor after normal destination",
+        "R11C10",
+        "cut into spill child after normal destination",
     );
 }
 
@@ -110,7 +110,7 @@ fn range_paste_special_cut_failure_preserves_workbook_and_session() {
     );
     let destination = expect_object_handle(
         runtime
-            .dispatch_invoke(active_sheet, "Range", &[OmValue::Text("I10".to_string())])
+            .dispatch_invoke(active_sheet, "Range", &[OmValue::Text("I11".to_string())])
             .expect("Range.PasteSpecial destination"),
     );
     runtime
@@ -132,10 +132,10 @@ fn range_paste_special_cut_failure_preserves_workbook_and_session() {
 
     let error = runtime
         .dispatch_invoke(destination, "PasteSpecial", &[])
-        .expect_err("Range.PasteSpecial must reject cut into a spill anchor");
+        .expect_err("Range.PasteSpecial must reject cut into a spill child");
 
     assert_eq!(error.code, OmErrorCode::InvalidState);
-    assert!(error.message.contains("R10C10"), "{error:?}");
+    assert!(error.message.contains("R11C10"), "{error:?}");
     assert_eq!(
         runtime_workbook_persistence_snapshot(&runtime, workbook),
         workbook_before,
@@ -150,8 +150,8 @@ fn range_paste_special_cut_failure_preserves_workbook_and_session() {
 }
 
 #[test]
-fn range_cut_destination_rejects_spill_anchor_and_child_sources() {
-    for (source_address, protected_address) in [("J10", "R10C10"), ("K10", "R10C11")] {
+fn range_cut_destination_rejects_spill_child_sources() {
+    for (source_address, protected_address) in [("J11", "R11C10"), ("K10", "R10C11")] {
         let (mut runtime, workbook, active_sheet, _) = runtime_with_sequence_spill();
         let source = expect_object_handle(
             runtime
@@ -214,7 +214,7 @@ fn range_cut_cross_sheet_spill_failure_preserves_workbook() {
             .dispatch_invoke(
                 destination_sheet,
                 "Range",
-                &[OmValue::Text("I10".to_string())],
+                &[OmValue::Text("I11".to_string())],
             )
             .expect("cross-sheet destination range"),
     );
@@ -225,8 +225,8 @@ fn range_cut_cross_sheet_spill_failure_preserves_workbook() {
         workbook,
         source,
         destination,
-        "R10C10",
-        "cross-sheet cut into spill anchor",
+        "R11C10",
+        "cross-sheet cut into spill child",
     );
 }
 
@@ -261,7 +261,7 @@ fn range_cut_cross_workbook_spill_failure_preserves_both_workbooks() {
             .dispatch_invoke(
                 destination_sheet,
                 "Range",
-                &[OmValue::Text("I10".to_string())],
+                &[OmValue::Text("I11".to_string())],
             )
             .expect("cross-workbook destination range"),
     );
@@ -272,8 +272,8 @@ fn range_cut_cross_workbook_spill_failure_preserves_both_workbooks() {
         destination_workbook,
         source,
         destination,
-        "R10C10",
-        "cross-workbook cut into spill anchor",
+        "R11C10",
+        "cross-workbook cut into spill child",
     );
 }
 

@@ -85,7 +85,7 @@ fn range_copy_destination_rejects_spill_after_normal_destination_atomically() {
     );
     let destination = expect_object_handle(
         runtime
-            .dispatch_invoke(active_sheet, "Range", &[OmValue::Text("I10".to_string())])
+            .dispatch_invoke(active_sheet, "Range", &[OmValue::Text("I11".to_string())])
             .expect("Range.Copy destination"),
     );
 
@@ -95,40 +95,9 @@ fn range_copy_destination_rejects_spill_after_normal_destination_atomically() {
         workbook,
         source,
         destination,
-        "R10C10",
-        "copy into spill anchor after normal destination",
+        "R11C10",
+        "copy into spill child after normal destination",
     );
-}
-
-#[test]
-fn range_copy_destination_rejects_spill_anchor_and_child_sources() {
-    for (source_address, protected_address) in [("J10", "R10C10"), ("K10", "R10C11")] {
-        let (mut runtime, workbook, active_sheet, _) = runtime_with_sequence_spill();
-        let source = expect_object_handle(
-            runtime
-                .dispatch_invoke(
-                    active_sheet,
-                    "Range",
-                    &[OmValue::Text(source_address.to_string())],
-                )
-                .unwrap_or_else(|error| panic!("{source_address}: source range: {error:?}")),
-        );
-        let destination = expect_object_handle(
-            runtime
-                .dispatch_invoke(active_sheet, "Range", &[OmValue::Text("A20".to_string())])
-                .unwrap_or_else(|error| panic!("{source_address}: destination range: {error:?}")),
-        );
-
-        assert_copy_failure_preserves_workbooks_and_session(
-            &mut runtime,
-            workbook,
-            workbook,
-            source,
-            destination,
-            protected_address,
-            source_address,
-        );
-    }
 }
 
 #[test]
@@ -162,7 +131,7 @@ fn range_copy_cross_workbook_spill_failure_preserves_both_workbooks() {
             .dispatch_invoke(
                 destination_sheet,
                 "Range",
-                &[OmValue::Text("I10".to_string())],
+                &[OmValue::Text("I11".to_string())],
             )
             .expect("cross-workbook destination range"),
     );
@@ -173,7 +142,7 @@ fn range_copy_cross_workbook_spill_failure_preserves_both_workbooks() {
         destination_workbook,
         source,
         destination,
-        "R10C10",
-        "cross-workbook copy into spill anchor",
+        "R11C10",
+        "cross-workbook copy into spill child",
     );
 }

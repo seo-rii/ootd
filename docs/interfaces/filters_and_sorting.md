@@ -96,7 +96,8 @@ or the font of the cell.
   whose fill has a pattern or a gradient. The latter are kept, and can be cleared;
 - sorting cells with a link over several rows, or with merged cells that differ from row to row, when
   a row with one of them would move;
-- sorting part of an array or a spill;
+- sorting rows with an array formula over several cells, a spill, or a data table. Array formulas of
+  single cells move with their rows;
 - filtering or sorting a table together with cells around it;
 - `AdvancedFilter`, and `ShowAllData` for one that a file has.
 

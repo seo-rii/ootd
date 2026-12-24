@@ -31,6 +31,7 @@
     use office_opc::{CompressionMethod, OpcPackage, OpcPart};
 
     mod annotations;
+    mod array_formulas;
     mod array_idioms;
     mod auto_fit;
     mod binary_workbooks;

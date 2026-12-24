@@ -10,6 +10,7 @@ use office_common::{
     retarget_formula_references, retarget_unqualified_references,
 };
 
+mod arrays;
 mod cell_map;
 mod charts;
 mod colors;
@@ -36,6 +37,7 @@ mod threads;
 mod validations;
 mod views;
 
+pub use arrays::{ArrayFormula, ArrayKind, CopiedArrays};
 pub use cell_map::{CellDifference, CellMap, Cells, CellsWithin};
 pub use charts::{
     AxisModel, ChartAxisCrosses, ChartAxisDisplayUnit, ChartAxisGroup, ChartAxisKind,
@@ -505,25 +507,6 @@ impl WorksheetData {
         ))
     }
 
-    fn ensure_spill_children_are_not_edited(
-        &self,
-        keys: impl IntoIterator<Item = (u32, u32)>,
-    ) -> OmResult<()> {
-        for key in keys {
-            self.ensure_formula_group_is_not_modified(key, "edit")?;
-            if let Some(anchor) = self.spill_owner_for_key(key) {
-                return Err(OmError::new(
-                    OmErrorCode::InvalidState,
-                    format!(
-                        "cannot edit spill child R{}C{}; spill anchor is R{}C{}",
-                        key.0, key.1, anchor.0, anchor.1,
-                    ),
-                ));
-            }
-        }
-        Ok(())
-    }
-
     fn ensure_spill_topology_is_not_modified(
         &self,
         keys: impl IntoIterator<Item = (u32, u32)>,
@@ -630,11 +613,15 @@ impl WorksheetData {
     }
 
     fn clear_owned_spill_unchecked(&mut self, anchor: (u32, u32)) {
-        let owned_cells = self
-            .spill_owners
-            .iter()
-            .filter_map(|(&key, &owner)| (owner == anchor).then_some(key))
-            .collect::<Vec<_>>();
+        let is_owned = |(_, owner): &(&(u32, u32), &(u32, u32))| **owner == anchor;
+        let owned_cells = match self.spill_ranges.get(&anchor) {
+            // The formulas of single cells are many in some workbooks.
+            Some(range) if range.width() == 1 && range.height() == 1 => Vec::new(),
+            _ => (self.spill_owners.iter())
+                .filter(is_owned)
+                .map(|(key, _)| *key)
+                .collect(),
+        };
         for key in owned_cells {
             self.spill_owners.remove(&key);
             let remove = if let Some(cell) = self.cells.get_mut(&key) {
@@ -1919,6 +1906,42 @@ impl WorkbookState {
         self.write_entered_cells(sheet_id, ReplacedCells::Keys(&keys), cells)
     }
 
+    /// Enters one formula for all cells of a range, as `Ctrl+Shift+Enter` does.
+    pub fn enter_array(
+        &mut self,
+        sheet_id: SheetId,
+        range: Rect,
+        formula: FormulaSource,
+    ) -> OmResult<()> {
+        ExcelLimits::validate_rect(range)?;
+        let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
+        let anchor = (range.row_first, range.col_first);
+        worksheet.ensure_array_is_unmerged(range)?;
+        worksheet.ensure_array_fits(range)?;
+        worksheet.ensure_headers_get_no_formula(
+            (range.row_first..=range.row_last)
+                .flat_map(|row| (range.col_first..=range.col_last).map(move |col| (row, col))),
+        )?;
+        let areas = [range];
+        let replaced = ReplacedCells::Areas(&areas);
+        worksheet.ensure_arrays_are_replaceable(replaced, "edit")?;
+        let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
+        worksheet.empty_cells(&areas);
+        let style_id = match worksheet.cells.get(&anchor) {
+            Some(cell) => cell.style_id,
+            None => worksheet.inherited_style(anchor),
+        };
+        let cell = CellData {
+            value: CellValue::Blank,
+            formula: Some(formula),
+            style_id,
+        };
+        worksheet.cells.insert(anchor, cell);
+        let kind = ArrayKind::Fixed(range);
+        worksheet.place_arrays(vec![ArrayFormula { anchor, kind }]);
+        self.follow_table_cells(sheet_id, replaced)
+    }
+
     fn write_entered_cells(
         &mut self,
         sheet_id: SheetId,
@@ -1931,9 +1954,9 @@ impl WorkbookState {
                 .filter(|cell| cell.formula.is_some())
                 .map(|cell| (cell.row, cell.col)),
         )?;
-        worksheet
-            .ensure_spill_children_are_not_edited(cells.iter().map(|cell| (cell.row, cell.col)))?;
-        let mut changed = worksheet.leave_shared_formulas(replaced);
+        worksheet.ensure_arrays_are_replaceable(replaced, "edit")?;
+        let mut changed = worksheet.drop_fixed_arrays(replaced);
+        changed |= worksheet.leave_shared_formulas(replaced);
         for cell in cells {
             let EnteredCell {
                 row,
@@ -2152,15 +2175,22 @@ impl WorkbookState {
         sheet_id: SheetId,
         replacements: BTreeMap<(u32, u32), Option<CellData>>,
     ) -> OmResult<bool> {
-        self.write_cells(sheet_id, replacements, CellBatchMutationKind::Replace)
+        let kind = CellBatchMutationKind::Replace;
+        self.write_cells(sheet_id, replacements, Vec::new(), kind)
     }
 
+    /// Writes cells that change places, and makes array formulas of some of their formulas.
     pub fn rearrange_cells_with_change(
         &mut self,
         sheet_id: SheetId,
         replacements: BTreeMap<(u32, u32), Option<CellData>>,
+        arrays: Vec<ArrayFormula>,
     ) -> OmResult<bool> {
-        self.write_cells(sheet_id, replacements, CellBatchMutationKind::Rearrange)
+        let keys = replacements.keys().copied().collect();
+        self.worksheet_data_for_sheet(sheet_id)?
+            .ensure_formulas_have_text(&keys, "rearrange")?;
+        let kind = CellBatchMutationKind::Rearrange;
+        self.write_cells(sheet_id, replacements, arrays, kind)
     }
 
     pub fn shift_cells_with_change(
@@ -2589,6 +2619,7 @@ impl WorkbookState {
         match self.apply_cell_batch_with_change(
             sheet_id,
             replacements,
+            Vec::new(),
             CellBatchMutationKind::Rearrange,
         ) {
             Ok(_) => {
@@ -2998,6 +3029,7 @@ impl WorkbookState {
         sheet_id: SheetId,
         source_keys: BTreeSet<(u32, u32)>,
         replacements: BTreeMap<(u32, u32), Option<CellData>>,
+        arrays: Vec<ArrayFormula>,
     ) -> OmResult<bool> {
         let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
         for &(row, col) in &source_keys {
@@ -3014,16 +3046,14 @@ impl WorkbookState {
                 "fill cell batch requires at least one source cell",
             ));
         }
-        worksheet.ensure_spill_topology_is_not_modified(
-            source_keys
-                .iter()
-                .copied()
-                .chain(replacements.keys().copied()),
-            "fill",
-        )?;
-        self.write_cells(sheet_id, replacements, CellBatchMutationKind::Rearrange)
+        worksheet.ensure_formulas_have_text(&source_keys, "fill")?;
+        let keys = replacements.keys().copied().collect();
+        worksheet.ensure_arrays_are_replaceable(ReplacedCells::Keys(&keys), "fill")?;
+        let kind = CellBatchMutationKind::Rearrange;
+        self.write_cells(sheet_id, replacements, arrays, kind)
     }
 
+    /// Refuses to copy cells whose formulas have no text here.
     pub fn validate_copy_source_cells(
         &self,
         sheet_id: SheetId,
@@ -3032,23 +3062,30 @@ impl WorkbookState {
         self.validate_transfer_source_cells(sheet_id, source_keys, "copy")
     }
 
-    /// Refuses a copy or a cut into cells of an array before anything of it is written.
+    /// Refuses a copy or a cut into a part of an array before anything of it is written. `moved`
+    /// has cells of the same worksheet that are cut, whose arrays leave them.
     pub fn validate_transfer_target_cells<'a>(
         &self,
         sheet_id: SheetId,
         target_keys: impl IntoIterator<Item = &'a (u32, u32)>,
+        moved: Option<Rect>,
         operation: &str,
     ) -> OmResult<()> {
-        self.worksheet_data_for_sheet(sheet_id)?
-            .ensure_spill_topology_is_not_modified(target_keys.into_iter().copied(), operation)
+        let keys = target_keys.into_iter().copied().collect();
+        let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
+        worksheet.ensure_other_arrays_are_replaceable(ReplacedCells::Keys(&keys), moved, operation)
     }
 
+    /// Refuses to cut cells whose formulas have no text here, and parts of arrays.
     pub fn validate_cut_source_cells(
         &self,
         sheet_id: SheetId,
         source_keys: &BTreeSet<(u32, u32)>,
+        cut: Rect,
     ) -> OmResult<()> {
-        self.validate_transfer_source_cells(sheet_id, source_keys, "cut")
+        self.validate_transfer_source_cells(sheet_id, source_keys, "cut")?;
+        self.worksheet_data_for_sheet(sheet_id)?
+            .ensure_arrays_can_be_cut(cut)
     }
 
     fn validate_transfer_source_cells(
@@ -3065,41 +3102,89 @@ impl WorkbookState {
         for &(row, col) in source_keys {
             ExcelLimits::validate_cell(row, col)?;
         }
-        let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
-        worksheet.ensure_spill_topology_is_not_modified(source_keys.iter().copied(), operation)
+        self.worksheet_data_for_sheet(sheet_id)?
+            .ensure_formulas_have_text(source_keys, operation)
     }
 
+    /// Writes copied cells, and makes array formulas of some of their formulas.
     pub fn copy_cells_with_change(
         &mut self,
         sheet_id: SheetId,
         replacements: BTreeMap<(u32, u32), Option<CellData>>,
+        arrays: Vec<ArrayFormula>,
     ) -> OmResult<bool> {
-        self.transfer_cells_with_change(sheet_id, replacements, "copy into")
+        self.transfer_cells_with_change(sheet_id, replacements, arrays, "copy into")
     }
 
+    /// Writes cells that are cut elsewhere, or empties those that were cut.
     pub fn cut_cells_with_change(
         &mut self,
         sheet_id: SheetId,
         replacements: BTreeMap<(u32, u32), Option<CellData>>,
+        arrays: Vec<ArrayFormula>,
     ) -> OmResult<bool> {
-        self.transfer_cells_with_change(sheet_id, replacements, "cut")
+        self.transfer_cells_with_change(sheet_id, replacements, arrays, "cut")
     }
 
     fn transfer_cells_with_change(
         &mut self,
         sheet_id: SheetId,
         replacements: BTreeMap<(u32, u32), Option<CellData>>,
+        arrays: Vec<ArrayFormula>,
         operation: &str,
     ) -> OmResult<bool> {
-        let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
         for &(row, col) in replacements.keys() {
             ExcelLimits::validate_cell(row, col)?;
         }
+        self.validate_transfer_target_cells(sheet_id, replacements.keys(), None, operation)?;
         if replacements.is_empty() {
             return Ok(false);
         }
-        worksheet.ensure_spill_topology_is_not_modified(replacements.keys().copied(), operation)?;
-        self.write_cells(sheet_id, replacements, CellBatchMutationKind::Rearrange)
+        let kind = CellBatchMutationKind::Rearrange;
+        self.write_cells(sheet_id, replacements, arrays, kind)
+    }
+
+    /// Gives cells the styles of others and leaves their content as it is, also that of arrays.
+    pub fn restyle_cells_with_change(
+        &mut self,
+        sheet_id: SheetId,
+        styled: BTreeMap<(u32, u32), Option<CellData>>,
+    ) -> OmResult<bool> {
+        for &(row, col) in styled.keys() {
+            ExcelLimits::validate_cell(row, col)?;
+        }
+        let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
+        let mut changed = false;
+        for (key, styled) in styled {
+            let Some(cell) = worksheet.cells.get(&key) else {
+                let Some(blank) = styled else {
+                    continue;
+                };
+                worksheet.cells.insert(key, blank);
+                worksheet.dirty_cells.insert(key);
+                changed = true;
+                continue;
+            };
+            let is_blank = cell.formula.is_none() && matches!(cell.value, CellValue::Blank);
+            if styled.is_none() && is_blank && !worksheet.spill_owners.contains_key(&key) {
+                worksheet.cells.remove(&key);
+            } else {
+                let style_id = match styled {
+                    Some(styled) => styled.style_id,
+                    None => worksheet.inherited_style(key),
+                };
+                if cell.style_id == style_id {
+                    continue;
+                }
+                if let Some(cell) = worksheet.cells.get_mut(&key) {
+                    cell.style_id = style_id;
+                }
+            }
+            worksheet.dirty_cells.insert(key);
+            changed = true;
+        }
+        worksheet.dirty |= changed;
+        Ok(changed)
     }
 
     /// Writes cells and brings the tables that they are in along.
@@ -3107,11 +3192,22 @@ impl WorkbookState {
         &mut self,
         sheet_id: SheetId,
         replacements: BTreeMap<(u32, u32), Option<CellData>>,
+        arrays: Vec<ArrayFormula>,
         mutation_kind: CellBatchMutationKind,
     ) -> OmResult<bool> {
         let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
+        for array in &arrays {
+            if let ArrayKind::Fixed(range) = array.kind {
+                worksheet.ensure_array_fits(range)?;
+            }
+        }
         if worksheet.structural_owners.tables.is_empty() {
-            return self.apply_cell_batch_with_change(sheet_id, replacements, mutation_kind);
+            return self.apply_cell_batch_with_change(
+                sheet_id,
+                replacements,
+                arrays,
+                mutation_kind,
+            );
         }
         worksheet.ensure_headers_get_no_formula(replacements.iter().filter_map(
             |(key, cell)| {
@@ -3120,7 +3216,8 @@ impl WorkbookState {
             },
         ))?;
         let keys = replacements.keys().copied().collect();
-        let changed = self.apply_cell_batch_with_change(sheet_id, replacements, mutation_kind)?;
+        let changed =
+            self.apply_cell_batch_with_change(sheet_id, replacements, arrays, mutation_kind)?;
         self.follow_table_cells(sheet_id, ReplacedCells::Keys(&keys))?;
         Ok(changed)
     }
@@ -3129,34 +3226,34 @@ impl WorkbookState {
         &mut self,
         sheet_id: SheetId,
         replacements: BTreeMap<(u32, u32), Option<CellData>>,
+        arrays: Vec<ArrayFormula>,
         mutation_kind: CellBatchMutationKind,
     ) -> OmResult<bool> {
         let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
+        let keys = replacements.keys().copied().collect::<BTreeSet<_>>();
         let mut updates = Vec::with_capacity(replacements.len());
         for (key, replacement) in replacements {
             ExcelLimits::validate_cell(key.0, key.1)?;
             if let Some(cell) = &replacement {
                 cell.value.validate()?;
             }
-            if worksheet.cells.get(&key) != replacement.as_ref() {
+            // The same text means something else without its array.
+            let was_array = mutation_kind == CellBatchMutationKind::Rearrange
+                && worksheet.is_of_dynamic_array(key);
+            if was_array || worksheet.cells.get(&key) != replacement.as_ref() {
                 updates.push((key, replacement));
             }
         }
-        match mutation_kind {
-            CellBatchMutationKind::Replace => {
-                worksheet
-                    .ensure_spill_children_are_not_edited(updates.iter().map(|(key, _)| *key))?;
-            }
-            CellBatchMutationKind::Rearrange => {
-                worksheet.ensure_spill_topology_is_not_modified(
-                    updates.iter().map(|(key, _)| *key),
-                    "rearrange",
-                )?;
-            }
-        }
+        let operation = match mutation_kind {
+            CellBatchMutationKind::Replace => "edit",
+            CellBatchMutationKind::Rearrange => "rearrange",
+        };
+        worksheet.ensure_arrays_are_replaceable(ReplacedCells::Keys(&keys), operation)?;
 
         let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
+        let mut changed = !updates.is_empty() || !arrays.is_empty();
         if !worksheet.formula_groups.is_empty() {
+            changed |= worksheet.drop_fixed_arrays(ReplacedCells::Keys(&keys));
             let keys = updates.iter().map(|(key, _)| *key).collect();
             worksheet.leave_shared_formulas(ReplacedCells::Keys(&keys));
         }
@@ -3181,8 +3278,9 @@ impl WorkbookState {
             worksheet.dirty = true;
             worksheet.dirty_cells.insert(*key);
         }
+        worksheet.place_arrays(arrays);
 
-        Ok(!updates.is_empty())
+        Ok(changed)
     }
 
     pub fn clear_range_contents(&mut self, range: &RangeRef) -> OmResult<()> {
@@ -3192,51 +3290,8 @@ impl WorkbookState {
     pub fn clear_range_contents_with_change(&mut self, range: &RangeRef) -> OmResult<bool> {
         let (sheet_id, rects) = self.same_sheet_rects(range)?;
         let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
-        worksheet.ensure_spill_children_are_not_edited(rects.iter().flat_map(|rect| {
-            (rect.row_first..=rect.row_last)
-                .flat_map(move |row| (rect.col_first..=rect.col_last).map(move |col| (row, col)))
-        }))?;
-        let mut changed_any = worksheet.leave_shared_formulas(ReplacedCells::Areas(&rects));
-        for &rect in &rects {
-            for row in rect.row_first..=rect.row_last {
-                for col in rect.col_first..=rect.col_last {
-                    let key = (row, col);
-                    let mut changed = false;
-                    let mut remove = false;
-
-                    if worksheet.spill_owners.contains_key(&key)
-                        || worksheet.spill_ranges.contains_key(&key)
-                        || worksheet.dynamic_array_formulas.contains(&key)
-                    {
-                        worksheet.prepare_cell_for_edit(key);
-                        changed = true;
-                    }
-
-                    if let Some(existing) = worksheet.cells.get_mut(&key) {
-                        if matches!(existing.value, CellValue::Blank) && existing.formula.is_none()
-                        {
-                            if !changed {
-                                continue;
-                            }
-                        } else {
-                            existing.value = CellValue::Blank;
-                            existing.formula = None;
-                            remove = existing.style_id.is_none();
-                            changed = true;
-                        }
-                    }
-
-                    if changed {
-                        changed_any = true;
-                        if remove {
-                            worksheet.cells.remove(&key);
-                        }
-                        worksheet.dirty = true;
-                        worksheet.dirty_cells.insert(key);
-                    }
-                }
-            }
-        }
+        worksheet.ensure_arrays_are_replaceable(ReplacedCells::Areas(&rects), "edit")?;
+        let mut changed_any = worksheet.empty_cells(&rects);
 
         changed_any |= worksheet.clear_hyperlinks(&rects);
 
@@ -3247,26 +3302,18 @@ impl WorkbookState {
     pub fn clear_range_with_change(&mut self, range: &RangeRef) -> OmResult<bool> {
         let (sheet_id, rects) = self.same_sheet_rects(range)?;
         let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
-        worksheet.ensure_spill_children_are_not_edited(rects.iter().flat_map(|rect| {
-            (rect.row_first..=rect.row_last)
-                .flat_map(move |row| (rect.col_first..=rect.col_last).map(move |col| (row, col)))
-        }))?;
+        worksheet.ensure_arrays_are_replaceable(ReplacedCells::Areas(&rects), "edit")?;
         for rect in &rects {
             worksheet.ensure_restyle_fits(*rect)?;
         }
-        let mut changed_any = worksheet.leave_shared_formulas(ReplacedCells::Areas(&rects));
+        let mut changed_any = worksheet.empty_cells(&rects);
         for &rect in &rects {
-            for row in rect.row_first..=rect.row_last {
-                for col in rect.col_first..=rect.col_last {
-                    let key = (row, col);
-                    let metadata_changed = worksheet.prepare_cell_for_edit_with_change(key);
-                    let cell_changed = worksheet.cells.remove(&key).is_some();
-                    if metadata_changed || cell_changed {
-                        worksheet.dirty = true;
-                        worksheet.dirty_cells.insert(key);
-                        changed_any = true;
-                    }
-                }
+            let stored = worksheet.stored_cells(rect).into_iter();
+            for key in stored.map(|(key, _)| key).collect::<Vec<_>>() {
+                worksheet.cells.remove(&key);
+                worksheet.dirty_cells.insert(key);
+                worksheet.dirty = true;
+                changed_any = true;
             }
             changed_any |= worksheet.clear_formats(rect)?;
         }
@@ -3556,22 +3603,27 @@ mod tests {
             ),
             (
                 "fill source",
-                state.fill_cells_with_change(SheetId(3), BTreeSet::from([(7, 3)]), moved((20, 20))),
+                state.fill_cells_with_change(
+                    SheetId(3),
+                    BTreeSet::from([(7, 3)]),
+                    moved((20, 20)),
+                    Vec::new(),
+                ),
                 "cannot fill shared formula cell R7C3 without its formula text",
             ),
             (
                 "copy target",
-                state.copy_cells_with_change(SheetId(3), moved((7, 5))),
+                state.copy_cells_with_change(SheetId(3), moved((7, 5)), Vec::new()),
                 "cannot copy into data table cell R7C5; formula group anchor is R6C5",
             ),
             (
                 "cut target",
-                state.cut_cells_with_change(SheetId(3), moved((6, 5))),
+                state.cut_cells_with_change(SheetId(3), moved((6, 5)), Vec::new()),
                 "cannot cut data table cell R6C5; formula group anchor is R6C5",
             ),
             (
                 "rearrange",
-                state.rearrange_cells_with_change(SheetId(3), moved((7, 3))),
+                state.rearrange_cells_with_change(SheetId(3), moved((7, 3)), Vec::new()),
                 "cannot rearrange shared formula cell R7C3 without its formula text",
             ),
         ];
@@ -3581,7 +3633,11 @@ mod tests {
             assert_eq!(error.message, message, "{label}");
         }
         let error = state
-            .validate_cut_source_cells(SheetId(3), &BTreeSet::from([(7, 5)]))
+            .validate_cut_source_cells(
+                SheetId(3),
+                &BTreeSet::from([(7, 5)]),
+                Rect::single_cell(7, 5),
+            )
             .expect_err("cut source");
         assert_eq!(
             error.message,
@@ -3824,6 +3880,7 @@ mod tests {
                 .copy_cells_with_change(
                     SheetId(3),
                     BTreeMap::from([((5, 5), Some(invalid_cell.clone()))]),
+                    Vec::new(),
                 )
                 .expect_err("cell batch must reject a non-finite number");
             assert_eq!(batch_error.code, OmErrorCode::InvalidArgument);
@@ -6723,8 +6780,8 @@ mod tests {
     }
 
     #[test]
-    fn rearrange_cells_rejects_spill_topology_updates_atomically() {
-        for protected_key in [(3, 3), (4, 4)] {
+    fn rearrange_cells_rejects_spill_child_updates_atomically() {
+        for protected_key in [(3, 4), (4, 4)] {
             let mut state = sample_state();
             seed_two_by_two_spill(&mut state);
             let before = state
@@ -6746,6 +6803,7 @@ mod tests {
                         ),
                         (protected_key, None),
                     ]),
+                    Vec::new(),
                 )
                 .expect_err("spill topology rearrangement should fail");
 
@@ -6782,6 +6840,7 @@ mod tests {
                 .rearrange_cells_with_change(
                     SheetId(3),
                     BTreeMap::from([((1, 1), None), ((1, 2), Some(moved.clone()))]),
+                    Vec::new(),
                 )
                 .expect("rearrange plain cells")
         );
@@ -6882,50 +6941,8 @@ mod tests {
     }
 
     #[test]
-    fn fill_cells_rejects_spill_sources_atomically() {
-        for source_key in [(3, 3), (4, 4)] {
-            let mut state = sample_state();
-            seed_two_by_two_spill(&mut state);
-            let before = state
-                .worksheet_data_for_sheet(SheetId(3))
-                .expect("worksheet data")
-                .clone();
-
-            let error = state
-                .fill_cells_with_change(
-                    SheetId(3),
-                    BTreeSet::from([source_key]),
-                    BTreeMap::from([(
-                        (1, 1),
-                        Some(CellData {
-                            value: CellValue::Text("changed".to_string()),
-                            formula: None,
-                            style_id: None,
-                        }),
-                    )]),
-                )
-                .expect_err("spill source should reject the whole fill");
-
-            assert_eq!(error.code, OmErrorCode::InvalidState, "{source_key:?}");
-            assert!(
-                error
-                    .message
-                    .contains(&format!("R{}C{}", source_key.0, source_key.1)),
-                "{source_key:?}: {error:?}",
-            );
-            assert_eq!(
-                state
-                    .worksheet_data_for_sheet(SheetId(3))
-                    .expect("worksheet data"),
-                &before,
-                "{source_key:?}",
-            );
-        }
-    }
-
-    #[test]
     fn fill_cells_preflights_unchanged_spill_destinations_before_updates() {
-        for destination_key in [(3, 3), (4, 4)] {
+        for destination_key in [(3, 4), (4, 4)] {
             let mut state = sample_state();
             seed_two_by_two_spill(&mut state);
             let before = state
@@ -6953,6 +6970,7 @@ mod tests {
                         ),
                         (destination_key, Some(unchanged_spill_cell)),
                     ]),
+                    Vec::new(),
                 )
                 .expect_err("spill destination should reject the whole fill");
 
@@ -6990,6 +7008,7 @@ mod tests {
                     SheetId(3),
                     BTreeSet::from([(1, 1)]),
                     BTreeMap::from([((1, 2), Some(source.clone()))]),
+                    Vec::new(),
                 )
                 .expect("fill plain cell")
         );
@@ -7005,39 +7024,8 @@ mod tests {
     }
 
     #[test]
-    fn copy_source_validation_rejects_spill_anchor_and_child() {
-        for source_key in [(3, 3), (4, 4)] {
-            let mut state = sample_state();
-            seed_two_by_two_spill(&mut state);
-            let before = state
-                .worksheet_data_for_sheet(SheetId(3))
-                .expect("worksheet data")
-                .clone();
-
-            let error = state
-                .validate_copy_source_cells(SheetId(3), &BTreeSet::from([source_key]))
-                .expect_err("spill source should be rejected");
-
-            assert_eq!(error.code, OmErrorCode::InvalidState, "{source_key:?}");
-            assert!(
-                error
-                    .message
-                    .contains(&format!("R{}C{}", source_key.0, source_key.1)),
-                "{source_key:?}: {error:?}",
-            );
-            assert_eq!(
-                state
-                    .worksheet_data_for_sheet(SheetId(3))
-                    .expect("worksheet data"),
-                &before,
-                "{source_key:?}",
-            );
-        }
-    }
-
-    #[test]
     fn copy_cells_preflights_unchanged_spill_destinations_before_updates() {
-        for destination_key in [(3, 3), (4, 4)] {
+        for destination_key in [(3, 4), (4, 4)] {
             let mut state = sample_state();
             seed_two_by_two_spill(&mut state);
             let before = state
@@ -7064,6 +7052,7 @@ mod tests {
                         ),
                         (destination_key, Some(unchanged_spill_cell)),
                     ]),
+                    Vec::new(),
                 )
                 .expect_err("spill destination should reject the whole copy");
 
@@ -7103,6 +7092,7 @@ mod tests {
                 .copy_cells_with_change(
                     SheetId(3),
                     BTreeMap::from([((1, 2), Some(source.clone()))]),
+                    Vec::new(),
                 )
                 .expect("copy plain cell")
         );
@@ -7118,8 +7108,8 @@ mod tests {
     }
 
     #[test]
-    fn cut_source_validation_rejects_spill_anchor_and_child() {
-        for source_key in [(3, 3), (4, 4)] {
+    fn cut_source_validation_rejects_spill_children() {
+        for source_key in [(3, 4), (4, 4)] {
             let mut state = sample_state();
             seed_two_by_two_spill(&mut state);
             let before = state
@@ -7128,7 +7118,11 @@ mod tests {
                 .clone();
 
             let error = state
-                .validate_cut_source_cells(SheetId(3), &BTreeSet::from([source_key]))
+                .validate_cut_source_cells(
+                    SheetId(3),
+                    &BTreeSet::from([source_key]),
+                    Rect::single_cell(source_key.0, source_key.1),
+                )
                 .expect_err("spill source should be rejected");
 
             assert_eq!(error.code, OmErrorCode::InvalidState, "{source_key:?}");
@@ -7150,7 +7144,7 @@ mod tests {
 
     #[test]
     fn cut_cells_preflights_unchanged_spill_cells_before_updates() {
-        for protected_key in [(3, 3), (4, 4)] {
+        for protected_key in [(3, 4), (4, 4)] {
             let mut state = sample_state();
             seed_two_by_two_spill(&mut state);
             let before = state
@@ -7177,6 +7171,7 @@ mod tests {
                         ),
                         (protected_key, Some(unchanged_spill_cell)),
                     ]),
+                    Vec::new(),
                 )
                 .expect_err("spill cell should reject the whole cut");
 
@@ -7208,7 +7203,11 @@ mod tests {
             .expect("source cell")
             .clone();
         state
-            .validate_cut_source_cells(SheetId(3), &BTreeSet::from([(1, 1)]))
+            .validate_cut_source_cells(
+                SheetId(3),
+                &BTreeSet::from([(1, 1)]),
+                Rect::single_cell(1, 1),
+            )
             .expect("plain source should be movable");
 
         assert!(
@@ -7216,6 +7215,7 @@ mod tests {
                 .cut_cells_with_change(
                     SheetId(3),
                     BTreeMap::from([((1, 1), None), ((1, 2), Some(source.clone()))]),
+                    Vec::new(),
                 )
                 .expect("cut plain cell")
         );

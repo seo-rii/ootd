@@ -54,6 +54,12 @@ impl Lines {
         Some(run.place + line - run.first)
     }
 
+    /// Whether the lines from `first` to `last` are all there, one after the other.
+    fn has_all(&self, first: u32, last: u32) -> bool {
+        let mut runs = self.runs.iter();
+        runs.any(|run| run.first <= first && last <= run.last)
+    }
+
     /// Where the lines from `first` to `last` are in a destination of `size` lines. What fills it
     /// without gaps is one span when the repetitions may be joined.
     fn spans(&self, (first, last): (u32, u32), size: u32, joins: bool) -> Vec<(u32, u32)> {
@@ -149,6 +155,12 @@ impl CopyPath {
     /// Whether a cell of the source is copied.
     pub fn has(&self, (row, column): Key) -> bool {
         self.rows.place(row).is_some() && self.columns.place(column).is_some()
+    }
+
+    /// Whether all cells of a range of the source are copied.
+    pub fn has_whole(&self, range: Rect) -> bool {
+        self.rows.has_all(range.row_first, range.row_last)
+            && self.columns.has_all(range.col_first, range.col_last)
     }
 
     /// The cells of the destination that get a cell of the source.

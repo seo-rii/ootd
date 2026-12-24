@@ -351,30 +351,7 @@ fn range_non_finite_numbers_are_rejected_before_cell_commit() {
 }
 
 #[test]
-fn range_custom_paste_special_rejects_spill_sources_atomically() {
-    {
-        let (mut runtime, workbook, worksheet, _) = runtime_with_sequence_spill();
-        let normal = range_handle(&mut runtime, worksheet, "I10");
-        runtime
-            .dispatch_set(normal, "Value2", OmValue::Number(9.0), &[])
-            .expect("seed normal source before spill anchor");
-        let source = range_handle(&mut runtime, worksheet, "I10:J10");
-        let destination = range_handle(&mut runtime, worksheet, "A20");
-
-        assert_custom_paste_failure_preserves_workbooks_and_session(
-            &mut runtime,
-            workbook,
-            workbook,
-            source,
-            destination,
-            "Copy",
-            &[OmValue::Number(f64::from(XL_PASTE_VALUES))],
-            OmErrorCode::InvalidState,
-            "R10C10",
-            "copy spill-anchor source",
-        );
-    }
-
+fn range_custom_paste_special_rejects_cut_spill_children_atomically() {
     {
         let (mut runtime, source_workbook, source_sheet, _) = runtime_with_sequence_spill();
         let destination_workbook = open_clean_workbook(&mut runtime);
@@ -410,9 +387,9 @@ fn range_custom_paste_special_rejects_spill_destinations_atomically() {
             &mut runtime,
             source,
             vec![OmValue::Number(9.0), OmValue::Number(8.0)],
-            "spill-anchor destination source",
+            "spill-child destination source",
         );
-        let destination = range_handle(&mut runtime, worksheet, "I10");
+        let destination = range_handle(&mut runtime, worksheet, "I11");
 
         assert_custom_paste_failure_preserves_workbooks_and_session(
             &mut runtime,
@@ -423,8 +400,8 @@ fn range_custom_paste_special_rejects_spill_destinations_atomically() {
             "Copy",
             &[OmValue::Number(f64::from(XL_PASTE_VALUES))],
             OmErrorCode::InvalidState,
-            "R10C10",
-            "copy spill-anchor destination",
+            "R11C10",
+            "copy spill-child destination",
         );
     }
 
@@ -475,7 +452,7 @@ fn range_custom_paste_special_rejects_spill_destinations_atomically() {
             vec![OmValue::Number(9.0), OmValue::Number(8.0)],
             "cross-sheet spill destination source",
         );
-        let destination = range_handle(&mut runtime, destination_sheet, "I10");
+        let destination = range_handle(&mut runtime, destination_sheet, "I11");
 
         assert_custom_paste_failure_preserves_workbooks_and_session(
             &mut runtime,
@@ -486,8 +463,8 @@ fn range_custom_paste_special_rejects_spill_destinations_atomically() {
             "Cut",
             &[OmValue::Number(f64::from(XL_PASTE_VALUES))],
             OmErrorCode::InvalidState,
-            "R10C10",
-            "cross-sheet cut spill-anchor destination",
+            "R11C10",
+            "cross-sheet cut spill-child destination",
         );
     }
 

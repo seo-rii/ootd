@@ -3,7 +3,7 @@
 
 use super::super::calc::{CalcContext, CellFormats, EnteredValue, entered_value};
 use super::super::{ExcelRuntime, RuntimeLocale, find_cell_value_text};
-use excel_model::{EnteredCell, WorksheetData, ranges_of_cells};
+use excel_model::{EnteredCell, FormulaGroupKind, WorksheetData, ranges_of_cells};
 use excel_xlsx::{CellFormat, LoadedXlsxWorkbook, NumberFormat, StyleRequest};
 use office_common::{
     CellError, CellValue, FormulaSource, OmArray, OmError, OmResult, OmValue, RangeRef, Rect,
@@ -255,6 +255,14 @@ impl ExcelRuntime {
         self.editable_workbook(workbook)?;
         let mut entries = Entries::new(self, workbook, sheet_id, self.environment.locale)?;
         let worksheet = entries.worksheet;
+        let single_arrays = worksheet.formula_groups.iter().filter(|(_, group)| {
+            group.kind == FormulaGroupKind::LegacyArray
+                && group.range.height() == 1
+                && group.range.width() == 1
+        });
+        let single_arrays = single_arrays
+            .map(|(anchor, _)| *anchor)
+            .collect::<BTreeSet<_>>();
         let mut keys = BTreeSet::new();
         for area in areas {
             if with_empty_cells {
@@ -296,7 +304,19 @@ impl ExcelRuntime {
             entries.enter(key, OmValue::Text(new), source)?;
         }
         let Entries { cells, changes, .. } = entries;
-        self.write_entries(workbook, sheet_id, cells, &changes)
+        // `{=…}` stays what it is when its text changes.
+        let kept = cells
+            .iter()
+            .filter(|cell| cell.formula.is_some())
+            .map(|cell| (cell.row, cell.col))
+            .filter(|key| single_arrays.contains(key))
+            .collect::<Vec<_>>();
+        let changed = self.write_entries(workbook, sheet_id, cells, &changes)?;
+        let state = &mut self.editable_workbook(workbook)?.loaded.state;
+        state
+            .worksheet_data_for_sheet_mut(sheet_id)?
+            .make_single_cell_arrays(&kept);
+        Ok(changed)
     }
 
     /// Writes the cells, and then changes the formats of some of them.

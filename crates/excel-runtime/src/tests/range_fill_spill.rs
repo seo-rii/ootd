@@ -47,11 +47,11 @@ fn assert_fill_failure_preserves_workbook_and_session(
 
 #[test]
 fn range_fill_spill_failure_preserves_workbook_state_and_dirty_domains() {
-    for (member, source_address, source_rows, source_cols, target_address) in [
-        ("FillDown", "J8:K8", 1, 2, "J8:K11"),
-        ("FillRight", "H10:H11", 2, 1, "H10:K11"),
-        ("FillUp", "J12:K12", 1, 2, "J9:K12"),
-        ("FillLeft", "L10:L11", 2, 1, "I10:L11"),
+    for (member, source_address, source_rows, source_cols, target_address, protected_address) in [
+        ("FillDown", "K8", 1, 1, "K8:K11", "R10C11"),
+        ("FillRight", "H11", 1, 1, "H11:K11", "R11C10"),
+        ("FillUp", "K12:L12", 1, 2, "K9:L12", "R10C11"),
+        ("FillLeft", "L11:L12", 2, 1, "I11:L12", "R11C10"),
     ] {
         let (mut runtime, workbook, active_sheet, _) = runtime_with_sequence_spill();
         let source = expect_object_handle(
@@ -105,35 +105,6 @@ fn range_fill_spill_failure_preserves_workbook_state_and_dirty_domains() {
             workbook,
             target,
             member,
-            "R10C10",
-            member,
-        );
-    }
-}
-
-#[test]
-fn range_fill_rejects_spill_sources_without_destination_overlap() {
-    for (member, target_address, protected_address) in [
-        ("FillDown", "J11:J13", "R11C10"),
-        ("FillRight", "K10:M10", "R10C11"),
-        ("FillUp", "J8:J10", "R10C10"),
-        ("FillLeft", "H10:J10", "R10C10"),
-    ] {
-        let (mut runtime, workbook, active_sheet, _) = runtime_with_sequence_spill();
-        let target = expect_object_handle(
-            runtime
-                .dispatch_invoke(
-                    active_sheet,
-                    "Range",
-                    &[OmValue::Text(target_address.to_string())],
-                )
-                .unwrap_or_else(|error| panic!("{member}: target range: {error:?}")),
-        );
-        assert_fill_failure_preserves_workbook_and_session(
-            &mut runtime,
-            workbook,
-            target,
-            member,
             protected_address,
             member,
         );
@@ -143,7 +114,7 @@ fn range_fill_rejects_spill_sources_without_destination_overlap() {
 #[test]
 fn range_multi_area_fill_spill_failure_rolls_back_earlier_areas() {
     let (mut runtime, workbook, active_sheet, _) = runtime_with_sequence_spill();
-    for (address, value) in [("A1", 7.0), ("J9", 8.0)] {
+    for (address, value) in [("A1", 7.0), ("K9", 8.0)] {
         let cell = expect_object_handle(
             runtime
                 .dispatch_invoke(active_sheet, "Range", &[OmValue::Text(address.to_string())])
@@ -158,7 +129,7 @@ fn range_multi_area_fill_spill_failure_rolls_back_earlier_areas() {
             .dispatch_invoke(
                 active_sheet,
                 "Range",
-                &[OmValue::Text("A1:A2,J9:J10".to_string())],
+                &[OmValue::Text("A1:A2,K9:K10".to_string())],
             )
             .expect("multi-area FillDown target"),
     );
@@ -167,7 +138,7 @@ fn range_multi_area_fill_spill_failure_rolls_back_earlier_areas() {
         workbook,
         target,
         "FillDown",
-        "R10C10",
+        "R10C11",
         "multi-area FillDown",
     );
 }

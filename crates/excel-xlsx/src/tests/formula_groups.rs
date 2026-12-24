@@ -327,12 +327,27 @@ fn formula_group_matrix_rejects_targeted_member_mutations_without_changing_state
             col_last: 3,
         },
     );
-    let error = loaded
-        .state
-        .clear_range_with_change(&area)
-        .expect_err("clearing an array with a shared group must be rejected");
-    assert_eq!(error.code, OmErrorCode::InvalidState);
     assert_eq!(loaded.state, before);
+
+    // A range with all cells of an array takes it away.
+    assert!(
+        loaded
+            .state
+            .clear_range_with_change(&area)
+            .expect("clear a whole array and a shared group")
+    );
+    let groups = &loaded
+        .state
+        .worksheet_data_for_sheet(SheetId(1))
+        .expect("sheet")
+        .formula_groups;
+    assert_eq!(groups.keys().collect::<Vec<_>>(), [&(2, 6)]);
+    let saved = XlsxCodec
+        .save(&loaded, CommonSaveOptions::default())
+        .expect("save");
+    let sheet = saved_sheet_text(&saved);
+    assert!(!sheet.contains(r#"ref="C1:C2""#), "{sheet}");
+    assert!(sheet.contains(r#"t="dataTable""#), "{sheet}");
 }
 
 /// Without the runtime a shared child has no formula text, and the next cell computes it.
@@ -383,7 +398,11 @@ fn cells_leave_a_shared_formula_without_the_runtime() {
     assert_eq!(group.members, BTreeSet::from([(3, 2)]));
     let error = reopened
         .state
-        .validate_cut_source_cells(SheetId(1), &BTreeSet::from([(3, 2)]))
+        .validate_cut_source_cells(
+            SheetId(1),
+            &BTreeSet::from([(3, 2)]),
+            Rect::single_cell(3, 2),
+        )
         .expect_err("a cut would lose the formula");
     assert_eq!(error.code, OmErrorCode::InvalidState);
 }

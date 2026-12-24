@@ -16,8 +16,8 @@ use super::arguments::{
 };
 use super::looks::LookPart;
 use excel_model::{
-    CellData, DEFAULT_STYLE, IconChoice, SortBy, SortDraft, SortHeader, SortKey, SortPlace,
-    SortState, WorksheetData,
+    ArrayFormula, ArrayKind, CellData, DEFAULT_STYLE, IconChoice, SortBy, SortDraft, SortHeader,
+    SortKey, SortPlace, SortState, WorksheetData,
 };
 use office_common::{
     CellValue, OmError, OmErrorCode, OmResult, OmValue, Rect, SheetId, WorkbookHandle,
@@ -243,6 +243,50 @@ impl Sorter<'_> {
         moved
     }
 
+    /// The array formulas of single cells where these lines take the places of the others. Their
+    /// cells are written anew also where the text of the formula is the same.
+    fn moved_arrays(
+        &self,
+        places: &[u32],
+        sources: &[u32],
+        data: Rect,
+        moved: &mut BTreeMap<(u32, u32), Option<CellData>>,
+    ) -> OmResult<Vec<ArrayFormula>> {
+        let worksheet = self.worksheet;
+        let lines = sources.iter().zip(places).filter(|(from, to)| from != to);
+        let targets = lines
+            .map(|(from, to)| (*from, *to))
+            .collect::<BTreeMap<_, _>>();
+        let single = worksheet.single_cell_arrays(|range| {
+            let (first, last) = self.lines(range);
+            range.overlaps(&data) && targets.range(first..=last).next().is_some()
+        })?;
+        let mut arrays = Vec::with_capacity(single.len());
+        for (from, kind) in single {
+            let (line, across) = if self.draft.sorts_columns {
+                (from.1, from.0)
+            } else {
+                from
+            };
+            let Some(&place) = targets.get(&line) else {
+                continue;
+            };
+            let to = self.cell(place, across);
+            for key in [from, to] {
+                let cell = || worksheet.cells.get(&key).cloned();
+                moved.entry(key).or_insert_with(cell);
+            }
+            arrays.push(ArrayFormula {
+                anchor: to,
+                kind: match kind {
+                    ArrayKind::Fixed(_) => ArrayKind::Fixed(Rect::single_cell(to.0, to.1)),
+                    ArrayKind::Dynamic(_) => ArrayKind::Dynamic(None),
+                },
+            });
+        }
+        Ok(arrays)
+    }
+
     /// Whether the first line has headers, as far as the cells tell: it has text, and what comes
     /// after it has values of other kinds.
     fn has_headers(&self, rect: Rect) -> bool {
@@ -363,14 +407,15 @@ impl ExcelRuntime {
             }
         }
         let (places, sources) = sorter.order(first, last);
-        let moved = sorter.moved_cells(&places, &sources, sorter.across(data));
+        let mut moved = sorter.moved_cells(&places, &sources, sorter.across(data));
         if moved.is_empty() {
             return Ok(Some(data));
         }
+        let arrays = sorter.moved_arrays(&places, &sources, data, &mut moved)?;
         let sources = places.into_iter().zip(sources).collect::<BTreeMap<_, _>>();
         self.ensure_cells_can_be_sorted(place, data, draft.sorts_columns, &sources, label)?;
         let state = &mut self.runtime_workbook_mut(place.workbook)?.loaded.state;
-        let mut changed = state.rearrange_cells_with_change(place.sheet_id, moved)?;
+        let mut changed = state.rearrange_cells_with_change(place.sheet_id, moved, arrays)?;
         // Links and notes go where their cells go.
         let targets = sources
             .iter()

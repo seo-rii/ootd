@@ -574,6 +574,7 @@ impl WorksheetData {
     /// gives it.
     fn put_table_cell(&mut self, key: CellKey, value: CellValue, formula: Option<FormulaSource>) {
         let keys = BTreeSet::from([key]);
+        self.drop_fixed_arrays(ReplacedCells::Keys(&keys));
         self.leave_shared_formulas(ReplacedCells::Keys(&keys));
         self.prepare_cell_for_edit(key);
         let style_id = match self.cells.get(&key) {

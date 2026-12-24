@@ -1,6 +1,7 @@
 mod annotations;
 mod application;
 pub(crate) mod arguments;
+mod arrays;
 mod cell_entry;
 mod chart;
 mod conditional_formats;
@@ -28,10 +29,11 @@ mod worksheet_function;
 pub(crate) use annotations::{
     AnnotationPart, RANGE_ANNOTATION_MEMBERS, WORKSHEET_ANNOTATION_MEMBERS,
 };
+pub(crate) use arrays::RANGE_ARRAY_MEMBERS;
 pub(crate) use conditional_formats::{RulePart, RulePlace};
 pub(crate) use filters::{FilterPart, WORKSHEET_LIST_MEMBERS};
 pub(crate) use formats::{CellFormatPart, fill_rules, filled_cells};
-use formats::{CellPlace, CopiedCell, CopiedFormats, CopiedRules, CopyRequest};
+use formats::{CellPlace, CopiedCell, CopiedContent, CopiedFormats, CopiedRules, CopyRequest};
 pub(crate) use looks::LookPart;
 pub(crate) use names::refresh_chart_sources;
 pub(crate) use page_setup::PagePart;

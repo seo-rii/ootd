@@ -12,7 +12,7 @@ const SHEET: &str = "xl/worksheets/sheet1.xml";
 
 impl Book {
     /// What the cells of a range hold, row by row.
-    fn grid(&mut self, address: &str) -> String {
+    pub(super) fn grid(&mut self, address: &str) -> String {
         let range = self.range(address);
         let shown = |value: &OmValue| match value {
             OmValue::Text(text) => text.clone(),
@@ -30,12 +30,12 @@ impl Book {
         }
     }
 
-    fn copy_to(&mut self, source: &str, target: &str) {
+    pub(super) fn copy_to(&mut self, source: &str, target: &str) {
         let (source, target) = (self.range(source), self.range(target));
         self.call(source, "Copy", &[OmValue::Object(target)]);
     }
 
-    fn try_copy(
+    pub(super) fn try_copy(
         &mut self,
         member: &str,
         source: &str,
@@ -46,12 +46,12 @@ impl Book {
             .dispatch_invoke(source, member, &[OmValue::Object(target)])
     }
 
-    fn copy_mode(&mut self, source: &str) {
+    pub(super) fn copy_mode(&mut self, source: &str) {
         let source = self.range(source);
         self.call(source, "Copy", &[]);
     }
 
-    fn paste_as(&mut self, target: &str, kind: i32) {
+    pub(super) fn paste_as(&mut self, target: &str, kind: i32) {
         let target = self.range(target);
         self.call(target, "PasteSpecial", &[n(kind.into())]);
     }

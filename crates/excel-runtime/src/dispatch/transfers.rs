@@ -11,7 +11,7 @@ use super::super::{
     XL_PASTE_VALUES, XL_PASTE_VALUES_AND_NUMBER_FORMATS, coerce_optional_bool_arg,
 };
 use super::arguments::argument;
-use super::{CellPlace, CopiedCell, CopiedFormats, CopiedRules, CopyRequest};
+use super::{CellPlace, CopiedCell, CopiedContent, CopiedFormats, CopiedRules, CopyRequest};
 use excel_model::{CopyPath, WorksheetData};
 use office_common::{
     CellValue, OmError, OmResult, OmValue, RangeSet, Rect, SheetId, WorkbookHandle,
@@ -127,6 +127,16 @@ impl Paste {
             self.kind,
             XL_PASTE_VALIDATION | XL_PASTE_COMMENTS | XL_PASTE_COLUMN_WIDTHS
         )
+    }
+
+    fn content(self) -> CopiedContent {
+        match self.kind {
+            XL_PASTE_FORMATS => CopiedContent::Nothing,
+            _ if self.leaves_cells() => CopiedContent::Nothing,
+            XL_PASTE_FORMULAS | XL_PASTE_FORMULAS_AND_NUMBER_FORMATS => CopiedContent::Formulas,
+            _ if self.is_all_like() && !self.calculates() => CopiedContent::Formulas,
+            _ => CopiedContent::Values,
+        }
     }
 
     fn formats(self) -> CopiedFormats {
@@ -486,6 +496,7 @@ impl ExcelRuntime {
                 },
                 path: CopyPath::new(&rows, &columns, target, paste.transpose),
                 skips_blanks: paste.skips_blanks,
+                content: paste.content(),
                 formats: paste.formats(),
                 rules: paste.rules(),
                 cuts: source.cuts,
@@ -497,7 +508,12 @@ impl ExcelRuntime {
             })?;
             let mut contents = BTreeMap::new();
             for cell in copy.cells.iter().filter(|_| !paste.leaves_cells()) {
-                if paste.skips_blanks && paste.is_blank(cell) {
+                if copy.arrays.awaiting.contains(&cell.key) {
+                    contents.insert(cell.key, (CellValue::Blank, None));
+                    continue;
+                }
+                let is_result = copy.arrays.results.contains(&cell.key);
+                if paste.skips_blanks && !is_result && paste.is_blank(cell) {
                     continue;
                 }
                 let (value, formula) = if source.cuts {
@@ -506,14 +522,14 @@ impl ExcelRuntime {
                     cell.moved_content(paste.transpose)
                 };
                 let (old_value, old_formula) = cell.existing_content();
-                let content = match paste.kind {
-                    XL_PASTE_FORMATS => (old_value, old_formula),
-                    XL_PASTE_FORMULAS | XL_PASTE_FORMULAS_AND_NUMBER_FORMATS => (value, formula),
-                    _ if paste.calculates() => {
+                let content = match paste.content() {
+                    CopiedContent::Nothing => (old_value, old_formula),
+                    CopiedContent::Formulas => (value, formula),
+                    CopiedContent::Values if paste.calculates() => {
                         let result = paste_operation_result(paste.operation, &old_value, &value)?;
                         (result, None)
                     }
-                    _ => (value, formula.filter(|_| paste.is_all_like())),
+                    CopiedContent::Values => (value, None),
                 };
                 contents.insert(cell.key, content);
             }

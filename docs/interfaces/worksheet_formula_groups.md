@@ -41,8 +41,8 @@ changes. A child that takes over the group writes its own text (see below). The 
 A `t="array"` formula is a dynamic array only when its cell `cm` index resolves, through the
 workbook `sheetMetadata` part, to an `XLDAPR` block whose `xda:dynamicArrayProperties` has
 `fDynamic="1"`. Every other array formula, including one with no `cm` or an unresolved `cm`, is a
-fixed-size legacy (CSE) array. It owns its whole `ref` range, rejects payload edits to any member
-including the anchor, and keeps its `t="array"`/`ref` attributes and `cm` through dirty rewrites.
+fixed-size legacy (CSE) array. It owns its whole `ref` range, rejects payload edits to a part of it,
+and keeps its `t="array"`/`ref` attributes and `cm` through dirty rewrites.
 The contract for the metadata part is `docs/interfaces/dynamic_array_metadata.md`.
 
 `Calculate` evaluates a legacy array's anchor formula as an array and writes the result into the
@@ -91,16 +91,13 @@ computes its text, but moving a child (cut, fill, sort) is refused with
 
 ## Mutation Preflight
 
-Data tables and legacy arrays change only as a whole, as in Excel. `Range.Insert`/`Delete` moves one
-with all of its cells or takes all of it away, and saves the range where it is then. No other command
-changes a whole one yet.
-Every public cell-payload command reaches the group check through the same spill preflight, so a
-rejected command changes nothing:
+Data tables and legacy arrays change only as a whole, as in Excel.
+[array_formulas.md](array_formulas.md) has what every command makes of a whole one. A part of one is
+refused before anything is written, by every public cell-payload command:
 
 - value, formula, dynamic-array, and R1C1 formula writes;
 - `ClearContents` and `Clear`;
-- Replace, rearrange, sort, fill, copy, and cut (sources and destinations), and paste-special
-  materialization;
+- Replace, rearrange, sort, fill, copy, cut, and paste-special materialization;
 - `Range.Insert`/`Delete`, when it would cut a data table or an array.
 
 The error is `InvalidState` with the message
@@ -128,5 +125,4 @@ covered by `formula_group_members_reject_structural_and_transfer_commands` and
 ## Remaining Boundaries
 
 - Codec-only consumers (without the runtime) see shared children as cached values.
-- No command but `Range.Insert`/`Delete` moves or removes a whole data table or legacy array yet, so
-  their cells stay read-only for payload edits.
+- A data table is moved by `Range.Insert`/`Delete` only, and none can be made.

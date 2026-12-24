@@ -6,6 +6,7 @@ use super::super::{
     convert_formula_r1c1_to_a1, format_external_address_qualifier, format_rect_address_with_flags,
     format_rect_r1c1_address_with_flags, formula_sheet_address_qualifier, om_value_is_omitted,
 };
+use super::arrays::{fixed_arrays, formula_of};
 use office_common::{
     GetRangeValuesSpec, OmArray, OmError, OmErrorCode, OmResult, OmValue, RangeArea, RangeSet,
     Rect, SheetId, SheetScope, WorkbookHandle,
@@ -82,27 +83,29 @@ impl ExcelRuntime {
                         .state
                         .worksheet_data_for_sheet(sheet_id)?;
                     let mut values = Vec::with_capacity(rect.checked_cell_count_usize()?);
+                    let arrays = fixed_arrays(worksheet, rect);
                     for row in rect.row_first..=rect.row_last {
                         for col in rect.col_first..=rect.col_last {
-                            let value = match worksheet.cells.get(&(row, col)) {
-                                Some(cell) => match &cell.formula {
-                                    Some(formula) => {
-                                        let text = if wants_r1c1 {
-                                            if formula.is_r1c1 {
-                                                formula.text.clone()
-                                            } else {
-                                                convert_formula_a1_to_r1c1(&formula.text, row, col)
-                                            }
-                                        } else if formula.is_r1c1 {
-                                            convert_formula_r1c1_to_a1(&formula.text, row, col)
-                                        } else {
+                            let key = (row, col);
+                            let value = match formula_of(worksheet, &arrays, key) {
+                                Some((formula, (row, col))) => {
+                                    let text = if wants_r1c1 {
+                                        if formula.is_r1c1 {
                                             formula.text.clone()
-                                        };
-                                        OmValue::Text(format!("={text}"))
-                                    }
-                                    None => OmValue::from(cell.value.clone()),
+                                        } else {
+                                            convert_formula_a1_to_r1c1(&formula.text, row, col)
+                                        }
+                                    } else if formula.is_r1c1 {
+                                        convert_formula_r1c1_to_a1(&formula.text, row, col)
+                                    } else {
+                                        formula.text.clone()
+                                    };
+                                    OmValue::Text(format!("={text}"))
+                                }
+                                None => match worksheet.cells.get(&key) {
+                                    Some(cell) => OmValue::from(cell.value.clone()),
+                                    None => OmValue::Empty,
                                 },
-                                None => OmValue::Empty,
                             };
                             values.push(value);
                         }
@@ -129,15 +132,11 @@ impl ExcelRuntime {
                     .worksheet_data_for_sheet(sheet_id)?;
                 let mut has_formula = false;
                 let mut has_non_formula = false;
+                let arrays = fixed_arrays(worksheet_data, rect);
 
                 for row in rect.row_first..=rect.row_last {
                     for col in rect.col_first..=rect.col_last {
-                        if worksheet_data
-                            .cells
-                            .get(&(row, col))
-                            .and_then(|cell| cell.formula.as_ref())
-                            .is_some()
-                        {
+                        if formula_of(worksheet_data, &arrays, (row, col)).is_some() {
                             has_formula = true;
                         } else {
                             has_non_formula = true;
@@ -395,14 +394,10 @@ impl ExcelRuntime {
                         ));
                     };
                     let worksheet_data = state.worksheet_data_for_sheet(sheet_id)?;
+                    let arrays = fixed_arrays(worksheet_data, area.rect);
                     for row in area.rect.row_first..=area.rect.row_last {
                         for col in area.rect.col_first..=area.rect.col_last {
-                            if worksheet_data
-                                .cells
-                                .get(&(row, col))
-                                .and_then(|cell| cell.formula.as_ref())
-                                .is_some()
-                            {
+                            if formula_of(worksheet_data, &arrays, (row, col)).is_some() {
                                 has_formula = true;
                             } else {
                                 has_non_formula = true;
