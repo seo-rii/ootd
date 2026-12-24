@@ -32,6 +32,7 @@ mod evaluator;
 mod filters;
 mod financial;
 mod formula_scan;
+mod grouping;
 mod lookup;
 mod matrix;
 mod number_format;
@@ -275,79 +276,6 @@ enum FormulaLogicalFunction {
     And,
     Or,
     Xor,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FormulaGroupByAggregation {
-    Sum,
-    Average,
-    Count,
-    CountA,
-    Max,
-    Min,
-    Product,
-}
-
-impl FormulaGroupByAggregation {
-    fn from_name(name: &str) -> Option<Self> {
-        if name.eq_ignore_ascii_case("SUM") {
-            Some(Self::Sum)
-        } else if name.eq_ignore_ascii_case("AVERAGE") {
-            Some(Self::Average)
-        } else if name.eq_ignore_ascii_case("COUNT") {
-            Some(Self::Count)
-        } else if name.eq_ignore_ascii_case("COUNTA") {
-            Some(Self::CountA)
-        } else if name.eq_ignore_ascii_case("MAX") {
-            Some(Self::Max)
-        } else if name.eq_ignore_ascii_case("MIN") {
-            Some(Self::Min)
-        } else if name.eq_ignore_ascii_case("PRODUCT") {
-            Some(Self::Product)
-        } else {
-            None
-        }
-    }
-
-    fn evaluate(self, values: &[FormulaValueProbe]) -> Result<FormulaValueProbe, FormulaEvalError> {
-        let mut numbers = Vec::new();
-        let mut counta = 0_u64;
-        for value in values {
-            match value {
-                FormulaValueProbe::Blank => {}
-                FormulaValueProbe::Bool(_) | FormulaValueProbe::Text(_) => counta += 1,
-                FormulaValueProbe::Number(number) => {
-                    counta += 1;
-                    numbers.push(*number);
-                }
-                FormulaValueProbe::Error(error) => return Err(*error),
-                FormulaValueProbe::Omitted
-                | FormulaValueProbe::Lambda { .. }
-                | FormulaValueProbe::Array(_) => {}
-            }
-        }
-        match self {
-            Self::Sum => Ok(FormulaValueProbe::Number(numbers.iter().sum())),
-            Self::Average => {
-                if numbers.is_empty() {
-                    Err(FormulaEvalError::Div0)
-                } else {
-                    Ok(FormulaValueProbe::Number(
-                        numbers.iter().sum::<f64>() / numbers.len() as f64,
-                    ))
-                }
-            }
-            Self::Count => Ok(FormulaValueProbe::Number(numbers.len() as f64)),
-            Self::CountA => Ok(FormulaValueProbe::Number(counta as f64)),
-            Self::Max => Ok(FormulaValueProbe::Number(
-                numbers.iter().copied().reduce(f64::max).unwrap_or(0.0),
-            )),
-            Self::Min => Ok(FormulaValueProbe::Number(
-                numbers.iter().copied().reduce(f64::min).unwrap_or(0.0),
-            )),
-            Self::Product => Ok(FormulaValueProbe::Number(formula_product(&numbers))),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1780,15 +1708,17 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
         let function =
             FormulaAggregateFunction::from_name(name).ok_or(FormulaEvalError::Unsupported)?;
-        let is_mode = matches!(
-            function,
-            FormulaAggregateFunction::ModeSngl | FormulaAggregateFunction::ModeMult
-        );
+        let is_mode = matches!(function, FormulaAggregateFunction::ModeSngl);
+        function.evaluate(&self.parse_aggregate_values(is_mode)?)
+    }
+
+    /// The numbers in the arguments of a call.
+    fn parse_aggregate_values(&mut self, is_mode: bool) -> Result<Vec<f64>, FormulaEvalError> {
         let mut values = Vec::new();
         loop {
             self.skip_whitespace();
             if self.consume_char(')') {
-                return function.evaluate(values.as_slice());
+                return Ok(values);
             }
             // The modes take no text, not even when it reads as a number.
             let start = self.index;
@@ -1806,7 +1736,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 continue;
             }
             if self.consume_char(')') {
-                return function.evaluate(values.as_slice());
+                return Ok(values);
             }
             return Err(FormulaEvalError::Unsupported);
         }

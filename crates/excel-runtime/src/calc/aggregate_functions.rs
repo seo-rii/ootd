@@ -16,7 +16,6 @@ pub(super) enum FormulaAggregateFunction {
     HarMean,
     Kurt,
     Lcm,
-    ModeMult,
     ModeSngl,
     Skew,
     SkewP,
@@ -55,8 +54,6 @@ impl FormulaAggregateFunction {
             Some(Self::Kurt)
         } else if name.eq_ignore_ascii_case("LCM") {
             Some(Self::Lcm)
-        } else if name.eq_ignore_ascii_case("MODE.MULT") {
-            Some(Self::ModeMult)
         } else if name.eq_ignore_ascii_case("MODE") || name.eq_ignore_ascii_case("MODE.SNGL") {
             Some(Self::ModeSngl)
         } else if name.eq_ignore_ascii_case("SKEW") {
@@ -241,21 +238,8 @@ impl FormulaAggregateFunction {
                 }
                 Ok(result as f64)
             }
-            FormulaAggregateFunction::ModeMult | FormulaAggregateFunction::ModeSngl => {
-                let mut counts = HashMap::<u64, usize>::new();
-                for value in values {
-                    *counts.entry((value + 0.0).to_bits()).or_default() += 1;
-                }
-                let mut mode = None;
-                let mut mode_count = 1_usize;
-                for value in values {
-                    let count = counts[&(value + 0.0).to_bits()];
-                    if count > mode_count {
-                        mode = Some(*value);
-                        mode_count = count;
-                    }
-                }
-                mode.ok_or(FormulaEvalError::NA)
+            FormulaAggregateFunction::ModeSngl => {
+                modes(values).first().copied().ok_or(FormulaEvalError::NA)
             }
             FormulaAggregateFunction::Skew => {
                 let count = values.len();
@@ -339,4 +323,24 @@ impl FormulaAggregateFunction {
             FormulaAggregateFunction::Count => Ok(values.len() as f64),
         }
     }
+}
+
+/// The numbers that occur most often, in the order in which they first occur. A number that occurs
+/// only once is none.
+pub(super) fn modes(values: &[f64]) -> Vec<f64> {
+    let mut counts = HashMap::<u64, usize>::new();
+    let key = |value: f64| (value + 0.0).to_bits();
+    for value in values {
+        *counts.entry(key(*value)).or_default() += 1;
+    }
+    let most = counts.values().copied().max().unwrap_or(0);
+    if most < 2 {
+        return Vec::new();
+    }
+    // Each one is taken only once.
+    values
+        .iter()
+        .copied()
+        .filter(|value| counts.remove(&key(*value)) == Some(most))
+        .collect()
 }

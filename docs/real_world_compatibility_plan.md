@@ -20,6 +20,26 @@ Levels 1 to 3 are about files; levels 4 and 5 are about programs that automate E
 
 ## Measured State
 
+Sweep of 2,212 `.xlsx`, `.xlsm`, `.xltx`, `.xltm`, and `.xlsb` files on 2026-12-24, with all
+twenty-seven stages:
+
+| | Files |
+|---|---|
+| Open | 2,168 (98.0%); 2 are refused, 42 are damaged or do not open |
+| Save unchanged; write cells, save, reopen; recalculate | 2,166 of them; 2 are signed |
+| Insert a row | 2,094 |
+| Delete a column | 2,041 |
+| Pass the first twelve stages | 1,992 (90.1%), 1,966 of them with every formula right |
+| **Pass all twenty-seven stages** | **1,981 (89.6%), 1,955 of them with every formula right** |
+
+Of 101,363 formulas, 75,497 match and 75 differ; 142 are not calculated, 3,262 read other workbooks,
+22,275 depend on the clock or on random numbers, and 111 have no stored value. The 820 `.xls` files,
+described below, were measured on their own.
+
+The rest of this section tells how it got there.
+
+### Before And After Each Phase
+
 Sweep of 2,130 `.xlsx`, `.xlsm`, `.xltx`, and `.xltm` files on 2026-12-22, before phase 1 and after
 it, over the same files:
 
@@ -172,23 +192,23 @@ they were run alone.
 
 ## What Still Fails
 
-**Files that do not open (38).** About 30 are damaged on purpose: broken ZIP archives, broken XML, and
+**Files that do not open (44).** About 30 are damaged on purpose: broken ZIP archives, broken XML, and
 entity bombs. The others are single cases, such as a relationship without an ID
 or a sheet name longer than 31 characters.
 
-**Edits refused where Excel would edit** (28 files for the inserted row, 72 for the deleted column):
+**Edits refused where Excel would edit** (26 files for the inserted row, 75 for the deleted column):
 
 | Insert | Delete | Reason |
 |---|---|---|
-| – | 39 | the deleted column holds the first cell of a merged range that keeps other cells |
+| – | 43 | the deleted column holds the first cell of a merged range that keeps other cells |
 | 14 | 14 | drawings in Strict workbooks, which are not decoded |
-| 2 | 5 | tables that do not fit their columns, or that are filled from outside |
+| 2 | 7 | tables that do not fit their columns, or that are filled from outside |
 | 6 | 7 | 3D, relative, or unqualified references in formulas and names |
-| 6 | 7 | spilled arrays, comments without shapes, unresolved chart sources, signatures, and one file that ran out of time |
+| 4 | 4 | spilled arrays, comments without shapes, and unresolved chart sources |
 
 These fail before anything changes, so no file is damaged.
 
-**Formulas.** Most of the 74 differences are stale or placeholder values in the files. The known real
+**Formulas.** Most of the 75 differences are stale or placeholder values in the files. The known real
 ones are `MODE` with text arguments, `TRIMRANGE` of an array constant, and the last digits of
 `CHISQ` functions.
 
@@ -332,8 +352,7 @@ is worth more work before a real workload needs it.
 
 Cells of linked worksheets that do not exist (`#REF!` in Excel, 0 here), ranges that are cut with a
 union (`A1:C3 (A1,C3)`), deleting the first cell of a merge, Strict drawings, filters and orders by
-color or icon, 3D and relative-name references in structural edits, the array statistics (`LINEST`,
-`TREND`, `GROWTH`, `LOGEST`) and `GROUPBY`/`PIVOTBY`, and localized number formats.
+color or icon, 3D and relative-name references in structural edits, and localized number formats.
 
 ## Decision Rules
 

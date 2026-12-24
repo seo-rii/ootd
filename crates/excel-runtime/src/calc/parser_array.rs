@@ -4,10 +4,11 @@
 
 use super::range_values::ValueKey;
 use super::*;
+use office_common::is_function_value_name;
 use std::collections::HashMap;
 
 /// Functions whose results are arrays.
-pub(super) const ARRAY_FUNCTION_NAMES: [&str; 29] = [
+pub(super) const ARRAY_FUNCTION_NAMES: [&str; 32] = [
     "BYCOL",
     "BYROW",
     "CHOOSECOLS",
@@ -16,12 +17,15 @@ pub(super) const ARRAY_FUNCTION_NAMES: [&str; 29] = [
     "EXPAND",
     "FILTER",
     "FREQUENCY",
+    "GROUPBY",
     "HSTACK",
     "MAKEARRAY",
     "MAP",
     "MINVERSE",
     "MMULT",
+    "MODE.MULT",
     "MUNIT",
+    "PIVOTBY",
     "RANDARRAY",
     "REDUCE",
     "SCAN",
@@ -39,23 +43,45 @@ pub(super) const ARRAY_FUNCTION_NAMES: [&str; 29] = [
     "WRAPROWS",
 ];
 
-/// Functions that a lambda helper takes by name, as in `BYROW(A1:C3,SUM)`.
-const LAMBDA_FUNCTION_NAMES: [&str; 14] = [
-    "ARRAYTOTEXT",
-    "AVERAGE",
-    "CONCAT",
-    "COUNT",
-    "COUNTA",
-    "MAX",
-    "MEDIAN",
-    "MIN",
-    "MODE.SNGL",
-    "PRODUCT",
-    "STDEV.P",
-    "STDEV.S",
-    "SUM",
-    "VAR.S",
-];
+/// The parameters of a function that is given by its name.
+const FUNCTION_PARAMETER: &str = "_function_parameter";
+
+/// A function that is given by its name, with this many parameters.
+fn named_function(name: &str, parameters: usize) -> (Vec<String>, String) {
+    let parameters = (1..=parameters)
+        .map(|index| format!("{FUNCTION_PARAMETER}{index}"))
+        .collect::<Vec<_>>();
+    let body = format!("{name}({})", parameters.join(","));
+    (parameters, body)
+}
+
+/// The function of this name, if functions can be given by it.
+pub(super) fn function_by_name(name: &str) -> Option<FormulaValueProbe> {
+    is_function_value_name(name).then(|| {
+        let (parameters, body) = named_function(name, 1);
+        FormulaValueProbe::Lambda { parameters, body }
+    })
+}
+
+/// The name of a function that was given by it.
+pub(super) fn function_name_of<'a>(parameters: &[String], body: &'a str) -> Option<&'a str> {
+    let is_named = parameters
+        .first()
+        .is_some_and(|parameter| parameter.starts_with(FUNCTION_PARAMETER));
+    is_named.then(|| body.split('(').next().unwrap_or(body))
+}
+
+/// A function that is given by its name, for a call with this many arguments. Other lambdas stay.
+pub(super) fn function_for_arguments(
+    parameters: Vec<String>,
+    body: String,
+    arguments: usize,
+) -> (Vec<String>, String) {
+    match function_name_of(&parameters, &body) {
+        Some(name) => named_function(name, arguments),
+        None => (parameters, body),
+    }
+}
 
 /// The largest array a function returns.
 const MAX_ARRAY_CELLS: usize = 1 << 22;
@@ -152,7 +178,7 @@ impl FormulaArrayResult {
     }
 }
 
-fn check_array_size(rows: usize, cols: usize) -> Result<(), FormulaEvalError> {
+pub(super) fn check_array_size(rows: usize, cols: usize) -> Result<(), FormulaEvalError> {
     if rows.saturating_mul(cols) > MAX_ARRAY_CELLS {
         // Excel has no room for it either, or the saved value stays.
         return Err(FormulaEvalError::Unsupported);
@@ -199,7 +225,7 @@ fn sort_ordering(left: &CellValue, right: &CellValue) -> Ordering {
 
 /// The positions of `count` records in the order of their keys. Equal records keep their order,
 /// and blanks stay last in either direction.
-fn sorted_positions(count: usize, keys: &[(Vec<CellValue>, bool)]) -> Vec<usize> {
+pub(super) fn sorted_positions(count: usize, keys: &[(Vec<CellValue>, bool)]) -> Vec<usize> {
     let mut positions = (0..count).collect::<Vec<_>>();
     positions.sort_by(|left, right| {
         for (key, descending) in keys {
@@ -369,7 +395,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     }
 
     /// Every number of an argument that may be an array of them.
-    fn numbers(&self, value: &FormulaValueProbe) -> Result<Vec<f64>, FormulaEvalError> {
+    pub(super) fn numbers(&self, value: &FormulaValueProbe) -> Result<Vec<f64>, FormulaEvalError> {
         match value {
             FormulaValueProbe::Omitted => Ok(Vec::new()),
             value => formula_array_operand(value.clone())?
@@ -403,21 +429,16 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         Ok(positions)
     }
 
-    /// A lambda argument: a `LAMBDA`, a name for one, or an aggregate function by its name.
+    /// A function by its name, where an argument is nothing else.
     pub(super) fn lambda_function_name(&mut self, name: &str) -> Option<FormulaValueProbe> {
         self.skip_whitespace();
-        (matches!(self.peek_char(), Some(',' | ')'))
-            && LAMBDA_FUNCTION_NAMES
-                .iter()
-                .any(|function| name.eq_ignore_ascii_case(function)))
-        .then(|| FormulaValueProbe::Lambda {
-            parameters: vec!["_lambda_value".to_string()],
-            body: format!("{name}(_lambda_value)"),
-        })
+        matches!(self.peek_char(), Some(',' | ')'))
+            .then(|| function_by_name(name))
+            .flatten()
     }
 
     /// Calls a lambda whose result is one element of an array.
-    fn lambda_element(
+    pub(super) fn lambda_element(
         &mut self,
         lambda: &FormulaValueProbe,
         arguments: Vec<FormulaValueProbe>,
@@ -442,6 +463,11 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         &mut self,
         name: &str,
     ) -> Result<FormulaValueProbe, FormulaEvalError> {
+        match name {
+            "GROUPBY" | "PIVOTBY" => return self.parse_grouping_function(name == "PIVOTBY"),
+            "MODE.MULT" => return self.parse_modes(),
+            _ => {}
+        }
         let arguments = match name {
             "SEQUENCE" | "RANDARRAY" | "MUNIT" | "MAKEARRAY" => {
                 self.parse_call_arguments(|_| false)?

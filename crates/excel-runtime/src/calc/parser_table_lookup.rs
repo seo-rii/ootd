@@ -298,19 +298,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         Ok(FormulaValueProbe::Number(size as f64))
     }
 
-    /// The first value of a `GROUPBY` or `PIVOTBY` table.
-    pub(super) fn parse_grouping_function(
-        &mut self,
-        pivot: bool,
-    ) -> Result<FormulaValueProbe, FormulaEvalError> {
-        let (sheet_id, rect) = self.parse_reference_argument()?;
-        if pivot {
-            self.parse_pivotby_value_function(sheet_id, rect)
-        } else {
-            self.parse_groupby_value_function(sheet_id, rect)
-        }
-    }
-
     pub(super) fn parse_match_function(&mut self) -> Result<FormulaValueProbe, FormulaEvalError> {
         let lookup_value = self.parse_value_probe_argument()?;
         self.expect_char(',')?;

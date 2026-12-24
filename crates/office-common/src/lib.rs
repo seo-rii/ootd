@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 mod address_text;
 mod bytes;
+mod function_values;
 mod links;
 mod moves;
 mod name;
@@ -19,6 +20,7 @@ mod translate;
 
 pub use address_text::{cell_address, column_letters, push_column, push_row};
 pub use bytes::SharedBytes;
+pub use function_values::{function_argument_position, is_function_value_name};
 pub use links::{
     Departure, LinkedBook, ReadElsewhere, SheetPlace, decoded_link_target, renumber_books,
     words_of_formula,

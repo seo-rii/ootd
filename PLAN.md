@@ -5930,7 +5930,8 @@ Wave 작업은 아래 이름을 우선 사용한다. 이름이 이미 존재하�
   - `Step 8.3 IN PROGRESS` dynamic-array function semantics
   - 범위: `FILTER`, `SORT`, `SORTBY`, `UNIQUE`, `TAKE`, `DROP`, `EXPAND`, stack/wrap/row-column projection 함수의 full 2D 결과와 error/empty semantics 구현
   - 완료: `FILTER`, `SORT`, `SORTBY`, `UNIQUE`, `TAKE`, `DROP`, `CHOOSECOLS`, `CHOOSEROWS`, `TRANSPOSE`, `SEQUENCE`, `EXPAND`, `HSTACK`, `VSTACK`, `TOCOL`, `TOROW`, `WRAPROWS`, `WRAPCOLS`의 `Formula2`/`Formula2Local` 2D spill과 공통 obstruction/recalculation 처리
-  - `Step 8.4 PENDING` higher-order array and grouped aggregation semantics
+  - `Step 8.4 DONE` higher-order array and grouped aggregation semantics
+  - 완료: 고차 배열 함수와 `GROUPBY`/`PIVOTBY`의 표 전체(머리글, 합계·부분합, 정렬, 여러 함수, 비율), 함수 이름 인수와 그 파일 형식 `_xleta.`(`docs/interfaces/excel_runtime_calculation.md#groupings`)
   - 범위: `MAP`, `BYROW`, `BYCOL`, `MAKEARRAY`, `REDUCE`, `SCAN`, `GROUPBY`, `PIVOTBY`의 전체 shape, lambda binding, grouped result materialization 구현
   - `Step 8.5 DONE` pivot OOXML lossless inventory
   - 범위: pivot table definition, pivot cache definition/records, workbook/sheet relationships와 content types를 raw graph로 읽고 clean/dirty unrelated save에서 보존

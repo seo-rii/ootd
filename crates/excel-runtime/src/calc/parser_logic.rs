@@ -136,6 +136,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         let FormulaValueProbe::Lambda { parameters, body } = lambda else {
             return Err(FormulaEvalError::Value);
         };
+        let (parameters, body) = function_for_arguments(parameters, body, arguments.len());
         if arguments.len() > parameters.len() {
             return Err(FormulaEvalError::Value);
         }

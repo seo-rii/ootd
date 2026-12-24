@@ -12,6 +12,7 @@ XLSX codec converts at the package boundary in `crates/excel-xlsx/src/worksheet/
 | `XLOOKUP(…)` and every other post-2007 function | `_xlfn.XLOOKUP(…)` |
 | `FILTER(…)`, `SORT(…)` | `_xlfn._xlws.FILTER(…)`, `_xlfn._xlws.SORT(…)` |
 | `LET(x,1,x+1)`, `LAMBDA(v,v*2)` parameters | `_xlpm.x`, `_xlpm.v` |
+| `BYROW(A1:B3,SUM)`, `GROUPBY(A1:A9,B1:B9,HSTACK(SUM,MAX))` | `_xleta.SUM`, `_xleta.MAX` for the functions given by their name |
 | `@A1:A10`, `@(A1:A2+1)` | `_xlfn.SINGLE(A1:A10)`, `_xlfn.SINGLE(A1:A2+1)` |
 | `D1#`, `'My Sheet'!D1#` | `_xlfn.ANCHORARRAY(D1)`, `_xlfn.ANCHORARRAY('My Sheet'!D1)` |
 
@@ -22,6 +23,12 @@ XLSX codec converts at the package boundary in `crates/excel-xlsx/src/worksheet/
 - Only function names in the codec's future-function list are converted. An unknown
   `_xlfn.NAME(…)` stays byte-for-byte in both directions, so functions newer than the list
   survive a round trip.
+- A function that another one gets by its name has the prefix `_xleta.` and no `_xlfn.`. Excel shows
+  `#NAME?` for one without it. The prefix is written in the last argument of `BYROW`, `BYCOL`, `MAP`,
+  `REDUCE`, `SCAN`, and `MAKEARRAY`, the third of `GROUPBY`, and the fourth of `PIVOTBY`, there also
+  within `HSTACK` and `VSTACK`, and only for the functions that `is_function_value_name` lists. In any
+  other place, and for any other function, the prefix of a file stays part of the text. A defined
+  name that is called like one of these functions gets the prefix too when its cell is rewritten.
 - String literals, quoted sheet names, and bracketed structured or external references are copied
   verbatim. So `"a@b#c"` and `Table1[@Col]` are never rewritten.
 - `LET` names enter scope at their declaration and `LAMBDA` parameters for the whole call. Only

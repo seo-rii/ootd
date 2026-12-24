@@ -660,7 +660,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             "INFO" => Some(self.parse_info_value_function()),
             "LET" => Some(self.parse_let_value_function()),
             "GETPIVOTDATA" => Some(self.parse_getpivotdata_value_function()),
-            "GROUPBY" | "PIVOTBY" => Some(self.parse_grouping_function(upper == "PIVOTBY")),
             _ if ARRAY_FUNCTION_NAMES.contains(&upper.as_str()) => {
                 Some(self.parse_array_function(&upper))
             }

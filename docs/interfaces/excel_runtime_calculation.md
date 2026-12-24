@@ -237,7 +237,7 @@ Roman numeral notes:
 - `CHISQ.TEST` / `CHITEST` compare same-shaped observed and expected ranges and return the right-tailed chi-square probability.
 - `F.TEST` / `FTEST`, `T.TEST` / `TTEST`, and `Z.TEST` / `ZTEST` cover variance, mean, and z-test probability calculations over numeric arguments and ranges.
 - `BINOM.DIST`, `BINOM.DIST.RANGE`, `BINOM.INV`, `HYPGEOM.DIST`, and `NEGBINOM.DIST` cover scalar discrete statistical distribution calculations, including compatibility aliases where Excel exposes them.
-- `KURT`, `SKEW`, `SKEW.P`, `PROB`, `PERCENTOF`, `MODE.MULT`, `FREQUENCY`, `MDETERM`, `MINVERSE`, `MMULT`, and `MUNIT` cover focused scalar statistical and matrix calculations over numeric arguments and ranges.
+- `KURT`, `SKEW`, `SKEW.P`, `PROB`, `PERCENTOF`, `FREQUENCY`, `MDETERM`, `MINVERSE`, `MMULT`, and `MUNIT` cover focused scalar statistical and matrix calculations over numeric arguments and ranges.
 - `GAMMA`, `CONFIDENCE.NORM`, `CONFIDENCE.T`, `FORECAST` / `FORECAST.LINEAR`, `FORECAST.ETS*`, and `STEYX` cover scalar gamma, confidence interval, and forecast calculations. The ETS helpers validate Excel's argument shapes and options, sort and aggregate duplicate timeline points, complete missing timeline slots, detect or apply seasonality, and return deterministic forecast, confidence, seasonality, and statistic scalars.
 - `LINEST`, `LOGEST`, `TREND`, and `GROWTH` fit one or several variables, in columns or in rows, with or without a constant (`calc/regression.rs`). They return all coefficients and statistics, or a value for each new x, as an array. A variable that the others already explain gets the coefficient 0. Every value has to be a number.
 - `T.TEST` / `TTEST` keeps the fraction of the degrees of freedom of samples with unequal variances. `MODE` ignores text and logicals of ranges and arrays, and text arguments.
@@ -510,8 +510,8 @@ Lookup notes:
 - `ROW()` and `COLUMN()` without arguments resolve against the formula cell position during recalculation.
 - `Formula2` and `Formula2Local` materialize two-dimensional spill ranges for `FILTER`, `SORT`, `SORTBY`, `UNIQUE`, `TAKE`, `DROP`, `CHOOSECOLS`, `CHOOSEROWS`, `TRANSPOSE`, `SEQUENCE`, `EXPAND`, `HSTACK`, `VSTACK`, `TOCOL`, `TOROW`, `WRAPROWS`, and `WRAPCOLS`. This includes row/column filtering, row- or column-oriented sorting, multiple `SORTBY` keys, row/column uniqueness, signed selection counts, ordered repeated row/column indexes, mixed-type source values, explicit/default padding, and row- or column-major flattening.
 - Spill recalculation replaces the previous extent, clears cells no longer in the result, and returns `#SPILL!` without overwriting an occupied destination cell. `Formula` retains the existing scalar compatibility behavior for these functions.
-- `BYROW`, `BYCOL`, `MAP`, `SCAN`, `REDUCE`, `MAKEARRAY`, `FREQUENCY`, `MMULT`, `MINVERSE`, `MUNIT`, and `TEXTSPLIT` return whole arrays too, and all of these functions take ranges and computed arrays alike. A lambda argument can be a function name (`=BYROW(A1:B3,SUM)`). So do `LINEST`, `LOGEST`, `TREND`, and `GROWTH`. `GROUPBY`, `PIVOTBY`, and `MODE.MULT` still return only their first value.
-- `GROUPBY` and `PIVOTBY` support first-group scalar aggregation over workbook ranges for `SUM`, `AVERAGE`, `COUNT`, `COUNTA`, `MAX`, `MIN`, and `PRODUCT`.
+- `BYROW`, `BYCOL`, `MAP`, `SCAN`, `REDUCE`, `MAKEARRAY`, `FREQUENCY`, `MMULT`, `MINVERSE`, `MUNIT`, and `TEXTSPLIT` return whole arrays too, and all of these functions take ranges and computed arrays alike. A lambda argument can be the name of one of 62 functions (`=BYROW(A1:B3,SUM)`, `=MAKEARRAY(9,9,POWER)`). So do `LINEST`, `LOGEST`, `TREND`, `GROWTH`, `GROUPBY`, `PIVOTBY`, and `MODE.MULT`, whose numbers come in the order in which they first occur, as with `MODE`.
+- `GROUPBY` and `PIVOTBY` return their whole table ([Groupings](#groupings)).
 - `AREAS` returns the explicit area count for supported reference sets; `ADDRESS` supports A1/R1C1 text output with absolute/relative flags and optional sheet text.
 - `CELL` supports focused metadata types such as `address`, `row`, `col`, `contents`, `type`, `format`, `filename`, `width`, `prefix`, `color`, `parentheses`, and `protect` for the upper-left cell of a reference. `width` comes from the column records. `filename` is the path the workbook was opened from; without one, a saved value stays. The formatting types keep the saved value of a cell with a style.
 - `SHEET()` returns the current worksheet's 1-based workbook position; `SHEETS()` returns the workbook worksheet count and counts unique sheets in supported direct, 3D, named, and projected reference arguments.
@@ -738,6 +738,38 @@ External data notes:
 - `PY` parses Python-in-Excel formulas and returns deterministic `#BLOCKED!` because this runtime does not execute Microsoft Cloud Python code.
 - Legacy native add-in entry points `CALL` and `REGISTER.ID` parse their arguments but return `#VALUE!`; the runtime does not execute host-native code.
 
+### Groupings
+
+`GROUPBY` and `PIVOTBY` (`calc/grouping.rs`) take every argument that Microsoft's pages name
+([GROUPBY](https://support.microsoft.com/en-us/office/groupby-function-5e08ae8c-6800-4b72-b623-c41773611505),
+[PIVOTBY](https://support.microsoft.com/en-us/office/pivotby-function-de86516a-90ad-4ced-8522-3a25fac389cf)).
+Those pages do not show every table. What they leave open follows pictures of worksheets that
+exceljet.net and ablebits.com publish. It has not been checked in desktop Excel.
+
+- **Rows.** One for each group, with all its names, and `Total` below. With two levels of totals, each
+  outer group has a row with its name and its subtotal, and the last row is `Grand Total`. A negative
+  depth puts totals above. A depth beyond the number of fields is `#VALUE!`.
+- **Columns** of `PIVOTBY`. The values of its column fields are the first rows, above one column for
+  each. Pairs of groups without values are empty texts.
+- **Headers.** Without being told, the first row of the source is a header if its first value is text
+  and the second a number. Headers are shown where the argument asks for them, and in a `PIVOTBY` with
+  more than one level of columns. Made-up ones are `Row Field 1` and `Value 1`.
+- **Functions** are names, lambdas, or names for lambdas. Several in `HSTACK` have a column each, below
+  a row of their names or of the labels that `VSTACK(functions,labels)` gives. Several in `VSTACK`
+  have a row each, with their names in a column of its own.
+- **Shares.** `PERCENTOF` and a lambda with two parameters also get the values that `relative_to`
+  selects, those of the column if it is left out. `GROUPBY` gives them all values.
+- **Order.** Names ascend. A number of `sort_order` counts the row fields first and then the columns of
+  values, and descends if it is negative. An order by a value keeps outer groups together unless
+  `field_relationship` is 1.
+
+These are reported as unsupported, and a cell keeps its stored value, because no evidence of their
+look was found: empty cells among the names of groups, no row that passes the filter, headers above
+several column fields, several functions for several columns of values, functions below each other
+with totals or headers, automatic headers of a `GROUPBY` with several row fields or functions, an order
+by a value within more than two row fields, and orders that mix names and values. The words `Total` and
+`Grand Total` are always English.
+
 ## Current Boundaries
 
 - Whole formulas evaluate in a typed expression grammar (`calc/parser_value.rs`) with Excel's
@@ -783,7 +815,7 @@ External data notes:
   elapsed time, literals, and text sections. It works on the 15 significant digits Excel shows.
   Locale-specific format codes are read as their invariant meaning.
 - The evaluator is otherwise numeric-first. It includes focused scalar text subsets, but broader string semantics and richer coercion rules are not implemented.
-- Dynamic array support currently covers in-memory `Formula2`/`Formula2Local` spill materialization for the projection functions listed above, spill replacement, and obstruction errors. XLSX dynamic-array metadata round-trip, the functions that still return only their first value, and broader `Formula2` parity remain incomplete.
+- Dynamic array support currently covers in-memory `Formula2`/`Formula2Local` spill materialization for the projection functions listed above, spill replacement, and obstruction errors. XLSX dynamic-array metadata round-trip and broader `Formula2` parity remain incomplete.
 - Lookup/reference support now includes workbook and worksheet scoped names, explicit multi-area references for supported functions, and 3D reference expansion for aggregate-style formulas. External workbook references (`[1]Sheet1!A1`) read the cached values in the workbook's `externalLink` parts without opening the linked file. It is still a focused subset and does not model broader lookup/reference families yet.
 - Runtime Range object support preserves explicit multi-area order for address, areas, count, assignment, calculation, find/replace, clear, fill, offset/resize, first-area row/column projections, same-sheet `Range.Select`/`Application.Goto`/`Application.Selection`, and focused chart source binding. `Worksheet.Range`, `Worksheet.Cells`, and `Application.Range` return cells without selecting them. Active-cell fallbacks and cross-sheet selection fallbacks still use first-area boundaries; `Worksheet.Range` endpoint arguments and `Range.Sort` keys require single-area ranges. Which areas `Range.Copy`, `Range.Cut`, and pastes take is in [Changing cell formats](cell_formats.md#copies); clipboard payloads retain `RangeSet` metadata for chart source binding.
 - Reference operators bind as in Excel: `:` before a space (intersection), and a space before a comma (union). `2:2 C1:C3` and `(B1):B9` are references too.

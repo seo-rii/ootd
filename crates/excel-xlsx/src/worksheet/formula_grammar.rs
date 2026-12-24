@@ -3,10 +3,14 @@
 //! Functions added after Excel 2007 are stored with an `_xlfn.` prefix (`_xlfn._xlws.` for the
 //! worksheet-only `FILTER` and `SORT`), `LET`/`LAMBDA` parameters with `_xlpm.`, the implicit
 //! intersection operator `@x` as `_xlfn.SINGLE(x)`, and the spill operator `A1#` as
-//! `_xlfn.ANCHORARRAY(A1)`. The model keeps the typed grammar; only names in
-//! [`FUTURE_FUNCTIONS`] are converted, so unknown `_xlfn.` names survive unchanged.
+//! `_xlfn.ANCHORARRAY(A1)`. A function that another one gets by its name, as in `BYROW(A1:B3,SUM)`,
+//! is stored as `_xleta.SUM`; Excel takes a bare name for a defined one. The model keeps the typed
+//! grammar; only names in
+//! [`FUTURE_FUNCTIONS`] and those that `is_function_value_name` knows are converted, so unknown
+//! names with a prefix survive unchanged.
 
 use excel_model::file_structured_references;
+use office_common::{function_argument_position, is_function_value_name};
 
 /// Functions that the file grammar stores with the `_xlfn.` prefix.
 const FUTURE_FUNCTIONS: &[&str] = &[
@@ -191,6 +195,7 @@ const UNPREFIXED_FUNCTIONS: &[&str] = &[
 ];
 /// Future functions that are additionally stored with the `_xlws.` worksheet-only prefix.
 const WORKSHEET_ONLY_FUNCTIONS: &[&str] = &["FILTER", "SORT"];
+const FUNCTION_VALUE_PREFIX: &str = "_xleta.";
 const FUTURE_PREFIX: &str = "_xlfn.";
 const WORKSHEET_PREFIX: &str = "_xlws.";
 const PARAMETER_PREFIX: &str = "_xlpm.";
@@ -354,6 +359,16 @@ fn is_simple_operand(operand: &str) -> bool {
 
 /// Converts file-grammar formula text to the typed grammar.
 pub(crate) fn file_formula_to_model(text: &str) -> String {
+    let model = convert_file_span(text, true);
+    let functions = |text: &str| text.matches(FUNCTION_VALUE_PREFIX).count();
+    // A function that is not where it gets its prefix back keeps it.
+    if functions(text) > 0 && functions(&convert_model_span(&model, &[])) != functions(text) {
+        return convert_file_span(text, false);
+    }
+    model
+}
+
+fn convert_file_span(text: &str, takes_function_prefix: bool) -> String {
     let mut output = String::with_capacity(text.len());
     let mut index = 0usize;
     while index < text.len() {
@@ -385,6 +400,15 @@ pub(crate) fn file_formula_to_model(text: &str) -> String {
             index = end;
             continue;
         }
+        if takes_function_prefix
+            && !is_call
+            && let Some(function) = identifier.strip_prefix(FUNCTION_VALUE_PREFIX)
+            && is_function_value_name(function)
+        {
+            output.push_str(function);
+            index = end;
+            continue;
+        }
         let Some(future) = identifier.strip_prefix(FUTURE_PREFIX) else {
             output.push_str(identifier);
             index = end;
@@ -402,7 +426,7 @@ pub(crate) fn file_formula_to_model(text: &str) -> String {
         if let Some(special) = special
             && let Some(close) = matching_paren_end(text, end)
         {
-            let inner = file_formula_to_model(&text[end + 1..close - 1]);
+            let inner = convert_file_span(&text[end + 1..close - 1], takes_function_prefix);
             if split_arguments(&inner).len() == 1 {
                 let simple = is_simple_operand(&inner);
                 match special {
@@ -563,8 +587,13 @@ fn convert_call_arguments(function: &str, inner: &str, parameters: &[String]) ->
                 .map(|argument| argument.trim().to_string()),
         );
     }
+    let function_position = function_argument_position(function, arguments.len());
     let mut converted = Vec::with_capacity(arguments.len());
     for (position, argument) in arguments.iter().enumerate() {
+        if function_position == Some(position) {
+            converted.push(convert_function_argument(argument, &scope));
+            continue;
+        }
         let declares_let_name = is_let && position % 2 == 0 && position + 1 < arguments.len();
         if declares_let_name {
             scope.push(argument.trim().to_string());
@@ -572,6 +601,33 @@ fn convert_call_arguments(function: &str, inner: &str, parameters: &[String]) ->
         converted.push(convert_model_span(argument, &scope));
     }
     converted.join(",")
+}
+
+/// Converts an argument that is a function, or several of them in `HSTACK` or `VSTACK`.
+fn convert_function_argument(argument: &str, parameters: &[String]) -> String {
+    let text = argument.trim();
+    let is_parameter = parameters
+        .iter()
+        .any(|parameter| parameter.eq_ignore_ascii_case(text));
+    if is_function_value_name(text) && !is_parameter {
+        return argument.replace(
+            text,
+            &format!("{FUNCTION_VALUE_PREFIX}{}", text.to_ascii_uppercase()),
+        );
+    }
+    if let Some(open) = text.find('(')
+        && ["HSTACK", "VSTACK"]
+            .iter()
+            .any(|stack| stack.eq_ignore_ascii_case(&text[..open]))
+        && matching_paren_end(text, open) == Some(text.len())
+    {
+        let functions = split_arguments(&text[open + 1..text.len() - 1])
+            .iter()
+            .map(|argument| convert_function_argument(argument, parameters))
+            .collect::<Vec<_>>();
+        return format!("{FUTURE_PREFIX}{}({})", &text[..open], functions.join(","));
+    }
+    convert_model_span(argument, parameters)
 }
 
 /// The end of a reference-like token starting at `start` (optionally sheet-qualified), used as
@@ -671,6 +727,47 @@ mod tests {
         assert_eq!(
             model_formula_to_file("XLOOKUP([@Key],[Key],Prices[Price])", "Sales"),
             "_xlfn.XLOOKUP(Sales[[#This Row],[Key]],[Key],Prices[Price])",
+        );
+    }
+
+    #[test]
+    fn functions_given_by_their_name_have_a_prefix() {
+        for (file, model) in [
+            ("_xlfn.BYROW(A1:B3,_xleta.SUM)", "BYROW(A1:B3,SUM)"),
+            ("_xlfn.REDUCE(0,A1:A3, _xleta.MAX)", "REDUCE(0,A1:A3, MAX)"),
+            (
+                "_xlfn.GROUPBY(A1:A9,B1:B9,_xlfn.HSTACK(_xleta.SUM,_xleta.PERCENTOF),,0)",
+                "GROUPBY(A1:A9,B1:B9,HSTACK(SUM,PERCENTOF),,0)",
+            ),
+            (
+                "_xlfn.PIVOTBY(A1:A9,B1:B9,C1:C9,_xlfn.VSTACK(_xleta.SUM,\"Sales\"))",
+                "PIVOTBY(A1:A9,B1:B9,C1:C9,VSTACK(SUM,\"Sales\"))",
+            ),
+            // Names that mean something else.
+            (
+                "_xlfn.LET(_xlpm.max,_xlfn.LAMBDA(_xlpm.x,1),_xlfn.BYROW(A1:B3,_xlpm.max))",
+                "LET(max,LAMBDA(x,1),BYROW(A1:B3,max))",
+            ),
+            (
+                "_xlfn.BYROW(Count,Widest)+Count",
+                "BYROW(Count,Widest)+Count",
+            ),
+            // Places and functions that would not get the prefix back.
+            (
+                "_xlfn.LET(_xlpm.f,_xleta.SUM,_xlpm.f(A1:A3))",
+                "LET(f,_xleta.SUM,f(A1:A3))",
+            ),
+            (
+                "_xlfn.BYROW(A1:B3,_xleta.NEWFUNCTION)",
+                "BYROW(A1:B3,_xleta.NEWFUNCTION)",
+            ),
+        ] {
+            assert_eq!(file_formula_to_model(file), model, "load {file}");
+            assert_eq!(model_formula_to_file(model, ""), file, "save {model}");
+        }
+        assert_eq!(
+            model_formula_to_file("byrow(A1:B3,sum)", ""),
+            "_xlfn.byrow(A1:B3,_xleta.SUM)"
         );
     }
 

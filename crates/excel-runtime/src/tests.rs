@@ -52,6 +52,7 @@
     mod defined_name_semantics;
     mod formula_checks;
     mod function_arguments;
+    mod grouping;
     mod implicit_intersection;
     mod iterative_calculation;
     mod legacy_array_calculation;
@@ -25210,12 +25211,16 @@
                         8,
                         1,
                         vec![
-                            OmValue::Text("=GROUPBY(A1:A4,B1:B4,SUM)".to_string()),
-                            OmValue::Text("=GROUPBY(A1:A4,B1:B4,AVERAGE)".to_string()),
-                            OmValue::Text("=GROUPBY(A1:A4,B1:B4,COUNT)".to_string()),
-                            OmValue::Text("=GROUPBY(A1:A4,B1:B4,MAX)".to_string()),
-                            OmValue::Text("=PIVOTBY(A1:A4,C1:C4,B1:B4,SUM)".to_string()),
-                            OmValue::Text("=PIVOTBY(A1:A4,C1:C4,B1:B4,COUNT)".to_string()),
+                            OmValue::Text("=INDEX(GROUPBY(A1:A4,B1:B4,SUM),1,2)".to_string()),
+                            OmValue::Text("=INDEX(GROUPBY(A1:A4,B1:B4,AVERAGE),1,2)".to_string()),
+                            OmValue::Text("=INDEX(GROUPBY(A1:A4,B1:B4,COUNT),1,2)".to_string()),
+                            OmValue::Text("=INDEX(GROUPBY(A1:A4,B1:B4,MAX),1,2)".to_string()),
+                            OmValue::Text(
+                                "=INDEX(PIVOTBY(A1:A4,C1:C4,B1:B4,SUM),2,2)".to_string(),
+                            ),
+                            OmValue::Text(
+                                "=INDEX(PIVOTBY(A1:A4,C1:C4,B1:B4,COUNT),2,2)".to_string(),
+                            ),
                             OmValue::Text(
                                 r#"=GETPIVOTDATA("Sales",E1,"Region","East")"#.to_string(),
                             ),
