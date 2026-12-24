@@ -12,7 +12,8 @@ use crate::chart_type_from_summary;
 use crate::pivot_caches::{follow_cache_sources, follow_pivot_table};
 use crate::worksheet::rect_reference;
 use excel_model::{
-    DrawingObjectModel, ReferenceChange, TableSource, WorkbookState, table_text_key,
+    DrawingObjectModel, ReferenceChange, TableSource, WorkbookState, range_with_page_fields,
+    table_text_key,
 };
 use office_common::{
     FormulaReader, MoveSide, MovedRange, OmError, OmResult, Rect, SheetId, SheetMatch,
@@ -744,16 +745,11 @@ fn pivot_range(xml: &[u8]) -> Option<Rect> {
                         .ok()
                         .map(|value| value.into_owned())
                 };
-                let mut range =
-                    parse_bounded_a1_rect(&value("ref")?, "pivot table", "location").ok()?;
-                // Page fields are above the location, with an empty row between.
-                let page_rows = value("rowPageCount")
-                    .and_then(|count| count.parse::<u32>().ok())
-                    .unwrap_or(0);
-                if page_rows > 0 {
-                    range.row_first = range.row_first.saturating_sub(page_rows + 1).max(1);
-                }
-                return Some(range);
+                let range = parse_bounded_a1_rect(&value("ref")?, "pivot table", "location");
+                let count = |name: &str| value(name)?.parse::<u32>().ok();
+                let rows = count("rowPageCount").unwrap_or(0);
+                let columns = count("colPageCount").unwrap_or(1);
+                return Some(range_with_page_fields(range.ok()?, rows, columns));
             }
             Event::Eof => return None,
             _ => {}

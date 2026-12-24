@@ -650,10 +650,7 @@ impl<'a> StylesheetEditor<'a> {
         source: &StylesheetEditor<'_>,
         id: u32,
     ) -> OmResult<u32> {
-        let format = match source.summary.custom_num_fmts.get(&id.into()) {
-            Some(code) => NumberFormat::Custom(code.clone()),
-            None => NumberFormat::BuiltIn(id.into()),
-        };
+        let format = source.summary.number_format(id.into());
         let new = self.foreign_number_format_id(format)?;
         u32::try_from(new).map_err(|_| OmError::unsupported("there is no number for a format"))
     }

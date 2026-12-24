@@ -500,6 +500,20 @@ impl WorksheetData {
         self.conditional_formats_changed(true)
     }
 
+    /// Gives a rule other cells. Its formulas say the same for every cell as before.
+    pub fn move_conditional_format_to(&mut self, key: u32, ranges: Vec<Rect>) -> bool {
+        let rules = &mut self.structural_owners.conditional_formats;
+        let rule = rules.iter_mut().find(|rule| rule.key == key);
+        let is_other = |rule: &&mut ConditionalFormat| {
+            !without(&rule.ranges, &ranges).is_empty() || !without(&ranges, &rule.ranges).is_empty()
+        };
+        let Some(rule) = rule.filter(is_other) else {
+            return false;
+        };
+        set_rule_ranges(rule, ranges);
+        self.conditional_formats_changed(true)
+    }
+
     pub fn delete_conditional_format(&mut self, key: u32) -> bool {
         let rules = &mut self.structural_owners.conditional_formats;
         let count = rules.len();

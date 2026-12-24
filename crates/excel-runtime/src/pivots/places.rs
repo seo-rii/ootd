@@ -152,7 +152,7 @@ impl<'t> Areas<'t> {
                 continue;
             }
             let before = place.checked_sub(1).map(|before| &table.row_lines[before]);
-            let repeats = |depth: usize| repeats_items(table, depth);
+            let repeats = |depth: usize| repeats_items(table, &table.row_fields, depth);
             for depth in shown_depths(line, before, &repeats) {
                 if let (Some(field), Some(column)) =
                     (table.row_fields.get(depth), columns.get(depth))
@@ -176,7 +176,8 @@ impl<'t> Areas<'t> {
             let before = place
                 .checked_sub(1)
                 .map(|before| &table.column_lines[before]);
-            for depth in shown_depths(line, before, &|_| false) {
+            let repeats = |depth: usize| repeats_items(table, &table.column_fields, depth);
+            for depth in shown_depths(line, before, &repeats) {
                 if let Some(field) = table.column_fields.get(depth) {
                     labels.push(ItemLabel {
                         row: first + depth as u32,

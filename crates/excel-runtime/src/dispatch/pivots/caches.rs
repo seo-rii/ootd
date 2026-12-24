@@ -88,6 +88,10 @@ impl ExcelRuntime {
             let kind = RuntimeObjectKind::Workbook { workbook };
             return Ok(OmValue::Object(self.register_object(kind)));
         }
+        if member == "Refresh" {
+            self.refresh_pivot_cache(workbook, part_uri)?;
+            return Ok(OmValue::Empty);
+        }
         let runtime = self.runtime_workbook(workbook)?;
         let cache = runtime.pivot_cache(part_uri)?;
         Ok(match member {

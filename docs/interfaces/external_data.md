@@ -43,8 +43,8 @@ or registering a workbook handle. A marker-free workbook can still be opened und
 
 The Excel Object Model `Workbooks.Open` surface does not invent a host-only argument. Omitted,
 `0`, or `false` `UpdateLinks` selects the default offline behavior. Any nonzero/`true` update request
-is `Unsupported` before the source file is read. `Workbook.RefreshAll` is likewise `Unsupported`;
-the rejected call does not mark a refresh or external-access attempt and does not set
+is `Unsupported` before the source file is read. `Workbook.RefreshAll` is likewise `Unsupported`
+when the workbook has data connections or pivot tables with data from elsewhere; the rejected call does not mark a refresh or external-access attempt and does not set
 `external_refresh_dirty`.
 
 ## Windows Excel Oracle Boundary

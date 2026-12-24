@@ -278,6 +278,14 @@ impl StylesheetSummary {
             .or_else(|| self.cell_xfs.first())
     }
 
+    /// The number format that has a number.
+    pub fn number_format(&self, id: u64) -> NumberFormat {
+        match self.custom_num_fmts.get(&id) {
+            Some(code) => NumberFormat::Custom(code.clone()),
+            None => NumberFormat::BuiltIn(id),
+        }
+    }
+
     /// What a style says.
     pub fn cell_format(&self, style: StyleId) -> CellFormat {
         let default = CellFormat::default();
@@ -285,10 +293,7 @@ impl StylesheetSummary {
             return default;
         };
         CellFormat {
-            number_format: match self.custom_num_fmts.get(&xf.num_fmt_id) {
-                Some(code) => NumberFormat::Custom(code.clone()),
-                None => NumberFormat::BuiltIn(xf.num_fmt_id),
-            },
+            number_format: self.number_format(xf.num_fmt_id),
             font: self.fonts.get(xf.font_id).map_or(default.font, cell_font),
             fill: self.fills.get(xf.fill_id).map_or(default.fill, cell_fill),
             borders: self

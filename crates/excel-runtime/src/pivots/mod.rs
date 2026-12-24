@@ -3,12 +3,16 @@
 mod cells;
 mod data;
 mod filters;
+mod groups;
 mod labels;
 mod lines;
 mod parts;
 mod places;
+mod placing;
 mod records;
+mod refresh;
 mod shown_as;
+mod source;
 mod totals;
 
 use excel_model::{PivotCache, PivotItemKind, PivotTable, PivotValue};
@@ -22,7 +26,9 @@ pub(crate) use labels::{data_field_name, field_name};
 pub use lines::PivotLayout;
 pub(crate) use parts::{PivotParts, PivotReport, whole_range};
 pub(crate) use places::{Areas, runs};
+pub(crate) use placing::{Before, CellLook, PlacedTable, placed};
 pub(crate) use records::records_of_item;
+pub(crate) use refresh::{refreshed_cache, refreshed_table};
 
 /// What pivot tables need to know about their workbook.
 pub(crate) trait PivotTexts {

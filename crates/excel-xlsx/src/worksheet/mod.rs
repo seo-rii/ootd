@@ -1,6 +1,6 @@
 mod cell_metadata;
 mod cell_moves;
-mod cell_text;
+pub(crate) mod cell_text;
 mod cells;
 mod conditional_formats;
 mod extensions;

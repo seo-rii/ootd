@@ -1,6 +1,7 @@
 //! Pivot tables and the caches that they show, as their parts state them.
 
 use office_common::{CellError, Rect, SheetId};
+use std::collections::BTreeSet;
 
 /// The place of the values among the fields of an axis when a pivot table has several of them.
 pub const PIVOT_VALUES_FIELD: i64 = -2;
@@ -15,6 +16,16 @@ pub enum PivotValue {
     Text(String),
     Bool(bool),
     Error(CellError),
+}
+
+/// Where values end as caches and groups have it: with the last one, or with the day after it if
+/// that is a whole day.
+pub fn end_of_values(last: f64, is_date: bool) -> f64 {
+    if is_date && last.fract() == 0.0 {
+        last + 1.0
+    } else {
+        last
+    }
 }
 
 /// Where the data of a pivot cache comes from.
@@ -90,6 +101,8 @@ pub struct PivotCacheField {
     pub number_format_id: Option<u32>,
     /// The different values, where the records name them by number or an axis shows them.
     pub shared_items: Vec<PivotValue>,
+    /// The numbers of the shared items that no record has any more.
+    pub unused_items: BTreeSet<usize>,
     /// Whether the records have a value for this field.
     pub is_in_records: bool,
     /// The formula of a calculated field.
@@ -130,7 +143,7 @@ pub struct PivotCache {
 }
 
 /// How the values of several records become one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum PivotFunction {
     #[default]
     Sum,
@@ -219,6 +232,35 @@ pub struct PivotField {
     pub automatic_show: Option<PivotTop>,
 }
 
+impl Default for PivotField {
+    /// A field that is on no axis.
+    fn default() -> Self {
+        Self {
+            name: None,
+            axis: None,
+            is_data_field: false,
+            items: Vec::new(),
+            sort: PivotSort::Manual,
+            sort_by: None,
+            sort_at: Vec::new(),
+            subtotals: vec![PivotSubtotal::Default],
+            subtotal_caption: None,
+            is_compact: true,
+            is_outline: true,
+            subtotal_on_top: true,
+            show_all: false,
+            insert_blank_row: false,
+            insert_page_break: false,
+            multiple_items_selected: false,
+            includes_new_items: false,
+            hides_new_items: false,
+            number_format_id: None,
+            repeats_items: false,
+            automatic_show: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PivotSubtotal {
     /// The functions of the values.
@@ -278,7 +320,7 @@ pub struct PivotDataField {
 }
 
 /// What a row or column of a pivot table stands for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PivotLineKind {
     Data,
     /// The subtotals of an item.
@@ -289,7 +331,7 @@ pub enum PivotLineKind {
 }
 
 /// One row or column of a pivot table.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PivotLine {
     pub kind: PivotLineKind,
     /// The number of the data field that it shows where the values are on this axis.
@@ -409,6 +451,26 @@ pub struct PivotOptions {
     pub updated_version: u32,
 }
 
+/// The cells of a pivot table with those of its page fields, which are above it with an empty row
+/// between. `rows` and `columns` say how many page fields there are.
+pub fn range_with_page_fields(range: Rect, rows: u32, columns: u32) -> Rect {
+    if rows == 0 {
+        return range;
+    }
+    // Each page field has its name and its item, and there is a column between two.
+    let width = columns.max(1).saturating_mul(3) - 1;
+    Rect {
+        row_first: range
+            .row_first
+            .saturating_sub(rows.saturating_add(1))
+            .max(1),
+        col_last: range
+            .col_last
+            .max(range.col_first.saturating_add(width - 1)),
+        ..range
+    }
+}
+
 impl PivotTable {
     /// The cell with the name of a page field. Its item is in the next column.
     pub fn page_cell(&self, place: usize) -> Option<(u32, u32)> {
@@ -445,5 +507,196 @@ impl PivotTable {
             row_last,
             col_last: place.range.col_first + width - 1,
         })
+    }
+
+    /// The table with other fields, whose numbers and items changed. What was about a field or an
+    /// item that is gone goes with it. `changes` does not need to name the data fields.
+    pub fn renumbered(
+        &self,
+        fields: Vec<PivotField>,
+        changes: PivotChanges,
+    ) -> (Self, PivotChanges) {
+        let mut count = 0;
+        let kept = |data: &PivotDataField| {
+            changes.field(data.field).map(|_| {
+                count += 1;
+                count - 1
+            })
+        };
+        let data_fields = self.data_fields.iter().map(kept).collect();
+        let changes = PivotChanges {
+            data_fields,
+            ..changes
+        };
+        let data_field = |place: usize| changes.data_fields.get(place).copied().flatten();
+        let has_values = count > 1;
+        let axis = |fields: &[i64]| {
+            let fields = fields
+                .iter()
+                .filter_map(|field| match usize::try_from(*field) {
+                    Ok(number) => i64::try_from(changes.field(number)?).ok(),
+                    Err(_) => has_values.then_some(*field),
+                });
+            fields.collect::<Vec<_>>()
+        };
+        let lines = |fields: &[i64], lines: &[PivotLine]| {
+            if axis(fields).len() != fields.len() {
+                return Vec::new();
+            }
+            let lines = lines.iter();
+            lines
+                .filter_map(|line| changes.line(fields, line))
+                .collect()
+        };
+        let top = |top: PivotTop| {
+            let data_field = data_field(top.data_field)?;
+            Some(PivotTop { data_field, ..top })
+        };
+        let mut fields = fields;
+        for (field, number) in fields.iter_mut().zip(&changes.fields) {
+            if number.is_none() {
+                continue;
+            }
+            field.sort_by = field.sort_by.and_then(data_field);
+            let places = field.sort_at.iter().filter_map(|(field, place)| {
+                let number = usize::try_from(*field).ok()?;
+                let field = i64::try_from(changes.field(number)?).ok()?;
+                Some((field, changes.item(number, *place)?))
+            });
+            field.sort_at = places.collect();
+            field.automatic_show = field.automatic_show.and_then(top);
+        }
+        let pages = self.page_fields.iter().filter_map(|page| {
+            Some(PivotPageField {
+                field: changes.field(page.field)?,
+                item: page.item.and_then(|item| changes.item(page.field, item)),
+                ..page.clone()
+            })
+        });
+        let values = self.data_fields.iter().filter_map(|data| {
+            let base_field = data.base_field.and_then(|field| changes.field(field));
+            // Where nothing is compared with it, the item only fills its place.
+            let gone = match data.show_as {
+                PivotShowAs::Normal => data.base_item,
+                _ => PivotBaseItem::None,
+            };
+            let base_item = match (data.base_item, data.base_field) {
+                (PivotBaseItem::Item(item), Some(field)) => {
+                    changes.item(field, item).map_or(gone, PivotBaseItem::Item)
+                }
+                (item, _) => item,
+            };
+            Some(PivotDataField {
+                field: changes.field(data.field)?,
+                base_field,
+                base_item,
+                ..data.clone()
+            })
+        });
+        let filters = self.filters.iter().filter_map(|filter| {
+            Some(PivotFilter {
+                field: changes.field(filter.field)?,
+                data_field: match filter.data_field {
+                    Some(place) => Some(data_field(place)?),
+                    None => None,
+                },
+                top: filter.top.and_then(top),
+                ..filter.clone()
+            })
+        });
+        let table = Self {
+            fields,
+            row_fields: axis(&self.row_fields),
+            column_fields: axis(&self.column_fields),
+            page_fields: pages.collect(),
+            data_fields: values.collect(),
+            row_lines: lines(&self.row_fields, &self.row_lines),
+            column_lines: lines(&self.column_fields, &self.column_lines),
+            filters: filters.collect(),
+            ..self.clone()
+        };
+        (table, changes)
+    }
+}
+
+/// What became of the fields, items, and data fields of a pivot table.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PivotChanges {
+    /// The number that each field had, `None` for a new one.
+    pub fields: Vec<Option<usize>>,
+    /// The new places of the items of each field that there was, `None` for one that is gone.
+    pub items: Vec<Vec<Option<usize>>>,
+    /// The new places of the data fields that there were.
+    pub data_fields: Vec<Option<usize>>,
+}
+
+impl PivotChanges {
+    /// Everything stays where it is.
+    pub fn none(table: &PivotTable) -> Self {
+        let all = |count: usize| (0..count).map(Some).collect::<Vec<_>>();
+        let items = table.fields.iter().map(|field| all(field.items.len()));
+        Self {
+            fields: all(table.fields.len()),
+            items: items.collect(),
+            data_fields: all(table.data_fields.len()),
+        }
+    }
+
+    /// The items of one field have other places.
+    pub fn of_items(table: &PivotTable, field: usize, places: Vec<Option<usize>>) -> Self {
+        let mut changes = Self::none(table);
+        changes.items[field] = places;
+        changes
+    }
+
+    /// The new number of a field.
+    pub fn field(&self, number: usize) -> Option<usize> {
+        let mut fields = self.fields.iter();
+        fields.position(|field| *field == Some(number))
+    }
+
+    /// The new place of an item of a field that had a number.
+    pub fn item(&self, field: usize, place: usize) -> Option<usize> {
+        self.items.get(field)?.get(place).copied().flatten()
+    }
+
+    /// What a line of an axis is now, or nothing if one of its items is gone. `fields` are the
+    /// fields that the axis had.
+    pub fn line(&self, fields: &[i64], line: &PivotLine) -> Option<PivotLine> {
+        let place = |data: usize| self.data_fields.get(data).copied().flatten();
+        let data_field = place(line.data_field).unwrap_or(0);
+        let mut line = line.clone();
+        line.data_field = data_field;
+        if line.kind == PivotLineKind::Grand {
+            return Some(line);
+        }
+        for (item, field) in line.items.iter_mut().zip(fields) {
+            *item = match usize::try_from(*field) {
+                Ok(number) => self.item(number, *item)?,
+                Err(_) => place(*item)?,
+            };
+        }
+        Some(line)
+    }
+
+    /// These changes and then others.
+    pub fn then(&self, next: &Self) -> Self {
+        let fields = next.fields.iter();
+        let fields = fields.map(|field| self.fields.get((*field)?).copied().flatten());
+        let items = self.items.iter().enumerate().map(|(number, places)| {
+            let between = self.field(number);
+            places
+                .iter()
+                .map(|place| next.item(between?, (*place)?))
+                .collect()
+        });
+        let data_fields = self.data_fields.iter();
+        let data_fields =
+            data_fields.map(|place| next.data_fields.get((*place)?).copied().flatten());
+        Self {
+            fields: fields.collect(),
+            items: items.collect(),
+            data_fields: data_fields.collect(),
+        }
     }
 }

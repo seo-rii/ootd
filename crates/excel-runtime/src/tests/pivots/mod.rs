@@ -2,10 +2,11 @@
 
 mod layouts;
 mod objects;
+mod refresh;
 mod values;
 
 use super::moved_references::{package_of, relationships};
-use super::structural_edits::{Book, MAIN, part_text};
+use super::structural_edits::{Book, MAIN, assert_contains, part_text};
 use super::*;
 use excel_model::{PivotCache, PivotLine, PivotLineKind, PivotTable};
 use office_common::OmResult;

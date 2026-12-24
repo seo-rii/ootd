@@ -515,6 +515,30 @@ impl WorksheetData {
         self.dirty_cells.insert(key);
     }
 
+    /// Gives single cells a style each, or none of their own, so that they look like their row or
+    /// column.
+    pub fn set_cell_styles(&mut self, styles: &BTreeMap<(u32, u32), Option<StyleId>>) -> bool {
+        let mut changed = false;
+        for (key, style) in styles {
+            let inherited = self.inherited_style(*key).unwrap_or(DEFAULT_STYLE);
+            let style = style.unwrap_or(inherited);
+            if self.effective_style(*key) == style {
+                continue;
+            }
+            changed = true;
+            if style != inherited {
+                self.cells.entry(*key).or_insert(CellData {
+                    value: CellValue::Blank,
+                    formula: None,
+                    style_id: None,
+                });
+            }
+            self.set_stored_style(*key, style);
+        }
+        self.dirty |= changed;
+        changed
+    }
+
     /// Gives every cell of a range the default style and takes its merges apart.
     pub fn clear_formats(&mut self, rect: Rect) -> OmResult<bool> {
         let new_styles = self

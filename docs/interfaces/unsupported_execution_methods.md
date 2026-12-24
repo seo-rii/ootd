@@ -8,7 +8,7 @@ closed with `OmErrorCode::Unsupported`; they never return `Empty` as if work had
 
 | Backend | Methods that fail closed |
 |---|---|
-| Refresh | `Workbook.RefreshAll`, `Chart.Refresh` |
+| Refresh | `Chart.Refresh`, and `Workbook.RefreshAll` in a workbook with data from elsewhere |
 | Spelling | `Workbook.CheckSpelling`, `Worksheet.CheckSpelling`, `Chart.CheckSpelling` |
 | Fixed-format export | `Workbook.ExportAsFixedFormat`, `Worksheet.ExportAsFixedFormat`, `Chart.ExportAsFixedFormat` |
 | Print | `Workbook.PrintPreview`, `Workbook.PrintOut`, `Worksheet.PrintPreview`, `Worksheet.PrintOut`, and `PrintPreview`/`PrintOut` on `Worksheets`, `Sheets`, `Charts`, and `Chart` |
@@ -30,7 +30,9 @@ stable `Unsupported` boundary. Object and collection ownership are also resolved
 Rejected calls do not create export/print artifacts, mutate selection, or change workbook dirty
 domains. `Chart.Export` is a separate Boolean-returning contract: the current headless path returns
 `false`, which explicitly reports that no image was exported rather than reporting success.
-For workbooks with linked data, a rejected `RefreshAll` also leaves the typed external-data access
+`Workbook.RefreshAll` refreshes pivot tables whose data are in the workbook
+([Pivot tables](pivot_tables.md#refreshing)). With data connections, or with pivot tables that have
+their data elsewhere, it is rejected before anything changes. A rejected `RefreshAll` also leaves the typed external-data access
 report's refresh and external-access attempt flags `false`; see `docs/interfaces/external_data.md`.
 
 Support can be enabled only after a backend produces a testable file, state, or event result and

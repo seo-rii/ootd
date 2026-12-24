@@ -29,10 +29,10 @@ fn has_no_xml_form(ch: char) -> bool {
     (ch < '\u{20}' && !matches!(ch, '\t' | '\n')) || matches!(ch, '\u{fffe}' | '\u{ffff}')
 }
 
-/// The XML content that stands for a cell's text.
-pub(crate) fn encode_cell_text(text: &str) -> Cow<'_, str> {
+/// The text with the characters that XML cannot hold spelled out.
+pub(crate) fn encode_control_characters(text: &str) -> Cow<'_, str> {
     if !text.contains(has_no_xml_form) && !text.contains("_x") {
-        return partial_escape(text);
+        return Cow::Borrowed(text);
     }
     let mut encoded = String::with_capacity(text.len() + 16);
     for (index, ch) in text.char_indices() {
@@ -44,7 +44,15 @@ pub(crate) fn encode_cell_text(text: &str) -> Cow<'_, str> {
             encoded.push(ch);
         }
     }
-    Cow::Owned(partial_escape(&encoded).into_owned())
+    Cow::Owned(encoded)
+}
+
+/// The XML content that stands for a cell's text.
+pub(crate) fn encode_cell_text(text: &str) -> Cow<'_, str> {
+    match encode_control_characters(text) {
+        Cow::Borrowed(text) => partial_escape(text),
+        Cow::Owned(encoded) => Cow::Owned(partial_escape(&encoded).into_owned()),
+    }
 }
 
 /// The text of a name, a label, or a filter's value in an attribute, where line breaks are spelled

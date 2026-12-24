@@ -1,6 +1,6 @@
 //! What a cell shows: its value under the number format of its style.
 
-use super::number_format::is_number_format;
+use super::number_format::{is_date_format, is_number_format};
 use super::*;
 use excel_model::WorksheetData;
 use excel_xlsx::{NumberFormat, StylesheetSummary};
@@ -23,7 +23,7 @@ impl<'a> CellFormats<'a> {
 
     /// The number of the format that a cell has, stored or not. A style that is not in the
     /// stylesheet formats nothing.
-    fn number(&self, worksheet: &WorksheetData, key: (u32, u32)) -> u64 {
+    pub(crate) fn number(&self, worksheet: &WorksheetData, key: (u32, u32)) -> u64 {
         let style = match worksheet.cells.get(&key) {
             Some(cell) => cell.style_id,
             None => worksheet.inherited_style(key),
@@ -41,6 +41,11 @@ impl<'a> CellFormats<'a> {
         self.styles
             .and_then(|styles| styles.custom_num_fmts.get(&number))
             .map_or_else(|| built_in_number_format(number), String::as_str)
+    }
+
+    /// Whether the format with a number shows numbers as dates or times.
+    pub(crate) fn shows_dates(&self, number: u64) -> bool {
+        is_date_format(self.code(number), self.context.locale())
     }
 
     /// `Range.NumberFormat` of the cells of a style.

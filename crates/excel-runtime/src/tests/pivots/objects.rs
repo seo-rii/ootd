@@ -48,7 +48,7 @@ fn a_pivot_table_tells_what_it_is() {
         ("DisplayNullString", "true"),
         ("DisplayErrorString", "false"),
         ("GrandTotalName", "All"),
-        ("CompactRowIndent", "2"),
+        ("CompactRowIndent", "3"),
         ("CompactLayoutRowHeader", "Row Labels"),
         ("PageFieldOrder", "1"),
         ("PreserveFormatting", "true"),

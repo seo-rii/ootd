@@ -5930,11 +5930,13 @@ Wave 작업은 아래 이름을 우선 사용한다. 이름이 이미 존재하�
   - 완료: `FILTER`, `SORT`, `SORTBY`, `UNIQUE`, `TAKE`, `DROP`, `CHOOSECOLS`, `CHOOSEROWS`, `TRANSPOSE`, `SEQUENCE`, `EXPAND`, `HSTACK`, `VSTACK`, `TOCOL`, `TOROW`, `WRAPROWS`, `WRAPCOLS`의 `Formula2`/`Formula2Local` 2D spill과 공통 obstruction/recalculation 처리
   - `Step 8.4 PENDING` higher-order array and grouped aggregation semantics
   - 범위: `MAP`, `BYROW`, `BYCOL`, `MAKEARRAY`, `REDUCE`, `SCAN`, `GROUPBY`, `PIVOTBY`의 전체 shape, lambda binding, grouped result materialization 구현
-  - `Step 8.5 PENDING` pivot OOXML lossless inventory
+  - `Step 8.5 DONE` pivot OOXML lossless inventory
   - 범위: pivot table definition, pivot cache definition/records, workbook/sheet relationships와 content types를 raw graph로 읽고 clean/dirty unrelated save에서 보존
-  - `Step 8.6 PENDING` typed pivot model and cache lifecycle
+  - `Step 8.6 DONE` typed pivot model and cache lifecycle
   - 범위: pivot fields/items, row/column/page/data axes, cache source, refresh metadata와 range/name source를 model에 올리고 copy/move/delete policy를 정의
-  - `Step 8.7 PENDING` PivotTable object model and calculation integration
+  - `Step 8.7 IN PROGRESS` PivotTable object model and calculation integration
+  - 완료: 객체 읽기, 캐시에서 표 계산, `GETPIVOTDATA`, 통합 문서 안의 범위·표·이름에서 새로 고침(`docs/interfaces/pivot_tables.md`)
+  - 남음: 필터·정렬·필드 배치 변경, 새 피벗 테이블 만들기
   - 범위: `PivotTables`, `PivotTable`, `PivotFields`, `PivotItems`, `PivotCache`, refresh와 `GETPIVOTDATA`를 실제 typed pivot/cache data에 연결
   - `Step 8.8 PENDING` PivotChart source integration
   - 범위: typed pivot table/cache가 준비된 뒤 chart source binding과 refresh lifecycle을 연결하며 chart 구조 확장은 `ARCH-019` 범위로 제한

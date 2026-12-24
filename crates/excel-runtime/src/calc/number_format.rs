@@ -1069,6 +1069,12 @@ pub(super) fn is_number_format(format: &str, locale: RuntimeLocale) -> bool {
     parse_sections(format, locale).is_some()
 }
 
+/// Whether a format code shows numbers as dates or times.
+pub(super) fn is_date_format(format: &str, locale: RuntimeLocale) -> bool {
+    let sections = parse_sections(format, locale).unwrap_or_default();
+    sections.first().is_some_and(Section::is_date_or_time)
+}
+
 /// `TEXT(value, format)`.
 pub(super) fn formula_format_text(
     value: &FormulaValueProbe,

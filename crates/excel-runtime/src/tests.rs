@@ -44633,7 +44633,7 @@
     }
 
     #[test]
-    fn workbook_refresh_all_fails_closed_and_preserves_selection_and_saved_state() {
+    fn workbook_refresh_all_without_data_to_refresh_changes_nothing() {
         let mut runtime = ExcelRuntime::new();
         let workbook = runtime
             .open_workbook(OpenWorkbookSpec {
@@ -44658,12 +44658,10 @@
             .dispatch_invoke(selected_range, "Select", &[])
             .expect("Range.Select");
 
+        // There is nothing to refresh in it.
         assert_eq!(
-            runtime
-                .dispatch_invoke(workbook.0, "RefreshAll", &[])
-                .expect_err("Workbook.RefreshAll requires a refresh backend")
-                .code,
-            OmErrorCode::Unsupported
+            runtime.dispatch_invoke(workbook.0, "RefreshAll", &[]),
+            Ok(OmValue::Empty)
         );
         let selection = expect_object_handle(
             runtime
@@ -44752,13 +44750,6 @@
         let print_file = output_stem.with_extension("prn");
 
         let cases = [
-            (
-                "Workbook.RefreshAll",
-                workbook.0,
-                "RefreshAll",
-                Vec::new(),
-                "Workbook.RefreshAll is unsupported because no refresh backend is configured",
-            ),
             (
                 "Workbook.CheckSpelling",
                 workbook.0,

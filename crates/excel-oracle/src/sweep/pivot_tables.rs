@@ -1,14 +1,18 @@
-//! Worksheets with pivot tables, or with what those are made from, that leave their workbook.
+//! Pivot tables that are refreshed, and worksheets with them, or with what they are made from, that
+//! leave their workbook.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use excel_runtime::ExcelRuntime;
-use office_common::{OmResult, OmValue, SheetKind, SheetVisibility, WorkbookHandle};
+use office_common::{
+    OmErrorCode, OmResult, OmValue, Rect, SheetId, SheetKind, SheetVisibility, WorkbookHandle,
+};
 use office_opc::{OpcPackage, OpcPart};
 
 use super::departed_sheets::{active_workbook, saved};
 use super::sheet_copies::{sheet_object, took_place};
-use super::{Failure, Probe, failed, open};
+use super::tables::object;
+use super::{Cells, Failure, Probe, cells, failed, first_difference, open, reopen, save};
 
 const MOST_MOVED: usize = 3;
 
@@ -275,5 +279,108 @@ pub(super) fn move_pivot_tables(bytes: &[u8]) -> Result<Probe, Failure> {
             }
         }
     }
+    Ok(probe)
+}
+
+/// Where the pivot tables of each worksheet are, by the places of the worksheets.
+fn pivot_ranges(
+    runtime: &ExcelRuntime,
+    workbook: WorkbookHandle,
+) -> OmResult<BTreeMap<usize, Vec<Rect>>> {
+    let state = runtime.workbook_state(workbook)?;
+    let ranges = |sheet: SheetId| {
+        let data = state.worksheet_data_for_sheet(sheet)?;
+        Ok::<_, office_common::OmError>(data.structural_owners.pivot_table_ranges.clone())
+    };
+    let mut found = BTreeMap::new();
+    for (index, sheet) in state.worksheets().iter().enumerate() {
+        if sheet.kind == SheetKind::Worksheet {
+            let ranges = ranges(sheet.id)?;
+            if !ranges.is_empty() {
+                found.insert(index, ranges);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Refreshes the pivot tables of a workbook, which changes no cells but theirs. One that cannot
+/// be refreshed stays as it is.
+fn refresh(
+    runtime: &mut ExcelRuntime,
+    workbook: WorkbookHandle,
+    probe: &mut Probe,
+) -> Result<Cells, Failure> {
+    let mut before = cells(runtime, workbook)?;
+    for index in pivot_ranges(runtime, workbook)?.into_keys() {
+        let sheet = sheet_object(runtime, workbook, index, SheetKind::Worksheet)?;
+        let tables = object(runtime.dispatch_get(sheet, "PivotTables", &[])?)?;
+        let OmValue::Number(count) = runtime.dispatch_get(tables, "Count", &[])? else {
+            return Err(failed("PivotTables.Count is no number"));
+        };
+        let mut position = 1.0;
+        while position <= count {
+            let number = [OmValue::Number(position)];
+            position += 1.0;
+            let table = object(runtime.dispatch_invoke(tables, "Item", &number)?)?;
+            let mut places = pivot_ranges(runtime, workbook)?;
+            let refreshed = match runtime.dispatch_invoke(table, "RefreshTable", &[]) {
+                // The source of the table is not there, or there is no room for the table.
+                Err(error) if error.code == OmErrorCode::InvalidState => {
+                    probe.refusals.push(error.message);
+                    false
+                }
+                result => took_place(result, probe)?,
+            };
+            let after = cells(runtime, workbook)?;
+            for (index, ranges) in pivot_ranges(runtime, workbook)? {
+                places.entry(index).or_default().extend(ranges);
+            }
+            let is_elsewhere = |(index, row, column): &(usize, u32, u32)| {
+                let ranges = places.get(index).filter(|_| refreshed);
+                !ranges.is_some_and(|ranges| ranges.iter().any(|r| r.contains(*row, *column)))
+            };
+            let elsewhere = |cells: &Cells| {
+                let cells = cells.iter().filter(|(place, _)| is_elsewhere(place));
+                cells
+                    .map(|(place, cell)| (*place, cell.clone()))
+                    .collect::<Cells>()
+            };
+            if let Some(difference) = first_difference(&elsewhere(&before), &elsewhere(&after)) {
+                return Err(failed(format!(
+                    "a refresh of a table of sheet {} changed {difference}",
+                    index + 1
+                )));
+            }
+            before = after;
+        }
+    }
+    Ok(before)
+}
+
+/// Refreshes every pivot table. The tables fit to their caches after that, read back alike, and
+/// show the same when they are refreshed again.
+pub(super) fn refresh_pivot_tables(bytes: &[u8]) -> Result<Probe, Failure> {
+    let mut probe = Probe::default();
+    let (mut runtime, workbook) = open(bytes)?;
+    if pivot_ranges(&runtime, workbook)?.is_empty() {
+        return Ok(probe);
+    }
+    let earlier = problems(&OpcPackage::from_bytes(&saved(&runtime, workbook)?)?);
+    let refreshed = refresh(&mut runtime, workbook, &mut probe)?;
+    let output = save(&runtime, workbook)?;
+    let new = problems(&OpcPackage::from_bytes(&output)?);
+    if let Some(problem) = new.difference(&earlier).next() {
+        return Err(failed(problem.clone()));
+    }
+    let (mut reopened, workbook) = reopen(&output, &runtime, workbook)?;
+    if let Some(difference) = first_difference(&refreshed, &cells(&reopened, workbook)?) {
+        return Err(failed(format!("cells changed in the file: {difference}")));
+    }
+    let again = refresh(&mut reopened, workbook, &mut Probe::default())?;
+    if let Some(difference) = first_difference(&refreshed, &again) {
+        return Err(failed(format!("a second refresh changed {difference}")));
+    }
+    probe.output = Some(output);
     Ok(probe)
 }

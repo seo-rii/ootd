@@ -172,6 +172,8 @@ pub(super) struct Cells<'t> {
 enum Measure {
     /// The values of a field, by its place among those that are measured.
     Field(usize),
+    /// Nothing, as no record has a value for the field.
+    Nothing,
     /// The result of a formula, whose parts are texts and the places of the fields between them.
     Formula(Vec<(String, Option<usize>)>),
 }
@@ -345,6 +347,7 @@ impl<'t> Cells<'t> {
     ) -> Option<PivotValue> {
         let totals = self.totals.get(row).and_then(|cells| cells.get(&column));
         match self.measures.get(data_field)? {
+            Measure::Nothing => None,
             Measure::Field(field) => {
                 let function = function.unwrap_or(self.table.data_fields[data_field].function);
                 totals?[*field].result(function)
@@ -388,7 +391,15 @@ fn measures_of(table: &PivotTable, records: &Records<'_>) -> OmResult<(Vec<Measu
     let mut measured = Vec::new();
     let mut measures = Vec::new();
     for data in &table.data_fields {
+        let has_values = |field| {
+            let mut all = 0..records.len();
+            all.any(|record| *records.value(record, field) != PivotValue::Missing)
+        };
         let measure = if records.formula(data.field)?.is_none() {
+            if !has_values(data.field) {
+                measures.push(Measure::Nothing);
+                continue;
+            }
             Measure::Field(measured_place(&mut measured, data.field))
         } else {
             let mut parts = vec![String::new()];

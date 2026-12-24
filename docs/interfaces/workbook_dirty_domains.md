@@ -56,6 +56,7 @@ baseline and dirty domains are cleared.
   from clearing data that still needs to be written.
 - Only successful baseline commit clears all domains and consumes the calculation snapshot.
 
-`RefreshAll` and other external-refresh members remain fail-closed. OOTD-065's offline access
+Refreshing a pivot table from cells of the workbook is an ordinary edit. `RefreshAll` with data from
+elsewhere and other external-refresh members remain fail-closed. OOTD-065's offline access
 report records that a rejected call attempted neither refresh nor external access; only a future
 observable backend or host callback may claim an external-refresh state transition.

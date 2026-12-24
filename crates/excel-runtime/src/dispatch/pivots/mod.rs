@@ -8,6 +8,7 @@
 mod caches;
 mod fields;
 mod items;
+mod updates;
 
 use super::super::pivots::{
     Areas, PivotReport, data_field_name, field_name, field_named, item_named, value_cell,
@@ -122,6 +123,10 @@ const RANGE_MEMBERS: [&str; 3] = ["PivotField", "PivotItem", "PivotTable"];
 
 fn not_found(message: impl Into<String>) -> OmError {
     OmError::new(OmErrorCode::NotFound, message)
+}
+
+fn no_cache() -> OmError {
+    OmError::invalid_state("the workbook does not have the cache of the pivot table")
 }
 
 fn is_same(left: &str, right: &str) -> bool {
@@ -312,9 +317,7 @@ impl ExcelRuntime {
     ) -> OmResult<PivotReport> {
         let table = self.open_pivot_table(workbook, table)?;
         let report = self.runtime_workbook(workbook)?.pivot_report(table)?;
-        report.ok_or_else(|| {
-            OmError::invalid_state("the workbook does not have the cache of the pivot table")
-        })
+        report.ok_or_else(no_cache)
     }
 
     /// Areas of a worksheet as one range object, or nothing if there are none.
@@ -368,6 +371,11 @@ impl ExcelRuntime {
         }
         no_arguments(&label, args)?;
         let table = self.open_pivot_table(workbook, place)?;
+        if member == "RefreshTable" {
+            let cache = table.cache_part_uri.as_deref().ok_or_else(no_cache)?;
+            self.refresh_pivot_cache(workbook, cache)?;
+            return Ok(OmValue::Bool(true));
+        }
         let options = &table.options;
         let areas = Areas::of(&table);
         let range = match member {
@@ -396,9 +404,7 @@ impl ExcelRuntime {
             }
             "PivotCache" | "CacheIndex" | "SourceData" | "RefreshDate" | "RefreshName"
             | "SaveData" => {
-                let part_uri = table.cache_part_uri.as_deref().ok_or_else(|| {
-                    OmError::invalid_state("the workbook does not have the cache of the table")
-                })?;
+                let part_uri = table.cache_part_uri.as_deref().ok_or_else(no_cache)?;
                 if member == "PivotCache" {
                     let part = PivotPart::Cache(part_uri.into());
                     return Ok(self.pivot_object(workbook, part));
@@ -434,7 +440,8 @@ impl ExcelRuntime {
                 let own = options.column_header_caption.clone();
                 OmValue::Text(own.unwrap_or_else(|| "Column Labels".to_string()))
             }
-            "CompactRowIndent" => number(options.indent),
+            // The part has what is added to one character.
+            "CompactRowIndent" => number(options.indent + 1),
             "TableStyle2" => text_or_empty(table.style.as_ref()),
             "PreserveFormatting" => OmValue::Bool(options.preserve_formatting),
             "HasAutoFormat" => OmValue::Bool(options.adjusts_columns),

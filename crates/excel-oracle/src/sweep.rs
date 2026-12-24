@@ -130,7 +130,7 @@ pub struct SweepFile {
 }
 
 /// The stages in the order a probe runs them.
-pub const SWEEP_STAGES: [&str; 23] = [
+pub const SWEEP_STAGES: [&str; 24] = [
     "open",
     "saveUnchanged",
     "editCells",
@@ -151,6 +151,7 @@ pub const SWEEP_STAGES: [&str; 23] = [
     "copyToNewWorkbook",
     "moveToNewWorkbook",
     "movePivotTables",
+    "refreshPivotTables",
     "takeShownCells",
     "fitSizes",
     "removeSignatures",
@@ -300,6 +301,9 @@ pub fn probe_workbook(
     });
     run("movePivotTables", &mut || {
         pivot_tables::move_pivot_tables(bytes)
+    });
+    run("refreshPivotTables", &mut || {
+        pivot_tables::refresh_pivot_tables(bytes)
     });
     run("takeShownCells", &mut || {
         shown_cells::take_shown_cells(bytes)

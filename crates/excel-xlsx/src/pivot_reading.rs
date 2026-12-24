@@ -24,13 +24,13 @@ use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
 /// The number of a field that stands for the values.
-const VALUES_REFERENCE: &str = "4294967294";
-const PREVIOUS_ITEM: u32 = 1_048_828;
-const NEXT_ITEM: u32 = 1_048_829;
+pub(super) const VALUES_REFERENCE: &str = "4294967294";
+pub(super) const PREVIOUS_ITEM: u32 = 1_048_828;
+pub(super) const NEXT_ITEM: u32 = 1_048_829;
 /// The number that stands for no item.
-const NO_ITEM: u32 = 1_048_832;
+pub(super) const NO_ITEM: u32 = 1_048_832;
 
-const SUBTOTALS: [(&str, &str, PivotFunction); 11] = [
+pub(super) const SUBTOTALS: [(&str, &str, PivotFunction); 11] = [
     ("sumSubtotal", "sum", PivotFunction::Sum),
     ("countASubtotal", "countA", PivotFunction::Count),
     ("avgSubtotal", "avg", PivotFunction::Average),
@@ -45,7 +45,7 @@ const SUBTOTALS: [(&str, &str, PivotFunction); 11] = [
 ];
 
 /// The names of the functions of values, which differ from those of subtotals for counts.
-const FUNCTIONS: [(&str, PivotFunction); 11] = [
+pub(super) const FUNCTIONS: [(&str, PivotFunction); 11] = [
     ("sum", PivotFunction::Sum),
     ("count", PivotFunction::Count),
     ("average", PivotFunction::Average),
@@ -59,7 +59,7 @@ const FUNCTIONS: [(&str, PivotFunction); 11] = [
     ("varp", PivotFunction::VarP),
 ];
 
-const SHOWN_AS: [(&str, PivotShowAs); 15] = [
+pub(super) const SHOWN_AS: [(&str, PivotShowAs); 15] = [
     ("normal", PivotShowAs::Normal),
     ("difference", PivotShowAs::Difference),
     ("percent", PivotShowAs::Percent),
@@ -77,7 +77,7 @@ const SHOWN_AS: [(&str, PivotShowAs); 15] = [
     ("rankDescending", PivotShowAs::RankDescending),
 ];
 
-const UNITS: [(&str, PivotGroupUnit); 8] = [
+pub(super) const UNITS: [(&str, PivotGroupUnit); 8] = [
     ("range", PivotGroupUnit::Number),
     ("seconds", PivotGroupUnit::Seconds),
     ("minutes", PivotGroupUnit::Minutes),
@@ -94,11 +94,16 @@ fn named<T: Copy>(names: &[(&str, T)], name: &str) -> Option<T> {
 }
 
 fn owned(node: &Node, name: &str) -> Option<String> {
-    node.attribute(name).map(str::to_string)
+    let text = node.attribute(name)?;
+    Some(office_common::decode_spreadsheet_text(text).into_owned())
 }
 
 /// The elements with this name in a list element.
-fn listed<'n>(node: &'n Node, list: &str, name: &'n str) -> impl Iterator<Item = &'n Node> {
+pub(super) fn listed<'n>(
+    node: &'n Node,
+    list: &str,
+    name: &'n str,
+) -> impl Iterator<Item = &'n Node> {
     let children = node.child(list).map(|list| list.children.as_slice());
     let children = children.unwrap_or_default().iter();
     children.filter(move |child| child.is(name))
@@ -112,10 +117,17 @@ fn attribute(element: &BytesStart<'_>, name: &str) -> OmResult<Option<String>> {
     Ok(value.map(|value| value.into_owned()))
 }
 
+/// The day that Excel has after the 28th of February 1900, which the calendar does not have.
+const NO_LEAP_DAY: f64 = 60.0;
+
+/// The number of a date in a cache. Those before March 1900 are a day earlier there than cells
+/// show them.
 fn date(lexical: &str, dates: ExcelDateSystem) -> Option<f64> {
     let date = IsoDateTime::parse(lexical).ok()?;
     let policy = IsoDateTimeOffsetPolicy::PreserveWallClock;
-    Some(date.to_excel_serial(dates, policy))
+    let serial = date.to_excel_serial(dates, policy);
+    let is_early = dates == ExcelDateSystem::Date1900 && serial < NO_LEAP_DAY;
+    Some(if is_early { serial + 1.0 } else { serial })
 }
 
 /// The value that an element of a cache has.
@@ -173,11 +185,15 @@ fn group(node: &Node, dates: ExcelDateSystem) -> PivotFieldGroup {
 
 fn cache_field(node: &Node, dates: ExcelDateSystem) -> PivotCacheField {
     let shared = node.child("sharedItems");
+    let items = shared.map(|list| list.children.as_slice());
+    let items = items.unwrap_or_default().iter().enumerate();
+    let unused_items = items.filter(|(_, item)| item.flag("u", false));
     PivotCacheField {
-        name: node.attribute("name").unwrap_or_default().to_string(),
+        name: owned(node, "name").unwrap_or_default(),
         caption: owned(node, "caption"),
         number_format_id: node.number("numFmtId"),
         shared_items: shared.map(|list| values(list, dates)).unwrap_or_default(),
+        unused_items: unused_items.map(|(number, _)| number).collect(),
         is_in_records: node.flag("databaseField", true),
         formula: owned(node, "formula"),
         group: node.child("fieldGroup").map(|node| group(node, dates)),
@@ -546,7 +562,7 @@ fn read_pivot_table(
     Ok(PivotTable {
         part_uri: part.name.clone(),
         sheet_id,
-        name: root.attribute("name").unwrap_or_default().to_string(),
+        name: owned(&root, "name").unwrap_or_default(),
         cache_id: root.number("cacheId"),
         cache_part_uri: caches_of(package, part_uri)?.into_iter().next(),
         location: location(&root, part_uri)?,

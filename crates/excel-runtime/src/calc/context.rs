@@ -224,6 +224,11 @@ impl CalcContext {
         self.random_state.set(state);
     }
 
+    /// The time of the calculation, if there is a clock.
+    pub(crate) fn now(&self) -> Option<f64> {
+        self.now_serial
+    }
+
     pub(super) fn now_serial(&self) -> Result<f64, FormulaEvalError> {
         self.now_serial.ok_or(FormulaEvalError::Num)
     }

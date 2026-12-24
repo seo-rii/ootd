@@ -177,24 +177,11 @@ impl Captions {
     }
 }
 
-/// The name of a data field.
+/// The name of a data field. Excel shows the name of its source where it has none of its own.
 pub(crate) fn data_field_name(data: &PivotDataField, cache: &PivotCache) -> String {
     data.name.clone().unwrap_or_else(|| {
         let field = cache.fields.get(data.field);
-        let name = field.map_or("", |field| field.name.as_str());
-        let function = match data.function {
-            PivotFunction::Average => "Average",
-            PivotFunction::Count | PivotFunction::CountNumbers => "Count",
-            PivotFunction::Max => "Max",
-            PivotFunction::Min => "Min",
-            PivotFunction::Product => "Product",
-            PivotFunction::StdDev => "StdDev",
-            PivotFunction::StdDevP => "StdDevp",
-            PivotFunction::Sum => "Sum",
-            PivotFunction::Var => "Var",
-            PivotFunction::VarP => "Varp",
-        };
-        format!("{function} of {name}")
+        field.map_or_else(String::new, |field| field.name.clone())
     })
 }
 
@@ -318,9 +305,9 @@ pub(super) fn shown_depths(
         .collect()
 }
 
-/// Whether the field at a place among the row fields has its items in every row.
-pub(super) fn repeats_items(table: &PivotTable, depth: usize) -> bool {
-    let field = table.row_fields.get(depth).copied();
+/// Whether the field at a place among those of an axis has its items in every line.
+pub(super) fn repeats_items(table: &PivotTable, fields: &[i64], depth: usize) -> bool {
+    let field = fields.get(depth).copied();
     let field = field.and_then(|field| usize::try_from(field).ok());
     let field = field.and_then(|field| table.fields.get(field));
     field.is_some_and(|field| field.repeats_items)
@@ -348,8 +335,9 @@ impl Labels<'_> {
         }
         match item_value(self.table, self.cache, field, item) {
             None | Some(PivotValue::Missing) => CellValue::Text(self.captions.blank.clone()),
-            Some(PivotValue::Bool(value)) => {
-                CellValue::Text(self.texts.text(&PivotValue::Bool(*value), None))
+            // Neither is a value of its kind any more in a label.
+            Some(value @ (PivotValue::Bool(_) | PivotValue::Error(_))) => {
+                CellValue::Text(self.texts.text(value, None))
             }
             Some(value) => cell_value(value),
         }
@@ -523,12 +511,13 @@ impl Labels<'_> {
         }
         for (place, line) in layout.columns.iter().enumerate() {
             let before = place.checked_sub(1).map(|before| &layout.columns[before]);
-            for (depth, label) in self.of_line(fields, line, before, &|_| false) {
+            let repeats = |depth: usize| repeats_items(table, fields, depth);
+            for (depth, label) in self.of_line(fields, line, before, &repeats) {
                 put(first + depth, labels + place, label);
             }
         }
         let places = label_columns(table);
-        let repeats = |depth: usize| repeats_items(table, depth);
+        let repeats = |depth: usize| repeats_items(table, &table.row_fields, depth);
         for (place, line) in layout.rows.iter().enumerate() {
             let row = header_rows + place;
             if table.row_fields.is_empty()
@@ -576,7 +565,9 @@ impl Labels<'_> {
             let definition = self.table.fields.get(page.field);
             let hides_items =
                 definition.is_some_and(|field| field.items.iter().any(|item| item.is_hidden));
-            let only = hides_items.then(|| self.only_item(page.field)).flatten();
+            let picks_items = definition.is_some_and(|field| field.multiple_items_selected);
+            let shows_only = hides_items && picks_items;
+            let only = shows_only.then(|| self.only_item(page.field)).flatten();
             let item = match page.item.or(only) {
                 Some(item) => self.item(field, item),
                 None if hides_items => CellValue::Text(self.captions.several_items.clone()),

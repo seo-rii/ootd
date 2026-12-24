@@ -693,10 +693,10 @@ Exit criteria for every supported function:
 
 `value + shape + reference + error + recalculation + mutation + save/reopen + Excel agreement`
 
-### M5 — Pivot Preserve-Only
+### M5 — Pivot Tables
 
-Status: in progress on explicit package inventory and preservation gates; real Excel reopen evidence
-remains an external M1 dependency.
+Status: in progress. Pivot tables are preserved, read, calculated, and refreshed; real Excel reopen
+evidence remains an external M1 dependency.
 
 Completed slices:
 
@@ -717,8 +717,18 @@ Completed slices:
   over the 129 workbooks with pivot tables that open. Worksheets with slicers and timelines, and
   moves of pivot tables with external connections, are still rejected before mutation.
 
+- Read pivot tables and caches into a model and calculated what they show (2026-12), with objects for
+  them and `GETPIVOTDATA` ([pivot tables](docs/interfaces/pivot_tables.md)). Of 355,395 values in the
+  corpus, 354,827 are what the files store.
+- Refreshed pivot tables from ranges, tables, and names of their workbook (2026-12): items and groups
+  that come and go, styles, merged labels, and conditional formats, with `RefreshTable`,
+  `PivotCache.Refresh`, and `RefreshAll`. Refreshing 126 of the 130 corpus caches whose data are in
+  their workbook changes no cell that Excel had filled.
+
 Next slices:
 
+- Change the layout and the filters of pivot tables, and make new ones.
+- Make the series of PivotCharts anew when their pivot table changes.
 - Copy slicers and timelines with their caches.
 - Replace duplicate raw cache-record snapshots with a bounded digest or shared backing after the
   preservation contract is stable.
@@ -727,8 +737,8 @@ Exit criteria:
 
 - The tracked pivot corpus retains its semantic part and relationship graph across supported
   operations and reopens in Excel without repair.
-- Typed PivotTable mutation, refresh, and PivotChart binding remain out of scope until a later
-  milestone.
+- What a refresh or another change of a pivot table writes agrees with what Excel writes for the same
+  change.
 
 ## Development Policy During M0-M5
 

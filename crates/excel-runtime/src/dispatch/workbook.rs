@@ -439,12 +439,8 @@ impl ExcelRuntime {
                         "Workbook.RefreshAll does not accept arguments",
                     ));
                 }
-                self.runtime_workbook(workbook)?;
-                Err(unsupported_execution_backend(
-                    "Workbook",
-                    "RefreshAll",
-                    "refresh",
-                ))
+                self.refresh_all(workbook)?;
+                Ok(OmValue::Empty)
             }
             "CheckSpelling" => {
                 validate_check_spelling_args(args, "Workbook")?;

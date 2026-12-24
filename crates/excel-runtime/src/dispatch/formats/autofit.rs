@@ -328,7 +328,7 @@ fn whole_rows(first: u32, last: u32) -> Rect {
 
 impl ExcelRuntime {
     /// Gives rows or columns the size that their cells in the range need.
-    pub(super) fn auto_fit(
+    pub(in crate::dispatch) fn auto_fit(
         &mut self,
         workbook: WorkbookHandle,
         areas: &Areas,

@@ -50,6 +50,7 @@ mod package_parts;
 mod pivot;
 mod pivot_caches;
 mod pivot_reading;
+mod pivot_writing;
 mod reference_shift;
 mod relationships;
 mod shared_strings;

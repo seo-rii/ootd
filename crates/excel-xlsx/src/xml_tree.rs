@@ -349,6 +349,16 @@ pub(crate) fn replace_spans(xml: &[u8], mut edits: Vec<(Range<usize>, Vec<u8>)>)
     output
 }
 
+/// The spelling of an attribute's value. Readers take a line break that stands for itself for a
+/// space.
+pub(crate) fn attribute_value(value: &str) -> String {
+    let escaped = quick_xml::escape::escape(value);
+    escaped
+        .replace('\t', "&#x9;")
+        .replace('\n', "&#xA;")
+        .replace('\r', "&#xD;")
+}
+
 /// A start or empty tag with some attributes set, or taken out where the new value is `None`. The
 /// others keep their spelling and place.
 pub(crate) fn with_attributes(tag: &[u8], changes: &[(&str, Option<String>)]) -> OmResult<Vec<u8>> {
@@ -374,10 +384,7 @@ pub(crate) fn with_attributes(tag: &[u8], changes: &[(&str, Option<String>)]) ->
         });
         match change.and_then(Option::take) {
             Some((_, None)) => {}
-            Some((name, Some(value))) => write(
-                name.as_bytes(),
-                quick_xml::escape::escape(value.as_str()).as_bytes(),
-            ),
+            Some((name, Some(value))) => write(name.as_bytes(), attribute_value(value).as_bytes()),
             // A value in single quotes may hold double ones.
             None => write(
                 attribute.key.as_ref(),
@@ -389,10 +396,7 @@ pub(crate) fn with_attributes(tag: &[u8], changes: &[(&str, Option<String>)]) ->
     }
     for (name, value) in changes.into_iter().flatten() {
         if let Some(value) = value {
-            write(
-                name.as_bytes(),
-                quick_xml::escape::escape(value.as_str()).as_bytes(),
-            );
+            write(name.as_bytes(), attribute_value(value).as_bytes());
         }
     }
     output.extend_from_slice(if matches!(event, Event::Empty(_)) {
