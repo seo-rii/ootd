@@ -14,7 +14,9 @@ use super::{
 };
 use crate::pivot_reading::listed;
 use crate::worksheet::rect_reference;
-use office_common::{CellValue, OmError, OmResult, Rect, SheetId, sheet_qualifier_text};
+use office_common::{
+    CellValue, OmError, OmResult, Rect, SharedBytes, SheetId, sheet_qualifier_text,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
@@ -551,6 +553,7 @@ impl LoadedXlsxWorkbook {
 
     /// Puts new bytes into a chart part that change nothing that its model has.
     pub(crate) fn put_chart_bytes(&mut self, part_uri: &str, xml: Vec<u8>) -> OmResult<()> {
+        let xml = SharedBytes::from(xml);
         for parts in self.sheet_drawing_support_parts.values_mut() {
             if let Some(bytes) = parts.chart_part_source_bytes.get_mut(part_uri) {
                 bytes.clone_from(&xml);

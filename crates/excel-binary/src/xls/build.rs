@@ -198,7 +198,7 @@ impl Package {
             name,
             content_type: content_type.map(str::to_string),
             compression: CompressionMethod::Deflated,
-            bytes,
+            bytes: bytes.into(),
         };
         let plumbing = "application/vnd.openxmlformats-package.relationships+xml";
         parts.push(part(

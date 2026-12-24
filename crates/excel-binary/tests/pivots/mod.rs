@@ -250,7 +250,7 @@ fn package(definition: Vec<u8>, records: Vec<u8>, table: Vec<u8>) -> OpcPackage 
     for (name, kind, bytes) in added {
         let kind = format!("application/vnd.ms-excel.{kind}");
         types += &format!(r#"<Override PartName="/{name}" ContentType="{kind}"/>"#);
-        add(name, &kind, bytes);
+        add(name, &kind, bytes.into());
     }
     for (name, inside) in [
         (
@@ -267,7 +267,7 @@ fn package(definition: Vec<u8>, records: Vec<u8>, table: Vec<u8>) -> OpcPackage 
         ),
     ] {
         let kind = "application/vnd.openxmlformats-package.relationships+xml";
-        add(name, kind, list(&inside));
+        add(name, kind, list(&inside).into());
     }
     let mut insert = |name: &str, end: &[u8], inside: &[u8]| {
         let mut parts = parts.iter_mut();

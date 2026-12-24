@@ -121,7 +121,7 @@ fn shared_formula_children_expose_and_calculate_their_translated_formula() {
             .part("xl/worksheets/sheet1.xml")
             .expect("saved worksheet")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("saved worksheet utf-8");
     for expected in [
@@ -170,7 +170,7 @@ fn saved_sheet(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> String {
             .part("xl/worksheets/sheet1.xml")
             .expect("sheet")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("sheet utf-8")
 }

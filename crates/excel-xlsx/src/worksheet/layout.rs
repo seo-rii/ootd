@@ -74,7 +74,7 @@ mod tests {
             )
             .expect("cells")
             .structural_owners,
-            source_xml: xml.to_vec(),
+            source_xml: xml.to_vec().into(),
             ..WorksheetData::default()
         };
         let layout = WorksheetLayout::of(&worksheet);

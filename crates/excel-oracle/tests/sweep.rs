@@ -51,7 +51,7 @@ fn workbook_bytes(stale: bool) -> Vec<u8> {
     let part = package
         .part("xl/worksheets/sheet1.xml")
         .expect("worksheet part");
-    let xml = String::from_utf8(part.bytes.clone()).expect("worksheet XML");
+    let xml = String::from_utf8(part.bytes.to_vec()).expect("worksheet XML");
     assert!(xml.contains("<v>5</v>"), "{xml}");
     package
         .replace_part_bytes(

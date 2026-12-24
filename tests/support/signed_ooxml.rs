@@ -44,7 +44,7 @@ pub fn package_with_fake_digital_signature(workbook_bytes: &[u8]) -> Vec<u8> {
             name: "_xmlsignatures/origin.sigs".to_string(),
             content_type: Some(SIGNATURE_ORIGIN_CONTENT_TYPE.to_string()),
             compression: office_opc::CompressionMethod::Stored,
-            bytes: Vec::new(),
+            bytes: Vec::new().into(),
         })
         .expect("add signature origin");
     package
@@ -58,7 +58,7 @@ pub fn package_with_fake_digital_signature(workbook_bytes: &[u8]) -> Vec<u8> {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdSignature" Type="http://schemas.openxmlformats.org/package/2006/relationships/digital-signature/signature" Target="sig1.xml"/>
 </Relationships>"#
-                .to_vec(),
+                .to_vec().into(),
         })
         .expect("add signature relationships");
     package
@@ -68,7 +68,8 @@ pub fn package_with_fake_digital_signature(workbook_bytes: &[u8]) -> Vec<u8> {
             compression: office_opc::CompressionMethod::Stored,
             bytes: br#"<?xml version="1.0" encoding="UTF-8"?>
 <Signature xmlns="http://www.w3.org/2000/09/xmldsig#"/>"#
-                .to_vec(),
+                .to_vec()
+                .into(),
         })
         .expect("add signature XML");
 
@@ -104,7 +105,8 @@ pub fn package_with_orphan_signature_part(workbook_bytes: &[u8]) -> Vec<u8> {
             compression: office_opc::CompressionMethod::Stored,
             bytes: br#"<?xml version="1.0" encoding="UTF-8"?>
 <Signature xmlns="http://www.w3.org/2000/09/xmldsig#"/>"#
-                .to_vec(),
+                .to_vec()
+                .into(),
         })
         .expect("add orphan signature XML");
     package

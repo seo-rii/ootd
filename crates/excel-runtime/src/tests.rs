@@ -2295,7 +2295,7 @@
                 name: "xl/vbaProject.bin".to_string(),
                 content_type: Some("application/vnd.ms-office.vbaProject".to_string()),
                 compression: CompressionMethod::Stored,
-                bytes: vec![0x56, 0x42, 0x41],
+                bytes: vec![0x56, 0x42, 0x41].into(),
             })
             .expect("add vba project part");
         let mut macro_runtime = ExcelRuntime::new();
@@ -2477,29 +2477,29 @@
         for part in &mut parts {
             match part.name.as_str() {
                 "[Content_Types].xml" => {
-                    part.bytes = String::from_utf8(part.bytes.clone())
+                    part.bytes = String::from_utf8(part.bytes.to_vec())
                         .expect("content types utf8")
                         .replace("/xl/workbook.xml", "/documents/book/main.xml")
-                        .into_bytes();
+                        .into_bytes().into();
                 }
                 "_rels/.rels" => {
-                    part.bytes = String::from_utf8(part.bytes.clone())
+                    part.bytes = String::from_utf8(part.bytes.to_vec())
                         .expect("package relationships utf8")
                         .replace("xl/workbook.xml", "documents/book/main.xml")
-                        .into_bytes();
+                        .into_bytes().into();
                 }
                 "xl/workbook.xml" => {
                     part.name = "documents/book/main.xml".to_string();
                 }
                 "xl/_rels/workbook.xml.rels" => {
                     part.name = "documents/book/_rels/main.xml.rels".to_string();
-                    part.bytes = String::from_utf8(part.bytes.clone())
+                    part.bytes = String::from_utf8(part.bytes.to_vec())
                         .expect("workbook relationships utf8")
                         .replace(
                             "worksheets/sheet1.xml",
                             "../../xl/worksheets/sheet1.xml",
                         )
-                        .into_bytes();
+                        .into_bytes().into();
                 }
                 _ => {}
             }
@@ -3065,7 +3065,7 @@
                 .part("xl/workbook.xml")
                 .expect("saved workbook xml")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook xml utf8");
         assert!(
@@ -3319,7 +3319,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains(&format!(
@@ -3487,7 +3487,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains("<c:f>'Data 2026'!RenamedLocalSeries</c:f>"));
@@ -3632,7 +3632,7 @@
                 .part("xl/workbook.xml")
                 .expect("saved workbook part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved workbook xml utf8");
         let saved_chart_xml = String::from_utf8(
@@ -3640,7 +3640,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(
@@ -3866,7 +3866,7 @@
                 .part("xl/workbook.xml")
                 .expect("saved workbook part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved workbook xml utf8");
         let saved_chart_xml = String::from_utf8(
@@ -3874,7 +3874,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(
@@ -4095,7 +4095,7 @@
                 .part("xl/workbook.xml")
                 .expect("saved workbook part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved workbook xml utf8");
         let saved_chart_xml = String::from_utf8(
@@ -4103,7 +4103,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(!saved_workbook_xml.contains("SeriesValues"));
@@ -4375,7 +4375,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains("<c:f>SeriesValues</c:f>"));
@@ -4593,7 +4593,7 @@
                 .part("xl/workbook.xml")
                 .expect("saved workbook xml")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook xml utf8");
         assert!(
@@ -4721,7 +4721,7 @@
                 .part("xl/workbook.xml")
                 .expect("saved workbook xml")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook xml utf8");
         assert!(
@@ -4952,7 +4952,7 @@
                 .part("xl/workbook.xml")
                 .expect("saved workbook xml")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook xml utf8");
         assert!(
@@ -6017,7 +6017,7 @@
                     .part("xl/workbook.xml")
                     .expect("base workbook xml")
                     .bytes
-                    .clone(),
+                    .to_vec(),
             )
             .expect("base workbook xml utf8")
             .replace(
@@ -6092,7 +6092,7 @@
                     .part("xl/workbook.xml")
                     .expect("saved workbook xml")
                     .bytes
-                    .clone(),
+                    .to_vec(),
             )
             .expect("saved workbook xml utf8");
             assert!(workbook_xml.contains(&format!(r#"calcMode="{calculation_mode}""#)));
@@ -6269,7 +6269,7 @@
                 .part("xl/workbook.xml")
                 .expect("base extension workbook xml")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("base extension workbook xml utf8")
         .replace(
@@ -6324,7 +6324,7 @@
                 .part("xl/workbook.xml")
                 .expect("saved extension workbook xml")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved extension workbook xml utf8");
         let calc_pr_position = saved_workbook_xml
@@ -6514,7 +6514,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("stale cache worksheet")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("stale cache worksheet utf8")
         .replace("<v>SHARED</v>", "<v>STALE</v>");
@@ -27383,7 +27383,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("saved workbook rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8");
         let content_types_xml = String::from_utf8(
@@ -27391,7 +27391,7 @@
                 .part("[Content_Types].xml")
                 .expect("saved content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8");
         let reopened = ExcelRuntime::new()
@@ -52013,7 +52013,7 @@
 <chartsheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <drawing r:id="rIdChartSheetDrawing"/>
 </chartsheet>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add chartsheet part");
         package
@@ -52025,7 +52025,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdChartSheetDrawing" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing2.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add chartsheet rels");
         package
@@ -52048,7 +52048,7 @@
     <xdr:clientData/>
   </xdr:oneCellAnchor>
 </xdr:wsDr>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add drawing");
         package
@@ -52060,7 +52060,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdChart2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart2.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add drawing rels");
         package
@@ -52072,7 +52072,7 @@
 <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
   <c:chart><c:plotArea><c:barChart><c:ser><c:idx val="0"/><c:order val="0"/><c:val><c:numRef><c:f>Sheet1!$A$1:$A$3</c:f></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart>
 </c:chartSpace>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add chart");
         package
@@ -52085,7 +52085,7 @@
   <Relationship Id="rIdStyle2" Type="http://schemas.microsoft.com/office/2011/relationships/chartStyle" Target="style2.xml"/>
   <Relationship Id="rIdColors2" Type="http://schemas.microsoft.com/office/2011/relationships/chartColorStyle" Target="colors2.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add chart rels");
         package
@@ -52095,7 +52095,7 @@
                 compression: CompressionMethod::Stored,
                 bytes: br#"<?xml version="1.0" encoding="UTF-8"?>
 <cs:chartStyle xmlns:cs="http://schemas.microsoft.com/office/drawing/2012/chartStyle" id="303"/>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add chart style");
         package
@@ -52105,7 +52105,7 @@
                 compression: CompressionMethod::Stored,
                 bytes: br#"<?xml version="1.0" encoding="UTF-8"?>
 <cs:colorStyle xmlns:cs="http://schemas.microsoft.com/office/drawing/2012/chartStyle" id="303"/>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add chart colors");
 
@@ -52153,7 +52153,7 @@
             })
             .expect("saved copied chart rels");
         let saved_chart_rels_xml =
-            String::from_utf8(saved_chart_rels.bytes.clone()).expect("saved chart rels utf8");
+            String::from_utf8(saved_chart_rels.bytes.to_vec()).expect("saved chart rels utf8");
         assert!(saved_chart_rels_xml.contains(
             r#"Type="http://schemas.microsoft.com/office/2011/relationships/chartStyle""#
         ));
@@ -52462,7 +52462,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing xml utf8");
         assert!(drawing_xml.contains(r#"name="Chart 1""#));
@@ -52473,7 +52473,7 @@
                 .part("xl/drawings/_rels/drawing1.xml.rels")
                 .expect("drawing rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing rels utf8");
         assert!(drawing_rels_xml.contains("charts/chart1.xml"));
@@ -55068,7 +55068,7 @@
                 .part("xl/charts/_rels/chart2.xml.rels")
                 .expect("moved chart rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("moved chart rels utf8");
         assert!(moved_chart_rels.contains(
@@ -55624,7 +55624,7 @@
                 .part("[Content_Types].xml")
                 .expect("saved content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8");
         assert!(!saved_content_types.contains("/xl/chartsheets/sheet1.xml"));
@@ -55731,7 +55731,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("visible drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("visible drawing utf8");
         assert!(!visible_drawing.contains(r#"hidden="1""#));
@@ -55761,7 +55761,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("hidden drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("hidden drawing utf8");
         assert!(hidden_drawing.contains(r#"hidden="1""#));
@@ -55909,7 +55909,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("hidden drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("hidden drawing utf8");
         assert_eq!(hidden_drawing.matches(r#"hidden="1""#).count(), 2);
@@ -56947,7 +56947,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("saved ShapeRange drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved ShapeRange drawing XML utf8");
         assert!(saved_shape_range_drawing.contains(r#"descr="Revenue charts""#));
@@ -57744,7 +57744,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("saved ShapeRange.IncrementRotation drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved ShapeRange.IncrementRotation drawing XML utf8");
         assert!(saved_drawing.contains(r#"rot="900000""#));
@@ -58503,7 +58503,7 @@
                     .part(chart_part)
                     .expect("saved chart part")
                     .bytes
-                    .clone(),
+                    .to_vec(),
             )
             .expect("saved chart xml utf8");
             assert!(
@@ -58831,7 +58831,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("macro drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("macro drawing utf8");
         assert!(macro_drawing.contains(r#"macro="Book1.xlsm!RefreshChart""#));
@@ -58856,7 +58856,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("cleared drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("cleared drawing utf8");
         assert!(cleared_drawing.contains(r#"macro="""#));
@@ -58997,7 +58997,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("printable drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("printable drawing utf8");
         assert_eq!(
@@ -59038,7 +59038,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("non-printable drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("non-printable drawing utf8");
         assert_eq!(
@@ -59249,7 +59249,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("unlocked drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("unlocked drawing utf8");
         assert!(unlocked_drawing.contains(r#"fLocksWithSheet="0""#));
@@ -59327,7 +59327,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("locked drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("locked drawing utf8");
         assert!(locked_drawing.contains(r#"fLocksWithSheet="1""#));
@@ -60100,7 +60100,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("saved placement drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved placement drawing XML utf8");
         assert!(drawing_xml.contains("xdr:oneCellAnchor"));
@@ -62917,7 +62917,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("filtered combo chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("filtered combo chart XML")
         .replace(
@@ -63188,7 +63188,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("source combo chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("source combo chart XML")
         .replacen(
@@ -63540,7 +63540,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("source combo chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("source combo chart XML")
         .replacen(r#"<c:axId val="50"/>"#, r#"<c:axId val="20"/>"#, 1)
@@ -63799,7 +63799,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("source combo chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("source combo chart XML")
         .replacen(r#"<c:axId val="50"/>"#, r#"<c:axId val="20"/>"#, 1)
@@ -64500,7 +64500,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("first saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("first saved chart XML");
         assert_eq!(
@@ -64755,7 +64755,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("restored chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("restored chart XML");
         assert_eq!(restored_chart_xml.matches("<c:barChart").count(), 1);
@@ -64829,7 +64829,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("embedded chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("embedded chart XML")
         .replace("<c:barChart>", "<c:bar3DChart>")
@@ -65217,7 +65217,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("embedded chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("embedded chart XML")
         .replace(r#"<c:idx val="0"/>"#, "")
@@ -65876,7 +65876,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("filtered chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("filtered chart XML")
         .replace(
@@ -67121,7 +67121,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("combo chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("combo chart XML")
         .replacen(
@@ -67239,7 +67239,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("filtered chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("filtered chart XML")
         .replacen(
@@ -67625,7 +67625,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains(r#"<c:varyColors val="0"/>"#));
@@ -67898,7 +67898,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains("<c:lineChart>"));
@@ -68141,7 +68141,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains(r#"<c:gapWidth val="250"/>"#));
@@ -68325,7 +68325,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains(r#"<c:showNegBubbles val="0"/>"#));
@@ -68571,7 +68571,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains("<c:radarChart>"));
@@ -69297,7 +69297,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         for element in ["serLines", "dropLines", "hiLowLines", "upDownBars"] {
@@ -70079,7 +70079,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains("<c:lineChart>"));
@@ -70105,7 +70105,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing xml utf8")
         .replace(
@@ -70136,7 +70136,7 @@
                 .part("xl/drawings/_rels/drawing1.xml.rels")
                 .expect("drawing rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing rels utf8")
         .replace(
@@ -70264,7 +70264,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing xml utf8")
         .replace(
@@ -70359,7 +70359,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -70500,7 +70500,7 @@
                 .part("xl/workbook.xml")
                 .expect("workbook part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook xml utf8")
         .replace(r#"name="Sheet1""#, r#"name="Data &amp; Ops""#);
@@ -70512,7 +70512,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace("Sheet1!", "&apos;Data &amp; Ops&apos;!");
@@ -70580,7 +70580,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace("<c:barChart>", "<c:scatterChart>")
@@ -70659,7 +70659,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -71313,7 +71313,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace("Revenue Trend", "Revenue &amp; Trend &lt;2026&gt;");
@@ -71440,7 +71440,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -71679,7 +71679,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("enabled chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("enabled chart xml utf8");
         assert!(enabled_chart_xml.contains(r#"<c:showDLblsOverMax val="1"/>"#));
@@ -71787,7 +71787,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("disabled chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("disabled chart xml utf8");
         assert!(disabled_chart_xml.contains(r#"<c:showDLblsOverMax val="0"/>"#));
@@ -72046,7 +72046,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains("<c:view3D>"));
@@ -72252,7 +72252,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains("<c:lineChart>"));
@@ -72429,7 +72429,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains("<c:bar3DChart>"));
@@ -72611,7 +72611,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains("<c:bar3DChart>"));
@@ -72802,7 +72802,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains("<c:scatterChart>"));
@@ -73042,7 +73042,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains("<c:lineChart>"));
@@ -73265,7 +73265,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains("<c:barChart>"));
@@ -73423,7 +73423,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(!saved_chart_xml.contains(r#"<c:symbol val="diamond"/>"#));
@@ -73613,7 +73613,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains(r#"<c:symbol val="picture"/>"#));
@@ -73781,7 +73781,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains(r#"<c:invertIfNegative val="1"/>"#));
@@ -73956,7 +73956,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains(r#"<c:showLeaderLines val="1"/>"#));
@@ -74321,7 +74321,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("with table chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("with table chart xml utf8");
         assert!(with_table_chart_xml.contains("<c:dTable"));
@@ -74573,7 +74573,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("without table chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("without table chart xml utf8");
         assert!(!without_table_chart_xml.contains("<c:dTable"));
@@ -75728,7 +75728,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -76111,7 +76111,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -76225,7 +76225,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -79477,7 +79477,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("protected chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("protected chart xml utf8");
         assert!(protected_chart_xml.contains("<c:protection>"));
@@ -79621,7 +79621,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("unprotected chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("unprotected chart xml utf8");
         assert!(!unprotected_chart_xml.contains("<c:protection"));
@@ -86297,7 +86297,7 @@
                     .part("xl/charts/chart1.xml")
                     .expect("chart part")
                     .bytes
-                    .clone(),
+                    .to_vec(),
             )
             .expect("chart xml utf8")
             .replace(
@@ -86575,7 +86575,7 @@
                     .part("xl/charts/chart1.xml")
                     .expect("chart part")
                     .bytes
-                    .clone(),
+                    .to_vec(),
             )
             .expect("chart xml utf8")
             .replace(
@@ -86916,7 +86916,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -87317,7 +87317,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("saved drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing XML utf8");
         assert!(drawing_xml.contains("Chart 2"));
@@ -87424,7 +87424,7 @@
                 .part("xl/charts/_rels/chart2.xml.rels")
                 .expect("duplicate chart rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("duplicate chart rels utf8");
         assert!(duplicate_chart_rels.contains(
@@ -87658,7 +87658,7 @@
                 .part("xl/charts/_rels/chart1.xml.rels")
                 .expect("saved chart relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart rels utf8");
         assert!(chart_rels.contains(
@@ -87765,7 +87765,7 @@
                 .part("xl/charts/_rels/chart2.xml.rels")
                 .expect("duplicate chart rels after second save")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("duplicate chart rels utf8");
         assert!(duplicate_chart_rels.contains(r#"Target="style2.xml""#));
@@ -87815,7 +87815,7 @@
                 .part("xl/charts/_rels/chart2.xml.rels")
                 .expect("duplicate chart rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("duplicate chart rels utf8");
         assert!(duplicate_chart_rels.contains(
@@ -87893,7 +87893,7 @@
                 .part("xl/charts/_rels/chart2.xml.rels")
                 .expect("duplicate chart rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("duplicate chart rels utf8");
         assert!(duplicate_chart_rels.contains(
@@ -94145,7 +94145,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -94358,7 +94358,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -94539,7 +94539,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -94679,7 +94679,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -94825,7 +94825,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -94991,7 +94991,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -95989,7 +95989,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -96154,7 +96154,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -96298,7 +96298,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -96446,7 +96446,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -96597,7 +96597,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -96729,7 +96729,7 @@
                     .part("xl/charts/chart1.xml")
                     .expect("chart part")
                     .bytes
-                    .clone(),
+                    .to_vec(),
             )
             .expect("chart xml utf8")
             .replace(
@@ -98341,7 +98341,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -98960,7 +98960,7 @@
                     .part("xl/charts/chart1.xml")
                     .expect("chart part")
                     .bytes
-                    .clone(),
+                    .to_vec(),
             )
             .expect("chart xml utf8")
             .replace(
@@ -99153,7 +99153,7 @@
                     .part("xl/charts/chart1.xml")
                     .expect("chart part")
                     .bytes
-                    .clone(),
+                    .to_vec(),
             )
             .expect("chart xml utf8")
             .replace(
@@ -99301,7 +99301,7 @@
                     .part("xl/charts/chart1.xml")
                     .expect("chart part")
                     .bytes
-                    .clone(),
+                    .to_vec(),
             )
             .expect("chart xml utf8")
             .replace(
@@ -99439,7 +99439,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace("<c:barChart>", "<c:scatterChart>")
@@ -99530,7 +99530,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(r#"<c:legend><c:legendPos val="r"/></c:legend>"#, "")
@@ -99693,7 +99693,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -99878,7 +99878,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -100074,7 +100074,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -100436,7 +100436,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -100751,7 +100751,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -101146,7 +101146,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -101639,7 +101639,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -101946,7 +101946,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -102138,7 +102138,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -102493,7 +102493,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -102711,7 +102711,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace("<c:catAx>", "<c:dateAx>")
@@ -103085,7 +103085,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace("</c:catAx>", r#"<c:auto val="1"/></c:catAx>"#)
@@ -103415,7 +103415,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -104147,7 +104147,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -104568,7 +104568,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -105108,7 +105108,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("saved drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing XML utf8");
         assert!(drawing_xml.contains("Chart 2"));
@@ -105118,7 +105118,7 @@
                 .part("xl/drawings/_rels/drawing1.xml.rels")
                 .expect("saved drawing relationships part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing relationships XML utf8");
         assert!(drawing_rels_xml.contains("chart2.xml"));
@@ -107707,7 +107707,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -108373,7 +108373,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart XML");
         assert_eq!(saved_chart_xml.matches("<c:valAx").count(), 1);
@@ -108495,7 +108495,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("restored chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("restored chart XML");
         assert_eq!(restored_chart_xml.matches("<c:valAx").count(), 1);
@@ -109012,7 +109012,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("hidden scatter chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("hidden scatter chart XML");
         assert_eq!(hidden_chart_xml.matches(r#"<c:delete val="1"/>"#).count(), 2);
@@ -109087,7 +109087,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("restored scatter chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("restored scatter chart XML");
         assert_eq!(restored_chart_xml.matches(r#"<c:delete val="0"/>"#).count(), 2);
@@ -109679,7 +109679,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("saved sheet1 xml")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         assert!(!saved_sheet_xml.contains("<drawing"));
@@ -109767,7 +109767,7 @@
                 .part("[Content_Types].xml")
                 .expect("saved content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8");
         assert!(!saved_content_types.contains("/xl/charts/chart1.xml"));
@@ -113050,7 +113050,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace("</c:barChart><c:catAx>", second_series_xml)
@@ -113919,7 +113919,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_chart_xml.contains("<c:f>'[Other.xlsx]Data 2026'!$B$1:$B$3</c:f>"));
@@ -114166,7 +114166,7 @@
                 .part("xl/workbook.xml")
                 .expect("saved workbook part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved workbook xml utf8");
         let saved_chart_xml = String::from_utf8(
@@ -114174,7 +114174,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(
@@ -114418,7 +114418,7 @@
                 .part("xl/workbook.xml")
                 .expect("saved workbook part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved workbook xml utf8");
         let saved_chart_xml = String::from_utf8(
@@ -114426,7 +114426,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(
@@ -114711,7 +114711,7 @@
                 .part("xl/workbook.xml")
                 .expect("saved workbook part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved workbook xml utf8");
         let saved_chart_xml = String::from_utf8(
@@ -114719,7 +114719,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_workbook_xml.contains(
@@ -114902,7 +114902,7 @@
                 .part("xl/workbook.xml")
                 .expect("saved workbook part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved workbook xml utf8");
         let saved_chart_xml = String::from_utf8(
@@ -114910,7 +114910,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("saved chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved chart xml utf8");
         assert!(saved_workbook_xml.contains(
@@ -116427,7 +116427,7 @@
                 .part("xl/charts/_rels/chart1.xml.rels")
                 .expect("saved chart relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart rels utf8");
         assert!(chart_rels.contains(
@@ -117514,7 +117514,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("saved workbook rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8");
         let content_types_xml = String::from_utf8(
@@ -117522,7 +117522,7 @@
                 .part("[Content_Types].xml")
                 .expect("saved content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8");
         let reopened = ExcelRuntime::new()
@@ -118030,7 +118030,7 @@
             .iter()
             .filter(|part| part.name.contains("pivotCacheDefinition"))
             .filter(|part| part.name.ends_with(".xml"))
-            .map(|part| String::from_utf8(part.bytes.clone()).expect("utf8"))
+            .map(|part| String::from_utf8(part.bytes.to_vec()).expect("utf8"))
             .collect::<Vec<_>>();
         assert!(!caches.is_empty());
         for cache in caches {
@@ -120161,7 +120161,7 @@
                 .part("xl/drawings/drawing2.xml")
                 .expect("copied drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("copied drawing XML");
         assert!(copied_drawing.contains("Preserved Shape"));
@@ -120279,7 +120279,7 @@
                 .part("xl/drawings/_rels/drawing2.xml.rels")
                 .expect("copied drawing relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("copied drawing relationships XML");
         assert!(copied_relationships.contains(r#"Id="rIdShapeImage""#));
@@ -120692,7 +120692,7 @@
                 .part("xl/drawings/drawing2.xml")
                 .expect("copied chart sheet drawing")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("copied drawing XML");
         let primary_position = copied_drawing
@@ -120813,7 +120813,7 @@
                 .part("xl/drawings/_rels/drawing2.xml.rels")
                 .expect("copied drawing relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("copied drawing relationships XML");
         assert!(copied_relationships.contains(r#"Id="rIdShapeLink""#));
@@ -120914,7 +120914,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("moved chart sheet drawing")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("moved drawing XML");
         assert!(drawing_xml.contains("Preserved Shape"));
@@ -120923,7 +120923,7 @@
                 .part("xl/drawings/_rels/drawing1.xml.rels")
                 .expect("moved drawing relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("moved drawing relationships XML");
         assert!(drawing_relationships.contains(r#"Target="../media/image1.png""#));
@@ -121267,7 +121267,7 @@
                 .part("xl/charts/_rels/chart2.xml.rels")
                 .expect("copied chart relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("copied chart relationships utf8");
         assert!(copied_chart_rels.contains(
@@ -126213,7 +126213,7 @@
                     | "xl/sharedStrings.xml"
                     | "xl/worksheets/sheet1.xml"
             ) {
-                let mut xml = String::from_utf8(part.bytes.clone()).expect("synthetic XML utf8");
+                let mut xml = String::from_utf8(part.bytes.to_vec()).expect("synthetic XML utf8");
                 xml = xml.replace(
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.main+xml",
@@ -126232,7 +126232,7 @@
                         "  <Relationship Id=\"rId2\" Type=\"http://purl.oclc.org/ooxml/officeDocument/relationships/sharedStrings\" Target=\"sharedStrings.xml\"/>\n</Relationships>",
                     );
                 }
-                part.bytes = xml.into_bytes();
+                part.bytes = xml.into_bytes().into();
             }
         }
         test_package(parts)
@@ -126254,7 +126254,7 @@
   <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
   <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
 </Types>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "_rels/.rels".to_string(),
@@ -126264,7 +126264,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/workbook.xml".to_string(),
@@ -126277,7 +126277,7 @@
     <sheet name="Sheet1" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/_rels/workbook.xml.rels".to_string(),
@@ -126287,7 +126287,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/sharedStrings.xml".to_string(),
@@ -126297,7 +126297,7 @@
 <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <si><t>shared</t></si>
 </sst>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/sheet1.xml".to_string(),
@@ -126314,13 +126314,13 @@
     </row>
   </sheetData>
 </worksheet>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "customXml/item1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<payload preserved="true"/>"#.to_vec(),
+                bytes: br#"<payload preserved="true"/>"#.to_vec().into(),
             },
         ]);
 
@@ -126480,7 +126480,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -126502,7 +126502,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdPivotTable" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable" Target="../pivotTables/pivotTable1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add pivot worksheet relationships");
         package
@@ -126511,7 +126511,7 @@
                 content_type: None,
                 compression: CompressionMethod::Stored,
                 bytes: br#"<pivotTableDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="PivotTable1" cacheId="1"/>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add pivot table definition");
         package
@@ -126523,7 +126523,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdPivotCache" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition" Target="../pivotCache/pivotCacheDefinition1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add pivot table relationships");
         package
@@ -126532,7 +126532,7 @@
                 content_type: None,
                 compression: CompressionMethod::Stored,
                 bytes: br#"<pivotCacheDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" recordCount="1"/>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add pivot cache definition");
         package
@@ -126544,7 +126544,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdPivotRecords" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheRecords" Target="pivotCacheRecords1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add pivot cache relationships");
         package
@@ -126553,7 +126553,7 @@
                 content_type: None,
                 compression: CompressionMethod::Stored,
                 bytes: br#"<pivotCacheRecords xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="1"><r><n v="1"/></r></pivotCacheRecords>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add pivot cache records");
 
@@ -126593,7 +126593,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("filtered chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("filtered chart XML")
         .replace(
@@ -126617,7 +126617,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("axis preservation chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("axis preservation chart XML");
         assert_eq!(
@@ -126711,7 +126711,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("combo chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("combo chart XML")
         .replacen(
@@ -126738,7 +126738,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -126761,7 +126761,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdChartDrawing" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add worksheet rels");
         package
@@ -126779,7 +126779,7 @@
     <xdr:extLst><xdr:ext uri="urn:anchor"><xdr14:creationId xmlns:xdr14="http://schemas.microsoft.com/office/drawing/2010/spreadsheetDrawing" id="{11111111-2222-3333-4444-555555555555}"/></xdr:ext></xdr:extLst>
   </xdr:absoluteAnchor>
 </xdr:wsDr>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add drawing");
         package
@@ -126791,7 +126791,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdChart1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add drawing rels");
         package
@@ -126803,7 +126803,7 @@
 <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
   <c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>Revenue Trend</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:varyColors val="1"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:strRef><c:f>Sheet1!$C$1</c:f></c:strRef></c:tx><c:cat><c:strRef><c:f>Sheet1!$A$1:$B$1</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>Sheet1!$A$1:$C$1</c:f></c:numRef></c:val></c:ser><c:gapWidth val="150"/><c:overlap val="0"/><c:firstSliceAng val="25"/><c:bubbleScale val="125"/><c:showNegBubbles val="1"/><c:bubble3D val="1"/><c:holeSize val="65"/><c:secondPieSize val="80"/><c:sizeRepresents val="w"/><c:splitType val="val"/><c:splitPos val="10"/><c:serLines/><c:dropLines/><c:hiLowLines/><c:upDownBars/></c:barChart><c:catAx><c:axId val="10"/><c:title><c:tx><c:rich><a:p><a:r><a:t>Quarter</a:t></a:r></a:p></c:rich></c:tx></c:title></c:catAx><c:valAx><c:axId val="20"/><c:title><c:tx><c:rich><a:p><a:r><a:t>Revenue</a:t></a:r></a:p></c:rich></c:tx></c:title></c:valAx></c:plotArea><c:legend><c:legendPos val="r"/></c:legend></c:chart>
 </c:chartSpace>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add chart");
 
@@ -126818,7 +126818,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing XML")
         .replace(
@@ -126847,7 +126847,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing XML")
         .replace(
@@ -126862,7 +126862,7 @@
                 .part("xl/drawings/_rels/drawing1.xml.rels")
                 .expect("drawing relationships part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing relationships XML")
         .replace(
@@ -126891,7 +126891,7 @@
                 .part("xl/drawings/drawing1.xml")
                 .expect("drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing XML")
         .replace(
@@ -126906,7 +126906,7 @@
                 .part("xl/drawings/_rels/drawing1.xml.rels")
                 .expect("drawing relationships part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing relationships XML")
         .replace(
@@ -126925,7 +126925,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types XML")
         .replace(
@@ -126941,7 +126941,7 @@
                 name: "xl/media/image1.png".to_string(),
                 content_type: Some("image/png".to_string()),
                 compression: CompressionMethod::Stored,
-                bytes: vec![1, 2, 3, 4],
+                bytes: vec![1, 2, 3, 4].into(),
             })
             .expect("add image part");
         package
@@ -126959,7 +126959,7 @@
                 .part("_rels/.rels")
                 .expect("package relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package relationships utf8")
         .replace(
@@ -126985,7 +126985,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -127005,7 +127005,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdDrawingChild" Type="urn:drawing-child" Target="../embeddings/drawing-child.bin"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add recursive image relationships");
         package
@@ -127013,7 +127013,7 @@
                 name: "xl/embeddings/drawing-child.bin".to_string(),
                 content_type: Some("application/octet-stream".to_string()),
                 compression: CompressionMethod::Stored,
-                bytes: vec![9, 8, 7, 6],
+                bytes: vec![9, 8, 7, 6].into(),
             })
             .expect("add recursive drawing child");
         package
@@ -127043,7 +127043,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types XML")
         .replace(
@@ -127058,7 +127058,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("workbook relationships part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook relationships XML")
         .replace(
@@ -127082,7 +127082,7 @@
 <chartsheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <drawing r:id="rIdChartDrawing"/>
 </chartsheet>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add chart sheet part");
         package
@@ -127094,7 +127094,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdChartDrawing" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add chart sheet relationships part");
         package.to_bytes().expect("chart sheet package bytes")
@@ -127108,7 +127108,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -127137,7 +127137,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -127158,7 +127158,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart xml utf8")
         .replace(
@@ -127201,7 +127201,7 @@
   <Relationship Id="rIdStyle1" Type="http://schemas.microsoft.com/office/2011/relationships/chartStyle" Target="style1.xml"/>
   <Relationship Id="rIdColors1" Type="http://schemas.microsoft.com/office/2011/relationships/chartColorStyle" Target="colors1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add chart rels");
         package
@@ -127211,7 +127211,7 @@
                 compression: CompressionMethod::Stored,
                 bytes: br#"<?xml version="1.0" encoding="UTF-8"?>
 <cs:chartStyle xmlns:cs="http://schemas.microsoft.com/office/drawing/2012/chartStyle" id="404"/>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add chart style");
         package
@@ -127221,7 +127221,7 @@
                 compression: CompressionMethod::Stored,
                 bytes: br#"<?xml version="1.0" encoding="UTF-8"?>
 <cs:colorStyle xmlns:cs="http://schemas.microsoft.com/office/drawing/2012/chartStyle" id="404"/>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add chart colors");
 
@@ -127241,7 +127241,7 @@
   <Relationship Id="rIdStyle1" Type="http://schemas.microsoft.com/office/2011/relationships/chartStyle" Target="https://example.test/chart-style.xml" TargetMode="ExTeRnAl"/>
   <Relationship Id="rIdColors1" Type="http://schemas.microsoft.com/office/2011/relationships/chartColorStyle" Target="https://example.test/chart-colors.xml" TargetMode="external"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add external chart support relationships");
         package.to_bytes().expect("package bytes")
@@ -127280,7 +127280,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -127298,7 +127298,7 @@
                 .part("xl/charts/chart1.xml")
                 .expect("chart part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart XML")
         .replace(
@@ -127338,7 +127338,7 @@
                 compression: CompressionMethod::Stored,
                 bytes: br#"<?xml version="1.0" encoding="UTF-8"?>
 <c:userShapes xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" keep="yes"><c:shape id="1"/></c:userShapes>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add chart user shapes");
         package
@@ -127350,7 +127350,7 @@
 <pr:Relationships xmlns:pr="http://schemas.openxmlformats.org/package/2006/relationships" xmlns:keep="urn:keep" keep:root="user-shapes-rels">
   <pr:Relationship Id="rIdImage" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png" keep:edge="image"/>
 </pr:Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add chart user shapes relationships");
         package
@@ -127358,7 +127358,7 @@
                 name: "xl/media/image1.png".to_string(),
                 content_type: Some("image/png".to_string()),
                 compression: CompressionMethod::Stored,
-                bytes: vec![5, 6, 7, 8],
+                bytes: vec![5, 6, 7, 8].into(),
             })
             .expect("add chart relationship image");
         package.to_bytes().expect("chart relationship package bytes")
@@ -127374,7 +127374,7 @@
                 .part("_rels/.rels")
                 .expect("package relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package relationships utf8")
         .replace(
@@ -127516,7 +127516,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com" TargetMode="External"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add hyperlink relationships part");
         package.to_bytes().expect("hyperlink package bytes")
@@ -127530,7 +127530,7 @@
                 .part("[Content_Types].xml")
                 .expect("base content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -127543,7 +127543,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("base workbook rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -127569,7 +127569,7 @@
 <calcChain xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <c r="B1" i="1"/>
 </calcChain>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add calc chain part");
         package.to_bytes().expect("calc chain package bytes")
@@ -127591,7 +127591,7 @@
   <Override PartName="/xl/comments1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>
   <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
 </Types>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "_rels/.rels".to_string(),
@@ -127601,7 +127601,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/workbook.xml".to_string(),
@@ -127614,7 +127614,7 @@
     <sheet name="Sheet1" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/_rels/workbook.xml.rels".to_string(),
@@ -127624,7 +127624,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/sharedStrings.xml".to_string(),
@@ -127634,7 +127634,7 @@
 <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <si><t>shared</t></si>
 </sst>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/sheet1.xml".to_string(),
@@ -127656,7 +127656,7 @@
   </hyperlinks>
   <legacyDrawing r:id="rId2"/>
 </worksheet>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
@@ -127668,7 +127668,7 @@
   <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing" Target="../drawings/vmlDrawing1.vml"/>
   <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="../comments1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/comments1.xml".to_string(),
@@ -127681,14 +127681,14 @@
     <comment ref="A1" authorId="0"><text><t>Preserve me</t></text></comment>
   </commentList>
 </comments>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/drawings/vmlDrawing1.vml".to_string(),
                 content_type: Some(super::VML_DRAWING_CONTENT_TYPE.to_string()),
                 compression: CompressionMethod::Stored,
                 bytes: br#"<xml xmlns:v="urn:schemas-microsoft-com:vml"><v:shape id="CommentShape"/></xml>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
         ]);
 

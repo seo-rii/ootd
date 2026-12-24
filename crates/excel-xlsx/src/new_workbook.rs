@@ -15,7 +15,8 @@ fn part(name: &str, content: String) -> OpcPart {
         content_type: None,
         compression: CompressionMethod::Deflated,
         bytes: format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{content}")
-            .into_bytes(),
+            .into_bytes()
+            .into(),
     }
 }
 

@@ -60,7 +60,7 @@ use office_common::{
     LoadOptions, NameScope, NameValidationMode, ObjectHandle, ObjectPlacement, OmArray, OmError,
     OmErrorCode, OmResult, OmValue, OpaquePart,
     OpenWorkbookSpec, PointEmu, RangeArea, RangeHandle, RangeRef, RangeSet, Rect, ReferenceTarget,
-    SaveOptions, SaveWorkbookSpec, SetRangeValuesSpec, SheetId, SheetKind, SheetScope,
+    SaveOptions, SaveWorkbookSpec, SetRangeValuesSpec, SharedBytes, SheetId, SheetKind, SheetScope,
     SheetVisibility, SizeEmu, WorkbookHandle, WorkbookId, WorkbookModel, WorksheetHandle,
     WorksheetModel,
 };
@@ -769,7 +769,7 @@ struct RuntimeChartSupportPartSource {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct RuntimeChartSupportPart {
-    bytes: Vec<u8>,
+    bytes: SharedBytes,
     content_type: Option<String>,
     compression: CompressionMethod,
 }
@@ -2021,7 +2021,7 @@ impl ExcelRuntime {
                         br#"<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 </Relationships>"#
-                            .to_vec()
+                            .to_vec().into()
                     });
                 let (materialized, updated_content_types_xml) =
                     materialize_chart_support_relationships(
@@ -18775,7 +18775,7 @@ impl ExcelRuntime {
 </Relationships>"#,
                             relative_relationship_target(&part_uri, &drawing_part_uri)
                         )
-                        .into_bytes(),
+                        .into_bytes().into(),
                     })?;
                     runtime.loaded.package.add_part(OpcPart {
                         name: drawing_rels_part_uri,
@@ -18788,7 +18788,7 @@ impl ExcelRuntime {
 </Relationships>"#,
                             relative_relationship_target(&drawing_part_uri, &chart_part_uri)
                         )
-                        .into_bytes(),
+                        .into_bytes().into(),
                     })?;
                     runtime.loaded.package.add_part(OpcPart {
                         name: drawing_part_uri.clone(),
@@ -18809,13 +18809,13 @@ impl ExcelRuntime {
 </xdr:wsDr>"#,
                             chart_object_id.0
                         )
-                        .into_bytes(),
+                        .into_bytes().into(),
                     })?;
                     runtime.loaded.package.add_part(OpcPart {
                         name: chart_part_uri.clone(),
                         content_type: Some(CHART_PART_CONTENT_TYPE.to_string()),
                         compression: worksheet_compression,
-                        bytes: encode_chart_model_xml(None, &chart)?,
+                        bytes: encode_chart_model_xml(None, &chart)?.into(),
                     })?;
                     content_types_xml = append_content_type_override_if_missing(
                         content_types_xml.as_slice(),
@@ -18874,7 +18874,7 @@ impl ExcelRuntime {
                     name: part_uri.clone(),
                     content_type: Some(sheet_part_content_type.to_string()),
                     compression: worksheet_compression,
-                    bytes: sheet_xml.clone(),
+                    bytes: sheet_xml.clone().into(),
                 })?;
                 if let Some((chart, drawing)) = chart_sheet_assets {
                     let chart_id = chart.id;
@@ -18896,7 +18896,7 @@ impl ExcelRuntime {
                     worksheet_index,
                     worksheet,
                     WorksheetData {
-                        source_xml: sheet_xml,
+                        source_xml: sheet_xml.into(),
                         ..WorksheetData::default()
                     },
                 )?;
@@ -20842,7 +20842,7 @@ impl ExcelRuntime {
                                 .get_mut(&chart_object.host_sheet_id)
                             {
                                 worksheet_support_parts.relationships_part_source_bytes =
-                                    Some(updated_worksheet_rels);
+                                    Some(updated_worksheet_rels.into());
                             }
                         }
                         if let Some(worksheet_support_parts) = runtime
@@ -25524,20 +25524,20 @@ fn append_empty_xml_child_before_container_end(
 }
 
 struct MaterializedChartSupportRelationships {
-    relationship_bytes: Vec<u8>,
+    relationship_bytes: SharedBytes,
     relationships: Vec<ChartSupportRelationshipBinding>,
-    part_bytes: BTreeMap<String, Vec<u8>>,
+    part_bytes: BTreeMap<String, SharedBytes>,
     content_types_dirty: bool,
 }
 
 fn materialize_chart_support_relationships(
     package: &mut OpcPackage,
     chart_part_uri: &str,
-    mut relationship_bytes: Vec<u8>,
-    mut content_types_xml: Vec<u8>,
+    mut relationship_bytes: SharedBytes,
+    mut content_types_xml: SharedBytes,
     used_part_names: &mut BTreeSet<String>,
     sources: &[RuntimeChartSupportPartSource],
-) -> OmResult<(MaterializedChartSupportRelationships, Vec<u8>)> {
+) -> OmResult<(MaterializedChartSupportRelationships, SharedBytes)> {
     let mut used_relationship_ids = parse_pending_package_relationships(
         relationship_bytes.as_slice(),
         chart_part_uri,
@@ -25610,7 +25610,7 @@ fn materialize_chart_support_relationships(
                         content_types_xml.as_slice(),
                         target_part_uri.as_str(),
                         content_type,
-                    )?;
+                    )?.into();
                     content_types_dirty = true;
                 }
                 part_bytes.insert(target_part_uri.clone(), part.bytes.clone());
@@ -25632,7 +25632,7 @@ fn materialize_chart_support_relationships(
             relationship_bytes.as_slice(),
             b"Relationships",
             relationship,
-        )?;
+        )?.into();
         relationships.push(ChartSupportRelationshipBinding {
             relationship_id: source.relationship_id.clone(),
             relationship_type: source.relationship_type.clone(),
@@ -26559,7 +26559,7 @@ fn blank_workbook_bytes() -> Vec<u8> {
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
   <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
 </Types>"#
-                .to_vec(),
+                .to_vec().into(),
         },
         OpcPart {
             name: "_rels/.rels".to_string(),
@@ -26569,7 +26569,7 @@ fn blank_workbook_bytes() -> Vec<u8> {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>"#
-                .to_vec(),
+                .to_vec().into(),
         },
         OpcPart {
             name: WORKBOOK_PART_NAME.to_string(),
@@ -26582,7 +26582,7 @@ fn blank_workbook_bytes() -> Vec<u8> {
     <sheet name="Sheet1" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>"#
-                .to_vec(),
+                .to_vec().into(),
         },
         OpcPart {
             name: WORKBOOK_RELS_PART_NAME.to_string(),
@@ -26592,13 +26592,13 @@ fn blank_workbook_bytes() -> Vec<u8> {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
 </Relationships>"#
-                .to_vec(),
+                .to_vec().into(),
         },
         OpcPart {
             name: "xl/worksheets/sheet1.xml".to_string(),
             content_type: None,
             compression: CompressionMethod::Stored,
-            bytes: blank_worksheet_xml_bytes(),
+            bytes: blank_worksheet_xml_bytes().into(),
         },
     ])
     .expect("blank workbook OPC package should have valid part identities");

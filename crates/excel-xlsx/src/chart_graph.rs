@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Write};
 
 use excel_model::DrawingObjectModel;
-use office_common::{ChartId, OmError, OmErrorCode, OmResult, SheetId, SheetKind, SheetVisibility};
+use office_common::{
+    ChartId, OmError, OmErrorCode, OmResult, SharedBytes, SheetId, SheetKind, SheetVisibility,
+};
 use office_opc::{CompressionMethod, OpcPackage, OpcPart};
 use quick_xml::escape::escape;
 use quick_xml::events::{BytesEnd, BytesStart, Event};
@@ -917,13 +919,15 @@ fn materialize_chart_sheet_shells(
             sheet.id,
             relationship_id.as_str(),
             sheet.visibility,
-        )?;
+        )?
+        .into();
         workbook_rels_xml = append_relationship(
             workbook_rels_xml.as_slice(),
             relationship_id.as_str(),
             CHARTSHEET_RELATIONSHIP_TYPE,
             relationship_target.as_str(),
-        )?;
+        )?
+        .into();
         let sheet_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
 <chartsheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>"#
             .to_vec();
@@ -931,7 +935,7 @@ fn materialize_chart_sheet_shells(
             name: part_uri.clone(),
             content_type: Some(CHARTSHEET_PART_CONTENT_TYPE.to_string()),
             compression: CompressionMethod::Stored,
-            bytes: sheet_xml.clone(),
+            bytes: sheet_xml.clone().into(),
         })?;
         *content_types_xml = append_content_type_override_if_missing(
             content_types_xml.as_slice(),
@@ -1059,7 +1063,7 @@ fn materialize_chart_part(
             .map_or(CompressionMethod::Stored, |graph| {
                 graph.source_chart_part_compression
             }),
-        bytes: chart_xml,
+        bytes: chart_xml.into(),
     })?;
     if let (Some(graph), Some(relationship_xml)) =
         (pending_relationship_graph.as_ref(), relationship_xml)
@@ -1068,7 +1072,7 @@ fn materialize_chart_part(
             name: relationships_part_uri_for(chart_part_uri),
             content_type: Some(RELATIONSHIPS_PART_CONTENT_TYPE.to_string()),
             compression: graph.root_relationships_part_compression,
-            bytes: relationship_xml,
+            bytes: relationship_xml.into(),
         })?;
     }
     *content_types_xml = append_content_type_override_if_missing(
@@ -1219,7 +1223,7 @@ fn materialize_new_drawings(
             name: drawing_part_uri.clone(),
             content_type: Some(DRAWING_PART_CONTENT_TYPE.to_string()),
             compression: CompressionMethod::Stored,
-            bytes: drawing_xml,
+            bytes: drawing_xml.into(),
         })?;
         workbook.package.add_part(OpcPart {
             name: drawing_rels_part_uri,
@@ -1229,7 +1233,7 @@ fn materialize_new_drawings(
                 .map_or(CompressionMethod::Stored, |graph| {
                     graph.root_relationships_part_compression
                 }),
-            bytes: drawing_rels_xml,
+            bytes: drawing_rels_xml.into(),
         })?;
         *content_types_xml = append_content_type_override_if_missing(
             content_types_xml.as_slice(),
@@ -1318,7 +1322,8 @@ fn materialize_charts_in_existing_drawings(
                 relationship_id.as_str(),
                 CHART_RELATIONSHIP_TYPE,
                 relative_relationship_target(&drawing_part_uri, &chart_part_uri).as_str(),
-            )?;
+            )?
+            .into();
             relationship_ids_by_object.insert(chart_object.id, relationship_id);
             chart_part_uris.insert(chart_object.chart_id, chart_part_uri);
         }
@@ -1413,7 +1418,7 @@ fn attach_drawing_to_host(
             name: rels_part_uri,
             content_type: Some(RELATIONSHIPS_PART_CONTENT_TYPE.to_string()),
             compression: CompressionMethod::Stored,
-            bytes: rels_xml,
+            bytes: rels_xml.into(),
         })?;
     }
 
@@ -2006,7 +2011,7 @@ fn materialize_pending_package_parts(
                 compression: part
                     .relationships_part_compression
                     .unwrap_or(CompressionMethod::Stored),
-                bytes: target_relationships_xml,
+                bytes: target_relationships_xml.into(),
             })?;
         }
     }
@@ -2402,10 +2407,10 @@ fn relationships_xml(
     xml
 }
 
-pub(crate) fn empty_relationships_xml() -> Vec<u8> {
+pub(crate) fn empty_relationships_xml() -> SharedBytes {
     br#"<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>"#
-        .to_vec()
+        .to_vec().into()
 }
 
 pub(crate) fn relationship_ids(xml: &[u8]) -> OmResult<BTreeSet<String>> {
@@ -3274,7 +3279,7 @@ mod tests {
                 worksheet_data: BTreeMap::from([(
                     SheetId(1),
                     WorksheetData {
-                        source_xml: sheet_xml.clone(),
+                        source_xml: sheet_xml.clone().into(),
                         ..WorksheetData::default()
                     },
                 )]),
@@ -3297,7 +3302,7 @@ mod tests {
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
   <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
 </Types>"#
-                        .to_vec(),
+                        .to_vec().into(),
                 },
                 OpcPart {
                     name: "_rels/.rels".to_string(),
@@ -3307,7 +3312,7 @@ mod tests {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>"#
-                        .to_vec(),
+                        .to_vec().into(),
                 },
                 OpcPart {
                     name: "xl/workbook.xml".to_string(),
@@ -3320,7 +3325,7 @@ mod tests {
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets>
 </workbook>"#
-                        .to_vec(),
+                        .to_vec().into(),
                 },
                 OpcPart {
                     name: "xl/_rels/workbook.xml.rels".to_string(),
@@ -3330,7 +3335,7 @@ mod tests {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
 </Relationships>"#
-                        .to_vec(),
+                        .to_vec().into(),
                 },
                 OpcPart {
                     name: "xl/worksheets/sheet1.xml".to_string(),
@@ -3339,7 +3344,7 @@ mod tests {
                             .to_string(),
                     ),
                     compression: CompressionMethod::Stored,
-                    bytes: sheet_xml,
+                    bytes: sheet_xml.into(),
                 },
             ])
             .expect("chart-graph test package should have valid part identities"),
@@ -3579,7 +3584,7 @@ mod tests {
                 .part("xl/drawings/drawing1.xml")
                 .expect("drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing XML");
         assert!(drawing_xml.contains(r#"xmlns:foo="urn:opaque-shape""#));
@@ -3635,7 +3640,7 @@ mod tests {
                 name: "xl/media/image1.png".to_string(),
                 content_type: Some("image/png".to_string()),
                 compression: CompressionMethod::Stored,
-                bytes: vec![9, 9, 9],
+                bytes: vec![9, 9, 9].into(),
             })
             .expect("reserve image1 target");
         let content_types = append_content_type_override_if_missing(
@@ -3728,7 +3733,7 @@ mod tests {
   <pr:Relationship Id="rIdImageAlias" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png" keep:edge="alias"/>
   <pr:Relationship Id="rIdPackage" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/package" Target="../embeddings/oleObject1.bin" TargetMode="Internal"/>
   <pr:Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart7.xml"/>
-</pr:Relationships>"#.to_vec(),
+</pr:Relationships>"#.to_vec().into(),
                 root_relationships_part_compression: CompressionMethod::Stored,
                 root_relationships,
                 parts: BTreeMap::from([
@@ -3736,7 +3741,7 @@ mod tests {
                         "customXml/item1.xml".to_string(),
                         PendingPackagePart {
                             source_part_uri: "customXml/item1.xml".to_string(),
-                            bytes: b"<custom>keep</custom>".to_vec(),
+                            bytes: b"<custom>keep</custom>".to_vec().into(),
                             content_type: Some("application/xml".to_string()),
                             compression: CompressionMethod::Stored,
                             relationships_part_source_bytes: None,
@@ -3748,11 +3753,11 @@ mod tests {
                         "xl/embeddings/oleObject1.bin".to_string(),
                         PendingPackagePart {
                             source_part_uri: "xl/embeddings/oleObject1.bin".to_string(),
-                            bytes: vec![4, 5, 6],
+                            bytes: vec![4, 5, 6].into(),
                             content_type: Some("application/vnd.openxmlformats-officedocument.oleObject".to_string()),
                             compression: CompressionMethod::Stored,
                             relationships_part_source_bytes: Some(br#"<?xml version="1.0" encoding="UTF-8"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships" xmlns:keep="urn:keep" keep:root="child"><Relationship Id="rIdChild" Type="urn:child" Target="../../customXml/item1.xml" keep:edge="child"/></Relationships>"#.to_vec()),
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships" xmlns:keep="urn:keep" keep:root="child"><Relationship Id="rIdChild" Type="urn:child" Target="../../customXml/item1.xml" keep:edge="child"/></Relationships>"#.to_vec().into()),
                             relationships_part_compression: Some(CompressionMethod::Stored),
                             relationships: vec![PendingPackageRelationship {
                                 relationship_id: "rIdChild".to_string(),
@@ -3766,7 +3771,7 @@ mod tests {
                         "xl/media/image1.png".to_string(),
                         PendingPackagePart {
                             source_part_uri: "xl/media/image1.png".to_string(),
-                            bytes: vec![1, 2, 3],
+                            bytes: vec![1, 2, 3].into(),
                             content_type: Some("image/png".to_string()),
                             compression: CompressionMethod::Stored,
                             relationships_part_source_bytes: None,
@@ -3802,7 +3807,7 @@ mod tests {
                 .part("xl/drawings/_rels/drawing1.xml.rels")
                 .expect("drawing relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing relationships XML");
         assert!(drawing_relationships.contains(r#"keep:root="yes""#));
@@ -3822,7 +3827,7 @@ mod tests {
                 .part("xl/embeddings/_rels/oleObject1.bin.rels")
                 .expect("copied package relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package relationships XML");
         assert!(package_relationships.contains(r#"keep:root="child""#));
@@ -3890,7 +3895,7 @@ mod tests {
   <c:externalData r:id="rIdExternal" keep:edge="external"/>
   <c:extLst><c:ext uri="urn:opaque"><keep:payload value="preserve"/></c:ext></c:extLst>
 </c:chartSpace>"#
-                    .to_vec(),
+                    .to_vec().into(),
                 source_chart_part_compression: CompressionMethod::Stored,
                 root_relationships_part_source_bytes: br#"<?xml version="1.0" encoding="UTF-8"?>
 <pr:Relationships xmlns:pr="http://schemas.openxmlformats.org/package/2006/relationships" xmlns:keep="urn:keep" keep:root="chart-rels">
@@ -3898,7 +3903,7 @@ mod tests {
   <pr:Relationship Id="rIdExternal" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink" Target="https://example.test/data.xlsx" TargetMode="External" keep:edge="external"/>
   <pr:Relationship Id="rIdStyleIgnored" Type="http://schemas.microsoft.com/office/2011/relationships/chartStyle" Target="style7.xml"/>
 </pr:Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
                 root_relationships_part_compression: CompressionMethod::Stored,
                 root_relationships: vec![
                     PendingPackageRelationship {
@@ -3919,10 +3924,10 @@ mod tests {
                         "xl/drawings/userShapes7.xml".to_string(),
                         PendingPackagePart {
                             source_part_uri: "xl/drawings/userShapes7.xml".to_string(),
-                            bytes: br#"<c:userShapes xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" keep="yes"/>"#.to_vec(),
+                            bytes: br#"<c:userShapes xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" keep="yes"/>"#.to_vec().into(),
                             content_type: Some("application/vnd.openxmlformats-officedocument.drawingml.chartshapes+xml".to_string()),
                             compression: CompressionMethod::Stored,
-                            relationships_part_source_bytes: Some(br#"<pr:Relationships xmlns:pr="http://schemas.openxmlformats.org/package/2006/relationships" xmlns:keep="urn:keep" keep:root="child"><pr:Relationship Id="rIdImage" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image7.png" keep:edge="image"/></pr:Relationships>"#.to_vec()),
+                            relationships_part_source_bytes: Some(br#"<pr:Relationships xmlns:pr="http://schemas.openxmlformats.org/package/2006/relationships" xmlns:keep="urn:keep" keep:root="child"><pr:Relationship Id="rIdImage" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image7.png" keep:edge="image"/></pr:Relationships>"#.to_vec().into()),
                             relationships_part_compression: Some(CompressionMethod::Stored),
                             relationships: vec![PendingPackageRelationship {
                                 relationship_id: "rIdImage".to_string(),
@@ -3936,7 +3941,7 @@ mod tests {
                         "xl/media/image7.png".to_string(),
                         PendingPackagePart {
                             source_part_uri: "xl/media/image7.png".to_string(),
-                            bytes: vec![7, 8, 9],
+                            bytes: vec![7, 8, 9].into(),
                             content_type: Some("image/png".to_string()),
                             compression: CompressionMethod::Stored,
                             relationships_part_source_bytes: None,
@@ -3957,7 +3962,7 @@ mod tests {
                 .part("xl/charts/chart1.xml")
                 .expect("materialized chart")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart XML");
         assert!(chart_xml.contains(r#"keep:root="chart""#));
@@ -3970,7 +3975,7 @@ mod tests {
                 .part("xl/charts/_rels/chart1.xml.rels")
                 .expect("materialized chart relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("chart relationships XML");
         assert!(chart_relationships.contains(r#"<pr:Relationships"#));
@@ -3993,7 +3998,7 @@ mod tests {
                 .part("xl/drawings/_rels/userShapes7.xml.rels")
                 .expect("user shapes relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("user shapes relationships XML");
         assert!(child_relationships.contains(r#"keep:root="child""#));
@@ -4098,7 +4103,7 @@ mod tests {
                 ),
                 compression: CompressionMethod::Stored,
                 bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.test" TargetMode="External"/></Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add worksheet relationships");
 
@@ -4133,7 +4138,7 @@ mod tests {
                 .part("xl/worksheets/sheet1.xml")
                 .expect("worksheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("worksheet utf8");
         assert_eq!(worksheet_xml.matches("<drawing").count(), 1);
@@ -4145,7 +4150,7 @@ mod tests {
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("worksheet relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("relationships utf8");
         assert!(relationships.contains("Id=\"rId1\""));
@@ -4177,7 +4182,7 @@ mod tests {
                 bytes: format!(
                     "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{DRAWING_RELATIONSHIP_TYPE}\" Target=\"../drawings/drawing9.xml\"/></Relationships>"
                 )
-                .into_bytes(),
+                .into_bytes().into(),
             })
             .expect("add worksheet relationships");
 
@@ -4286,7 +4291,7 @@ mod tests {
                 .part("xl/workbook.xml")
                 .expect("workbook part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook utf8");
         assert!(workbook_xml.find("name=\"Chart1\"") < workbook_xml.find("name=\"Sheet1\""));
@@ -4296,7 +4301,7 @@ mod tests {
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("workbook relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook relationships utf8");
         assert!(workbook_rels.contains("Id=\"rId2\""));
@@ -4306,7 +4311,7 @@ mod tests {
                 .part("[Content_Types].xml")
                 .expect("content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8");
         for part_name in [
@@ -4399,7 +4404,7 @@ mod tests {
                 .part("xl/drawings/_rels/drawing1.xml.rels")
                 .expect("drawing relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing relationships utf8");
         assert!(drawing_rels.contains("Id=\"rId2\""));
@@ -4571,7 +4576,9 @@ mod tests {
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<xdr:wsDr xmlns:xdr="urn:not-spreadsheet-drawing"/>"#.to_vec(),
+                bytes: br#"<xdr:wsDr xmlns:xdr="urn:not-spreadsheet-drawing"/>"#
+                    .to_vec()
+                    .into(),
             })
             .expect("add drawing part");
         let chart_object = state_only_chart_object(ChartObjectId(1), ChartId(1), SheetId(1));
@@ -4753,7 +4760,7 @@ mod tests {
                 content_type: None,
                 compression: CompressionMethod::Stored,
                 bytes: br#"<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:ext="urn:extension"><xdr:extLst><ext:wsDr><ext:item/></ext:wsDr></xdr:extLst></xdr:wsDr>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add drawing part");
         let chart_object = state_only_chart_object(ChartObjectId(1), ChartId(1), SheetId(1));
@@ -4771,7 +4778,7 @@ mod tests {
                 .part("xl/drawings/drawing1.xml")
                 .expect("drawing part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("drawing utf8");
         assert_eq!(drawing_xml.matches("<xdr:absoluteAnchor").count(), 1);
@@ -4981,7 +4988,7 @@ mod tests {
                 .part(worksheet_relationships_part_uri)
                 .expect("worksheet relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("worksheet relationships utf8")
         .replace("../drawings/drawing1.xml", "../drawings/drawing2.xml");
@@ -5034,7 +5041,7 @@ mod tests {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add second drawing relationships");
         let content_types_xml = workbook

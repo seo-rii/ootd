@@ -79,7 +79,7 @@ fn saved_sheet_text(saved: &[u8]) -> String {
             .part(SHEET_PART)
             .expect("saved worksheet")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("saved worksheet utf-8")
 }

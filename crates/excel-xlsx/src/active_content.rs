@@ -1126,7 +1126,7 @@ mod tests {
                 name: CONTENT_TYPES_PART_NAME.to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/custom/payload.bin" ContentType="application/vnd.ms-office.activeX"/></Types>"#.to_vec(),
+                bytes: br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/custom/payload.bin" ContentType="application/vnd.ms-office.activeX"/></Types>"#.to_vec().into(),
             },
             OpcPart {
                 name: "_rels/.rels".to_string(),
@@ -1134,7 +1134,7 @@ mod tests {
                     "application/vnd.openxmlformats-package.relationships+xml".to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdWorkbook" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdWorkbook" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#.to_vec().into(),
             },
             OpcPart {
                 name: "xl/workbook.xml".to_string(),
@@ -1143,7 +1143,7 @@ mod tests {
                         .to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: br#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>"#.to_vec(),
+                bytes: br#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>"#.to_vec().into(),
             },
             OpcPart {
                 name: "xl/_rels/workbook.xml.rels".to_string(),
@@ -1151,7 +1151,7 @@ mod tests {
                     "application/vnd.openxmlformats-package.relationships+xml".to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#.to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/sheet1.xml".to_string(),
@@ -1160,13 +1160,13 @@ mod tests {
                         .to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: br#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>"#.to_vec(),
+                bytes: br#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>"#.to_vec().into(),
             },
             OpcPart {
                 name: "custom/payload.bin".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: vec![1, 2, 3],
+                bytes: vec![1, 2, 3].into(),
             },
         ])
         .expect("active-content test package should have valid part identities");

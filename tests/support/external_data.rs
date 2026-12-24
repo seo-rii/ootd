@@ -109,7 +109,7 @@ pub fn package_with_external_data(workbook_bytes: &[u8]) -> Vec<u8> {
                 name: name.to_string(),
                 content_type: Some(content_type.to_string()),
                 compression: office_opc::CompressionMethod::Stored,
-                bytes: bytes.to_vec(),
+                bytes: bytes.to_vec().into(),
             })
             .expect("add external-data fixture part");
     }
@@ -121,7 +121,7 @@ pub fn package_with_external_data(workbook_bytes: &[u8]) -> Vec<u8> {
                 "application/vnd.openxmlformats-package.relationships+xml".to_string(),
             ),
             compression: office_opc::CompressionMethod::Stored,
-            bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdPath" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath" Target="file:///unreachable/external.xlsx" TargetMode="External"/></Relationships>"#.to_vec(),
+            bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdPath" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath" Target="file:///unreachable/external.xlsx" TargetMode="External"/></Relationships>"#.to_vec().into(),
         })
         .expect("add external workbook path relationship");
     package
@@ -131,7 +131,7 @@ pub fn package_with_external_data(workbook_bytes: &[u8]) -> Vec<u8> {
                 "application/vnd.openxmlformats-package.relationships+xml".to_string(),
             ),
             compression: office_opc::CompressionMethod::Stored,
-            bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdQueryTable" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/queryTable" Target="../queryTables/queryTable1.xml"/></Relationships>"#.to_vec(),
+            bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdQueryTable" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/queryTable" Target="../queryTables/queryTable1.xml"/></Relationships>"#.to_vec().into(),
         })
         .expect("add query table relationship");
 

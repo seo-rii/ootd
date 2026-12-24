@@ -566,7 +566,7 @@ fn shift_opaque_ranges(
                     unchanged,
                     |formula| Ok(Some(changes.formula(host, formula))),
                 )
-                .unwrap_or_else(|_| part.bytes.clone()),
+                .unwrap_or_else(|_| part.bytes.to_vec()),
                 "pivotTable" | "tableSingleCells" => {
                     let own = changes
                         .changes

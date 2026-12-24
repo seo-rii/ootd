@@ -168,7 +168,7 @@ fn know_people<'n>(
         format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<personList xmlns=\"{NAMESPACE}\" xmlns:x=\"{TRANSITIONAL_SPREADSHEETML_NAMESPACE}\"></personList>"
         )
-        .into_bytes()
+        .into_bytes().into()
     });
     let root = parse_node(&xml, None)?;
     let mut known = people_of(&root);

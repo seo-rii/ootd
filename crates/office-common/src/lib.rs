@@ -7,6 +7,7 @@ use quick_xml::events::{BytesEnd, BytesStart, Event};
 use quick_xml::{NsReader, Writer};
 use serde::{Deserialize, Serialize};
 
+mod bytes;
 mod links;
 mod moves;
 mod name;
@@ -15,6 +16,7 @@ mod reference;
 mod retarget;
 mod translate;
 
+pub use bytes::SharedBytes;
 pub use links::{
     Departure, LinkedBook, ReadElsewhere, SheetPlace, decoded_link_target, renumber_books,
     words_of_formula,
@@ -1716,7 +1718,7 @@ pub struct WorksheetModel {
 pub struct OpaquePart {
     pub uri: String,
     pub content_type: String,
-    pub bytes: Vec<u8>,
+    pub bytes: SharedBytes,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

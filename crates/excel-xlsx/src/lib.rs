@@ -27,7 +27,7 @@ use office_common::{
     DefinedNameId, DrawingAnchor, DrawingId, DrawingObjectId, Emu, ExcelProfile,
     FileFormat, FormulaSource, LoadOptions, NameScope, NameValidationMode, ObjectPlacement, OmArray,
     OmError, OmErrorCode, OmResult, OmValue, OpaquePart, PointEmu, ReferenceTarget, SaveOptions,
-    SheetId, SheetKind, SheetVisibility, SizeEmu, TwoCellAnchor, WorkbookId, WorkbookModel,
+    SharedBytes, SheetId, SheetKind, SheetVisibility, SizeEmu, TwoCellAnchor, WorkbookId, WorkbookModel,
     WorksheetModel,
 };
 use office_opc::{CompressionMethod, OpcPackage};
@@ -398,7 +398,7 @@ pub struct ActiveContentSaveOutput {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingDrawingRelationshipGraph {
     pub source_drawing_part_uri: String,
-    pub root_relationships_part_source_bytes: Vec<u8>,
+    pub root_relationships_part_source_bytes: SharedBytes,
     pub root_relationships_part_compression: CompressionMethod,
     pub root_relationships: Vec<PendingPackageRelationship>,
     pub parts: BTreeMap<String, PendingPackagePart>,
@@ -407,9 +407,9 @@ pub struct PendingDrawingRelationshipGraph {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingChartRelationshipGraph {
     pub source_chart_part_uri: String,
-    pub source_chart_part_bytes: Vec<u8>,
+    pub source_chart_part_bytes: SharedBytes,
     pub source_chart_part_compression: CompressionMethod,
-    pub root_relationships_part_source_bytes: Vec<u8>,
+    pub root_relationships_part_source_bytes: SharedBytes,
     pub root_relationships_part_compression: CompressionMethod,
     pub root_relationships: Vec<PendingPackageRelationship>,
     pub parts: BTreeMap<String, PendingPackagePart>,
@@ -426,10 +426,10 @@ pub struct PendingPackageRelationship {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingPackagePart {
     pub source_part_uri: String,
-    pub bytes: Vec<u8>,
+    pub bytes: SharedBytes,
     pub content_type: Option<String>,
     pub compression: CompressionMethod,
-    pub relationships_part_source_bytes: Option<Vec<u8>>,
+    pub relationships_part_source_bytes: Option<SharedBytes>,
     pub relationships_part_compression: Option<CompressionMethod>,
     pub relationships: Vec<PendingPackageRelationship>,
 }
@@ -465,13 +465,13 @@ fn ensure_supported_codec_profile(profile: ExcelProfile, operation: &str) -> OmR
 pub struct WorkbookSupportParts {
     pub ooxml_dialect: OoxmlDialect,
     pub pivot_inventory: PivotPackageInventory,
-    pub content_types_source_bytes: Option<Vec<u8>>,
+    pub content_types_source_bytes: Option<SharedBytes>,
     pub content_types_summary: Option<ContentTypesPartSummary>,
-    pub package_relationships_part_source_bytes: Option<Vec<u8>>,
+    pub package_relationships_part_source_bytes: Option<SharedBytes>,
     pub package_relationships_summary: Option<WorksheetRelationshipsPartSummary>,
     pub workbook_part_uri: Option<String>,
     pub workbook_relationships_part_uri: Option<String>,
-    pub workbook_relationships_part_source_bytes: Option<Vec<u8>>,
+    pub workbook_relationships_part_source_bytes: Option<SharedBytes>,
     pub workbook_relationships_summary: Option<WorksheetRelationshipsPartSummary>,
     pub styles_relationship: Option<WorkbookSupportRelationship>,
     pub styles_part_uri: Option<String>,
@@ -1192,15 +1192,15 @@ pub struct ThemePartSummary {
 pub struct WorksheetSupportParts {
     pub worksheet_part_uri: Option<String>,
     pub relationships_part_uri: Option<String>,
-    pub relationships_part_source_bytes: Option<Vec<u8>>,
+    pub relationships_part_source_bytes: Option<SharedBytes>,
     pub relationships_summary: Option<WorksheetRelationshipsPartSummary>,
     pub hyperlinks_part_summary: Option<WorksheetHyperlinksPartSummary>,
     pub comment_part_uris: Vec<String>,
     pub comment_anchor_refs: BTreeMap<String, Vec<String>>,
-    pub comment_part_source_bytes: BTreeMap<String, Vec<u8>>,
+    pub comment_part_source_bytes: BTreeMap<String, SharedBytes>,
     pub comment_summaries: BTreeMap<String, CommentPartSummary>,
     pub vml_drawing_part_uris: Vec<String>,
-    pub vml_drawing_part_source_bytes: BTreeMap<String, Vec<u8>>,
+    pub vml_drawing_part_source_bytes: BTreeMap<String, SharedBytes>,
     pub vml_drawing_summaries: BTreeMap<String, VmlDrawingPartSummary>,
     pub hyperlink_summaries: Vec<WorksheetHyperlinkSummary>,
     pub hyperlink_refs: Vec<String>,
@@ -1216,26 +1216,26 @@ pub struct WorksheetSupportParts {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SheetDrawingSupportParts {
     pub sheet_part_uri: Option<String>,
-    pub sheet_part_source_bytes: Option<Vec<u8>>,
+    pub sheet_part_source_bytes: Option<SharedBytes>,
     pub relationships_part_uri: Option<String>,
-    pub relationships_part_source_bytes: Option<Vec<u8>>,
+    pub relationships_part_source_bytes: Option<SharedBytes>,
     pub drawing_relationship_ids: Vec<String>,
     pub drawing_relationships: Vec<WorksheetRelationshipBinding>,
     pub drawing_part_uris: Vec<String>,
-    pub drawing_part_source_bytes: BTreeMap<String, Vec<u8>>,
+    pub drawing_part_source_bytes: BTreeMap<String, SharedBytes>,
     pub drawing_relationships_part_uris: Vec<String>,
-    pub drawing_relationships_part_source_bytes: BTreeMap<String, Vec<u8>>,
+    pub drawing_relationships_part_source_bytes: BTreeMap<String, SharedBytes>,
     pub drawing_opaque_relationship_part_uris: Vec<String>,
-    pub drawing_opaque_relationship_part_source_bytes: BTreeMap<String, Vec<u8>>,
+    pub drawing_opaque_relationship_part_source_bytes: BTreeMap<String, SharedBytes>,
     pub drawing_summaries: BTreeMap<String, DrawingPartSummary>,
     pub chart_part_uris: Vec<String>,
-    pub chart_part_source_bytes: BTreeMap<String, Vec<u8>>,
+    pub chart_part_source_bytes: BTreeMap<String, SharedBytes>,
     pub chart_relationships_part_uris: Vec<String>,
-    pub chart_relationships_part_source_bytes: BTreeMap<String, Vec<u8>>,
+    pub chart_relationships_part_source_bytes: BTreeMap<String, SharedBytes>,
     pub chart_support_part_uris: Vec<String>,
-    pub chart_support_part_source_bytes: BTreeMap<String, Vec<u8>>,
+    pub chart_support_part_source_bytes: BTreeMap<String, SharedBytes>,
     pub chart_opaque_relationship_part_uris: Vec<String>,
-    pub chart_opaque_relationship_part_source_bytes: BTreeMap<String, Vec<u8>>,
+    pub chart_opaque_relationship_part_source_bytes: BTreeMap<String, SharedBytes>,
     pub chart_summaries: BTreeMap<String, ChartPartSummary>,
 }
 
@@ -5153,8 +5153,8 @@ fn collect_workbook_support_parts(
         .part("[Content_Types].xml")
         .map(|part| part.bytes.clone());
     let content_types_summary = content_types_source_bytes
-        .as_deref()
-        .map(parse_content_types_part_summary)
+        .as_ref()
+        .map(|source_bytes| parse_content_types_part_summary(source_bytes))
         .transpose()?;
     let package_relationships_part_source_bytes =
         package
@@ -5409,7 +5409,7 @@ fn ensure_dynamic_array_cell_metadata(
         name: part_uri.clone(),
         content_type: Some(SHEET_METADATA_CONTENT_TYPE.to_string()),
         compression: CompressionMethod::Deflated,
-        bytes: dynamic_array_cell_metadata_xml(main_document.dialect.spreadsheetml_namespace()),
+        bytes: dynamic_array_cell_metadata_xml(main_document.dialect.spreadsheetml_namespace()).into(),
     })?;
     let content_types = package
         .part("[Content_Types].xml")
@@ -7097,7 +7097,7 @@ fn ensure_support_parts_present_with_options(
                 ),
             ));
         }
-        if actual_part.bytes != source_bytes {
+        if actual_part.bytes != *source_bytes {
             return Err(OmError::new(
                 OmErrorCode::InvalidState,
                 "explicit content types part bytes changed: [Content_Types].xml",
@@ -7134,7 +7134,7 @@ fn ensure_support_parts_present_with_options(
                 ),
             ));
         }
-        if actual_part.bytes != source_bytes {
+        if actual_part.bytes != *source_bytes {
             return Err(OmError::new(
                 OmErrorCode::InvalidState,
                 "explicit package relationships part bytes changed: _rels/.rels",
@@ -7394,7 +7394,7 @@ fn ensure_support_parts_present_with_options(
                 format!("explicit workbook relationships part is missing: {workbook_rels}"),
             )
         })?;
-        if actual_part.bytes != source_bytes {
+        if actual_part.bytes != *source_bytes {
             return Err(OmError::new(
                 OmErrorCode::InvalidState,
                 format!("explicit workbook relationships part bytes changed: {workbook_rels}"),

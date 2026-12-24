@@ -65,7 +65,7 @@ fn assert_values(runtime: &mut ExcelRuntime, sheet: ObjectHandle, expected: &[(&
 }
 
 pub(super) fn text(package: &OpcPackage, part: &str) -> String {
-    String::from_utf8(package.part(part).expect(part).bytes.clone()).expect("utf8")
+    String::from_utf8(package.part(part).expect(part).bytes.to_vec()).expect("utf8")
 }
 
 pub(super) fn edit(package: &mut OpcPackage, part: &str, change: impl FnOnce(String) -> String) {
@@ -89,7 +89,7 @@ pub(super) fn add(package: &mut OpcPackage, name: &str, content_type: Option<&st
             name: name.to_string(),
             content_type: content_type.map(str::to_string),
             compression: CompressionMethod::Stored,
-            bytes: xml.as_bytes().to_vec(),
+            bytes: xml.as_bytes().to_vec().into(),
         })
         .expect("add part");
 }
@@ -298,7 +298,9 @@ fn a_strict_drawing_is_kept_without_being_decoded() {
             name: "xl/drawings/vmlDrawing1.vml".to_string(),
             content_type: None,
             compression: CompressionMethod::Stored,
-            bytes: b"<xml xmlns:v=\"urn:schemas-microsoft-com:vml\"><br></xml>".to_vec(),
+            bytes: b"<xml xmlns:v=\"urn:schemas-microsoft-com:vml\"><br></xml>"
+                .to_vec()
+                .into(),
         })
         .expect("add VML part");
 

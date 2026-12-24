@@ -67,7 +67,7 @@ fn saved_chart(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> String {
             .part("xl/charts/chart1.xml")
             .expect("chart part")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("utf8")
 }

@@ -133,7 +133,7 @@ fn iteration_settings_persist_through_calc_pr() {
             .part("xl/workbook.xml")
             .expect("workbook")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("workbook utf-8");
     assert!(

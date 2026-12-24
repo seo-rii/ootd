@@ -97,7 +97,7 @@ impl Book {
 }
 
 pub(super) fn part_text(package: &OpcPackage, part: &str) -> String {
-    String::from_utf8(package.part(part).expect(part).bytes.clone()).expect("utf8")
+    String::from_utf8(package.part(part).expect(part).bytes.to_vec()).expect("utf8")
 }
 
 pub(super) fn assert_contains(xml: &str, expected: &[&str], absent: &[&str]) {
@@ -307,7 +307,7 @@ pub(super) fn book_with_parts(sheet: &str, parts: &[(&str, &str, String)]) -> Bo
                 name: (*name).to_string(),
                 content_type: Some((*content_type).to_string()),
                 compression: Default::default(),
-                bytes: content.clone().into_bytes(),
+                bytes: content.clone().into_bytes().into(),
             })
             .expect("add part");
     }

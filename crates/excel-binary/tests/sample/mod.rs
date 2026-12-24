@@ -509,11 +509,11 @@ pub fn sample_with(others: &[(&str, Vec<u8>)]) -> OpcPackage {
         compression: Default::default(),
         bytes,
     };
-    let mut all = vec![part("[Content_Types].xml", None, types.into_bytes())];
+    let mut all = vec![part("[Content_Types].xml", None, types.into_bytes().into())];
     for (name, content_type, bytes) in parts {
         let other = others.iter().find(|other| other.0 == name);
         let bytes = other.map_or(bytes, |other| other.1.clone());
-        all.push(part(name, Some(content_type), bytes));
+        all.push(part(name, Some(content_type), bytes.into()));
     }
     OpcPackage::try_new(all).unwrap()
 }

@@ -366,7 +366,7 @@ mod tests {
                 name: "[Content_Types].xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/missing/queryTable.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.queryTable+xml"/></Types>"#.to_vec(),
+                bytes: br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/missing/queryTable.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.queryTable+xml"/></Types>"#.to_vec().into(),
             },
             OpcPart {
                 name: "_rels/.rels".to_string(),
@@ -374,7 +374,7 @@ mod tests {
                     "application/vnd.openxmlformats-package.relationships+xml".to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdExternal" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink" Target="https://example.invalid/external.xlsx" TargetMode="External"/></Relationships>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdExternal" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink" Target="https://example.invalid/external.xlsx" TargetMode="External"/></Relationships>"#.to_vec().into(),
             },
         ])
         .expect("external-data test package should have valid part identities");

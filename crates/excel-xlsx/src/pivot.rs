@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, VecDeque};
 
-use office_common::{OmError, OmErrorCode, OmResult};
+use office_common::{OmError, OmErrorCode, OmResult, SharedBytes};
 use office_opc::{CompressionMethod, OpcPackage};
 
 use super::relationships::{RelationshipEntry, parse_relationship_entries_with_options};
@@ -22,9 +22,9 @@ pub struct PreservedPivotPart {
     pub kind: PivotPackagePartKind,
     pub content_type: Option<String>,
     pub compression: CompressionMethod,
-    pub source_bytes: Vec<u8>,
+    pub source_bytes: SharedBytes,
     pub relationships_part_uri: Option<String>,
-    pub relationships_part_source_bytes: Option<Vec<u8>>,
+    pub relationships_part_source_bytes: Option<SharedBytes>,
     pub relationships_part_compression: Option<CompressionMethod>,
 }
 
@@ -54,7 +54,7 @@ impl PivotPackageInventory {
 struct PackageRelationshipOwner {
     source_part_uri: Option<String>,
     relationships_part_uri: String,
-    source_bytes: Vec<u8>,
+    source_bytes: SharedBytes,
     compression: CompressionMethod,
     relationships: Vec<RelationshipEntry>,
 }

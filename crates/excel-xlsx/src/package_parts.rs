@@ -11,7 +11,7 @@ use super::relationships::{
 };
 use super::xml::root_element_prefix;
 use super::xml_tree::{Node, appended, parse_node, replace_spans};
-use office_common::{OmError, OmResult};
+use office_common::{OmError, OmResult, SharedBytes};
 use office_opc::{CompressionMethod, OpcPackage, OpcPart};
 use quick_xml::escape::escape;
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,7 +24,7 @@ pub(crate) const CONTENT_TYPES: &str = "[Content_Types].xml";
 pub(crate) struct PartRelationships {
     owner: String,
     part_uri: String,
-    xml: Vec<u8>,
+    xml: SharedBytes,
     ids: BTreeSet<String>,
     removed: BTreeSet<String>,
     added: String,
@@ -107,7 +107,7 @@ pub(crate) fn unused_part_uri(package: &OpcPackage, stem: &str, extension: &str)
         .expect("the search for a part name is unbounded")
 }
 
-fn content_types(package: &OpcPackage) -> OmResult<Vec<u8>> {
+fn content_types(package: &OpcPackage) -> OmResult<SharedBytes> {
     package
         .part(CONTENT_TYPES)
         .map(|part| part.bytes.clone())
@@ -173,13 +173,13 @@ fn place_part(
     part_uri: &str,
     content_type: &str,
     bytes: Vec<u8>,
-    content_types: Vec<u8>,
+    content_types: impl Into<SharedBytes>,
 ) -> OmResult<()> {
     package.add_part(OpcPart {
         name: part_uri.to_string(),
         content_type: Some(content_type.to_string()),
         compression: CompressionMethod::Deflated,
-        bytes,
+        bytes: bytes.into(),
     })?;
     package.replace_part_bytes(CONTENT_TYPES, content_types)
 }
@@ -283,7 +283,7 @@ mod tests {
                     name: name.to_string(),
                     content_type: None,
                     compression: CompressionMethod::Stored,
-                    bytes: xml.as_bytes().to_vec(),
+                    bytes: xml.as_bytes().to_vec().into(),
                 })
                 .unwrap();
         }
@@ -291,7 +291,7 @@ mod tests {
     }
 
     fn text(package: &OpcPackage, part_uri: &str) -> String {
-        String::from_utf8(package.part(part_uri).unwrap().bytes.clone()).unwrap()
+        String::from_utf8(package.part(part_uri).unwrap().bytes.to_vec()).unwrap()
     }
 
     const TYPES: &str = r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>"#;

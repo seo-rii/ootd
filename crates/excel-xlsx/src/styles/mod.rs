@@ -650,7 +650,7 @@ impl LoadedXlsxWorkbook {
             name: part_uri.clone(),
             content_type: Some(STYLES_CONTENT_TYPE.to_string()),
             compression: CompressionMethod::Deflated,
-            bytes: xml,
+            bytes: xml.into(),
         })?;
         self.package
             .replace_part_bytes("[Content_Types].xml", content_types)?;

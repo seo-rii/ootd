@@ -6,7 +6,7 @@ pub use encryption::{
     DEFAULT_PASSWORD, EncryptedPackage, MAX_PASSWORD_LENGTH, encrypt_package, is_encrypted_package,
 };
 
-use office_common::{OmError, OmErrorCode, OmResult};
+use office_common::{OmError, OmErrorCode, OmResult, SharedBytes};
 use quick_xml::events::Event;
 use quick_xml::name::ResolveResult;
 use quick_xml::{NsReader, Reader};
@@ -54,7 +54,7 @@ pub struct OpcPart {
     pub name: String,
     pub content_type: Option<String>,
     pub compression: CompressionMethod,
-    pub bytes: Vec<u8>,
+    pub bytes: SharedBytes,
 }
 
 const UTF8_BOM: &[u8] = b"\xef\xbb\xbf";
@@ -228,7 +228,7 @@ impl OpcPackage {
                 name,
                 content_type: None,
                 compression,
-                bytes: part_bytes,
+                bytes: part_bytes.into(),
             });
         }
 
@@ -470,7 +470,11 @@ impl OpcPackage {
         }
     }
 
-    pub fn replace_part_bytes(&mut self, name: &str, bytes: Vec<u8>) -> OmResult<()> {
+    pub fn replace_part_bytes(
+        &mut self,
+        name: &str,
+        bytes: impl Into<SharedBytes>,
+    ) -> OmResult<()> {
         let canonical_name = canonical_part_name(name, OmErrorCode::InvalidArgument)?;
         let part = self
             .parts
@@ -484,7 +488,7 @@ impl OpcPackage {
                     format!("OPC part not found: {}", canonical_name.spelling),
                 )
             })?;
-        part.bytes = bytes;
+        part.bytes = bytes.into();
         Ok(())
     }
 
@@ -1244,13 +1248,13 @@ mod tests {
                 name: "one.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: b"<one/>".to_vec(),
+                bytes: b"<one/>".to_vec().into(),
             },
             OpcPart {
                 name: "nested/two.bin".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Deflated,
-                bytes: vec![1, 2, 3],
+                bytes: vec![1, 2, 3].into(),
             },
         ]);
 
@@ -1283,19 +1287,19 @@ mod tests {
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
 </Types>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "_rels/.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: b"<Relationships/>".to_vec(),
+                bytes: b"<Relationships/>".to_vec().into(),
             },
             OpcPart {
                 name: "xl/workbook.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: b"<workbook/>".to_vec(),
+                bytes: b"<workbook/>".to_vec().into(),
             },
         ]);
 
@@ -1454,7 +1458,7 @@ mod tests {
                     "application/vnd.openxmlformats-package.content-types+xml".to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: b"<Types/>".to_vec(),
+                bytes: b"<Types/>".to_vec().into(),
             },
             OpcPart {
                 name: "xl/workbook.xml".to_string(),
@@ -1463,13 +1467,13 @@ mod tests {
                         .to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: b"<old/>".to_vec(),
+                bytes: b"<old/>".to_vec().into(),
             },
             OpcPart {
                 name: "customXml/item1.xml".to_string(),
                 content_type: Some("application/xml".to_string()),
                 compression: CompressionMethod::Stored,
-                bytes: b"<custom/>".to_vec(),
+                bytes: b"<custom/>".to_vec().into(),
             },
         ]);
 
@@ -1504,7 +1508,7 @@ mod tests {
                     .to_string(),
             ),
             compression: CompressionMethod::Stored,
-            bytes: b"<old/>".to_vec(),
+            bytes: b"<old/>".to_vec().into(),
         }]);
 
         package
@@ -1530,7 +1534,7 @@ mod tests {
                     .to_string(),
             ),
             compression: CompressionMethod::Stored,
-            bytes: b"<workbook/>".to_vec(),
+            bytes: b"<workbook/>".to_vec().into(),
         }]);
 
         package
@@ -1541,7 +1545,7 @@ mod tests {
                         .to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: b"<worksheet/>".to_vec(),
+                bytes: b"<worksheet/>".to_vec().into(),
             })
             .expect("add worksheet part");
 
@@ -1565,7 +1569,7 @@ mod tests {
                     .to_string(),
             ),
             compression: CompressionMethod::Stored,
-            bytes: b"<workbook/>".to_vec(),
+            bytes: b"<workbook/>".to_vec().into(),
         }]);
 
         let error = package
@@ -1576,7 +1580,7 @@ mod tests {
                         .to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: b"<other/>".to_vec(),
+                bytes: b"<other/>".to_vec().into(),
             })
             .expect_err("duplicate part should be rejected");
 
@@ -1594,7 +1598,7 @@ mod tests {
                         .to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: b"<workbook/>".to_vec(),
+                bytes: b"<workbook/>".to_vec().into(),
             },
             OpcPart {
                 name: "xl/calcChain.xml".to_string(),
@@ -1603,7 +1607,7 @@ mod tests {
                         .to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: b"<calcChain/>".to_vec(),
+                bytes: b"<calcChain/>".to_vec().into(),
             },
         ]);
 
@@ -1656,7 +1660,7 @@ mod tests {
                         .to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: b"<workbook/>".to_vec(),
+                bytes: b"<workbook/>".to_vec().into(),
             },
             OpcPart {
                 name: "xl/calcChain.xml".to_string(),
@@ -1665,7 +1669,7 @@ mod tests {
                         .to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: b"<calcChain/>".to_vec(),
+                bytes: b"<calcChain/>".to_vec().into(),
             },
         ]);
 
@@ -1687,13 +1691,13 @@ mod tests {
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
 </Types>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/workbook.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: b"<workbook/>".to_vec(),
+                bytes: b"<workbook/>".to_vec().into(),
             },
         ]);
 
@@ -1722,13 +1726,14 @@ mod tests {
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="XML" ContentType="application/xml"/>
 </Types>"#
-                    .to_vec(),
+                    .to_vec()
+                    .into(),
             },
             OpcPart {
                 name: "customXml/item1.XML".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: b"<custom/>".to_vec(),
+                bytes: b"<custom/>".to_vec().into(),
             },
         ]);
 
@@ -1751,13 +1756,13 @@ mod tests {
                     name: "[Content_Types].xml".to_string(),
                     content_type: None,
                     compression: CompressionMethod::Stored,
-                    bytes: br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>"#.to_vec(),
+                    bytes: br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>"#.to_vec().into(),
                 },
                 OpcPart {
                     name: part_name.to_string(),
                     content_type: None,
                     compression: CompressionMethod::Stored,
-                    bytes: b"<custom/>".to_vec(),
+                    bytes: b"<custom/>".to_vec().into(),
                 },
             ]);
 
@@ -1781,13 +1786,13 @@ mod tests {
                 name: "[Content_Types].xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="v1/item" ContentType="application/vnd.ootd.false-positive"/></Types>"#.to_vec(),
+                bytes: br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="v1/item" ContentType="application/vnd.ootd.false-positive"/></Types>"#.to_vec().into(),
             },
             OpcPart {
                 name: "custom.v1/item".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: b"opaque".to_vec(),
+                bytes: b"opaque".to_vec().into(),
             },
         ]);
 
@@ -1808,7 +1813,7 @@ mod tests {
             name: "[Content_Types].xml".to_string(),
             content_type: None,
             compression: CompressionMethod::Stored,
-            bytes: br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/[Content_Types].xml" ContentType="application/vnd.ootd.invalid-manifest"/></Types>"#.to_vec(),
+            bytes: br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/[Content_Types].xml" ContentType="application/vnd.ootd.invalid-manifest"/></Types>"#.to_vec().into(),
         }]);
 
         let error = package
@@ -1826,7 +1831,7 @@ mod tests {
             name: "[Content_Types].xml".to_string(),
             content_type: None,
             compression: CompressionMethod::Stored,
-            bytes: br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>"#.to_vec(),
+            bytes: br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>"#.to_vec().into(),
         };
         let coherent = test_package(vec![
             manifest.clone(),
@@ -1834,7 +1839,7 @@ mod tests {
                 name: "custom/item.xml".to_string(),
                 content_type: Some("application/xml".to_string()),
                 compression: CompressionMethod::Stored,
-                bytes: b"<custom/>".to_vec(),
+                bytes: b"<custom/>".to_vec().into(),
             },
         ]);
         coherent
@@ -1850,7 +1855,7 @@ mod tests {
                 name: "custom/item.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: b"<custom/>".to_vec(),
+                bytes: b"<custom/>".to_vec().into(),
             },
         ]);
         let error = missing_cache
@@ -1865,7 +1870,7 @@ mod tests {
                 name: "custom/item.ootd".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: b"opaque".to_vec(),
+                bytes: b"opaque".to_vec().into(),
             },
         ]);
         uncovered
@@ -1887,7 +1892,7 @@ mod tests {
                     "application/vnd.openxmlformats-package.core-properties+xml".to_string(),
                 ),
                 compression: CompressionMethod::Deflated,
-                bytes: b"<core/>".to_vec(),
+                bytes: b"<core/>".to_vec().into(),
             },
             OpcPart {
                 name: "xl/workbook.xml".to_string(),
@@ -1896,7 +1901,7 @@ mod tests {
                         .to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: b"<workbook/>".to_vec(),
+                bytes: b"<workbook/>".to_vec().into(),
             },
         ]);
 
@@ -1924,7 +1929,7 @@ mod tests {
                     .to_string(),
             ),
             compression: CompressionMethod::Stored,
-            bytes: b"<workbook/>".to_vec(),
+            bytes: b"<workbook/>".to_vec().into(),
         }]);
 
         let error = package
@@ -2292,7 +2297,7 @@ mod tests {
                 name: "xl/new.dat".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: b"raw".to_vec(),
+                bytes: b"raw".to_vec().into(),
             })
             .expect("insert part");
         let error = package
@@ -2396,7 +2401,7 @@ mod tests {
             name: "xl/../evil.xml".to_string(),
             content_type: None,
             compression: CompressionMethod::Stored,
-            bytes: b"opaque".to_vec(),
+            bytes: b"opaque".to_vec().into(),
         }])
         .expect_err("invalid in-memory part name should fail construction");
         assert_eq!(invalid_name.code, OmErrorCode::InvalidArgument);
@@ -2407,13 +2412,13 @@ mod tests {
                 name: "xl/workbook.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: b"first".to_vec(),
+                bytes: b"first".to_vec().into(),
             },
             OpcPart {
                 name: "XL/%77ORKBOOK.XML".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: b"second".to_vec(),
+                bytes: b"second".to_vec().into(),
             },
         ])
         .expect_err("equivalent in-memory part identities should fail construction");
@@ -2431,7 +2436,7 @@ mod tests {
             name: "/xl/workbook.xml".to_string(),
             content_type: Some("application/xml".to_string()),
             compression: CompressionMethod::Stored,
-            bytes: b"<workbook/>".to_vec(),
+            bytes: b"<workbook/>".to_vec().into(),
         }])
         .expect("root-relative OPC part name");
 
@@ -2445,7 +2450,7 @@ mod tests {
             name: "xl/workbook.xml".to_string(),
             content_type: Some("application/xml".to_string()),
             compression: CompressionMethod::Stored,
-            bytes: b"<workbook/>".to_vec(),
+            bytes: b"<workbook/>".to_vec().into(),
         }]);
 
         assert!(package.contains("/XL/WORKBOOK.XML"));
@@ -2456,7 +2461,7 @@ mod tests {
                 name: "XL/WORKBOOK.XML".to_string(),
                 content_type: Some("application/xml".to_string()),
                 compression: CompressionMethod::Stored,
-                bytes: b"<other/>".to_vec(),
+                bytes: b"<other/>".to_vec().into(),
             })
             .expect_err("case-equivalent duplicate should fail");
         assert_eq!(error.code, OmErrorCode::InvalidArgument);
@@ -2482,13 +2487,13 @@ mod tests {
                 name: "[Content_Types].xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/XL/WORKBOOK.XML" ContentType="application/workbook"/></Types>"#.to_vec(),
+                bytes: br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/XL/WORKBOOK.XML" ContentType="application/workbook"/></Types>"#.to_vec().into(),
             },
             OpcPart {
                 name: "xl/workbook.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: b"<workbook/>".to_vec(),
+                bytes: b"<workbook/>".to_vec().into(),
             },
         ]);
 
@@ -2510,7 +2515,7 @@ mod tests {
                 name: "xl/../evil.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: b"opaque".to_vec(),
+                bytes: b"opaque".to_vec().into(),
             }],
             ..OpcPackage::default()
         };

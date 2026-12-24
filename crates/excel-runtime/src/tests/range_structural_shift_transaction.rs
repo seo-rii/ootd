@@ -519,7 +519,7 @@ fn range_structural_shifts_reject_intersecting_merged_cells_atomically() {
             .part("xl/worksheets/sheet1.xml")
             .expect("source worksheet")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("worksheet utf8");
     let merged_xml = source_xml.replace(
@@ -733,7 +733,7 @@ fn range_structural_shifts_move_and_split_validations() {
             let mut package =
                 OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("base package");
             let part = package.part("xl/worksheets/sheet1.xml").expect("worksheet");
-            let source = String::from_utf8(part.bytes.clone()).expect("worksheet utf8");
+            let source = String::from_utf8(part.bytes.to_vec()).expect("worksheet utf8");
             let start = source.find("</sheetData>").expect("sheet data");
             let xml = format!("{}{}", &source[..start], tail(formula, "D4:E5 F8"));
             package
@@ -777,7 +777,7 @@ fn range_structural_shifts_use_resolved_table_range_owners() {
             .part("[Content_Types].xml")
             .expect("content types")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("content types utf8")
     .replace(
@@ -792,7 +792,7 @@ fn range_structural_shifts_use_resolved_table_range_owners() {
             .part("xl/worksheets/sheet1.xml")
             .expect("source worksheet")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("worksheet utf8");
     let table_xml = source_xml.replace(
@@ -813,7 +813,7 @@ fn range_structural_shifts_use_resolved_table_range_owners() {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdTable1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table1.xml"/>
 </Relationships>"#
-                .to_vec(),
+                .to_vec().into(),
         })
         .expect("add worksheet table relationship");
     package
@@ -826,7 +826,7 @@ fn range_structural_shifts_use_resolved_table_range_owners() {
   <autoFilter ref="D4:E5"/>
   <tableColumns count="2"><tableColumn id="1" name="Left"/><tableColumn id="2" name="Right"/></tableColumns>
 </table>"#
-                .to_vec(),
+                .to_vec().into(),
         })
         .expect("add table part");
     let input = package.to_bytes().expect("table workbook bytes");
@@ -939,7 +939,7 @@ fn range_structural_shifts_use_resolved_table_range_owners() {
             .part("xl/tables/table1.xml")
             .expect("formula table part")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("formula table utf8")
     .replace(
@@ -1105,7 +1105,7 @@ fn range_structural_shifts_inventory_row_and_column_metadata_owners() {
             .part("xl/worksheets/sheet1.xml")
             .expect("worksheet part")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("worksheet XML")
     .replace(
@@ -1197,7 +1197,7 @@ fn range_structural_shifts_inventory_row_and_column_metadata_owners() {
             .part("xl/worksheets/sheet1.xml")
             .expect("saved metadata worksheet")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("saved metadata worksheet XML");
     assert!(
@@ -1246,7 +1246,7 @@ fn range_structural_shifts_inventory_row_and_column_metadata_owners() {
                 .part("xl/worksheets/sheet1.xml")
                 .expect("saved worksheet")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved worksheet XML");
         assert!(
@@ -1407,7 +1407,7 @@ fn range_structural_shifts_inventory_chart_source_owners() {
             .part("xl/charts/chart1.xml")
             .expect("chart part")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("chart XML");
     assert!(chart.contains("<c:f>Sheet1!#REF!</c:f>"), "{chart}");
@@ -1431,7 +1431,7 @@ fn range_structural_shifts_inventory_drawing_anchor_owners() {
             .part("xl/drawings/drawing1.xml")
             .expect("drawing part")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("drawing XML")
     .replace(
@@ -1520,7 +1520,7 @@ fn range_structural_shifts_inventory_drawing_anchor_owners() {
             .part("xl/drawings/drawing1.xml")
             .expect("saved drawing part")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("saved drawing XML");
     assert!(saved_drawing_xml.contains(r#"<xdr:twoCellAnchor editAs="twoCell""#));
@@ -1741,7 +1741,7 @@ fn whole_row_and_column_shifts_retarget_formulas_and_names() {
             .part("xl/worksheets/sheet1.xml")
             .expect("sheet")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("sheet utf-8");
     assert!(sheet_xml.contains("<f>SUM(F1:F4)</f>"), "{sheet_xml}");
@@ -1767,7 +1767,7 @@ fn saved_sheet_xml(runtime: &ExcelRuntime, workbook: WorkbookHandle) -> (Vec<u8>
             .part("xl/worksheets/sheet1.xml")
             .expect("sheet")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("sheet utf-8");
     (saved, sheet)
@@ -2089,7 +2089,7 @@ fn whole_row_shifts_move_comments_notes_and_hyperlinks() {
             r#"<Relationship Id="rIdThreaded1" Type="http://schemas.microsoft.com/office/2017/10/relationships/threadedComment" Target="../threadedComments/threadedComment1.xml"/></Relationships>"#,
         ),
     ] {
-        let xml = String::from_utf8(package.part(part_name).expect(part_name).bytes.clone())
+        let xml = String::from_utf8(package.part(part_name).expect(part_name).bytes.to_vec())
             .expect("utf-8")
             .replace(from, to);
         package
@@ -2103,7 +2103,7 @@ fn whole_row_shifts_move_comments_notes_and_hyperlinks() {
             compression: CompressionMethod::Deflated,
             bytes: br#"<?xml version="1.0" encoding="UTF-8"?>
 <ThreadedComments xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"><threadedComment ref="A1" dT="2026-01-01T00:00:00.00" personId="{00000000-0000-0000-0000-000000000001}" id="{00000000-0000-0000-0000-000000000002}"><text>Note</text></threadedComment></ThreadedComments>"#
-                .to_vec(),
+                .to_vec().into(),
         })
         .expect("add threaded comment part");
     let mut runtime = ExcelRuntime::new();
@@ -2125,7 +2125,7 @@ fn whole_row_shifts_move_comments_notes_and_hyperlinks() {
     );
     let saved_package = OpcPackage::from_bytes(&saved).expect("saved package");
     let part = |name: &str| {
-        String::from_utf8(saved_package.part(name).expect(name).bytes.clone()).expect("utf-8")
+        String::from_utf8(saved_package.part(name).expect(name).bytes.to_vec()).expect("utf-8")
     };
     let comments = part("xl/comments1.xml");
     assert!(
@@ -2194,7 +2194,7 @@ fn whole_row_shifts_move_comments_notes_and_hyperlinks() {
             .part("xl/comments1.xml")
             .expect("comments")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("utf-8");
     assert!(
@@ -2244,7 +2244,7 @@ fn structural_deletes_remove_comments_on_deleted_cells() {
     let (saved, _) = saved_sheet_xml(&runtime, workbook);
     let saved_package = OpcPackage::from_bytes(&saved).expect("saved package");
     let part = |name: &str| {
-        String::from_utf8(saved_package.part(name).expect(name).bytes.clone()).expect("utf-8")
+        String::from_utf8(saved_package.part(name).expect(name).bytes.to_vec()).expect("utf-8")
     };
     let comments = part("xl/comments1.xml");
     assert!(!comments.contains("Remove me"), "{comments}");
@@ -2273,7 +2273,7 @@ fn structural_deletes_remove_comments_on_deleted_cells() {
     let (saved, _) = saved_sheet_xml(&runtime, workbook);
     let saved_package = OpcPackage::from_bytes(&saved).expect("saved package");
     let part = |name: &str| {
-        String::from_utf8(saved_package.part(name).expect(name).bytes.clone()).expect("utf-8")
+        String::from_utf8(saved_package.part(name).expect(name).bytes.to_vec()).expect("utf-8")
     };
     let comments = part("xl/comments1.xml");
     assert!(
@@ -2293,7 +2293,7 @@ fn whole_row_shifts_move_chart_sources_and_frames() {
             .part("xl/drawings/drawing1.xml")
             .expect("drawing")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("drawing utf-8");
     let start = drawing.find("<xdr:absoluteAnchor").expect("anchor start");
@@ -2323,7 +2323,7 @@ fn whole_row_shifts_move_chart_sources_and_frames() {
     let (saved, _) = saved_sheet_xml(&runtime, workbook);
     let saved_package = OpcPackage::from_bytes(&saved).expect("saved package");
     let part = |name: &str| {
-        String::from_utf8(saved_package.part(name).expect(name).bytes.clone()).expect("utf-8")
+        String::from_utf8(saved_package.part(name).expect(name).bytes.to_vec()).expect("utf-8")
     };
     let chart = part("xl/charts/chart1.xml");
     for expected in [
@@ -2363,7 +2363,7 @@ fn whole_row_shifts_move_chart_sources_and_frames() {
 fn table_fixture_bytes(table_xml: &str) -> Vec<u8> {
     let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("base package");
     let text = |package: &OpcPackage, name: &str| {
-        String::from_utf8(package.part(name).expect(name).bytes.clone()).expect("utf-8")
+        String::from_utf8(package.part(name).expect(name).bytes.to_vec()).expect("utf-8")
     };
     let content_types = text(&package, "[Content_Types].xml").replace(
         "</Types>",
@@ -2391,7 +2391,7 @@ fn table_fixture_bytes(table_xml: &str) -> Vec<u8> {
                 name: name.to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes,
+                bytes: bytes.into(),
             })
             .expect("add part");
     }
@@ -2421,7 +2421,7 @@ fn whole_row_and_column_shifts_move_tables() {
                 .part("xl/tables/table1.xml")
                 .expect("table")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("utf-8");
         (saved, table)
@@ -2498,7 +2498,7 @@ fn whole_column_edits_inside_tables_add_and_remove_table_columns() {
                 .part("xl/tables/table1.xml")
                 .expect("table")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("utf-8");
         (saved, table)
@@ -2603,7 +2603,7 @@ fn partial_corridors_beside_shapes_leave_them_in_place() {
             .part("xl/drawings/drawing1.xml")
             .expect("drawing")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("utf-8");
     assert!(
@@ -2650,7 +2650,7 @@ fn whole_row_shifts_move_shapes_and_keep_absolute_objects() {
             .part("xl/drawings/drawing1.xml")
             .expect("drawing")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("utf-8");
     assert!(
@@ -2670,7 +2670,7 @@ fn whole_row_shifts_move_shapes_and_keep_absolute_objects() {
             .part("xl/charts/chart1.xml")
             .expect("chart")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("utf-8");
     assert!(chart.contains("<c:f>Sheet1!$A$3:$C$3</c:f>"), "{chart}");

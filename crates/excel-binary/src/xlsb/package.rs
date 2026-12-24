@@ -231,7 +231,7 @@ impl<'a> Parts<'a> {
                     name,
                     content_type: Some((*content_type).to_string()),
                     compression: self.parts[workbook].compression,
-                    bytes: bytes.clone(),
+                    bytes: bytes.clone().into(),
                 });
             }
             if !xml.is_empty() {
@@ -239,7 +239,7 @@ impl<'a> Parts<'a> {
                     name: relationships_name(name),
                     content_type: Some(RELATIONSHIPS_TYPE.to_string()),
                     compression: self.parts[workbook].compression,
-                    bytes: relationships_part(&xml),
+                    bytes: relationships_part(&xml).into(),
                 });
             }
         }
@@ -251,7 +251,7 @@ impl<'a> Parts<'a> {
                 Outcome::Replaced {
                     content_type,
                     bytes,
-                } => (Some(content_type.to_string()), bytes),
+                } => (Some(content_type.to_string()), bytes.into()),
                 _ => (part.content_type.clone(), part.bytes.clone()),
             };
             parts.push(OpcPart {
@@ -268,7 +268,7 @@ impl<'a> Parts<'a> {
                 name: CONTENT_TYPES_PART.to_string(),
                 content_type: None,
                 compression: self.parts[workbook].compression,
-                bytes: content_types_part(&parts),
+                bytes: content_types_part(&parts).into(),
             },
         );
         OpcPackage::try_new(parts)

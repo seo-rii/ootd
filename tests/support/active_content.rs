@@ -108,7 +108,7 @@ pub fn package_with_active_content(workbook_bytes: &[u8]) -> Vec<u8> {
                 name: part_name.to_string(),
                 content_type: Some(content_type.to_string()),
                 compression: office_opc::CompressionMethod::Stored,
-                bytes,
+                bytes: bytes.into(),
             })
             .expect("add active-content fixture part");
     }
@@ -186,7 +186,7 @@ pub fn package_with_active_content_closure(workbook_bytes: &[u8]) -> Vec<u8> {
   <Relationship Id="rIdOle" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="../embeddings/oleObject1.bin"/>
   <Relationship Id="rIdShared" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/shared.bin"/>
 </Relationships>"#
-                .to_vec(),
+                .to_vec().into(),
         })
         .expect("add worksheet relationships");
     package
@@ -201,7 +201,7 @@ pub fn package_with_active_content_closure(workbook_bytes: &[u8]) -> Vec<u8> {
   <Relationship Id="rIdExclusive" Type="http://example.com/relationships/payload" Target="/custom/active-exclusive.bin"/>
   <Relationship Id="rIdShared" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/shared.bin"/>
 </Relationships>"#
-                .to_vec(),
+                .to_vec().into(),
         })
         .expect("add ActiveX relationships");
     for (part_name, contents) in [
@@ -213,7 +213,7 @@ pub fn package_with_active_content_closure(workbook_bytes: &[u8]) -> Vec<u8> {
                 name: part_name.to_string(),
                 content_type: Some("application/octet-stream".to_string()),
                 compression: office_opc::CompressionMethod::Stored,
-                bytes: contents.to_vec(),
+                bytes: contents.to_vec().into(),
             })
             .expect("add active-content closure fixture part");
     }

@@ -5,8 +5,8 @@ use office_common::{
     CellValue, ChartId, DefinedName, DefinedNameId, DrawingId, ExcelLimits, FormulaSource,
     NameScope, NameValidationMode, ObjectPlacement, OmArray, OmError, OmErrorCode, OmResult,
     OmValue, OpaquePart, RangeRef, RangeSet, Rect, ReferenceShift, ReferenceTarget,
-    RetargetBlocker, SheetId, SheetKind, SheetMatch, SheetScope, SheetVisibility, StructuralAxis,
-    StructuralShift, StyleId, WorkbookId, WorkbookModel, WorksheetModel,
+    RetargetBlocker, SharedBytes, SheetId, SheetKind, SheetMatch, SheetScope, SheetVisibility,
+    StructuralAxis, StructuralShift, StyleId, WorkbookId, WorkbookModel, WorksheetModel,
     formula_contains_a1_reference, retarget_formula_references, retarget_unqualified_references,
 };
 
@@ -211,7 +211,7 @@ type GroupKey = (SheetId, (u32, u32));
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct WorksheetData {
     pub cells: BTreeMap<(u32, u32), CellData>,
-    pub source_xml: Vec<u8>,
+    pub source_xml: SharedBytes,
     pub dirty: bool,
     pub dirty_cells: BTreeSet<(u32, u32)>,
     pub dynamic_array_formulas: BTreeSet<(u32, u32)>,
@@ -1473,9 +1473,9 @@ impl WorkbookState {
     pub fn set_worksheet_source_xml(
         &mut self,
         sheet_id: SheetId,
-        source_xml: Vec<u8>,
+        source_xml: impl Into<SharedBytes>,
     ) -> OmResult<()> {
-        self.worksheet_data_for_sheet_mut(sheet_id)?.source_xml = source_xml;
+        self.worksheet_data_for_sheet_mut(sheet_id)?.source_xml = source_xml.into();
         Ok(())
     }
 
@@ -1484,7 +1484,7 @@ impl WorkbookState {
     pub fn rebase_worksheet_source(
         &mut self,
         sheet_id: SheetId,
-        source_xml: Vec<u8>,
+        source_xml: SharedBytes,
         structural_owners: WorksheetStructuralOwners,
     ) -> OmResult<()> {
         let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
@@ -3417,7 +3417,7 @@ mod tests {
                             },
                         ),
                     ]),
-                    source_xml: b"<worksheet/>".to_vec(),
+                    source_xml: b"<worksheet/>".to_vec().into(),
                     dirty: false,
                     dirty_cells: BTreeSet::new(),
                     ..WorksheetData::default()
@@ -6118,7 +6118,7 @@ mod tests {
             part_uri: Some("xl/worksheets/sheet2.xml".to_string()),
         };
         let worksheet_data = WorksheetData {
-            source_xml: b"<worksheet/>".to_vec(),
+            source_xml: b"<worksheet/>".to_vec().into(),
             ..WorksheetData::default()
         };
 

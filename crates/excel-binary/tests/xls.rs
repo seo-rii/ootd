@@ -18,7 +18,7 @@ fn opened(file: &[u8]) -> Converted {
 fn part(converted: &Converted, name: &str) -> String {
     let part = converted.package.part(name);
     let part = part.unwrap_or_else(|| panic!("{name} is missing"));
-    String::from_utf8(part.bytes.clone()).unwrap()
+    String::from_utf8(part.bytes.to_vec()).unwrap()
 }
 
 #[track_caller]

@@ -43,7 +43,7 @@ pub(super) fn package_of(
                 name: name.to_string(),
                 content_type: None,
                 compression: Default::default(),
-                bytes: content.as_bytes().to_vec(),
+                bytes: content.as_bytes().to_vec().into(),
             })
             .expect("add part");
     }

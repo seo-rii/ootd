@@ -457,7 +457,7 @@ fn a_table_covers_no_merged_cells_tables_or_other_pivot_tables() {
                 name: name.to_string(),
                 content_type: None,
                 compression: Default::default(),
-                bytes: text.into_bytes(),
+                bytes: text.into_bytes().into(),
             };
             package.add_part(part).expect("add part");
         }

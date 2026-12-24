@@ -530,7 +530,7 @@
         support.relationships_part_source_bytes = Some(
             br#"<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#
-                .to_vec(),
+                .to_vec().into(),
         );
         support.relationships_summary = None;
 
@@ -695,7 +695,7 @@
                 .part("xl/workbook.xml")
                 .expect("workbook part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook XML")
         .replace(
@@ -710,7 +710,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("workbook relationships")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook relationships XML")
         .replace(
@@ -817,7 +817,7 @@
                 name: "custom/item.ootd".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: b"opaque".to_vec(),
+                bytes: b"opaque".to_vec().into(),
             })
             .expect("add untyped package part");
 
@@ -845,7 +845,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types manifest")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types XML")
         .replace(
@@ -883,7 +883,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types manifest")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types XML")
         .replace(
@@ -953,7 +953,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types manifest")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types XML")
         .replace(
@@ -991,7 +991,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types manifest")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types XML")
         .replace(
@@ -1006,7 +1006,7 @@
                 name: "xl/activeX/orphan.bin".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: vec![1, 2, 3],
+                bytes: vec![1, 2, 3].into(),
             })
             .expect("add active package part");
         let loaded = codec
@@ -1059,7 +1059,7 @@
                     .part("[Content_Types].xml")
                     .expect("content types manifest")
                     .bytes
-                    .clone(),
+                    .to_vec(),
             )
             .expect("content types XML")
             .replace(
@@ -1074,7 +1074,7 @@
                     name: "xl/activeX/orphan.bin".to_string(),
                     content_type: None,
                     compression: CompressionMethod::Stored,
-                    bytes: vec![1, 2, 3],
+                    bytes: vec![1, 2, 3].into(),
                 })
                 .expect("add active part");
             let loaded = codec
@@ -1116,7 +1116,7 @@
                 name: "customXml/_rels/item1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdMissing" Type="urn:ootd:opaque" Target="item2.xml"/></Relationships>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdMissing" Type="urn:ootd:opaque" Target="item2.xml"/></Relationships>"#.to_vec().into(),
             })
             .expect("add opaque relationships part");
         package
@@ -1124,7 +1124,7 @@
                 name: "customXml/item2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<target/>"#.to_vec(),
+                bytes: br#"<target/>"#.to_vec().into(),
             })
             .expect("add relationship target");
         let mut loaded = codec
@@ -1159,7 +1159,7 @@
                     "application/vnd.openxmlformats-package.relationships+xml".to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdAliased" Type="urn:ootd:opaque" Target="item2.xml"/></Relationships>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdAliased" Type="urn:ootd:opaque" Target="item2.xml"/></Relationships>"#.to_vec().into(),
             })
             .expect("add percent-aliased relationships part");
         let error = codec
@@ -1197,7 +1197,7 @@
                     name: relationship_part_uri.to_string(),
                     content_type: None,
                     compression: CompressionMethod::Stored,
-                    bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec(),
+                    bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec().into(),
                 })
                 .expect("add ownerless relationships part");
             let loaded = codec
@@ -1226,7 +1226,7 @@
                 name: "CUSTOMXML/ALIAS.XML".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<owner/>"#.to_vec(),
+                bytes: br#"<owner/>"#.to_vec().into(),
             })
             .expect("add canonical owner");
         package
@@ -1234,7 +1234,7 @@
                 name: "customXml/%5Frels/alias%2Exml.%72els".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec().into(),
             })
             .expect("add aliased relationships part");
         let loaded = codec
@@ -1290,7 +1290,7 @@
                     name: relationship_part_uri.to_string(),
                     content_type: None,
                     compression: CompressionMethod::Stored,
-                    bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec(),
+                    bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec().into(),
                 })
                 .expect("add invalid relationships part");
             let loaded = codec
@@ -1319,13 +1319,13 @@
                 name: "custom/_rels/sub/_rels/item.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec().into(),
             },
             OpcPart {
                 name: "custom/_rels/sub/item.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<owner/>"#.to_vec(),
+                bytes: br#"<owner/>"#.to_vec().into(),
             },
         ] {
             package.add_part(part).expect("add nested relationship path");
@@ -1359,19 +1359,19 @@
                 name: "custom/item.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<owner/>"#.to_vec(),
+                bytes: br#"<owner/>"#.to_vec().into(),
             },
             OpcPart {
                 name: "custom/_rels/item.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec().into(),
             },
             OpcPart {
                 name: "custom/_rels/_rels/item.xml.rels.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec().into(),
             },
         ] {
             package.add_part(part).expect("add relationship owner graph");
@@ -1405,7 +1405,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types manifest")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types XML")
         .replace(
@@ -1420,7 +1420,7 @@
                 name: "custom/relationships.bin".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec().into(),
             })
             .expect("add misplaced relationship payload");
         let loaded = codec
@@ -1448,7 +1448,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types manifest")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types XML")
         .replace(
@@ -1463,13 +1463,13 @@
                 name: "xl/activeX/orphan.bin".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: vec![1, 2, 3],
+                bytes: vec![1, 2, 3].into(),
             },
             OpcPart {
                 name: "custom/_rels/missing.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec().into(),
             },
         ] {
             package.add_part(part).expect("add strip fixture part");
@@ -1505,7 +1505,7 @@
                 name: "customXml/_rels/item1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdExternal" Type="urn:ootd:external" Target="https://example.com/resource" TargetMode="External"/></Relationships>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdExternal" Type="urn:ootd:external" Target="https://example.com/resource" TargetMode="External"/></Relationships>"#.to_vec().into(),
             })
             .expect("add external relationship");
         let loaded = codec
@@ -1529,19 +1529,19 @@
                 name: "customXml/nested/item1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<owner/>"#.to_vec(),
+                bytes: br#"<owner/>"#.to_vec().into(),
             },
             OpcPart {
                 name: "customXml/nested/_rels/item1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdParent" Type="urn:ootd:opaque" Target="../item2.xml"/></Relationships>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdParent" Type="urn:ootd:opaque" Target="../item2.xml"/></Relationships>"#.to_vec().into(),
             },
             OpcPart {
                 name: "customXml/item2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<target/>"#.to_vec(),
+                bytes: br#"<target/>"#.to_vec().into(),
             },
         ] {
             package.add_part(part).expect("add relative graph part");
@@ -1567,19 +1567,19 @@
                 name: "custom.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<owner/>"#.to_vec(),
+                bytes: br#"<owner/>"#.to_vec().into(),
             },
             OpcPart {
                 name: "_rels/custom.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdOpaque" Type="urn:ootd:opaque" Target="xl/activeX/orphan.bin"/></Relationships>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdOpaque" Type="urn:ootd:opaque" Target="xl/activeX/orphan.bin"/></Relationships>"#.to_vec().into(),
             },
             OpcPart {
                 name: "xl/activeX/orphan.bin".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: vec![1, 2, 3],
+                bytes: vec![1, 2, 3].into(),
             },
         ] {
             package.add_part(part).expect("add strip closure part");
@@ -1946,7 +1946,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -1979,7 +1979,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -2009,7 +2009,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -2039,7 +2039,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -2054,7 +2054,7 @@
                 name: "xl/vbaProject.bin".to_string(),
                 content_type: Some("application/vnd.ms-office.vbaProject".to_string()),
                 compression: CompressionMethod::Stored,
-                bytes: b"vba".to_vec(),
+                bytes: b"vba".to_vec().into(),
             })
             .expect("add VBA marker");
         let transitional_unknown_bytes = transitional_unknown_package
@@ -2444,7 +2444,7 @@
                 name: "_xmlsignatures/late-artifact.bin".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: vec![1, 2, 3],
+                bytes: vec![1, 2, 3].into(),
             })
             .expect("add current-package signature artifact");
         let error = codec
@@ -2718,7 +2718,7 @@
                 name: "xl/activeX/late.bin".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: vec![1, 2, 3],
+                bytes: vec![1, 2, 3].into(),
             })
             .expect("add late ActiveX marker");
         assert!(
@@ -3518,7 +3518,7 @@
                     bytes: format!(
                         r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdTable1" Type="{relationship_type}" Target="../tables/table1.xml"/></Relationships>"#,
                     )
-                    .into_bytes(),
+                    .into_bytes().into(),
                 })
                 .expect("add dialect table relationship");
             package
@@ -3530,7 +3530,7 @@
                     ),
                     compression: CompressionMethod::Stored,
                     bytes: format!(r#"<table xmlns="{spreadsheet_namespace}" ref="D4:E5"/>"#)
-                        .into_bytes(),
+                        .into_bytes().into(),
                 })
                 .expect("add dialect table part");
             let mut owners = excel_model::WorksheetStructuralOwners {
@@ -3614,7 +3614,7 @@
                         "application/vnd.openxmlformats-package.relationships+xml".to_string(),
                     ),
                     compression: CompressionMethod::Stored,
-                    bytes: relationships_xml.to_vec(),
+                    bytes: relationships_xml.to_vec().into(),
                 })
                 .unwrap_or_else(|error| panic!("{label}: relationship part: {error:?}"));
             package
@@ -3622,7 +3622,7 @@
                     name: "xl/tables/table1.xml".to_string(),
                     content_type: content_type.map(str::to_string),
                     compression: CompressionMethod::Stored,
-                    bytes: table_bytes.to_vec(),
+                    bytes: table_bytes.to_vec().into(),
                 })
                 .unwrap_or_else(|error| panic!("{label}: table part: {error:?}"));
             let mut owners = excel_model::WorksheetStructuralOwners {
@@ -3681,7 +3681,7 @@
                         style_id: None,
                     },
                 )]),
-                source_xml: b"<worksheet/>".to_vec(),
+                source_xml: b"<worksheet/>".to_vec().into(),
                 dirty: true,
                 dirty_cells: BTreeSet::from([(1, 1)]),
                 ..WorksheetData::default()
@@ -4969,7 +4969,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet part");
         let bytes = package.to_bytes().expect("package bytes");
@@ -5011,7 +5011,7 @@
             Some("xl/chartsheets/sheet1.xml")
         );
         assert_eq!(
-            drawing_support.sheet_part_source_bytes.as_deref(),
+            drawing_support.sheet_part_source_bytes.as_deref().map(Vec::as_slice),
             Some(chartsheet_xml.as_slice())
         );
         assert!(drawing_support.is_empty());
@@ -5087,7 +5087,7 @@
                 name: "xl/dialogsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<?xml version="1.0" encoding="UTF-8"?><dialogsheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>"#.to_vec(),
+                bytes: br#"<?xml version="1.0" encoding="UTF-8"?><dialogsheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>"#.to_vec().into(),
             })
             .expect("add dialogsheet part");
         let bytes = package.to_bytes().expect("package bytes");
@@ -5145,7 +5145,7 @@
                 name: "xl/macrosheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<?xml version="1.0" encoding="UTF-8"?><xm:macrosheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"/>"#.to_vec(),
+                bytes: br#"<?xml version="1.0" encoding="UTF-8"?><xm:macrosheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"/>"#.to_vec().into(),
             })
             .expect("add macrosheet part");
         let bytes = package.to_bytes().expect("package bytes");
@@ -5233,7 +5233,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet part");
         let chartsheet_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -5246,7 +5246,7 @@
                 name: "xl/chartsheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_rels_xml.clone(),
+                bytes: chartsheet_rels_xml.clone().into(),
             })
             .expect("add chartsheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -5264,7 +5264,7 @@
                 name: "xl/drawings/drawing2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -5277,7 +5277,7 @@
                 name: "xl/drawings/_rels/drawing2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br##"<?xml version="1.0" encoding="UTF-8"?>
@@ -5290,7 +5290,7 @@
                 name: "xl/charts/chart2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -5305,7 +5305,7 @@
                 name: "xl/charts/_rels/chart2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let chart_style_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -5322,7 +5322,7 @@
                 name: "xl/charts/style2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_style_xml.clone(),
+                bytes: chart_style_xml.clone().into(),
             })
             .expect("add chart style");
         package
@@ -5330,7 +5330,7 @@
                 name: "xl/charts/colors2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_colors_xml.clone(),
+                bytes: chart_colors_xml.clone().into(),
             })
             .expect("add chart colors");
         package
@@ -5338,7 +5338,7 @@
                 name: "customXml/chartInventoryOpaque2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_inventory_opaque_xml.clone(),
+                bytes: chart_inventory_opaque_xml.clone().into(),
             })
             .expect("add chart inventory opaque part");
         let bytes = package.to_bytes().expect("package bytes");
@@ -5358,7 +5358,7 @@
             Some("xl/chartsheets/sheet1.xml")
         );
         assert_eq!(
-            drawing_support.sheet_part_source_bytes.as_deref(),
+            drawing_support.sheet_part_source_bytes.as_deref().map(Vec::as_slice),
             Some(chartsheet_xml.as_slice())
         );
         assert_eq!(
@@ -5366,7 +5366,7 @@
             Some("xl/chartsheets/_rels/sheet1.xml.rels")
         );
         assert_eq!(
-            drawing_support.relationships_part_source_bytes.as_deref(),
+            drawing_support.relationships_part_source_bytes.as_deref().map(Vec::as_slice),
             Some(chartsheet_rels_xml.as_slice())
         );
         assert_eq!(
@@ -6198,7 +6198,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet part");
         let chartsheet_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -6211,7 +6211,7 @@
                 name: "xl/chartsheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_rels_xml.clone(),
+                bytes: chartsheet_rels_xml.clone().into(),
             })
             .expect("add chartsheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -6235,7 +6235,7 @@
                 name: "xl/drawings/drawing2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -6249,7 +6249,7 @@
                 name: "xl/drawings/_rels/drawing2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let media_bytes = vec![137, 80, 78, 71, 13, 10, 26, 10, 5, 6, 7, 8];
@@ -6258,7 +6258,7 @@
                 name: "xl/media/image2.png".to_string(),
                 content_type: Some("image/png".to_string()),
                 compression: CompressionMethod::Stored,
-                bytes: media_bytes.clone(),
+                bytes: media_bytes.clone().into(),
             })
             .expect("add media");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -6271,7 +6271,7 @@
                 name: "xl/charts/chart2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let bytes = package.to_bytes().expect("package bytes");
@@ -6444,7 +6444,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet part");
         let chartsheet_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -6457,7 +6457,7 @@
                 name: "xl/chartsheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_rels_xml.clone(),
+                bytes: chartsheet_rels_xml.clone().into(),
             })
             .expect("add chartsheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -6475,7 +6475,7 @@
                 name: "xl/drawings/drawing2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -6488,7 +6488,7 @@
                 name: "xl/drawings/_rels/drawing2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -6502,7 +6502,7 @@
                 name: "xl/charts/chart2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -6515,7 +6515,7 @@
                 name: "xl/charts/_rels/chart2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let user_shapes_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -6526,7 +6526,7 @@
                 name: "xl/drawings/userShapes2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: user_shapes_xml.clone(),
+                bytes: user_shapes_xml.clone().into(),
             })
             .expect("add user shapes");
         let bytes = package.to_bytes().expect("package bytes");
@@ -6732,7 +6732,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet part");
         let chartsheet_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -6745,7 +6745,7 @@
                 name: "xl/chartsheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_rels_xml.clone(),
+                bytes: chartsheet_rels_xml.clone().into(),
             })
             .expect("add chartsheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -6763,7 +6763,7 @@
                 name: "xl/drawings/drawing2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -6776,7 +6776,7 @@
                 name: "xl/drawings/_rels/drawing2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -6790,7 +6790,7 @@
                 name: "xl/charts/chart2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -6803,7 +6803,7 @@
                 name: "xl/charts/_rels/chart2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let external_link_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -6814,7 +6814,7 @@
                 name: "xl/externalLinks/externalLink2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: external_link_xml.clone(),
+                bytes: external_link_xml.clone().into(),
             })
             .expect("add external link");
         let bytes = package.to_bytes().expect("package bytes");
@@ -7019,7 +7019,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet part");
         let chartsheet_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -7032,7 +7032,7 @@
                 name: "xl/chartsheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_rels_xml.clone(),
+                bytes: chartsheet_rels_xml.clone().into(),
             })
             .expect("add chartsheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -7050,7 +7050,7 @@
                 name: "xl/drawings/drawing2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -7063,7 +7063,7 @@
                 name: "xl/drawings/_rels/drawing2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -7077,7 +7077,7 @@
                 name: "xl/charts/chart2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -7092,7 +7092,7 @@
                 name: "xl/charts/_rels/chart2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let bytes = package.to_bytes().expect("package bytes");
@@ -7250,7 +7250,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -7271,7 +7271,7 @@
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: worksheet_rels_xml.clone(),
+                bytes: worksheet_rels_xml.clone().into(),
             })
             .expect("add worksheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -7290,7 +7290,7 @@
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -7303,7 +7303,7 @@
                 name: "xl/drawings/_rels/drawing1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br##"<?xml version="1.0" encoding="UTF-8"?>
@@ -7355,7 +7355,7 @@
                 name: "xl/charts/chart1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -7369,7 +7369,7 @@
                 name: "xl/charts/_rels/chart1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let chart_style_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -7383,7 +7383,7 @@
                 name: "xl/charts/style1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_style_xml.clone(),
+                bytes: chart_style_xml.clone().into(),
             })
             .expect("add chart style");
         package
@@ -7391,7 +7391,7 @@
                 name: "xl/charts/colors1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_colors_xml.clone(),
+                bytes: chart_colors_xml.clone().into(),
             })
             .expect("add chart colors");
         let bytes = package.to_bytes().expect("package bytes");
@@ -8438,7 +8438,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -8457,7 +8457,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdChartDrawing" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add worksheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -8481,7 +8481,7 @@
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -8494,7 +8494,7 @@
                 name: "xl/drawings/_rels/drawing1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -8507,7 +8507,7 @@
                 name: "xl/charts/chart1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let bytes = package.to_bytes().expect("package bytes");
@@ -8656,7 +8656,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet");
         let chartsheet_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -8669,7 +8669,7 @@
                 name: "xl/chartsheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_rels_xml.clone(),
+                bytes: chartsheet_rels_xml.clone().into(),
             })
             .expect("add chartsheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -8693,7 +8693,7 @@
                 name: "xl/drawings/drawing2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -8706,7 +8706,7 @@
                 name: "xl/drawings/_rels/drawing2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -8719,7 +8719,7 @@
                 name: "xl/charts/chart2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let bytes = package.to_bytes().expect("package bytes");
@@ -8851,7 +8851,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -8872,7 +8872,7 @@
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: worksheet_rels_xml.clone(),
+                bytes: worksheet_rels_xml.clone().into(),
             })
             .expect("add worksheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -8890,7 +8890,7 @@
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -8904,7 +8904,7 @@
                 name: "xl/drawings/_rels/drawing1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let opaque_xml =
@@ -8914,7 +8914,7 @@
                 name: "xl/opaque/drawingOpaque1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: opaque_xml.clone(),
+                bytes: opaque_xml.clone().into(),
             })
             .expect("add opaque drawing part");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -8927,7 +8927,7 @@
                 name: "xl/charts/chart1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let bytes = package.to_bytes().expect("package bytes");
@@ -8945,7 +8945,7 @@
             Some("xl/worksheets/sheet1.xml")
         );
         assert_eq!(
-            drawing_support.sheet_part_source_bytes.as_deref(),
+            drawing_support.sheet_part_source_bytes.as_deref().map(Vec::as_slice),
             Some(sheet_xml_bytes.as_slice())
         );
         assert_eq!(
@@ -8953,7 +8953,7 @@
             Some("xl/worksheets/_rels/sheet1.xml.rels")
         );
         assert_eq!(
-            drawing_support.relationships_part_source_bytes.as_deref(),
+            drawing_support.relationships_part_source_bytes.as_deref().map(Vec::as_slice),
             Some(worksheet_rels_xml.as_slice())
         );
         assert_eq!(
@@ -9414,7 +9414,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet");
         let chartsheet_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -9427,7 +9427,7 @@
                 name: "xl/chartsheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_rels_xml.clone(),
+                bytes: chartsheet_rels_xml.clone().into(),
             })
             .expect("add chartsheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -9445,7 +9445,7 @@
                 name: "xl/drawings/drawing2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -9459,7 +9459,7 @@
                 name: "xl/drawings/_rels/drawing2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let opaque_xml =
@@ -9470,7 +9470,7 @@
                 name: "xl/opaque/drawingOpaque2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: opaque_xml.clone(),
+                bytes: opaque_xml.clone().into(),
             })
             .expect("add opaque drawing part");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -9483,7 +9483,7 @@
                 name: "xl/charts/chart2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let bytes = package.to_bytes().expect("package bytes");
@@ -9660,7 +9660,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -9681,7 +9681,7 @@
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: worksheet_rels_xml.clone(),
+                bytes: worksheet_rels_xml.clone().into(),
             })
             .expect("add worksheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -9699,7 +9699,7 @@
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -9713,7 +9713,7 @@
                 name: "xl/drawings/_rels/drawing1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -9726,7 +9726,7 @@
                 name: "xl/charts/chart1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let bytes = package.to_bytes().expect("package bytes");
@@ -9865,7 +9865,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet");
         let chartsheet_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -9878,7 +9878,7 @@
                 name: "xl/chartsheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_rels_xml.clone(),
+                bytes: chartsheet_rels_xml.clone().into(),
             })
             .expect("add chartsheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -9896,7 +9896,7 @@
                 name: "xl/drawings/drawing2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -9910,7 +9910,7 @@
                 name: "xl/drawings/_rels/drawing2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -9923,7 +9923,7 @@
                 name: "xl/charts/chart2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let bytes = package.to_bytes().expect("package bytes");
@@ -10049,7 +10049,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -10070,7 +10070,7 @@
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: worksheet_rels_xml.clone(),
+                bytes: worksheet_rels_xml.clone().into(),
             })
             .expect("add worksheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10094,7 +10094,7 @@
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10108,7 +10108,7 @@
                 name: "xl/drawings/_rels/drawing1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let media_bytes = vec![137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4];
@@ -10117,7 +10117,7 @@
                 name: "xl/media/image1.png".to_string(),
                 content_type: Some("image/png".to_string()),
                 compression: CompressionMethod::Stored,
-                bytes: media_bytes.clone(),
+                bytes: media_bytes.clone().into(),
             })
             .expect("add media");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10130,7 +10130,7 @@
                 name: "xl/charts/chart1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let bytes = package.to_bytes().expect("package bytes");
@@ -10258,7 +10258,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -10279,7 +10279,7 @@
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: worksheet_rels_xml.clone(),
+                bytes: worksheet_rels_xml.clone().into(),
             })
             .expect("add worksheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10297,7 +10297,7 @@
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10310,7 +10310,7 @@
                 name: "xl/drawings/_rels/drawing1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10324,7 +10324,7 @@
                 name: "xl/charts/chart1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10337,7 +10337,7 @@
                 name: "xl/charts/_rels/chart1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let user_shapes_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10348,7 +10348,7 @@
                 name: "xl/drawings/userShapes1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: user_shapes_xml.clone(),
+                bytes: user_shapes_xml.clone().into(),
             })
             .expect("add user shapes");
         let bytes = package.to_bytes().expect("package bytes");
@@ -10524,7 +10524,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -10545,7 +10545,7 @@
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: worksheet_rels_xml.clone(),
+                bytes: worksheet_rels_xml.clone().into(),
             })
             .expect("add worksheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10563,7 +10563,7 @@
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10576,7 +10576,7 @@
                 name: "xl/drawings/_rels/drawing1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10590,7 +10590,7 @@
                 name: "xl/charts/chart1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10603,7 +10603,7 @@
                 name: "xl/charts/_rels/chart1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let external_link_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10614,7 +10614,7 @@
                 name: "xl/externalLinks/externalLink1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: external_link_xml.clone(),
+                bytes: external_link_xml.clone().into(),
             })
             .expect("add external link");
         let bytes = package.to_bytes().expect("package bytes");
@@ -10789,7 +10789,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -10810,7 +10810,7 @@
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: worksheet_rels_xml.clone(),
+                bytes: worksheet_rels_xml.clone().into(),
             })
             .expect("add worksheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10828,7 +10828,7 @@
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10841,7 +10841,7 @@
                 name: "xl/drawings/_rels/drawing1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10855,7 +10855,7 @@
                 name: "xl/charts/chart1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -10870,7 +10870,7 @@
                 name: "xl/charts/_rels/chart1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let bytes = package.to_bytes().expect("package bytes");
@@ -11018,7 +11018,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -11039,7 +11039,7 @@
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: worksheet_rels_xml.clone(),
+                bytes: worksheet_rels_xml.clone().into(),
             })
             .expect("add worksheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11057,7 +11057,7 @@
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11070,7 +11070,7 @@
                 name: "xl/drawings/_rels/drawing1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11083,7 +11083,7 @@
                 name: "xl/charts/chart1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let bytes = package.to_bytes().expect("package bytes");
@@ -11182,7 +11182,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -11203,7 +11203,7 @@
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: worksheet_rels_xml.clone(),
+                bytes: worksheet_rels_xml.clone().into(),
             })
             .expect("add worksheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11221,7 +11221,7 @@
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11234,7 +11234,7 @@
                 name: "xl/drawings/_rels/drawing1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11247,7 +11247,7 @@
                 name: "xl/charts/chart1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11259,7 +11259,7 @@
                 name: "xl/charts/_rels/chart1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let bytes = package.to_bytes().expect("package bytes");
@@ -11370,7 +11370,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -11391,7 +11391,7 @@
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: worksheet_rels_xml.clone(),
+                bytes: worksheet_rels_xml.clone().into(),
             })
             .expect("add worksheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11409,7 +11409,7 @@
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11422,7 +11422,7 @@
                 name: "xl/drawings/_rels/drawing1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11435,7 +11435,7 @@
                 name: "xl/charts/chart1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11448,7 +11448,7 @@
                 name: "xl/charts/_rels/chart1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let bytes = package.to_bytes().expect("package bytes");
@@ -11575,7 +11575,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -11596,7 +11596,7 @@
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: worksheet_rels_xml.clone(),
+                bytes: worksheet_rels_xml.clone().into(),
             })
             .expect("add worksheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11614,7 +11614,7 @@
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11627,7 +11627,7 @@
                 name: "xl/drawings/_rels/drawing1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11640,7 +11640,7 @@
                 name: "xl/charts/chart1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11653,7 +11653,7 @@
                 name: "xl/charts/_rels/chart1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let embedded_package = b"opaque chart package payload".to_vec();
@@ -11662,7 +11662,7 @@
                 name: "xl/embeddings/oleObject1.bin".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: embedded_package.clone(),
+                bytes: embedded_package.clone().into(),
             })
             .expect("add embedded package");
         let bytes = package.to_bytes().expect("package bytes");
@@ -11796,7 +11796,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -11817,7 +11817,7 @@
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: worksheet_rels_xml.clone(),
+                bytes: worksheet_rels_xml.clone().into(),
             })
             .expect("add worksheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11835,7 +11835,7 @@
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11848,7 +11848,7 @@
                 name: "xl/drawings/_rels/drawing1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11861,7 +11861,7 @@
                 name: "xl/charts/chart1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -11874,7 +11874,7 @@
                 name: "xl/charts/_rels/chart1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let image_bytes = b"\x89PNG\r\n\x1a\nopaque chart image payload".to_vec();
@@ -11883,7 +11883,7 @@
                 name: "xl/media/chartImage1.png".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: image_bytes.clone(),
+                bytes: image_bytes.clone().into(),
             })
             .expect("add chart image");
         let bytes = package.to_bytes().expect("package bytes");
@@ -12002,7 +12002,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -12023,7 +12023,7 @@
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: worksheet_rels_xml.clone(),
+                bytes: worksheet_rels_xml.clone().into(),
             })
             .expect("add worksheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12041,7 +12041,7 @@
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12054,7 +12054,7 @@
                 name: "xl/drawings/_rels/drawing1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12067,7 +12067,7 @@
                 name: "xl/charts/chart1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12080,7 +12080,7 @@
                 name: "xl/charts/_rels/chart1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let vml_xml =
@@ -12091,7 +12091,7 @@
                 name: "xl/drawings/chartVml1.vml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: vml_xml.clone(),
+                bytes: vml_xml.clone().into(),
             })
             .expect("add chart vml drawing");
         let bytes = package.to_bytes().expect("package bytes");
@@ -12210,7 +12210,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -12231,7 +12231,7 @@
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: worksheet_rels_xml.clone(),
+                bytes: worksheet_rels_xml.clone().into(),
             })
             .expect("add worksheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12249,7 +12249,7 @@
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12262,7 +12262,7 @@
                 name: "xl/drawings/_rels/drawing1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12275,7 +12275,7 @@
                 name: "xl/charts/chart1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12288,7 +12288,7 @@
                 name: "xl/charts/_rels/chart1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let custom_xml =
@@ -12298,7 +12298,7 @@
                 name: "customXml/chartItem1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: custom_xml.clone(),
+                bytes: custom_xml.clone().into(),
             })
             .expect("add custom xml");
         let bytes = package.to_bytes().expect("package bytes");
@@ -12417,7 +12417,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -12438,7 +12438,7 @@
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: worksheet_rels_xml.clone(),
+                bytes: worksheet_rels_xml.clone().into(),
             })
             .expect("add worksheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12456,7 +12456,7 @@
                 name: "xl/drawings/drawing1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12469,7 +12469,7 @@
                 name: "xl/drawings/_rels/drawing1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12482,7 +12482,7 @@
                 name: "xl/charts/chart1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12495,7 +12495,7 @@
                 name: "xl/charts/_rels/chart1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let opaque_xml =
@@ -12505,7 +12505,7 @@
                 name: "xl/opaque/chartOpaque1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: opaque_xml.clone(),
+                bytes: opaque_xml.clone().into(),
             })
             .expect("add opaque chart part");
         let bytes = package.to_bytes().expect("package bytes");
@@ -12645,7 +12645,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet");
         let chartsheet_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12658,7 +12658,7 @@
                 name: "xl/chartsheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_rels_xml.clone(),
+                bytes: chartsheet_rels_xml.clone().into(),
             })
             .expect("add chartsheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12676,7 +12676,7 @@
                 name: "xl/drawings/drawing2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12689,7 +12689,7 @@
                 name: "xl/drawings/_rels/drawing2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12702,7 +12702,7 @@
                 name: "xl/charts/chart2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let bytes = package.to_bytes().expect("package bytes");
@@ -12831,7 +12831,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet");
         let chartsheet_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12844,7 +12844,7 @@
                 name: "xl/chartsheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_rels_xml.clone(),
+                bytes: chartsheet_rels_xml.clone().into(),
             })
             .expect("add chartsheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12862,7 +12862,7 @@
                 name: "xl/drawings/drawing2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12875,7 +12875,7 @@
                 name: "xl/drawings/_rels/drawing2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12888,7 +12888,7 @@
                 name: "xl/charts/chart2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -12900,7 +12900,7 @@
                 name: "xl/charts/_rels/chart2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let bytes = package.to_bytes().expect("package bytes");
@@ -13041,7 +13041,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet");
         let chartsheet_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13054,7 +13054,7 @@
                 name: "xl/chartsheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_rels_xml.clone(),
+                bytes: chartsheet_rels_xml.clone().into(),
             })
             .expect("add chartsheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13072,7 +13072,7 @@
                 name: "xl/drawings/drawing2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13085,7 +13085,7 @@
                 name: "xl/drawings/_rels/drawing2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13098,7 +13098,7 @@
                 name: "xl/charts/chart2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13111,7 +13111,7 @@
                 name: "xl/charts/_rels/chart2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let bytes = package.to_bytes().expect("package bytes");
@@ -13268,7 +13268,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet");
         let chartsheet_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13281,7 +13281,7 @@
                 name: "xl/chartsheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_rels_xml.clone(),
+                bytes: chartsheet_rels_xml.clone().into(),
             })
             .expect("add chartsheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13299,7 +13299,7 @@
                 name: "xl/drawings/drawing2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13312,7 +13312,7 @@
                 name: "xl/drawings/_rels/drawing2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13325,7 +13325,7 @@
                 name: "xl/charts/chart2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13338,7 +13338,7 @@
                 name: "xl/charts/_rels/chart2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let embedded_package = b"opaque chartsheet chart package payload".to_vec();
@@ -13347,7 +13347,7 @@
                 name: "xl/embeddings/oleObject2.bin".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: embedded_package.clone(),
+                bytes: embedded_package.clone().into(),
             })
             .expect("add embedded package");
         let bytes = package.to_bytes().expect("package bytes");
@@ -13511,7 +13511,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet");
         let chartsheet_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13524,7 +13524,7 @@
                 name: "xl/chartsheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_rels_xml.clone(),
+                bytes: chartsheet_rels_xml.clone().into(),
             })
             .expect("add chartsheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13542,7 +13542,7 @@
                 name: "xl/drawings/drawing2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13555,7 +13555,7 @@
                 name: "xl/drawings/_rels/drawing2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13568,7 +13568,7 @@
                 name: "xl/charts/chart2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13581,7 +13581,7 @@
                 name: "xl/charts/_rels/chart2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let image_bytes = b"\x89PNG\r\n\x1a\nopaque chartsheet chart image payload".to_vec();
@@ -13590,7 +13590,7 @@
                 name: "xl/media/chartImage2.png".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: image_bytes.clone(),
+                bytes: image_bytes.clone().into(),
             })
             .expect("add chart image");
         let bytes = package.to_bytes().expect("package bytes");
@@ -13739,7 +13739,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet");
         let chartsheet_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13752,7 +13752,7 @@
                 name: "xl/chartsheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_rels_xml.clone(),
+                bytes: chartsheet_rels_xml.clone().into(),
             })
             .expect("add chartsheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13770,7 +13770,7 @@
                 name: "xl/drawings/drawing2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13783,7 +13783,7 @@
                 name: "xl/drawings/_rels/drawing2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13796,7 +13796,7 @@
                 name: "xl/charts/chart2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13809,7 +13809,7 @@
                 name: "xl/charts/_rels/chart2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let vml_xml =
@@ -13820,7 +13820,7 @@
                 name: "xl/drawings/chartVml2.vml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: vml_xml.clone(),
+                bytes: vml_xml.clone().into(),
             })
             .expect("add chart vml drawing");
         let bytes = package.to_bytes().expect("package bytes");
@@ -13969,7 +13969,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet");
         let chartsheet_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -13982,7 +13982,7 @@
                 name: "xl/chartsheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_rels_xml.clone(),
+                bytes: chartsheet_rels_xml.clone().into(),
             })
             .expect("add chartsheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -14000,7 +14000,7 @@
                 name: "xl/drawings/drawing2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -14013,7 +14013,7 @@
                 name: "xl/drawings/_rels/drawing2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -14026,7 +14026,7 @@
                 name: "xl/charts/chart2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -14039,7 +14039,7 @@
                 name: "xl/charts/_rels/chart2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let custom_xml =
@@ -14050,7 +14050,7 @@
                 name: "customXml/chartItem2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: custom_xml.clone(),
+                bytes: custom_xml.clone().into(),
             })
             .expect("add custom xml");
         let bytes = package.to_bytes().expect("package bytes");
@@ -14199,7 +14199,7 @@
                 name: "xl/chartsheets/sheet1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_xml.clone(),
+                bytes: chartsheet_xml.clone().into(),
             })
             .expect("add chartsheet");
         let chartsheet_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -14212,7 +14212,7 @@
                 name: "xl/chartsheets/_rels/sheet1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chartsheet_rels_xml.clone(),
+                bytes: chartsheet_rels_xml.clone().into(),
             })
             .expect("add chartsheet rels");
         let drawing_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -14230,7 +14230,7 @@
                 name: "xl/drawings/drawing2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_xml.clone(),
+                bytes: drawing_xml.clone().into(),
             })
             .expect("add drawing");
         let drawing_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -14243,7 +14243,7 @@
                 name: "xl/drawings/_rels/drawing2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: drawing_rels_xml.clone(),
+                bytes: drawing_rels_xml.clone().into(),
             })
             .expect("add drawing rels");
         let chart_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -14256,7 +14256,7 @@
                 name: "xl/charts/chart2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_xml.clone(),
+                bytes: chart_xml.clone().into(),
             })
             .expect("add chart");
         let chart_rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -14269,7 +14269,7 @@
                 name: "xl/charts/_rels/chart2.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: chart_rels_xml.clone(),
+                bytes: chart_rels_xml.clone().into(),
             })
             .expect("add chart rels");
         let opaque_xml =
@@ -14279,7 +14279,7 @@
                 name: "xl/opaque/chartOpaque2.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: opaque_xml.clone(),
+                bytes: opaque_xml.clone().into(),
             })
             .expect("add opaque chart part");
         let bytes = package.to_bytes().expect("package bytes");
@@ -15091,7 +15091,7 @@
                 .part("xl/workbook.xml")
                 .expect("workbook part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook xml utf8")
         .replace(
@@ -15106,7 +15106,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -15125,7 +15125,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdChartDrawing" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add worksheet rels");
         package
@@ -15142,7 +15142,7 @@
     <xdr:clientData/>
   </xdr:twoCellAnchor>
 </xdr:wsDr>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add drawing");
         package
@@ -15154,7 +15154,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdChart1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add drawing rels");
         package
@@ -15179,7 +15179,7 @@
     </c:plotArea>
   </c:chart>
 </c:chartSpace>"#
-                    .to_vec(),
+                    .to_vec().into(),
             })
             .expect("add chart");
         let bytes = package.to_bytes().expect("package bytes");
@@ -15814,7 +15814,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("workbook rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8");
         assert!(workbook_rels.contains(r#"Id="rId1""#));
@@ -15825,7 +15825,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8");
         assert!(content_types.contains("/xl/workbook.xml"));
@@ -15836,7 +15836,7 @@
     fn rewrite_worksheet_xml_rejects_missing_source_xml() {
         let worksheet = WorksheetData {
             cells: BTreeMap::new(),
-            source_xml: Vec::new(),
+            source_xml: Vec::new().into(),
             dirty: true,
             dirty_cells: BTreeSet::new(),
             ..WorksheetData::default()
@@ -15865,7 +15865,7 @@
     </row>
   </sheetData>
 </worksheet>"#
-                .to_vec(),
+                .to_vec().into(),
             dirty: true,
             dirty_cells: BTreeSet::new(),
             ..WorksheetData::default()
@@ -15898,7 +15898,7 @@
     </row>
   </sheetData>
 </worksheet>"#
-                .to_vec(),
+                .to_vec().into(),
             dirty: true,
             dirty_cells: BTreeSet::new(),
             ..WorksheetData::default()
@@ -15931,7 +15931,7 @@
     </row>
   </sheetData>
 </worksheet>"#
-                .to_vec(),
+                .to_vec().into(),
             dirty: true,
             dirty_cells: BTreeSet::new(),
             ..WorksheetData::default()
@@ -16336,7 +16336,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
     }
@@ -16348,7 +16348,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
     }
@@ -16360,7 +16360,7 @@
                 .part(part_name)
                 .expect("package part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("part xml utf8")
     }
@@ -17928,7 +17928,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(r#"Target="styles.xml""#, r#"Target="styles2.xml""#);
@@ -17967,7 +17967,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(r#"<Relationship Id="rId1""#, r#" <Relationship Id="rId1""#);
@@ -18003,7 +18003,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -18041,7 +18041,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -18074,7 +18074,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -18094,7 +18094,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(r#"data-root="original""#, r#"data-root="changed""#);
@@ -18129,7 +18129,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8");
         let worksheet_override = r#"  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>"#;
@@ -18169,7 +18169,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -18202,7 +18202,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -18222,7 +18222,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -18255,7 +18255,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -18279,7 +18279,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(r#"data-default="original""#, r#"data-default="changed""#)
@@ -18310,7 +18310,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -18388,7 +18388,7 @@
                 .part("[Content_Types].xml")
                 .expect("saved content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved content types utf8");
         assert!(saved_content_types.contains(r#"data-root="keep""#));
@@ -18635,7 +18635,7 @@
             .expect("load workbook");
 
         assert_eq!(
-            loaded.support_parts.content_types_source_bytes.as_deref(),
+            loaded.support_parts.content_types_source_bytes.as_deref().map(Vec::as_slice),
             Some(
                 original_package
                     .part("[Content_Types].xml")
@@ -18648,7 +18648,7 @@
             loaded
                 .support_parts
                 .package_relationships_part_source_bytes
-                .as_deref(),
+                .as_deref().map(Vec::as_slice),
             Some(
                 original_package
                     .part("_rels/.rels")
@@ -18661,7 +18661,7 @@
             loaded
                 .support_parts
                 .workbook_relationships_part_source_bytes
-                .as_deref(),
+                .as_deref().map(Vec::as_slice),
             Some(
                 original_package
                     .part(WORKBOOK_RELS_PART_NAME)
@@ -18920,7 +18920,7 @@
                 .part("xl/workbook.xml")
                 .expect("saved workbook part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved workbook utf8");
         let calc_pr_start = saved_workbook_xml
@@ -19016,7 +19016,7 @@
                     .part("xl/worksheets/sheet1.xml")
                     .expect("saved dirty worksheet part")
                     .bytes
-                    .clone(),
+                    .to_vec(),
             )
             .expect("saved worksheet utf8")
             .contains(r#"<c r="A1" s="1"><v>10</v></c>"#)
@@ -19331,7 +19331,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8")
         .replace(r#"<Relationship Id="rId1""#, r#" <Relationship Id="rId1""#);
@@ -19366,7 +19366,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8")
         .replace(
@@ -19399,7 +19399,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8")
         .replace(
@@ -19419,7 +19419,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8")
         .replace(r#"data-root="original""#, r#"data-root="changed""#);
@@ -19449,7 +19449,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8")
         .replace(
@@ -19472,7 +19472,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8");
         let workbook_relationship = r#"  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>"#;
@@ -19507,7 +19507,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8")
         .replace(
@@ -19527,7 +19527,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8")
         .replace(
@@ -19565,7 +19565,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8")
         .replace(
@@ -19598,7 +19598,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8")
         .replace(
@@ -19618,7 +19618,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8")
         .replace(
@@ -19651,7 +19651,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8")
         .replace(
@@ -19671,7 +19671,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8")
         .replace(r#"data-package="original""#, r#"data-package="changed""#);
@@ -19701,7 +19701,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8")
         .replace(
@@ -19763,7 +19763,7 @@
                 .part("_rels/.rels")
                 .expect("saved package rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved package rels utf8");
         assert!(saved_package_rels.contains(r#"data-root="keep""#));
@@ -19781,7 +19781,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8")
         .replace(
@@ -19816,7 +19816,7 @@
                 .part("_rels/.rels")
                 .expect("saved package rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved package rels utf8");
         assert!(saved_package_rels.contains(r#"<ext preserve="1"/>"#));
@@ -19832,7 +19832,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8")
         .replace(
@@ -19883,7 +19883,7 @@
                 .part("_rels/.rels")
                 .expect("saved package rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved package rels utf8");
         assert!(saved_package_rels.contains(r#"TargetMode="ExTeRnAl""#));
@@ -19905,7 +19905,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -19938,7 +19938,7 @@
                 .part(WORKBOOK_RELS_PART_NAME)
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -19958,7 +19958,7 @@
                 .part(WORKBOOK_RELS_PART_NAME)
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(r#"data-root="original""#, r#"data-root="changed""#);
@@ -19993,7 +19993,7 @@
                 .part(WORKBOOK_RELS_PART_NAME)
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8");
         let styles_relationship = r#"  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>"#;
@@ -20028,7 +20028,7 @@
                 .part(WORKBOOK_RELS_PART_NAME)
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -20048,7 +20048,7 @@
                 .part(WORKBOOK_RELS_PART_NAME)
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -20086,7 +20086,7 @@
                 .part(WORKBOOK_RELS_PART_NAME)
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -20119,7 +20119,7 @@
                 .part(WORKBOOK_RELS_PART_NAME)
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -20139,7 +20139,7 @@
                 .part(WORKBOOK_RELS_PART_NAME)
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -20172,7 +20172,7 @@
                 .part(WORKBOOK_RELS_PART_NAME)
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -20192,7 +20192,7 @@
                 .part(WORKBOOK_RELS_PART_NAME)
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(r#"data-style="original""#, r#"data-style="changed""#);
@@ -20222,7 +20222,7 @@
                 .part(WORKBOOK_RELS_PART_NAME)
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -20283,7 +20283,7 @@
                 .part(WORKBOOK_RELS_PART_NAME)
                 .expect("saved workbook rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved workbook rels utf8");
         assert!(saved_workbook_rels.contains(r#"data-root="keep""#));
@@ -20301,7 +20301,7 @@
                 .part(WORKBOOK_RELS_PART_NAME)
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -20340,7 +20340,7 @@
                 .part(WORKBOOK_RELS_PART_NAME)
                 .expect("saved workbook rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved workbook rels utf8");
         assert!(saved_workbook_rels.contains(r#"<ext preserve="1"/>"#));
@@ -20356,7 +20356,7 @@
                 .part(WORKBOOK_RELS_PART_NAME)
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -20407,7 +20407,7 @@
                 .part(WORKBOOK_RELS_PART_NAME)
                 .expect("saved workbook rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved workbook rels utf8");
         assert!(saved_workbook_rels.contains(r#"TargetMode="ExTeRnAl""#));
@@ -20429,7 +20429,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -20465,7 +20465,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -20496,7 +20496,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -20543,7 +20543,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="themeExtLst""#, "");
@@ -20604,7 +20604,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -20772,7 +20772,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -20817,7 +20817,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -20895,7 +20895,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Extra One""#, "");
@@ -21044,7 +21044,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office""#, "");
@@ -21132,7 +21132,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" phase="dark""#, "");
@@ -21277,7 +21277,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" lastClr="000000""#, "");
@@ -21342,7 +21342,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="windowText""#, "");
@@ -21393,7 +21393,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:srgbClr val="FFFFFF"/>"#, r#"<a:srgbClr/>"#);
@@ -21540,7 +21540,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="x""#, "");
@@ -21681,7 +21681,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" code="alpha""#, "");
@@ -21843,7 +21843,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" note="i""#, "");
@@ -23187,7 +23187,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -23232,7 +23232,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -23314,7 +23314,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Custom One""#, "");
@@ -23451,7 +23451,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" lastClr="000000""#, "");
@@ -23568,7 +23568,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:alpha val="50000"/>"#, r#"<a:alpha/>"#);
@@ -23681,7 +23681,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -23728,7 +23728,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -23775,7 +23775,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -23822,7 +23822,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -23869,7 +23869,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -23916,7 +23916,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -23963,7 +23963,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24010,7 +24010,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24057,7 +24057,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24104,7 +24104,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24152,7 +24152,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24202,7 +24202,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24249,7 +24249,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24284,7 +24284,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24321,7 +24321,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24357,7 +24357,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24393,7 +24393,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:extraClrSchemeLst/>\n");
@@ -24432,7 +24432,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24468,7 +24468,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24505,7 +24505,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24541,7 +24541,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:custClrLst/>\n");
@@ -24580,7 +24580,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24611,7 +24611,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24644,7 +24644,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24676,7 +24676,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:extLst/>\n");
@@ -24716,7 +24716,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:extLst/>\n")
@@ -24757,7 +24757,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:extraClrSchemeLst/>\n")
@@ -24798,7 +24798,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:custClrLst/>\n")
@@ -24838,7 +24838,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24870,7 +24870,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24902,7 +24902,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24934,7 +24934,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -24965,7 +24965,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -25000,7 +25000,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -25035,7 +25035,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -25070,7 +25070,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -25105,7 +25105,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"    <a:clrScheme name="Office"/>"#, "");
@@ -25135,7 +25135,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"    <a:fontScheme name="Office"/>"#, "");
@@ -25165,7 +25165,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"    <a:fmtScheme name="Office"/>"#, "");
@@ -25196,7 +25196,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -25251,7 +25251,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -25319,7 +25319,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -25431,7 +25431,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -25462,7 +25462,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -25493,7 +25493,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -25524,7 +25524,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -25555,7 +25555,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -25586,7 +25586,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -25618,7 +25618,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -25650,7 +25650,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -25681,7 +25681,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -25712,7 +25712,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -25743,7 +25743,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -25785,7 +25785,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -25818,7 +25818,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -25851,7 +25851,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("  <borders count=\"1\"><border/></borders>\n", "");
@@ -25881,7 +25881,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -25914,7 +25914,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -26010,7 +26010,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<numFmts count="1">"#, r#"<numFmts count="abc">"#);
@@ -26038,7 +26038,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fonts count="1">"#, r#"<fonts count="abc">"#);
@@ -26066,7 +26066,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fills count="2">"#, r#"<fills count="abc">"#);
@@ -26094,7 +26094,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<borders count="1">"#, r#"<borders count="abc">"#);
@@ -26122,7 +26122,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -26153,7 +26153,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellStyles count="1">"#, r#"<cellStyles count="abc">"#);
@@ -26181,7 +26181,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"tableStyles count="0""#, r#"tableStyles count="abc""#);
@@ -26209,7 +26209,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellXfs count="4">"#, r#"<cellXfs count="abc">"#);
@@ -26237,7 +26237,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<dxfs count="1">"#, r#"<dxfs count="abc">"#);
@@ -26265,7 +26265,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<numFmts count="1">"#, r#"<numFmts count="2">"#);
@@ -26294,7 +26294,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fonts count="1">"#, r#"<fonts count="2">"#);
@@ -26323,7 +26323,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fills count="2">"#, r#"<fills count="3">"#);
@@ -26352,7 +26352,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<borders count="1">"#, r#"<borders count="2">"#);
@@ -26381,7 +26381,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellStyleXfs count="1">"#, r#"<cellStyleXfs count="2">"#);
@@ -26412,7 +26412,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellStyles count="1">"#, r#"<cellStyles count="2">"#);
@@ -26441,7 +26441,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"tableStyles count="0""#, r#"tableStyles count="1""#);
@@ -26470,7 +26470,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellXfs count="4">"#, r#"<cellXfs count="5">"#);
@@ -26499,7 +26499,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<dxfs count="1">"#, r#"<dxfs count="2">"#);
@@ -26528,7 +26528,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -26561,7 +26561,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -26594,7 +26594,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -26627,7 +26627,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -26660,7 +26660,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -26693,7 +26693,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -26726,7 +26726,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"fillId="1""#, r#"fillId="9""#);
@@ -26755,7 +26755,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -26788,7 +26788,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -26822,7 +26822,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -26858,7 +26858,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -26893,7 +26893,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -26925,7 +26925,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -26957,7 +26957,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -26992,7 +26992,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27027,7 +27027,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27058,7 +27058,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27091,7 +27091,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27126,7 +27126,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27161,7 +27161,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27198,7 +27198,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27235,7 +27235,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27270,7 +27270,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27302,7 +27302,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27337,7 +27337,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27372,7 +27372,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27407,7 +27407,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27442,7 +27442,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27473,7 +27473,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27504,7 +27504,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"numFmtId="201""#, r#"numFmtId="200""#);
@@ -27532,7 +27532,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" numFmtId="200""#, "");
@@ -27560,7 +27560,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" formatCode="yyyy-mm-dd""#, "");
@@ -27588,7 +27588,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"formatCode="yyyy-mm-dd""#, r#"formatCode="""#);
@@ -27616,7 +27616,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"numFmtId="200""#, r#"numFmtId="abc""#);
@@ -27644,7 +27644,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" numFmtId="200""#, "");
@@ -27675,7 +27675,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27709,7 +27709,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27743,7 +27743,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27777,7 +27777,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" numFmtId="201""#, "");
@@ -27808,7 +27808,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27842,7 +27842,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27876,7 +27876,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -27909,7 +27909,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" numFmtId="200""#, "");
@@ -27937,7 +27937,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" formatCode="0.00%""#, "");
@@ -27965,7 +27965,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"formatCode="0.00%""#, r#"formatCode="""#);
@@ -27993,7 +27993,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"numFmtId="200""#, r#"numFmtId="abc""#);
@@ -28022,7 +28022,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -28054,7 +28054,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -28086,7 +28086,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -28118,7 +28118,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -28149,7 +28149,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -28196,7 +28196,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -28243,7 +28243,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -28290,7 +28290,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -28338,7 +28338,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -28386,7 +28386,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -28434,7 +28434,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -28482,7 +28482,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -28530,7 +28530,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -28577,7 +28577,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "");
@@ -28613,7 +28613,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office Theme""#, "");
@@ -28652,7 +28652,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office Theme""#, r#" name="Custom Theme""#);
@@ -28691,7 +28691,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:clrScheme name="Office"/>"#, "<a:clrScheme/>");
@@ -28726,7 +28726,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -28764,7 +28764,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:fontScheme name="Office"/>"#, "<a:fontScheme/>");
@@ -28799,7 +28799,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -28837,7 +28837,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:fmtScheme name="Office"/>"#, "<a:fmtScheme/>");
@@ -28872,7 +28872,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -28910,7 +28910,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -29250,7 +29250,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="theme""#, "");
@@ -29312,7 +29312,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="elements""#, "");
@@ -29374,7 +29374,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="clr""#, "");
@@ -29426,7 +29426,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="font""#, "");
@@ -29478,7 +29478,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="fmt""#, "");
@@ -29530,7 +29530,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="object""#, "");
@@ -29708,7 +29708,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -29758,7 +29758,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -29811,7 +29811,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -29876,7 +29876,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -29927,7 +29927,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -29983,7 +29983,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -30039,7 +30039,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -30086,7 +30086,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -30137,7 +30137,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -30191,7 +30191,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -30259,7 +30259,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -30313,7 +30313,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<dxfs count="1">"#, "<dxfs>");
@@ -30348,7 +30348,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -30400,7 +30400,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -30455,7 +30455,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -30674,7 +30674,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<colors>", r#"<colors custom="1">"#);
@@ -30827,7 +30827,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -30881,7 +30881,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -30950,7 +30950,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -31022,7 +31022,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -31090,7 +31090,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -31144,7 +31144,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fonts count="1">"#, "<fonts>");
@@ -31178,7 +31178,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fills count="2">"#, "<fills>");
@@ -31212,7 +31212,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<borders count="1">"#, "<borders>");
@@ -31246,7 +31246,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -31284,7 +31284,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -31322,7 +31322,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellStyleXfs count="1">"#, "<cellStyleXfs>");
@@ -31357,7 +31357,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellStyles count="1">"#, "<cellStyles>");
@@ -31393,7 +31393,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -31434,7 +31434,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellXfs count="4">"#, "<cellXfs>");
@@ -31688,7 +31688,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="one""#, "");
@@ -31773,7 +31773,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" preserved="yes""#, "");
@@ -31867,7 +31867,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="x""#, "");
@@ -31971,7 +31971,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" code="alpha""#, "");
@@ -32120,7 +32120,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -32180,7 +32180,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -32233,7 +32233,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"tableStyles count="0""#, "tableStyles");
@@ -32291,7 +32291,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -32354,7 +32354,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -32418,7 +32418,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -32478,7 +32478,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -32542,7 +32542,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -32606,7 +32606,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -32670,7 +32670,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -32730,7 +32730,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -32794,7 +32794,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -32858,7 +32858,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -32922,7 +32922,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -32994,7 +32994,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -33070,7 +33070,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -33146,7 +33146,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -33222,7 +33222,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -33294,7 +33294,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -33370,7 +33370,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -33446,7 +33446,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -33522,7 +33522,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -33594,7 +33594,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -33670,7 +33670,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -33746,7 +33746,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -33822,7 +33822,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -33894,7 +33894,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -33970,7 +33970,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -34046,7 +34046,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -34121,7 +34121,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -34184,7 +34184,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -34247,7 +34247,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -34305,7 +34305,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -34360,7 +34360,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -34418,7 +34418,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -34476,7 +34476,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -34534,7 +34534,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -34602,7 +34602,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -34670,7 +34670,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -34726,7 +34726,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -34794,7 +34794,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -34863,7 +34863,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -34918,7 +34918,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -34971,7 +34971,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -35039,7 +35039,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -35108,7 +35108,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -35165,7 +35165,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -35222,7 +35222,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -35279,7 +35279,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -35336,7 +35336,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -35392,7 +35392,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -35454,7 +35454,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -35516,7 +35516,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -35578,7 +35578,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -35640,7 +35640,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -35702,7 +35702,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -35764,7 +35764,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -35826,7 +35826,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -35888,7 +35888,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -35950,7 +35950,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36009,7 +36009,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36071,7 +36071,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36133,7 +36133,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36195,7 +36195,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36257,7 +36257,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36319,7 +36319,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36381,7 +36381,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36440,7 +36440,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36502,7 +36502,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36564,7 +36564,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36623,7 +36623,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36685,7 +36685,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36747,7 +36747,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36809,7 +36809,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36871,7 +36871,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36933,7 +36933,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -36995,7 +36995,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -37056,7 +37056,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -37112,7 +37112,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -37168,7 +37168,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -37231,7 +37231,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -37294,7 +37294,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -37357,7 +37357,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -37420,7 +37420,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -37483,7 +37483,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -37546,7 +37546,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -37609,7 +37609,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -37671,7 +37671,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -37730,7 +37730,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -37789,7 +37789,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -37851,7 +37851,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -37914,7 +37914,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -37977,7 +37977,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -38040,7 +38040,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -38103,7 +38103,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -38166,7 +38166,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -38226,7 +38226,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -38286,7 +38286,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -38349,7 +38349,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -38412,7 +38412,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -38476,7 +38476,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -38539,7 +38539,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -38602,7 +38602,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -38665,7 +38665,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -38725,7 +38725,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -38785,7 +38785,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -38849,7 +38849,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -38909,7 +38909,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -38969,7 +38969,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -39032,7 +39032,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -39095,7 +39095,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -39158,7 +39158,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -39221,7 +39221,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -39318,7 +39318,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -39371,7 +39371,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -39423,7 +39423,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:folHlink/>\n", "");
@@ -39471,7 +39471,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:folHlink/>", "<a:folHlinkAlt/>");
@@ -39520,7 +39520,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -39573,7 +39573,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office""#, "");
@@ -39623,7 +39623,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:dk1/>", r#"<a:dk1 role="primary"/>"#);
@@ -39687,7 +39687,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:majorFont/>", r#"<a:majorFont role="major"/>"#);
@@ -39747,7 +39747,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:fillStyleLst/>", r#"<a:fillStyleLst role="fill"/>"#);
@@ -39872,7 +39872,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"lastClr="000000""#, r#"lastClr="111111""#);
@@ -39918,7 +39918,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" lastClr="000000""#, "");
@@ -39964,7 +39964,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="windowText""#, "");
@@ -40010,7 +40010,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:srgbClr val="FFFFFF"/>"#, r#"<a:srgbClr/>"#);
@@ -40056,7 +40056,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -40105,7 +40105,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:sysClr val="windowText" lastClr="000000"/>"#, "");
@@ -40148,7 +40148,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -40238,7 +40238,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -40291,7 +40291,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -40350,7 +40350,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -40403,7 +40403,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -40457,7 +40457,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -40510,7 +40510,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -40555,7 +40555,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<numFmts count="2">"#, "<numFmts>");
@@ -40590,7 +40590,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -40677,7 +40677,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -40846,7 +40846,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="stripe""#, "");
@@ -40917,7 +40917,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" defaultTableStyle="TableStyleMedium2""#, "");
@@ -40970,7 +40970,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" defaultPivotStyle="PivotStyleMedium9""#, "");
@@ -41023,7 +41023,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -41082,7 +41082,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -41141,7 +41141,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" defaultTableStyle="TableStyleMedium2""#, "")
@@ -41192,7 +41192,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -41243,7 +41243,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -41295,7 +41295,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -41423,7 +41423,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="cell""#, "");
@@ -41462,7 +41462,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -41505,7 +41505,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -41553,7 +41553,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" builtinId="0""#, "");
@@ -41595,7 +41595,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -41643,7 +41643,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -41690,7 +41690,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -41793,7 +41793,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" patternType="gray125""#, "");
@@ -41916,7 +41916,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -42010,7 +42010,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fgColor rgb="FFFF0000"/>"#, r#"<fgColor/>"#);
@@ -42106,7 +42106,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -42208,7 +42208,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" rgb="FFFF0000""#, "");
@@ -42259,7 +42259,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" position="0""#, "");
@@ -42450,7 +42450,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" val="Calibri""#, "");
@@ -42540,7 +42540,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -42592,7 +42592,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -42815,7 +42815,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" style="thin""#, "");
@@ -42873,7 +42873,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -42978,7 +42978,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -43145,7 +43145,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<color rgb="FFFF0000"/>"#, r#"<color/>"#);
@@ -43379,7 +43379,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -43559,7 +43559,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -43616,7 +43616,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -43713,7 +43713,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<color rgb="FFFF0000"/>"#, r#"<color/>"#);
@@ -43862,7 +43862,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -43916,7 +43916,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -44016,7 +44016,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -44116,7 +44116,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -44170,7 +44170,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -44246,7 +44246,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -44322,7 +44322,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -44395,7 +44395,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -44468,7 +44468,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -44541,7 +44541,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -44614,7 +44614,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -44701,7 +44701,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -44788,7 +44788,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -44879,7 +44879,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -44993,7 +44993,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -45034,7 +45034,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -45075,7 +45075,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -45116,7 +45116,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<colors><indexedColors/><mruColors/></colors>", "<extLst/>");
@@ -45165,7 +45165,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -45241,7 +45241,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -45283,7 +45283,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -45321,7 +45321,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:minorFont/>", "<a:minorFontAlt/>");
@@ -45356,7 +45356,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:minorFont/>\n", "");
@@ -45391,7 +45391,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -45430,7 +45430,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office""#, "");
@@ -45542,7 +45542,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -45607,7 +45607,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"typeface="Cambria""#, r#"typeface="Aptos""#);
@@ -45669,7 +45669,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -45734,7 +45734,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" typeface="Cambria""#, "");
@@ -45796,7 +45796,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -45855,7 +45855,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" script="Hang""#, "");
@@ -45911,7 +45911,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -45973,7 +45973,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -46072,7 +46072,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -46117,7 +46117,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -46161,7 +46161,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:bgFillStyleLst/>\n", "");
@@ -46201,7 +46201,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:bgFillStyleLst/>", "<a:bgFillStyleAlt/>");
@@ -46242,7 +46242,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -46287,7 +46287,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office""#, "");
@@ -46403,7 +46403,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"w="9525""#, r#"w="19050""#);
@@ -46462,7 +46462,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" w="9525""#, "");
@@ -46521,7 +46521,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:effectStyle/>"#, r#"<a:effectLst/>"#);
@@ -46619,7 +46619,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("        <a:effectStyle/>\n", "");
@@ -46678,7 +46678,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -46796,7 +46796,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="phClr""#, r#"val="tx1""#);
@@ -46849,7 +46849,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="phClr""#, "");
@@ -46899,7 +46899,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -46955,7 +46955,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:schemeClr val="phClr"/>"#, "");
@@ -47005,7 +47005,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -47225,7 +47225,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="50000""#, r#"val="60000""#);
@@ -47279,7 +47279,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="50000""#, "");
@@ -47330,7 +47330,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:tint val="50000"/>"#, r#"<a:shade val="50000"/>"#);
@@ -47384,7 +47384,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:tint val=\"50000\"/>\n", "");
@@ -47435,7 +47435,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="120000""#, r#"val="90000""#);
@@ -47528,7 +47528,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="120000""#, "");
@@ -47582,7 +47582,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="120000"/>"#, r#"<a:shade val="120000"/>"#);
@@ -47636,7 +47636,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:satMod val=\"120000\"/>\n", "");
@@ -47690,7 +47690,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -47747,7 +47747,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -47861,7 +47861,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -47919,7 +47919,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="50000""#, r#"val="70000""#);
@@ -47974,7 +47974,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="50000""#, "");
@@ -48028,7 +48028,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:tint val="50000"/>"#, r#"<a:shade val="50000"/>"#);
@@ -48082,7 +48082,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:tint val=\"50000\"/>\n", "");
@@ -48198,7 +48198,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="90000"/>"#, r#"<a:satMod val="80000"/>"#);
@@ -48258,7 +48258,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="90000"/>"#, r#"<a:satMod/>"#);
@@ -48317,7 +48317,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="90000"/>"#, r#"<a:shade val="90000"/>"#);
@@ -48376,7 +48376,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:satMod val=\"90000\"/>\n", "");
@@ -48430,7 +48430,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -48553,7 +48553,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="30000""#, r#"val="40000""#);
@@ -48612,7 +48612,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="30000""#, "");
@@ -48671,7 +48671,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:lumMod val="30000"/>"#);
@@ -48730,7 +48730,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:shade val=\"30000\"/>\n", "");
@@ -48784,7 +48784,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -48908,7 +48908,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="30000""#, r#"val="40000""#);
@@ -48967,7 +48967,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="30000""#, "");
@@ -49026,7 +49026,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:lumMod val="30000"/>"#);
@@ -49085,7 +49085,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:shade val=\"30000\"/>\n", "");
@@ -49139,7 +49139,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -49264,7 +49264,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="30000""#, r#"val="40000""#);
@@ -49324,7 +49324,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="30000""#, "");
@@ -49384,7 +49384,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:lumMod val="30000"/>"#);
@@ -49444,7 +49444,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:shade val=\"30000\"/>\n", "");
@@ -49499,7 +49499,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -49662,7 +49662,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" blurRad="40000""#, "");
@@ -49713,7 +49713,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"blurRad="40000""#, r#"blurRad="50000""#);
@@ -49767,7 +49767,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -49824,7 +49824,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:outerShdw blurRad=\"40000\"/>\n", "");
@@ -49875,7 +49875,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -49934,7 +49934,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -50119,7 +50119,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="phClr""#, "");
@@ -50171,7 +50171,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -50228,7 +50228,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -50285,7 +50285,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("              <a:schemeClr val=\"phClr\"/>\n", "");
@@ -50336,7 +50336,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -50397,7 +50397,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -50561,7 +50561,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" pos="0""#, "");
@@ -50612,7 +50612,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"pos="0""#, r#"pos="50000""#);
@@ -50666,7 +50666,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:gs pos="0"/>"#, r#"<a:tileRect pos="0"/>"#);
@@ -50720,7 +50720,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:gs pos=\"0\"/>\n", "");
@@ -50771,7 +50771,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -50828,7 +50828,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -51011,7 +51011,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="phClr""#, "");
@@ -51063,7 +51063,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -51120,7 +51120,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -51177,7 +51177,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("              <a:schemeClr val=\"phClr\"/>\n", "");
@@ -51229,7 +51229,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -51290,7 +51290,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -51373,7 +51373,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -51411,7 +51411,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -51453,7 +51453,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" applyFill="1""#, "");
@@ -51488,7 +51488,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" applyNumberFormat="1""#, "");
@@ -51523,7 +51523,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -51561,7 +51561,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -51607,7 +51607,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -51653,7 +51653,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -51699,7 +51699,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -51736,7 +51736,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -51774,7 +51774,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -51819,7 +51819,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -51857,7 +51857,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -51895,7 +51895,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -51940,7 +51940,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -52121,7 +52121,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="styleXf""#, "");
@@ -52230,7 +52230,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="styleOne""#, "");
@@ -52371,7 +52371,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" preserved="yes""#, "");
@@ -52580,7 +52580,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" applyAlignment="1""#, "")
@@ -52642,7 +52642,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" applyProtection="1""#, "")
@@ -52696,7 +52696,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" applyAlignment="1""#, "")
@@ -52747,7 +52747,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" applyAlignment="1""#, "")
@@ -52802,7 +52802,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" applyAlignment="1""#, "")
@@ -52854,7 +52854,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -52913,7 +52913,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -52969,7 +52969,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53028,7 +53028,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53083,7 +53083,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53136,7 +53136,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53182,7 +53182,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53225,7 +53225,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53268,7 +53268,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53306,7 +53306,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53350,7 +53350,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53389,7 +53389,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53428,7 +53428,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53474,7 +53474,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53512,7 +53512,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53551,7 +53551,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53600,7 +53600,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53646,7 +53646,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53690,7 +53690,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53737,7 +53737,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53781,7 +53781,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53831,7 +53831,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53881,7 +53881,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -53931,7 +53931,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -54265,7 +54265,7 @@
             Some("xl/worksheets/sheet1.xml")
         );
         assert_eq!(
-            support_parts.sheet_part_source_bytes.as_deref(),
+            support_parts.sheet_part_source_bytes.as_deref().map(Vec::as_slice),
             Some(sheet_part.bytes.as_slice())
         );
         assert!(support_parts.relationships_part_uri.is_none());
@@ -55132,7 +55132,7 @@
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData/>
 </worksheet>"#
-                .to_vec(),
+                .to_vec().into(),
             dirty: true,
             dirty_cells,
             ..WorksheetData::default()
@@ -55189,7 +55189,7 @@
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData/>
 </worksheet>"#
-                .to_vec(),
+                .to_vec().into(),
             dirty: true,
             dirty_cells,
             ..WorksheetData::default()
@@ -55255,7 +55255,7 @@
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData/>
 </worksheet>"#
-                .to_vec(),
+                .to_vec().into(),
             dirty: true,
             dirty_cells,
             ..WorksheetData::default()
@@ -55312,7 +55312,7 @@
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData/>
 </worksheet>"#
-                .to_vec(),
+                .to_vec().into(),
             dirty: true,
             dirty_cells,
             ..WorksheetData::default()
@@ -55383,7 +55383,7 @@
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData/>
 </worksheet>"#
-                .to_vec(),
+                .to_vec().into(),
             dirty: true,
             dirty_cells,
             ..WorksheetData::default()
@@ -55452,7 +55452,7 @@
     <row r="1"><c r="A1"><v>1</v></c><c r="C1"><v>3</v></c><extLst><ext uri="urn:row"><payload preserved="true"/></ext></extLst></row>
   </sheetData>
 </worksheet>"#
-                .to_vec(),
+                .to_vec().into(),
             dirty: true,
             dirty_cells,
             ..WorksheetData::default()
@@ -55794,7 +55794,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet xml")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("utf8 sheet xml");
 
@@ -55832,7 +55832,7 @@
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
   <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
 </Types>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             standard_package_root_relationship_part(),
             OpcPart {
@@ -55846,7 +55846,7 @@
     <sheet name="Sheet1" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/_rels/workbook.xml.rels".to_string(),
@@ -55856,7 +55856,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/../worksheets/sheet1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/sheet1.xml".to_string(),
@@ -55870,7 +55870,7 @@
     </row>
   </sheetData>
 </worksheet>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
         ])
         .to_bytes()
@@ -55952,7 +55952,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         assert!(sheet_xml.contains(r#"<dimension ref="B2""#));
@@ -55993,7 +55993,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -56041,7 +56041,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("original workbook rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("original workbook rels utf8");
         assert!(original_workbook_rels.contains("calcChain.xml"));
@@ -56130,7 +56130,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("original workbook rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("original workbook rels utf8");
         assert!(original_workbook_rels.contains("calcChain.xml"));
@@ -56172,7 +56172,7 @@
             .expect("content types source bytes")
             .clone();
         assert!(
-            String::from_utf8(original_content_types_source_bytes.clone())
+            String::from_utf8(original_content_types_source_bytes.to_vec())
                 .expect("content types source utf8")
                 .contains("/xl/calcChain.xml")
         );
@@ -56207,7 +56207,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -56222,7 +56222,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("saved workbook rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved workbook rels utf8");
         assert!(!saved_workbook_rels.contains("calcChain"));
@@ -56248,13 +56248,13 @@
                 .part("[Content_Types].xml")
                 .expect("saved content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved content types utf8");
         assert!(!saved_content_types.contains("/xl/calcChain.xml"));
         assert_ne!(
             saved_content_types.as_bytes(),
-            original_content_types_source_bytes
+            original_content_types_source_bytes.as_slice()
         );
         assert_eq!(
             saved_package
@@ -56326,7 +56326,7 @@
                 .part("[Content_Types].xml")
                 .expect("content types part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("content types utf8")
         .replace(
@@ -56357,7 +56357,7 @@
                 .part("_rels/.rels")
                 .expect("package rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("package rels utf8")
         .replace(
@@ -56381,7 +56381,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -56426,7 +56426,7 @@
                 .part("[Content_Types].xml")
                 .expect("saved content types")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved content types utf8");
         assert!(saved_content_types.contains(r#"data-root="keep""#));
@@ -56453,7 +56453,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("saved workbook rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved workbook rels utf8");
         assert!(saved_workbook_rels.contains(r#"data-root="keep""#));
@@ -56607,7 +56607,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8")
         .replace(r#"data-root="alpha""#, r#"data-root="beta""#)
@@ -56677,7 +56677,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8")
         .replace(
@@ -56716,7 +56716,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -56744,7 +56744,7 @@
                 .part("xl/drawings/vmlDrawing1.vml")
                 .expect("vml drawing")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("vml utf8")
         .replace("position:absolute", "position:relative");
@@ -56778,7 +56778,7 @@
                 .part("xl/drawings/vmlDrawing1.vml")
                 .expect("vml drawing")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("vml utf8")
         .replace(r#"data-root="alpha""#, r#"data-root="beta""#);
@@ -56812,7 +56812,7 @@
                 .part("xl/drawings/vmlDrawing1.vml")
                 .expect("vml drawing")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("vml utf8")
         .replace(
@@ -56849,7 +56849,7 @@
                 .part("xl/drawings/vmlDrawing1.vml")
                 .expect("vml drawing")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("vml utf8")
         .replace(r#"data="1""#, r#"data="2""#);
@@ -56883,7 +56883,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(HYPERLINK_RELATIONSHIP_TYPE, COMMENTS_RELATIONSHIP_TYPE);
@@ -56920,7 +56920,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(r#" TargetMode="External""#, "");
@@ -56957,7 +56957,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(r#"data-root="alpha""#, r#"data-root="beta""#);
@@ -56991,7 +56991,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(r#"data-extra="1""#, r#"data-extra="2""#);
@@ -57025,7 +57025,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(r#"data-extra="1""#, r#"data-extra="2""#);
@@ -57061,7 +57061,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(r#"data-root="alpha""#, r#"data-root="beta""#);
@@ -57104,7 +57104,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(
@@ -57156,7 +57156,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(r#"data-order="comments""#, r#"data-order="changed""#);
@@ -57199,7 +57199,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(r#"data-extra="1""#, r#"data-extra="2""#);
@@ -57240,7 +57240,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8")
         .replace(r#"data-root="alpha""#, r#"data-root="beta""#);
@@ -57274,7 +57274,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8")
         .replace(r#"<authors preserve="1">"#, r#"<authors preserve="2">"#);
@@ -57308,7 +57308,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8")
         .replace(r#"<commentList count="1">"#, r#"<commentList count="2">"#);
@@ -57342,7 +57342,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8")
         .replace(
@@ -57379,7 +57379,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8")
         .replace(r#"uri="urn:comment""#, r#"uri="urn:changed""#);
@@ -57413,7 +57413,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8")
         .replace(
@@ -57450,7 +57450,7 @@
                 .part("xl/drawings/vmlDrawing1.vml")
                 .expect("vml drawing")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("vml utf8")
         .replace("<x:Row>0</x:Row>", "<x:Row>1</x:Row>");
@@ -57496,7 +57496,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let comments_xml = String::from_utf8(
@@ -57504,7 +57504,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8");
 
@@ -57545,7 +57545,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let comments_xml = String::from_utf8(
@@ -57553,7 +57553,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8");
 
@@ -57593,7 +57593,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let comments_xml = String::from_utf8(
@@ -57601,7 +57601,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8");
 
@@ -57641,7 +57641,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let comments_xml = String::from_utf8(
@@ -57649,7 +57649,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8");
 
@@ -57697,7 +57697,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -57755,7 +57755,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let comments_xml = String::from_utf8(
@@ -57763,7 +57763,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8");
 
@@ -57821,7 +57821,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let comments_xml = String::from_utf8(
@@ -57829,7 +57829,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8");
 
@@ -57898,7 +57898,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -57960,7 +57960,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -58006,7 +58006,7 @@
                 .part("xl/comments1.xml")
                 .expect("saved comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("saved comments xml utf8");
         let saved_summary = crate::parse_worksheet_legacy_drawing_summaries(saved_sheet_xml_bytes)
@@ -58068,7 +58068,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let comments_xml = String::from_utf8(
@@ -58076,7 +58076,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8");
 
@@ -58111,7 +58111,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace("../comments1.xml", "../comments2.xml");
@@ -58150,7 +58150,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let comments_xml = String::from_utf8(
@@ -58158,7 +58158,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8");
         let sheet_rels_xml = String::from_utf8(
@@ -58166,7 +58166,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8");
 
@@ -58197,7 +58197,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(COMMENTS_RELATIONSHIP_TYPE, VML_DRAWING_RELATIONSHIP_TYPE);
@@ -58236,7 +58236,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let comments_xml = String::from_utf8(
@@ -58244,7 +58244,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8");
         let sheet_rels_xml = String::from_utf8(
@@ -58252,7 +58252,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8");
 
@@ -58294,7 +58294,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(r#"data-root="alpha""#, r#"data-root="beta""#)
@@ -58376,7 +58376,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8")
         .replace(r#"ref="C3""#, r#"ref="B2""#);
@@ -58412,7 +58412,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let comments_xml = String::from_utf8(
@@ -58420,7 +58420,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8");
 
@@ -58462,7 +58462,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8")
         .replace("<author>Codex</author>", "<author>OpenAI</author>")
@@ -58499,7 +58499,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -58534,7 +58534,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace("../drawings/vmlDrawing1.vml", "../drawings/vmlDrawing2.vml");
@@ -58573,7 +58573,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let sheet_rels_xml = String::from_utf8(
@@ -58581,7 +58581,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8");
 
@@ -58612,7 +58612,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(VML_DRAWING_RELATIONSHIP_TYPE, COMMENTS_RELATIONSHIP_TYPE);
@@ -58651,7 +58651,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let sheet_rels_xml = String::from_utf8(
@@ -58659,7 +58659,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8");
 
@@ -58698,7 +58698,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(r#"data-extra="1""#, r#"data-extra="2""#);
@@ -58770,7 +58770,7 @@
                 .part("xl/drawings/vmlDrawing1.vml")
                 .expect("vml drawing")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("vml utf8")
         .replace(
@@ -58809,7 +58809,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -58866,7 +58866,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let comments_xml = String::from_utf8(
@@ -58874,7 +58874,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8");
 
@@ -58949,7 +58949,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let comments_xml = String::from_utf8(
@@ -58957,7 +58957,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8");
 
@@ -59032,7 +59032,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -59096,7 +59096,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -59137,7 +59137,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet xml")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(r#"display="Jump""#, r#"display="Drifted""#);
@@ -59173,7 +59173,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -59208,7 +59208,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet xml")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(r#"location="Sheet1!A1""#, r#"location="Sheet1!B2""#);
@@ -59244,7 +59244,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -59295,7 +59295,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -59351,7 +59351,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -59421,7 +59421,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -59468,7 +59468,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(r#"data-root="alpha""#, r#"data-root="beta""#)
@@ -59548,7 +59548,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(r#"<ext preserve="1"/>"#, r#"<ext preserve="2"/>"#);
@@ -59629,7 +59629,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(r#"payload preserve="1""#, r#"payload preserve="2""#);
@@ -59711,7 +59711,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -59804,7 +59804,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(r#"display="Example""#, r#"display="Drifted""#);
@@ -59840,7 +59840,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -59877,7 +59877,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(r#"tooltip="Visit example""#, r#"tooltip="Drifted tip""#);
@@ -59913,7 +59913,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -59949,7 +59949,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace("https://example.com", "https://openai.com");
@@ -59988,7 +59988,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let sheet_rels_xml = String::from_utf8(
@@ -59996,7 +59996,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8");
 
@@ -60032,7 +60032,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(HYPERLINK_RELATIONSHIP_TYPE, COMMENTS_RELATIONSHIP_TYPE);
@@ -60071,7 +60071,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8");
 
@@ -60101,7 +60101,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(r#" TargetMode="External""#, "");
@@ -60140,7 +60140,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8");
 
@@ -60169,7 +60169,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(r#" data-extra="1""#, r#" data-extra="2""#);
@@ -60208,7 +60208,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let sheet_rels_xml = String::from_utf8(
@@ -60216,7 +60216,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8");
 
@@ -60254,7 +60254,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(r#"<ext preserve="1"/>"#, r#"<ext preserve="2"/>"#);
@@ -60293,7 +60293,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let sheet_rels_xml = String::from_utf8(
@@ -60301,7 +60301,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8");
 
@@ -60339,7 +60339,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(r#"data-root="alpha""#, r#"data-root="beta""#);
@@ -60378,7 +60378,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let sheet_rels_xml = String::from_utf8(
@@ -60386,7 +60386,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8");
 
@@ -60424,7 +60424,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(
@@ -60474,7 +60474,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let sheet_rels_xml = String::from_utf8(
@@ -60482,7 +60482,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8");
 
@@ -60521,7 +60521,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(
@@ -60563,7 +60563,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let sheet_rels_xml = String::from_utf8(
@@ -60571,7 +60571,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8");
 
@@ -60609,7 +60609,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(
@@ -60651,7 +60651,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let sheet_rels_xml = String::from_utf8(
@@ -60659,7 +60659,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8");
 
@@ -60698,7 +60698,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(
@@ -60740,7 +60740,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let sheet_rels_xml = String::from_utf8(
@@ -60748,7 +60748,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8");
 
@@ -60787,7 +60787,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(r#" data-extra="1""#, r#" data-extra="2""#);
@@ -60826,7 +60826,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let sheet_rels_xml = String::from_utf8(
@@ -60834,7 +60834,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8");
 
@@ -60875,7 +60875,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(r#"<ext preserve="1"/>"#, r#"<ext preserve="2"/>"#);
@@ -60914,7 +60914,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let sheet_rels_xml = String::from_utf8(
@@ -60922,7 +60922,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8");
 
@@ -60989,7 +60989,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let comments_xml = String::from_utf8(
@@ -60997,7 +60997,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8");
 
@@ -61036,7 +61036,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -61070,7 +61070,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let comments_xml = String::from_utf8(
@@ -61078,7 +61078,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8");
 
@@ -61104,7 +61104,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -61138,7 +61138,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let comments_xml = String::from_utf8(
@@ -61146,7 +61146,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8");
 
@@ -61175,7 +61175,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -61215,7 +61215,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
         let comments_xml = String::from_utf8(
@@ -61223,7 +61223,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8");
 
@@ -61262,7 +61262,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -61339,7 +61339,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -61486,7 +61486,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -61537,7 +61537,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -61566,7 +61566,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -61591,7 +61591,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<numFmts count="2">"#, "<numFmts>");
@@ -61613,7 +61613,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -61638,7 +61638,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -61663,7 +61663,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -61688,7 +61688,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -61713,7 +61713,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -61738,7 +61738,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -61833,7 +61833,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -61865,7 +61865,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<colors>", r#"<colors custom="1">"#);
@@ -61887,7 +61887,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62115,7 +62115,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62161,7 +62161,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="stripe""#, "");
@@ -62183,7 +62183,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62215,7 +62215,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62247,7 +62247,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="cell""#, "");
@@ -62276,7 +62276,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62301,7 +62301,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62333,7 +62333,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" patternType="gray125""#, "");
@@ -62369,7 +62369,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" val="Calibri""#, "");
@@ -62391,7 +62391,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" defaultTableStyle="TableStyleMedium2""#, "");
@@ -62413,7 +62413,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" defaultPivotStyle="PivotStyleMedium9""#, "");
@@ -62435,7 +62435,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62460,7 +62460,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62485,7 +62485,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" defaultTableStyle="TableStyleMedium2""#, "")
@@ -62508,7 +62508,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62533,7 +62533,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62558,7 +62558,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" builtinId="0""#, "");
@@ -62580,7 +62580,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62605,7 +62605,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62630,7 +62630,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62655,7 +62655,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62680,7 +62680,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62706,7 +62706,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62731,7 +62731,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62756,7 +62756,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62782,7 +62782,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62808,7 +62808,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62833,7 +62833,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62858,7 +62858,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62884,7 +62884,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62909,7 +62909,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62934,7 +62934,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62959,7 +62959,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -62985,7 +62985,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63010,7 +63010,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63035,7 +63035,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63060,7 +63060,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63086,7 +63086,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63112,7 +63112,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63138,7 +63138,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63164,7 +63164,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63190,7 +63190,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63216,7 +63216,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63242,7 +63242,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63267,7 +63267,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63292,7 +63292,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63318,7 +63318,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63344,7 +63344,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63370,7 +63370,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63397,7 +63397,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63424,7 +63424,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63451,7 +63451,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63478,7 +63478,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63504,7 +63504,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63530,7 +63530,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63557,7 +63557,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63583,7 +63583,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63609,7 +63609,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63636,7 +63636,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63662,7 +63662,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63688,7 +63688,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63714,7 +63714,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63740,7 +63740,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63766,7 +63766,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63792,7 +63792,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63818,7 +63818,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63843,7 +63843,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63868,7 +63868,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<dxfs count="1">"#, "<dxfs>");
@@ -63890,7 +63890,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63915,7 +63915,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63940,7 +63940,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63965,7 +63965,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -63991,7 +63991,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64017,7 +64017,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64043,7 +64043,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64069,7 +64069,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64095,7 +64095,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64121,7 +64121,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64147,7 +64147,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64173,7 +64173,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64199,7 +64199,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64225,7 +64225,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64251,7 +64251,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64277,7 +64277,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64303,7 +64303,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64329,7 +64329,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64355,7 +64355,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64381,7 +64381,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64407,7 +64407,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64433,7 +64433,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64459,7 +64459,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64485,7 +64485,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64511,7 +64511,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64537,7 +64537,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64563,7 +64563,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64589,7 +64589,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64614,7 +64614,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64640,7 +64640,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64666,7 +64666,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64692,7 +64692,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64718,7 +64718,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64743,7 +64743,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -64826,7 +64826,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="one""#, "");
@@ -64851,7 +64851,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" preserved="yes""#, "");
@@ -64876,7 +64876,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="x""#, "");
@@ -64901,7 +64901,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" code="alpha""#, "");
@@ -65014,7 +65014,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="styleXf""#, "");
@@ -65036,7 +65036,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="styleOne""#, "");
@@ -65059,7 +65059,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" preserved="yes""#, "");
@@ -65110,7 +65110,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65136,7 +65136,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65162,7 +65162,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65188,7 +65188,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65214,7 +65214,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65240,7 +65240,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65266,7 +65266,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65292,7 +65292,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65318,7 +65318,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65344,7 +65344,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65370,7 +65370,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65396,7 +65396,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65422,7 +65422,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65448,7 +65448,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65474,7 +65474,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65500,7 +65500,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65526,7 +65526,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65552,7 +65552,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65578,7 +65578,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65604,7 +65604,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65630,7 +65630,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65656,7 +65656,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65682,7 +65682,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65708,7 +65708,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65734,7 +65734,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65760,7 +65760,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65786,7 +65786,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65812,7 +65812,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65838,7 +65838,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65864,7 +65864,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65890,7 +65890,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65916,7 +65916,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65942,7 +65942,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65968,7 +65968,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -65994,7 +65994,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66020,7 +66020,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66046,7 +66046,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66072,7 +66072,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66098,7 +66098,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66124,7 +66124,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66150,7 +66150,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66176,7 +66176,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66201,7 +66201,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<colors><indexedColors/><mruColors/></colors>", "<extLst/>");
@@ -66223,7 +66223,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66249,7 +66249,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66279,7 +66279,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66309,7 +66309,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66339,7 +66339,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66369,7 +66369,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66399,7 +66399,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66436,7 +66436,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" applyAlignment="1""#, "")
@@ -66460,7 +66460,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66486,7 +66486,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66512,7 +66512,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66539,7 +66539,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66566,7 +66566,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66593,7 +66593,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66620,7 +66620,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66647,7 +66647,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66674,7 +66674,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66701,7 +66701,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66727,7 +66727,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66753,7 +66753,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66779,7 +66779,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66805,7 +66805,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66831,7 +66831,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" applyProtection="1""#, "")
@@ -66856,7 +66856,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" applyAlignment="1""#, "")
@@ -66882,7 +66882,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" applyAlignment="1""#, "")
@@ -66909,7 +66909,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" applyAlignment="1""#, "")
@@ -66935,7 +66935,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66965,7 +66965,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -66995,7 +66995,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67025,7 +67025,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67054,7 +67054,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fonts count="1">"#, "<fonts>");
@@ -67076,7 +67076,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fills count="2">"#, "<fills>");
@@ -67098,7 +67098,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<borders count="1">"#, "<borders>");
@@ -67120,7 +67120,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellStyleXfs count="1">"#, "<cellStyleXfs>");
@@ -67142,7 +67142,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellStyles count="1">"#, "<cellStyles>");
@@ -67164,7 +67164,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67189,7 +67189,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellXfs count="4">"#, "<cellXfs>");
@@ -67211,7 +67211,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67236,7 +67236,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67261,7 +67261,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67286,7 +67286,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"tableStyles count="0""#, "tableStyles");
@@ -67315,7 +67315,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67340,7 +67340,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67365,7 +67365,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67397,7 +67397,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67423,7 +67423,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67448,7 +67448,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" applyFill="1""#, "");
@@ -67470,7 +67470,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" applyNumberFormat="1""#, "");
@@ -67493,7 +67493,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67518,7 +67518,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67547,7 +67547,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67572,7 +67572,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67598,7 +67598,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67628,7 +67628,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67654,7 +67654,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67680,7 +67680,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67710,7 +67710,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67740,7 +67740,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67769,7 +67769,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67798,7 +67798,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67827,7 +67827,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67856,7 +67856,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67886,7 +67886,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67911,7 +67911,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67940,7 +67940,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67966,7 +67966,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -67992,7 +67992,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68021,7 +68021,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68046,7 +68046,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68071,7 +68071,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68096,7 +68096,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68121,7 +68121,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68146,7 +68146,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68178,7 +68178,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fgColor rgb="FFFF0000"/>"#, r#"<fgColor/>"#);
@@ -68200,7 +68200,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" rgb="FFFF0000""#, "");
@@ -68229,7 +68229,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" position="0""#, "");
@@ -68251,7 +68251,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68276,7 +68276,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68301,7 +68301,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68326,7 +68326,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68358,7 +68358,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" style="thin""#, "");
@@ -68380,7 +68380,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68405,7 +68405,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68435,7 +68435,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<color rgb="FFFF0000"/>"#, r#"<color/>"#);
@@ -68457,7 +68457,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68487,7 +68487,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68512,7 +68512,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68544,7 +68544,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<color rgb="FFFF0000"/>"#, r#"<color/>"#);
@@ -68566,7 +68566,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68591,7 +68591,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68623,7 +68623,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68655,7 +68655,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68680,7 +68680,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68705,7 +68705,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68730,7 +68730,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68755,7 +68755,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68780,7 +68780,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68805,7 +68805,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68830,7 +68830,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68856,7 +68856,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68881,7 +68881,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68907,7 +68907,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -68932,7 +68932,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "");
@@ -68961,7 +68961,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="theme""#, "");
@@ -68983,7 +68983,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "");
@@ -69005,7 +69005,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="elements""#, "");
@@ -69027,7 +69027,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="clr""#, "");
@@ -69049,7 +69049,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="font""#, "");
@@ -69071,7 +69071,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="fmt""#, "");
@@ -69093,7 +69093,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="object""#, "");
@@ -69178,7 +69178,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:extraClrSchemeLst/>\n");
@@ -69200,7 +69200,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:extraClrSchemeLst/>\n");
@@ -69222,7 +69222,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:custClrLst/>\n");
@@ -69244,7 +69244,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:custClrLst/>\n");
@@ -69266,7 +69266,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:extLst/>\n");
@@ -69288,7 +69288,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:extLst/>\n");
@@ -69310,7 +69310,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69335,7 +69335,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69360,7 +69360,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69386,7 +69386,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69412,7 +69412,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69438,7 +69438,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69464,7 +69464,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69490,7 +69490,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69516,7 +69516,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69542,7 +69542,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69568,7 +69568,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69594,7 +69594,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69620,7 +69620,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69646,7 +69646,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69672,7 +69672,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69697,7 +69697,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69722,7 +69722,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69747,7 +69747,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69772,7 +69772,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69798,7 +69798,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69824,7 +69824,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69850,7 +69850,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -69876,7 +69876,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:extLst/>\n")
@@ -69900,7 +69900,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:extLst/>\n")
@@ -69924,7 +69924,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:extraClrSchemeLst/>\n")
@@ -69948,7 +69948,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:extraClrSchemeLst/>\n")
@@ -69972,7 +69972,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:custClrLst/>\n")
@@ -69996,7 +69996,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:custClrLst/>\n")
@@ -70020,7 +70020,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70047,7 +70047,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70074,7 +70074,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70101,7 +70101,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70128,7 +70128,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70155,7 +70155,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70182,7 +70182,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70209,7 +70209,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70236,7 +70236,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70263,7 +70263,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70290,7 +70290,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70317,7 +70317,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70343,7 +70343,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70368,7 +70368,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70393,7 +70393,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70418,7 +70418,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70443,7 +70443,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70468,7 +70468,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70493,7 +70493,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70518,7 +70518,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70543,7 +70543,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70568,7 +70568,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70593,7 +70593,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70618,7 +70618,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70643,7 +70643,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70668,7 +70668,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70757,7 +70757,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Extra One""#, "");
@@ -70781,7 +70781,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office""#, "");
@@ -70805,7 +70805,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" phase="dark""#, "");
@@ -70829,7 +70829,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" lastClr="000000""#, "");
@@ -70854,7 +70854,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="windowText""#, "");
@@ -70879,7 +70879,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:srgbClr val="FFFFFF"/>"#, r#"<a:srgbClr/>"#);
@@ -70901,7 +70901,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70926,7 +70926,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70951,7 +70951,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -70976,7 +70976,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71051,7 +71051,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Custom One""#, "");
@@ -71074,7 +71074,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" lastClr="000000""#, "");
@@ -71097,7 +71097,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:alpha val="50000"/>"#, r#"<a:alpha/>"#);
@@ -71119,7 +71119,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71144,7 +71144,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71170,7 +71170,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="themeExtLst""#, "");
@@ -71193,7 +71193,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="x""#, "");
@@ -71217,7 +71217,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" code="alpha""#, "");
@@ -71241,7 +71241,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" note="i""#, "");
@@ -71271,7 +71271,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71304,7 +71304,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71330,7 +71330,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71356,7 +71356,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:folHlink/>\n", "");
@@ -71379,7 +71379,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71405,7 +71405,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:folHlink/>\n", "");
@@ -71428,7 +71428,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71460,7 +71460,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71485,7 +71485,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71510,7 +71510,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:minorFont/>\n", "");
@@ -71533,7 +71533,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71559,7 +71559,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71591,7 +71591,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71616,7 +71616,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71641,7 +71641,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:minorFont/>\n", "");
@@ -71664,7 +71664,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71697,7 +71697,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71723,7 +71723,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71749,7 +71749,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:bgFillStyleLst/>\n", "");
@@ -71779,7 +71779,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71805,7 +71805,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71831,7 +71831,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:bgFillStyleLst/>\n", "");
@@ -71854,7 +71854,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71880,7 +71880,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -71906,7 +71906,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:folHlink/>", "<a:folHlinkAlt/>");
@@ -71929,7 +71929,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"lastClr="000000""#, r#"lastClr="111111""#);
@@ -71952,7 +71952,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:folHlink/>", "<a:folHlinkAlt/>");
@@ -71975,7 +71975,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"lastClr="000000""#, r#"lastClr="111111""#);
@@ -71997,7 +71997,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:minorFont/>", "<a:minorFontAlt/>");
@@ -72019,7 +72019,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:minorFont/>", "<a:minorFontAlt/>");
@@ -72042,7 +72042,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"typeface="Cambria""#, r#"typeface="Aptos""#);
@@ -72065,7 +72065,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"typeface="Cambria""#, r#"typeface="Aptos""#);
@@ -72088,7 +72088,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:bgFillStyleLst/>", "<a:bgFillStyleAlt/>");
@@ -72111,7 +72111,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"w="9525""#, r#"w="19050""#);
@@ -72134,7 +72134,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:bgFillStyleLst/>", "<a:bgFillStyleAlt/>");
@@ -72157,7 +72157,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"w="9525""#, r#"w="19050""#);
@@ -72180,7 +72180,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -72206,7 +72206,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office""#, "");
@@ -72236,7 +72236,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -72262,7 +72262,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office""#, "");
@@ -72291,7 +72291,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -72316,7 +72316,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office""#, "");
@@ -72345,7 +72345,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -72370,7 +72370,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office""#, "");
@@ -72400,7 +72400,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -72426,7 +72426,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -72452,7 +72452,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office""#, "");
@@ -72482,7 +72482,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -72508,7 +72508,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office""#, "");
@@ -72538,7 +72538,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" lastClr="000000""#, "");
@@ -72561,7 +72561,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="windowText""#, "");
@@ -72584,7 +72584,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:srgbClr val="FFFFFF"/>"#, r#"<a:srgbClr/>"#);
@@ -72607,7 +72607,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -72633,7 +72633,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:sysClr val="windowText" lastClr="000000"/>"#, "");
@@ -72656,7 +72656,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" lastClr="000000""#, "");
@@ -72679,7 +72679,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="windowText""#, "");
@@ -72702,7 +72702,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:srgbClr val="FFFFFF"/>"#, r#"<a:srgbClr/>"#);
@@ -72725,7 +72725,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -72751,7 +72751,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:sysClr val="windowText" lastClr="000000"/>"#, "");
@@ -72774,7 +72774,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -72800,7 +72800,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -72826,7 +72826,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -72852,7 +72852,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" typeface="Cambria""#, "");
@@ -72875,7 +72875,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -72901,7 +72901,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" script="Hang""#, "");
@@ -72924,7 +72924,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -72950,7 +72950,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -72976,7 +72976,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -73002,7 +73002,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" typeface="Cambria""#, "");
@@ -73025,7 +73025,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -73051,7 +73051,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" script="Hang""#, "");
@@ -73074,7 +73074,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -73100,7 +73100,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -73126,7 +73126,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" w="9525""#, "");
@@ -73149,7 +73149,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:effectStyle/>"#, r#"<a:effectLst/>"#);
@@ -73172,7 +73172,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("        <a:effectStyle/>\n", "");
@@ -73195,7 +73195,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -73221,7 +73221,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" w="9525""#, "");
@@ -73244,7 +73244,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:effectStyle/>"#, r#"<a:effectLst/>"#);
@@ -73267,7 +73267,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("        <a:effectStyle/>\n", "");
@@ -73290,7 +73290,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -73316,7 +73316,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="phClr""#, r#"val="tx1""#);
@@ -73339,7 +73339,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="phClr""#, "");
@@ -73362,7 +73362,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -73388,7 +73388,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:schemeClr val="phClr"/>"#, "");
@@ -73411,7 +73411,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -73451,7 +73451,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="phClr""#, r#"val="tx1""#);
@@ -73474,7 +73474,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="phClr""#, "");
@@ -73497,7 +73497,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -73523,7 +73523,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:schemeClr val="phClr"/>"#, "");
@@ -73546,7 +73546,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -73580,7 +73580,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="50000""#, r#"val="60000""#);
@@ -73604,7 +73604,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="50000""#, "");
@@ -73628,7 +73628,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:tint val="50000"/>"#, r#"<a:shade val="50000"/>"#);
@@ -73652,7 +73652,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:tint val=\"50000\"/>\n", "");
@@ -73684,7 +73684,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="50000""#, r#"val="60000""#);
@@ -73709,7 +73709,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="50000""#, "");
@@ -73733,7 +73733,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:tint val="50000"/>"#, r#"<a:shade val="50000"/>"#);
@@ -73757,7 +73757,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:tint val=\"50000\"/>\n", "");
@@ -73781,7 +73781,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -73808,7 +73808,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -73849,7 +73849,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -73876,7 +73876,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="120000""#, r#"val="90000""#);
@@ -73900,7 +73900,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="120000""#, "");
@@ -73924,7 +73924,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="120000"/>"#, r#"<a:shade val="120000"/>"#);
@@ -73948,7 +73948,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:satMod val=\"120000\"/>\n", "");
@@ -73973,7 +73973,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="120000""#, r#"val="90000""#);
@@ -73998,7 +73998,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="120000""#, "");
@@ -74022,7 +74022,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="120000"/>"#, r#"<a:shade val="120000"/>"#);
@@ -74046,7 +74046,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:satMod val=\"120000\"/>\n", "");
@@ -74070,7 +74070,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -74097,7 +74097,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -74139,7 +74139,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -74167,7 +74167,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="50000""#, r#"val="70000""#);
@@ -74192,7 +74192,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="50000""#, "");
@@ -74216,7 +74216,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:tint val="50000"/>"#, r#"<a:shade val="50000"/>"#);
@@ -74240,7 +74240,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:tint val=\"50000\"/>\n", "");
@@ -74272,7 +74272,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="90000"/>"#, r#"<a:satMod val="80000"/>"#);
@@ -74297,7 +74297,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="90000"/>"#, r#"<a:satMod/>"#);
@@ -74321,7 +74321,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="90000"/>"#, r#"<a:shade val="90000"/>"#);
@@ -74345,7 +74345,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:satMod val=\"90000\"/>\n", "");
@@ -74370,7 +74370,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="50000""#, r#"val="70000""#);
@@ -74395,7 +74395,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="50000""#, "");
@@ -74419,7 +74419,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:tint val="50000"/>"#, r#"<a:shade val="50000"/>"#);
@@ -74443,7 +74443,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:tint val=\"50000\"/>\n", "");
@@ -74474,7 +74474,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="90000"/>"#, r#"<a:satMod val="80000"/>"#);
@@ -74498,7 +74498,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="90000"/>"#, r#"<a:satMod/>"#);
@@ -74522,7 +74522,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="90000"/>"#, r#"<a:shade val="90000"/>"#);
@@ -74546,7 +74546,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:satMod val=\"90000\"/>\n", "");
@@ -74570,7 +74570,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -74604,7 +74604,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="30000""#, r#"val="40000""#);
@@ -74628,7 +74628,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="30000""#, "");
@@ -74652,7 +74652,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:lumMod val="30000"/>"#);
@@ -74676,7 +74676,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:shade val=\"30000\"/>\n", "");
@@ -74700,7 +74700,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -74734,7 +74734,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:shade val="40000"/>"#);
@@ -74758,7 +74758,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:shade/>"#);
@@ -74782,7 +74782,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:lumMod val="30000"/>"#);
@@ -74806,7 +74806,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:shade val=\"30000\"/>\n", "");
@@ -74830,7 +74830,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -74865,7 +74865,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:shade val="40000"/>"#);
@@ -74890,7 +74890,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:shade/>"#);
@@ -74915,7 +74915,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:lumMod val="30000"/>"#);
@@ -74940,7 +74940,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:shade val=\"30000\"/>\n", "");
@@ -74965,7 +74965,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -74993,7 +74993,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -75028,7 +75028,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="30000""#, r#"val="40000""#);
@@ -75053,7 +75053,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="30000""#, "");
@@ -75077,7 +75077,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:lumMod val="30000"/>"#);
@@ -75101,7 +75101,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:shade val=\"30000\"/>\n", "");
@@ -75125,7 +75125,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -75161,7 +75161,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:shade val="40000"/>"#);
@@ -75186,7 +75186,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:shade/>"#);
@@ -75210,7 +75210,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:lumMod val="30000"/>"#);
@@ -75234,7 +75234,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:shade val=\"30000\"/>\n", "");
@@ -75258,7 +75258,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -75295,7 +75295,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:shade val="40000"/>"#);
@@ -75321,7 +75321,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:shade/>"#);
@@ -75346,7 +75346,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:lumMod val="30000"/>"#);
@@ -75371,7 +75371,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:shade val=\"30000\"/>\n", "");
@@ -75396,7 +75396,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -75437,7 +75437,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" blurRad="40000""#, "");
@@ -75461,7 +75461,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"blurRad="40000""#, r#"blurRad="50000""#);
@@ -75485,7 +75485,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -75512,7 +75512,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:outerShdw blurRad=\"40000\"/>\n", "");
@@ -75536,7 +75536,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -75563,7 +75563,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -75594,7 +75594,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" pos="0""#, "");
@@ -75618,7 +75618,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"pos="0""#, r#"pos="50000""#);
@@ -75642,7 +75642,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:gs pos="0"/>"#, r#"<a:tileRect pos="0"/>"#);
@@ -75666,7 +75666,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:gs pos=\"0\"/>\n", "");
@@ -75690,7 +75690,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -75717,7 +75717,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -75763,7 +75763,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" blurRad="40000""#, "");
@@ -75787,7 +75787,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"blurRad="40000""#, r#"blurRad="50000""#);
@@ -75811,7 +75811,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -75838,7 +75838,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:outerShdw blurRad=\"40000\"/>\n", "");
@@ -75862,7 +75862,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -75890,7 +75890,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -75921,7 +75921,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" pos="0""#, "");
@@ -75945,7 +75945,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"pos="0""#, r#"pos="50000""#);
@@ -75969,7 +75969,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:gs pos="0"/>"#, r#"<a:tileRect pos="0"/>"#);
@@ -75993,7 +75993,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:gs pos=\"0\"/>\n", "");
@@ -76017,7 +76017,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76045,7 +76045,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76083,7 +76083,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="phClr""#, "");
@@ -76107,7 +76107,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76134,7 +76134,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76161,7 +76161,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("              <a:schemeClr val=\"phClr\"/>\n", "");
@@ -76185,7 +76185,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76212,7 +76212,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76250,7 +76250,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="phClr""#, "");
@@ -76274,7 +76274,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76301,7 +76301,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76328,7 +76328,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("              <a:schemeClr val=\"phClr\"/>\n", "");
@@ -76352,7 +76352,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76379,7 +76379,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76418,7 +76418,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="phClr""#, "");
@@ -76443,7 +76443,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76470,7 +76470,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76497,7 +76497,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("              <a:schemeClr val=\"phClr\"/>\n", "");
@@ -76522,7 +76522,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76550,7 +76550,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76589,7 +76589,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="phClr""#, "");
@@ -76614,7 +76614,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76641,7 +76641,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76668,7 +76668,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("              <a:schemeClr val=\"phClr\"/>\n", "");
@@ -76693,7 +76693,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76721,7 +76721,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76750,7 +76750,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office Theme""#, "");
@@ -76772,7 +76772,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office Theme""#, r#" name="Custom Theme""#);
@@ -76794,7 +76794,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office Theme""#, "");
@@ -76816,7 +76816,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:clrScheme name="Office"/>"#, "<a:clrScheme/>");
@@ -76838,7 +76838,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76863,7 +76863,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:fontScheme name="Office"/>"#, "<a:fontScheme/>");
@@ -76885,7 +76885,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76910,7 +76910,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:fmtScheme name="Office"/>"#, "<a:fmtScheme/>");
@@ -76932,7 +76932,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76957,7 +76957,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -76982,7 +76982,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office Theme""#, "");
@@ -77004,7 +77004,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office Theme""#, r#" name="Custom Theme""#);
@@ -77026,7 +77026,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:clrScheme name="Office"/>"#, "<a:clrScheme/>");
@@ -77048,7 +77048,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -77073,7 +77073,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:fontScheme name="Office"/>"#, "<a:fontScheme/>");
@@ -77095,7 +77095,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -77120,7 +77120,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:fmtScheme name="Office"/>"#, "<a:fmtScheme/>");
@@ -77142,7 +77142,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -77167,7 +77167,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -77249,7 +77249,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="one""#, "");
@@ -77286,7 +77286,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" code="alpha""#, "");
@@ -77877,7 +77877,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:dk1/>", r#"<a:dk1 role="primary"/>"#);
@@ -77913,7 +77913,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:majorFont/>", r#"<a:majorFont role="major"/>"#);
@@ -77950,7 +77950,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:fillStyleLst/>", r#"<a:fillStyleLst role="fill"/>"#);
@@ -78059,7 +78059,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8");
 
@@ -78128,7 +78128,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -78170,7 +78170,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -78213,7 +78213,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -78255,7 +78255,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -78297,7 +78297,7 @@
                 .part("xl/_rels/workbook.xml.rels")
                 .expect("workbook rels part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("workbook rels utf8")
         .replace(
@@ -78360,7 +78360,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"count="4""#, r#"count="2""#)
@@ -78406,7 +78406,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -78447,7 +78447,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -78484,7 +78484,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -78507,7 +78507,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" quotePrefix="1""#, r#" quotePrefix="0""#);
@@ -78541,7 +78541,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -78564,7 +78564,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" quotePrefix="1""#, r#" quotePrefix="0""#);
@@ -78602,7 +78602,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"patternType="gray125""#, r#"patternType="solid""#);
@@ -78640,7 +78640,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" patternType="gray125""#, "");
@@ -78674,7 +78674,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -78695,7 +78695,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="pattern""#, "");
@@ -78733,7 +78733,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -78774,7 +78774,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(">gamma</gradientFill>", ">changed</gradientFill>");
@@ -78812,7 +78812,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -78849,7 +78849,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -78886,7 +78886,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<patternFill patternType="gray125"/>"#, "");
@@ -78924,7 +78924,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -78965,7 +78965,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"rgb="FFFF0000""#, r#"rgb="FF00FF00""#);
@@ -78999,7 +78999,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -79020,7 +79020,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="fg""#, "");
@@ -79058,7 +79058,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(">alpha</fgColor>", ">changed</fgColor>");
@@ -79096,7 +79096,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -79134,7 +79134,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" rgb="FFFF0000""#, "");
@@ -79172,7 +79172,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -79213,7 +79213,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fgColor rgb="FFFF0000"/>"#, r#"<color rgb="FFFF0000"/>"#);
@@ -79251,7 +79251,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<bgColor indexed="64"/>"#, "");
@@ -79289,7 +79289,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -79330,7 +79330,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"rgb="FFFF0000""#, r#"rgb="FF00FF00""#);
@@ -79368,7 +79368,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -79409,7 +79409,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -79447,7 +79447,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"tint val="-0.25""#, r#"tint val="-0.5""#);
@@ -79485,7 +79485,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -79523,7 +79523,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" rgb="FFFF0000""#, "");
@@ -79561,7 +79561,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" position="0""#, "");
@@ -79599,7 +79599,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<color rgb="FFFF0000"/>"#, r#"<fgColor rgb="FFFF0000"/>"#);
@@ -79637,7 +79637,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -79678,7 +79678,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"name val="Calibri""#, r#"name val="Arial""#);
@@ -79712,7 +79712,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -79733,7 +79733,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="name""#, "");
@@ -79771,7 +79771,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -79809,7 +79809,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -79847,7 +79847,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"tint val="-0.25""#, r#"tint val="-0.5""#);
@@ -79881,7 +79881,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -79902,7 +79902,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="tint""#, "");
@@ -79940,7 +79940,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -79978,7 +79978,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"alpha val="50000""#, r#"alpha val="25000""#);
@@ -80016,7 +80016,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -80054,7 +80054,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" val="Calibri""#, "");
@@ -80092,7 +80092,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -80133,7 +80133,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<name val="Calibri"/>"#, r#"<family val="Calibri"/>"#);
@@ -80170,7 +80170,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -80207,7 +80207,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<name val="Calibri"/>"#, "");
@@ -80245,7 +80245,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -80286,7 +80286,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -80327,7 +80327,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -80368,7 +80368,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"style="thin""#, r#"style="medium""#);
@@ -80406,7 +80406,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" style="thin""#, "");
@@ -80440,7 +80440,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -80461,7 +80461,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="left""#, "");
@@ -80499,7 +80499,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -80540,7 +80540,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -80578,7 +80578,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<right/>"#, r#"<diagonal/>"#);
@@ -80615,7 +80615,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -80652,7 +80652,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<right/>"#, "");
@@ -80690,7 +80690,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -80731,7 +80731,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -80772,7 +80772,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"rgb="FFFF0000""#, r#"rgb="FF00FF00""#);
@@ -80806,7 +80806,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -80827,7 +80827,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="color""#, "");
@@ -80865,7 +80865,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"tint val="-0.25""#, r#"tint val="-0.5""#);
@@ -80903,7 +80903,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -80941,7 +80941,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"alpha val="50000""#, r#"alpha val="25000""#);
@@ -80979,7 +80979,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -81017,7 +81017,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -81058,7 +81058,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -81096,7 +81096,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" rgb="FFFF0000""#, "");
@@ -81134,7 +81134,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<color rgb="FFFF0000"/>"#, r#"<fgColor rgb="FFFF0000"/>"#);
@@ -81172,7 +81172,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<color rgb="FFFF0000"/>"#, "");
@@ -81210,7 +81210,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -81251,7 +81251,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"formatCode="0.00%""#, r#"formatCode="0.0%""#);
@@ -81285,7 +81285,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -81306,7 +81306,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="numFmt""#, "");
@@ -81344,7 +81344,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -81385,7 +81385,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -81423,7 +81423,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -81464,7 +81464,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<numFmt numFmtId="200" formatCode="0.00%"/>"#, "");
@@ -81502,7 +81502,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" numFmtId="200""#, "");
@@ -81539,7 +81539,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" formatCode="0.00%""#, "");
@@ -81576,7 +81576,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"formatCode="0.00%""#, r#"formatCode="""#);
@@ -81613,7 +81613,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"numFmtId="200""#, r#"numFmtId="abc""#);
@@ -81650,7 +81650,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -81691,7 +81691,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -81732,7 +81732,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -81773,7 +81773,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -81814,7 +81814,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -81855,7 +81855,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -81896,7 +81896,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -81937,7 +81937,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -81978,7 +81978,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" vertical="top""#, "");
@@ -82015,7 +82015,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -82048,7 +82048,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -82081,7 +82081,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[kappa]]>", "<![CDATA[changed]]>");
@@ -82111,7 +82111,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="cellXf""#, r#"custom="cellXf2""#);
@@ -82141,7 +82141,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="styleXf""#, "");
@@ -82171,7 +82171,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="styleOne""#, r#"custom="changed""#);
@@ -82201,7 +82201,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="styleOne""#, "");
@@ -82231,7 +82231,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -82264,7 +82264,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(">alpha</ext>", ">changed</ext>");
@@ -82294,7 +82294,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -82324,7 +82324,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"preserved="yes""#, r#"preserved="changed""#);
@@ -82354,7 +82354,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" preserved="yes""#, "");
@@ -82384,7 +82384,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -82417,7 +82417,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -82450,7 +82450,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -82480,7 +82480,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="x""#, r#"custom="changed""#);
@@ -82510,7 +82510,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -82543,7 +82543,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -82576,7 +82576,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -82606,7 +82606,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"code="a""#, r#"code="changed""#);
@@ -82636,7 +82636,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -82669,7 +82669,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -82702,7 +82702,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -82733,7 +82733,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -82774,7 +82774,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -82815,7 +82815,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" wrapText="1""#, "");
@@ -82853,7 +82853,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -82894,7 +82894,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -82934,7 +82934,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -82974,7 +82974,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<protection locked="0"/>"#, r#"<protection locked="1"/>"#);
@@ -83012,7 +83012,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" locked="0""#, "");
@@ -83050,7 +83050,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83090,7 +83090,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83131,7 +83131,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83169,7 +83169,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83190,7 +83190,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83228,7 +83228,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83249,7 +83249,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<protection locked="0"/>"#, r#"<protection locked="1"/>"#);
@@ -83285,7 +83285,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83306,7 +83306,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83345,7 +83345,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83366,7 +83366,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83405,7 +83405,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83426,7 +83426,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83467,7 +83467,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83488,7 +83488,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83529,7 +83529,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83550,7 +83550,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83591,7 +83591,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83612,7 +83612,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83653,7 +83653,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83674,7 +83674,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83715,7 +83715,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83736,7 +83736,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83777,7 +83777,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83798,7 +83798,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83839,7 +83839,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83860,7 +83860,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83901,7 +83901,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83922,7 +83922,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83962,7 +83962,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -83983,7 +83983,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84023,7 +84023,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84044,7 +84044,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84084,7 +84084,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84105,7 +84105,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84145,7 +84145,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84166,7 +84166,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84206,7 +84206,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84227,7 +84227,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84267,7 +84267,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84288,7 +84288,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" vertical="top""#, "");
@@ -84325,7 +84325,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84346,7 +84346,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" locked="0""#, "");
@@ -84382,7 +84382,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84403,7 +84403,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" vertical="top""#, "");
@@ -84441,7 +84441,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84462,7 +84462,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" locked="0""#, "");
@@ -84498,7 +84498,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84519,7 +84519,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84560,7 +84560,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84581,7 +84581,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84622,7 +84622,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84643,7 +84643,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84684,7 +84684,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84705,7 +84705,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84746,7 +84746,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84767,7 +84767,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" locked="0""#, "");
@@ -84805,7 +84805,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84826,7 +84826,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" vertical="top""#, "");
@@ -84862,7 +84862,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84883,7 +84883,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" vertical="top""#, "");
@@ -84921,7 +84921,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -84942,7 +84942,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" locked="0""#, "");
@@ -84980,7 +84980,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85001,7 +85001,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" locked="0""#, "");
@@ -85037,7 +85037,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85058,7 +85058,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" vertical="top""#, "");
@@ -85096,7 +85096,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85117,7 +85117,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85158,7 +85158,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85179,7 +85179,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<alignment horizontal="center" vertical="top"/>"#, "");
@@ -85217,7 +85217,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85238,7 +85238,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<protection locked="0"/>"#, "");
@@ -85276,7 +85276,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85297,7 +85297,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85337,7 +85337,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85358,7 +85358,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85400,7 +85400,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"fillId="1""#, r#"fillId="9""#);
@@ -85438,7 +85438,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85480,7 +85480,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85522,7 +85522,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85564,7 +85564,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85605,7 +85605,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"formatCode="yyyy-mm-dd""#, r#"formatCode="mm/dd/yyyy""#);
@@ -85639,7 +85639,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85662,7 +85662,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="date""#, r#"custom="date2""#);
@@ -85696,7 +85696,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85719,7 +85719,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="date""#, "");
@@ -85757,7 +85757,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85798,7 +85798,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85839,7 +85839,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85881,7 +85881,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85924,7 +85924,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -85966,7 +85966,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" numFmtId="200""#, "");
@@ -85998,7 +85998,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"numFmtId="201""#, r#"numFmtId="202""#);
@@ -86038,7 +86038,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" numFmtId="201""#, "");
@@ -86071,7 +86071,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"formatCode="yyyy-mm-dd""#, r#"formatCode="mm/dd/yyyy""#);
@@ -86111,7 +86111,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -86146,7 +86146,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -86182,7 +86182,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"formatCode="0.00%""#, r#"formatCode="0.0%""#);
@@ -86222,7 +86222,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -86257,7 +86257,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -86292,7 +86292,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -86327,7 +86327,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -86362,7 +86362,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"numFmtId="201""#, r#"numFmtId="200""#);
@@ -86398,7 +86398,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" numFmtId="200""#, "");
@@ -86427,7 +86427,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" formatCode="yyyy-mm-dd""#, "");
@@ -86456,7 +86456,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"formatCode="yyyy-mm-dd""#, r#"formatCode="""#);
@@ -86485,7 +86485,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"numFmtId="200""#, r#"numFmtId="abc""#);
@@ -86515,7 +86515,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"numFmtId="49""#, r#"numFmtId="200""#);
@@ -86553,7 +86553,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -86597,7 +86597,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -86639,7 +86639,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -86681,7 +86681,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -86723,7 +86723,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -86764,7 +86764,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -86805,7 +86805,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -86846,7 +86846,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -86887,7 +86887,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"locked="0" hidden="1""#, r#"locked="1" hidden="1""#);
@@ -86925,7 +86925,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" hidden="1""#, "");
@@ -86963,7 +86963,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -87004,7 +87004,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -87044,7 +87044,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"rgb="FFFF0000""#, r#"rgb="FF00FF00""#);
@@ -87078,7 +87078,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -87099,7 +87099,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="color""#, "");
@@ -87137,7 +87137,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"tint val="-0.25""#, r#"tint val="-0.5""#);
@@ -87175,7 +87175,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -87213,7 +87213,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"alpha val="50000""#, r#"alpha val="25000""#);
@@ -87251,7 +87251,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -87289,7 +87289,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -87330,7 +87330,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -87368,7 +87368,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" rgb="FFFF0000""#, "");
@@ -87406,7 +87406,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -87447,7 +87447,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<color rgb="FFFF0000"/>"#, "");
@@ -87485,7 +87485,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -87526,7 +87526,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -87567,7 +87567,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -87672,7 +87672,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"    <a:fmtScheme name="Office"/>"#, "");
@@ -87710,7 +87710,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"    <a:clrScheme name="Office"/>"#, "");
@@ -87748,7 +87748,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"    <a:fontScheme name="Office"/>"#, "");
@@ -87786,7 +87786,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"name="Office Theme""#, r#"name="Custom Theme""#);
@@ -87824,7 +87824,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office Theme""#, "");
@@ -87862,7 +87862,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"custom="theme""#, r#"custom="theme2""#);
@@ -87900,7 +87900,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="theme""#, "");
@@ -87938,7 +87938,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -87976,7 +87976,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -88014,7 +88014,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -88052,7 +88052,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -88090,7 +88090,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -88128,7 +88128,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -88166,7 +88166,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -88207,7 +88207,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -88245,7 +88245,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -88286,7 +88286,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -88324,7 +88324,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -88365,7 +88365,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[zeta]]>", "<![CDATA[changed]]>");
@@ -88403,7 +88403,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"custom="elements""#, r#"custom="elements2""#);
@@ -88441,7 +88441,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="elements""#, "");
@@ -88479,7 +88479,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"custom="clr""#, r#"custom="clr2""#);
@@ -88517,7 +88517,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="clr""#, "");
@@ -88555,7 +88555,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"custom="font""#, r#"custom="font2""#);
@@ -88593,7 +88593,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="font""#, "");
@@ -88631,7 +88631,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"custom="fmt""#, r#"custom="fmt2""#);
@@ -88669,7 +88669,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="fmt""#, "");
@@ -88707,7 +88707,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"custom="object""#, r#"custom="object2""#);
@@ -88745,7 +88745,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="object""#, "");
@@ -88783,7 +88783,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -88824,7 +88824,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -88862,7 +88862,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -88900,7 +88900,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="shape""#, "");
@@ -88938,7 +88938,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:spDef custom=\"shape\">", "<a:lnDef custom=\"shape\">")
@@ -88977,7 +88977,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -89018,7 +89018,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"rotWithShape="1""#, r#"rotWithShape="0""#);
@@ -89056,7 +89056,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("gamma<![CDATA[delta]]>", "changed<![CDATA[delta]]>");
@@ -89094,7 +89094,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" rotWithShape="1""#, "");
@@ -89132,7 +89132,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -89173,7 +89173,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:spPr rotWithShape="1"/>"#, "");
@@ -89211,7 +89211,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"custom="fill""#, r#"custom="fill2""#);
@@ -89249,7 +89249,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="fill""#, "");
@@ -89287,7 +89287,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -89328,7 +89328,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:solidFill custom="fill"/>"#, "");
@@ -89366,7 +89366,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("epsilon<![CDATA[zeta]]>", "changed<![CDATA[zeta]]>");
@@ -89404,7 +89404,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="FF0000""#, r#"val="00FF00""#);
@@ -89442,7 +89442,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="FF0000""#, "");
@@ -89482,7 +89482,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -89523,7 +89523,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:srgbClr val="FF0000"/>"#, "");
@@ -89561,7 +89561,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("eta<![CDATA[theta]]>s", "changed<![CDATA[theta]]>s");
@@ -89599,7 +89599,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"alpha val="50000""#, r#"alpha val="60000""#);
@@ -89637,7 +89637,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="50000""#, "");
@@ -89677,7 +89677,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:alpha val=\"50000\"/>", "<a:alphaMod val=\"50000\"/>");
@@ -89715,7 +89715,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:alpha val=\"50000\"/>", "");
@@ -89753,7 +89753,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("iota<![CDATA[kappa]]>", "changed<![CDATA[kappa]]>");
@@ -89791,7 +89791,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -89832,7 +89832,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -89873,7 +89873,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -89914,7 +89914,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -89955,7 +89955,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "");
@@ -89993,7 +89993,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -90034,7 +90034,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -90075,7 +90075,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -90116,7 +90116,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -90157,7 +90157,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -90198,7 +90198,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -90239,7 +90239,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -90277,7 +90277,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:dk1/>", r#"<a:dk1 role="primary"/>"#);
@@ -90297,7 +90297,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" role="primary""#, r#" role="secondary""#);
@@ -90332,7 +90332,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:dk1/>", r#"<a:dk1 role="primary"/>"#);
@@ -90352,7 +90352,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" role="primary""#, "");
@@ -90390,7 +90390,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:folHlink/>\n", "");
@@ -90428,7 +90428,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -90469,7 +90469,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:folHlink/>", "<a:folHlinkAlt/>");
@@ -90507,7 +90507,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:dk1/>\n", "");
@@ -90545,7 +90545,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:dk1/>", "<a:dk1Alt/>");
@@ -90583,7 +90583,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:lt1/>\n", "");
@@ -90621,7 +90621,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:lt1/>", "<a:lt1Alt/>");
@@ -90659,7 +90659,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:accent1/>\n", "");
@@ -90697,7 +90697,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:accent1/>", "<a:accent1Alt/>");
@@ -90735,7 +90735,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:accent2/>\n", "");
@@ -90773,7 +90773,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:accent2/>", "<a:accent2Alt/>");
@@ -90811,7 +90811,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:accent3/>\n", "");
@@ -90849,7 +90849,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:accent3/>", "<a:accent3Alt/>");
@@ -90887,7 +90887,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:accent4/>\n", "");
@@ -90925,7 +90925,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:accent4/>", "<a:accent4Alt/>");
@@ -90963,7 +90963,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:accent5/>\n", "");
@@ -91001,7 +91001,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:accent5/>", "<a:accent5Alt/>");
@@ -91039,7 +91039,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:accent6/>\n", "");
@@ -91077,7 +91077,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:accent6/>", "<a:accent6Alt/>");
@@ -91115,7 +91115,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:hlink/>\n", "");
@@ -91153,7 +91153,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:hlink/>", "<a:hlinkAlt/>");
@@ -91191,7 +91191,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -91232,7 +91232,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office""#, "");
@@ -91270,7 +91270,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"lastClr="000000""#, r#"lastClr="111111""#);
@@ -91308,7 +91308,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -91349,7 +91349,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -91387,7 +91387,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -91428,7 +91428,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -91469,7 +91469,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -91507,7 +91507,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" lastClr="000000""#, "");
@@ -91545,7 +91545,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="windowText""#, "");
@@ -91583,7 +91583,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:srgbClr val="FFFFFF"/>"#, r#"<a:srgbClr/>"#);
@@ -91621,7 +91621,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -91662,7 +91662,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:sysClr val="windowText" lastClr="000000"/>"#, "");
@@ -91700,7 +91700,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -91741,7 +91741,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:srgbClr val="FFFFFF"/>"#, "");
@@ -91779,7 +91779,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -91820,7 +91820,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -91863,7 +91863,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -91904,7 +91904,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -91942,7 +91942,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -91976,7 +91976,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:majorFont/>", r#"<a:majorFont custom="major"/>"#);
@@ -91996,7 +91996,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="major""#, "");
@@ -92034,7 +92034,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -92075,7 +92075,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office""#, "");
@@ -92113,7 +92113,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"typeface="Cambria""#, r#"typeface="Aptos""#);
@@ -92151,7 +92151,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -92192,7 +92192,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -92233,7 +92233,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -92271,7 +92271,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" typeface="Cambria""#, "");
@@ -92309,7 +92309,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" script="Hang""#, "");
@@ -92347,7 +92347,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -92388,7 +92388,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -92429,7 +92429,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -92470,7 +92470,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("        <a:latin typeface=\"Cambria\"/>\n", "");
@@ -92508,7 +92508,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -92549,7 +92549,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -92590,7 +92590,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -92631,7 +92631,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -92672,7 +92672,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:minorFont/>\n", "");
@@ -92710,7 +92710,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:majorFont/>\n", "");
@@ -92748,7 +92748,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -92789,7 +92789,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -92830,7 +92830,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:majorFont/>", "<a:majorFontAlt/>");
@@ -92868,7 +92868,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:minorFont/>", "<a:minorFontAlt/>");
@@ -92906,7 +92906,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -92949,7 +92949,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -92990,7 +92990,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -93031,7 +93031,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -93066,7 +93066,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:fillStyleLst/>", r#"<a:fillStyleLst custom="fills"/>"#);
@@ -93086,7 +93086,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="fills""#, "");
@@ -93124,7 +93124,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:bgFillStyleLst/>\n", "");
@@ -93162,7 +93162,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:fillStyleLst/>\n", "");
@@ -93200,7 +93200,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:lnStyleLst/>\n", "");
@@ -93238,7 +93238,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:effectStyleLst/>\n", "");
@@ -93276,7 +93276,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -93317,7 +93317,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -93358,7 +93358,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -93399,7 +93399,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -93440,7 +93440,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:bgFillStyleLst/>", "<a:bgFillStyleAlt/>");
@@ -93478,7 +93478,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:lnStyleLst/>", "<a:lnStyleAlt/>");
@@ -93516,7 +93516,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:effectStyleLst/>", "<a:effectStyleAlt/>");
@@ -93554,7 +93554,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:fillStyleLst/>", "<a:fillStyleAlt/>");
@@ -93592,7 +93592,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -93633,7 +93633,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office""#, "");
@@ -93672,7 +93672,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -93715,7 +93715,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"w="9525""#, r#"w="19050""#);
@@ -93753,7 +93753,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -93794,7 +93794,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -93835,7 +93835,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -93873,7 +93873,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" w="9525""#, "");
@@ -93911,7 +93911,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:solidFill/>"#, r#"<a:gradFill/>"#);
@@ -93949,7 +93949,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:ln w="9525"/>"#, r#"<a:lnAlt w="9525"/>"#);
@@ -93987,7 +93987,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -94028,7 +94028,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:effectStyle/>"#, r#"<a:effectLst/>"#);
@@ -94066,7 +94066,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("        <a:solidFill/>\n", "");
@@ -94104,7 +94104,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("        <a:ln w=\"9525\"/>\n", "");
@@ -94142,7 +94142,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -94183,7 +94183,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("        <a:effectStyle/>\n", "");
@@ -94221,7 +94221,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -94262,7 +94262,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -94303,7 +94303,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -94344,7 +94344,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -94385,7 +94385,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"val="phClr""#, r#"val="tx1""#);
@@ -94423,7 +94423,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -94464,7 +94464,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -94502,7 +94502,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="phClr""#, "");
@@ -94540,7 +94540,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -94581,7 +94581,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:schemeClr val="phClr"/>"#, "");
@@ -94619,7 +94619,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -94660,7 +94660,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:tint val="50000"/>"#, r#"<a:tint val="70000"/>"#);
@@ -94698,7 +94698,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -94739,7 +94739,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -94780,7 +94780,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:tint val="50000"/>"#, r#"<a:tint/>"#);
@@ -94820,7 +94820,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:tint val="50000"/>"#, r#"<a:shade val="50000"/>"#);
@@ -94858,7 +94858,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:tint val="50000"/>"#, "");
@@ -94896,7 +94896,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -94937,7 +94937,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -94978,7 +94978,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -95020,7 +95020,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -95062,7 +95062,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -95102,7 +95102,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="120000"/>"#, r#"<a:satMod val="90000"/>"#);
@@ -95141,7 +95141,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="120000"/>"#, r#"<a:satMod/>"#);
@@ -95181,7 +95181,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="120000"/>"#, r#"<a:shade val="120000"/>"#);
@@ -95219,7 +95219,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:satMod val=\"120000\"/>\n", "");
@@ -95257,7 +95257,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -95300,7 +95300,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:tint val="50000"/>"#, r#"<a:shade val="50000"/>"#);
@@ -95338,7 +95338,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:tint val=\"50000\"/>\n", "");
@@ -95376,7 +95376,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -95418,7 +95418,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:tint val="50000"/>"#, r#"<a:tint val="70000"/>"#);
@@ -95459,7 +95459,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:tint val="50000"/>"#, r#"<a:tint/>"#);
@@ -95497,7 +95497,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -95538,7 +95538,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:shade val="40000"/>"#);
@@ -95576,7 +95576,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:shade/>"#);
@@ -95616,7 +95616,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:lumMod val="30000"/>"#);
@@ -95654,7 +95654,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:shade val=\"30000\"/>\n", "");
@@ -95692,7 +95692,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -95734,7 +95734,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:shade val="40000"/>"#);
@@ -95774,7 +95774,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:shade/>"#);
@@ -95815,7 +95815,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:lumMod val="30000"/>"#);
@@ -95854,7 +95854,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:shade val=\"30000\"/>\n", "");
@@ -95893,7 +95893,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -95937,7 +95937,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -95979,7 +95979,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:shade val="40000"/>"#);
@@ -96018,7 +96018,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:shade/>"#);
@@ -96059,7 +96059,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:shade val="30000"/>"#, r#"<a:lumMod val="30000"/>"#);
@@ -96098,7 +96098,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:shade val=\"30000\"/>\n", "");
@@ -96137,7 +96137,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -96179,7 +96179,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -96221,7 +96221,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="90000"/>"#, r#"<a:satMod val="110000"/>"#);
@@ -96263,7 +96263,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="90000"/>"#, r#"<a:satMod/>"#);
@@ -96302,7 +96302,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:satMod val="90000"/>"#, r#"<a:lumMod val="90000"/>"#);
@@ -96343,7 +96343,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -96387,7 +96387,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:satMod val=\"90000\"/>\n", "");
@@ -96427,7 +96427,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -96468,7 +96468,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"blurRad="40000""#, r#"blurRad="50000""#);
@@ -96506,7 +96506,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -96547,7 +96547,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -96588,7 +96588,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" blurRad="40000""#, "");
@@ -96628,7 +96628,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -96669,7 +96669,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:outerShdw blurRad=\"40000\"/>\n", "");
@@ -96705,7 +96705,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -96726,7 +96726,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -96767,7 +96767,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -96808,7 +96808,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -96849,7 +96849,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -96892,7 +96892,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -96936,7 +96936,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -96977,7 +96977,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="phClr""#, "");
@@ -97017,7 +97017,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -97060,7 +97060,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("              <a:schemeClr val=\"phClr\"/>\n", "");
@@ -97098,7 +97098,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -97139,7 +97139,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"pos="0""#, r#"pos="50000""#);
@@ -97177,7 +97177,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -97218,7 +97218,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -97258,7 +97258,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" pos="0""#, "");
@@ -97298,7 +97298,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"<a:gs pos="0"/>"#, r#"<a:tileRect pos="0"/>"#);
@@ -97336,7 +97336,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("            <a:gs pos=\"0\"/>\n", "");
@@ -97372,7 +97372,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -97393,7 +97393,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -97434,7 +97434,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -97475,7 +97475,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -97516,7 +97516,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -97559,7 +97559,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -97603,7 +97603,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -97644,7 +97644,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" val="phClr""#, "");
@@ -97684,7 +97684,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -97727,7 +97727,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("              <a:schemeClr val=\"phClr\"/>\n", "");
@@ -97765,7 +97765,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -97806,7 +97806,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -97847,7 +97847,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "");
@@ -97885,7 +97885,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:extLst/>\n");
@@ -97923,7 +97923,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:extraClrSchemeLst/>\n");
@@ -97961,7 +97961,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:objectDefaults/>\n", "  <a:custClrLst/>\n");
@@ -97999,7 +97999,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -98036,7 +98036,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -98057,7 +98057,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:extLst/>\n", "");
@@ -98095,7 +98095,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -98132,7 +98132,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -98153,7 +98153,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:extLst/>", "<a:custClrLst/>");
@@ -98187,7 +98187,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -98208,7 +98208,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:extLst/>", "<a:extraClrSchemeLst/>");
@@ -98242,7 +98242,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -98263,7 +98263,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:extLst/>", "<a:objectDefaults/>");
@@ -98297,7 +98297,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -98318,7 +98318,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -98358,7 +98358,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"custom="themeExtLst""#, r#"custom="themeExtLst2""#);
@@ -98388,7 +98388,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="themeExtLst""#, "");
@@ -98418,7 +98418,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"custom="one""#, r#"custom="three""#);
@@ -98448,7 +98448,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="one""#, "");
@@ -98478,7 +98478,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -98511,7 +98511,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -98544,7 +98544,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -98577,7 +98577,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -98611,7 +98611,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -98642,7 +98642,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -98675,7 +98675,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -98705,7 +98705,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"code="alpha""#, r#"code="changed""#);
@@ -98735,7 +98735,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" code="alpha""#, "");
@@ -98765,7 +98765,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:flag code=\"A\"/>", "<a:marker code=\"A\"/>");
@@ -98795,7 +98795,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(">beta</a:data>", ">changed</a:data>");
@@ -98825,7 +98825,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -98855,7 +98855,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"custom="x""#, r#"custom="changed""#);
@@ -98886,7 +98886,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#" custom="x""#, "");
@@ -98919,7 +98919,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -98951,7 +98951,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">gamma</a:leaf>", ">changed</a:leaf>");
@@ -98982,7 +98982,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -99013,7 +99013,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"code="alpha""#, r#"code="changed""#);
@@ -99046,7 +99046,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#" code="alpha""#, "");
@@ -99079,7 +99079,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -99111,7 +99111,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">lambda<", ">changed<");
@@ -99142,7 +99142,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[mu]]>", "<![CDATA[changed]]>");
@@ -99175,7 +99175,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"note="i""#, r#"note="changed""#);
@@ -99209,7 +99209,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#" note="i""#, "");
@@ -99242,7 +99242,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -99276,7 +99276,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">omicron<", ">changed<");
@@ -99310,7 +99310,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[pi]]>", "<![CDATA[changed]]>");
@@ -99345,7 +99345,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"mark="one""#, r#"mark="changed""#);
@@ -99380,7 +99380,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -99416,7 +99416,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">sigma<", ">changed<");
@@ -99451,7 +99451,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[tau]]>", "<![CDATA[changed]]>");
@@ -99486,7 +99486,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"tone="low""#, r#"tone="changed""#);
@@ -99521,7 +99521,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -99558,7 +99558,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">phi<", ">changed<");
@@ -99594,7 +99594,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[chi]]>", "<![CDATA[changed]]>");
@@ -99629,7 +99629,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"spark="left""#, r#"spark="changed""#);
@@ -99664,7 +99664,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -99700,7 +99700,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">eta<", ">changed<");
@@ -99735,7 +99735,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[theta]]>", "<![CDATA[changed]]>");
@@ -99770,7 +99770,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"flare="left""#, r#"flare="changed""#);
@@ -99805,7 +99805,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -99841,7 +99841,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">kappa<", ">changed<");
@@ -99876,7 +99876,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[lambda]]>", "<![CDATA[changed]]>");
@@ -99911,7 +99911,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"ray="left""#, r#"ray="changed""#);
@@ -99946,7 +99946,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -99982,7 +99982,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">nu<", ">changed<");
@@ -100017,7 +100017,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[xi]]>", "<![CDATA[changed]]>");
@@ -100052,7 +100052,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"beam="left""#, r#"beam="changed""#);
@@ -100087,7 +100087,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -100123,7 +100123,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">pi<", ">changed<");
@@ -100158,7 +100158,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[rho]]>", "<![CDATA[changed]]>");
@@ -100193,7 +100193,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"tone="left""#, r#"tone="changed""#);
@@ -100228,7 +100228,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -100264,7 +100264,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">tau<", ">changed<");
@@ -100299,7 +100299,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[upsilon]]>", "<![CDATA[changed]]>");
@@ -100334,7 +100334,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"hue="left""#, r#"hue="changed""#);
@@ -100369,7 +100369,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -100405,7 +100405,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">chi<", ">changed<");
@@ -100440,7 +100440,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[psi]]>", "<![CDATA[changed]]>");
@@ -100475,7 +100475,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"tint="left""#, r#"tint="changed""#);
@@ -100510,7 +100510,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -100546,7 +100546,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">aleph<", ">changed<");
@@ -100581,7 +100581,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[beth]]>", "<![CDATA[changed]]>");
@@ -100616,7 +100616,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"edge="left""#, r#"edge="changed""#);
@@ -100651,7 +100651,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -100687,7 +100687,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">dalet<", ">changed<");
@@ -100722,7 +100722,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[he]]>", "<![CDATA[changed]]>");
@@ -100757,7 +100757,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"axis="left""#, r#"axis="changed""#);
@@ -100792,7 +100792,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -100828,7 +100828,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">zayin<", ">changed<");
@@ -100863,7 +100863,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[heth]]>", "<![CDATA[changed]]>");
@@ -100898,7 +100898,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"plane="left""#, r#"plane="changed""#);
@@ -100933,7 +100933,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -100969,7 +100969,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">yod<", ">changed<");
@@ -101004,7 +101004,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[kaph]]>", "<![CDATA[changed]]>");
@@ -101039,7 +101039,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"facet="left""#, r#"facet="changed""#);
@@ -101074,7 +101074,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -101110,7 +101110,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">mem<", ">changed<");
@@ -101145,7 +101145,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[nun]]>", "<![CDATA[changed]]>");
@@ -101180,7 +101180,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"hinge="left""#, r#"hinge="changed""#);
@@ -101215,7 +101215,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml
@@ -101251,7 +101251,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">ayin<", ">changed<");
@@ -101286,7 +101286,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[pe]]>", "<![CDATA[changed]]>");
@@ -101321,7 +101321,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"notch="left""#, r#"notch="changed""#);
@@ -101356,7 +101356,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -101394,7 +101394,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">qoph<", ">changed<");
@@ -101429,7 +101429,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[resh]]>", "<![CDATA[changed]]>");
@@ -101464,7 +101464,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"rail="left""#, r#"rail="changed""#);
@@ -101499,7 +101499,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -101535,7 +101535,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(">uno<", ">changed<");
@@ -101570,7 +101570,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[dos]]>", "<![CDATA[changed]]>");
@@ -101604,7 +101604,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -101641,7 +101641,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -101662,7 +101662,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:extraClrSchemeLst/>\n", "");
@@ -101700,7 +101700,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -101738,7 +101738,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -101759,7 +101759,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"custom="extra""#, r#"custom="extra2""#);
@@ -101794,7 +101794,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -101815,7 +101815,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="extra""#, "");
@@ -101849,7 +101849,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -101870,7 +101870,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:extraClrSchemeLst/>", "<a:custClrLst/>");
@@ -101904,7 +101904,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -101925,7 +101925,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:extraClrSchemeLst/>", "<a:extLst/>");
@@ -101959,7 +101959,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -101980,7 +101980,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:extraClrSchemeLst/>", "<a:objectDefaults/>");
@@ -102014,7 +102014,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -102035,7 +102035,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -102076,7 +102076,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -102117,7 +102117,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Extra One""#, "");
@@ -102155,7 +102155,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -102196,7 +102196,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("    <a:extraClrScheme name=\"Extra Two\"/>\n", "");
@@ -102234,7 +102234,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -102275,7 +102275,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -102316,7 +102316,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Office""#, "");
@@ -102356,7 +102356,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -102397,7 +102397,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("      <a:clrScheme name=\"Alt\"/>\n", "");
@@ -102435,7 +102435,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"phase="dark""#, r#"phase="darker""#);
@@ -102474,7 +102474,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<a:dk1 phase=\"dark\"/>", "<a:dk1/>");
@@ -102513,7 +102513,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -102553,7 +102553,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("        <a:accent1 role=\"primary\"/>\n", "");
@@ -102592,7 +102592,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -102634,7 +102634,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -102676,7 +102676,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -102715,7 +102715,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -102757,7 +102757,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -102796,7 +102796,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -102841,7 +102841,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -102882,7 +102882,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"lastClr="000000""#, r#"lastClr="111111""#);
@@ -102922,7 +102922,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -102966,7 +102966,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -103009,7 +103009,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"<a:lumMod val="75000">"#, "<a:lumMod>");
@@ -103050,7 +103050,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml
@@ -103093,7 +103093,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -103137,7 +103137,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -103179,7 +103179,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[zeta]]>", "<![CDATA[changed]]>");
@@ -103218,7 +103218,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -103260,7 +103260,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -103304,7 +103304,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -103348,7 +103348,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -103392,7 +103392,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -103433,7 +103433,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -103475,7 +103475,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[zeta]]>", "<![CDATA[changed]]>");
@@ -103516,7 +103516,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -103558,7 +103558,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<a:srgbClr val=\"FF0000\"/>", "");
@@ -103597,7 +103597,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -103634,7 +103634,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -103655,7 +103655,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("  <a:custClrLst/>\n", "");
@@ -103693,7 +103693,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -103731,7 +103731,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:custClrLst>", r#"<a:custClrLst custom="custom">"#);
@@ -103749,7 +103749,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#"custom="custom""#, r#"custom="custom2""#);
@@ -103784,7 +103784,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:custClrLst>", r#"<a:custClrLst custom="custom">"#);
@@ -103802,7 +103802,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" custom="custom""#, "");
@@ -103836,7 +103836,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -103857,7 +103857,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:custClrLst/>", "<a:extLst/>");
@@ -103891,7 +103891,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -103912,7 +103912,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:custClrLst/>", "<a:extraClrSchemeLst/>");
@@ -103946,7 +103946,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -103967,7 +103967,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("<a:custClrLst/>", "<a:objectDefaults/>");
@@ -104001,7 +104001,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -104022,7 +104022,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -104063,7 +104063,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -104104,7 +104104,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" name="Custom One""#, "");
@@ -104142,7 +104142,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -104183,7 +104183,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace("    <a:custClr name=\"Custom Two\"/>\n", "");
@@ -104221,7 +104221,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -104262,7 +104262,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -104303,7 +104303,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(r#" lastClr="000000""#, "");
@@ -104341,7 +104341,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -104382,7 +104382,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -104423,7 +104423,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -104465,7 +104465,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -104507,7 +104507,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -104546,7 +104546,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -104588,7 +104588,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -104630,7 +104630,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -104669,7 +104669,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -104708,7 +104708,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -104750,7 +104750,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -104789,7 +104789,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"val="50000""#, r#"val="60000""#);
@@ -104828,7 +104828,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<a:alpha val=\"50000\"/>", "<a:alpha/>");
@@ -104867,7 +104867,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -104907,7 +104907,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(r#"<a:lumMod val="75000">"#, "<a:lumMod>");
@@ -104946,7 +104946,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml
@@ -104987,7 +104987,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -105029,7 +105029,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -105071,7 +105071,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -105113,7 +105113,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -105155,7 +105155,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -105197,7 +105197,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -105236,7 +105236,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -105275,7 +105275,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<![CDATA[zeta]]>", "<![CDATA[changed]]>");
@@ -105314,7 +105314,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml =
@@ -105354,7 +105354,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace("<a:satMod val=\"200000\"/>", "");
@@ -105393,7 +105393,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8");
         let theme_xml = original_theme_xml.replace(
@@ -105459,7 +105459,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="root""#, r#"custom="root2""#);
@@ -105489,7 +105489,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -105519,7 +105519,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -105549,7 +105549,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -105579,7 +105579,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="root""#, "");
@@ -105609,7 +105609,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="meta""#, r#"custom="meta2""#);
@@ -105639,7 +105639,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="meta""#, "");
@@ -105669,7 +105669,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="fonts""#, r#"custom="fonts2""#);
@@ -105699,7 +105699,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="fonts""#, "");
@@ -105729,7 +105729,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -105759,7 +105759,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -105789,7 +105789,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="fills""#, r#"custom="fills2""#);
@@ -105819,7 +105819,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="fills""#, "");
@@ -105849,7 +105849,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="borders""#, r#"custom="borders2""#);
@@ -105879,7 +105879,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="borders""#, "");
@@ -105909,7 +105909,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="cellStyleXfs""#, r#"custom="cellStyleXfs2""#);
@@ -105939,7 +105939,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="cellStyleXfs""#, "");
@@ -105969,7 +105969,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="cellXfs""#, r#"custom="cellXfs2""#);
@@ -105999,7 +105999,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="cellXfs""#, "");
@@ -106029,7 +106029,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="dxfs""#, r#"custom="dxfs2""#);
@@ -106059,7 +106059,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="dxfs""#, "");
@@ -106089,7 +106089,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="extLst""#, r#"custom="extLst2""#);
@@ -106119,7 +106119,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="extLst""#, "");
@@ -106149,7 +106149,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="fontEntry""#, r#"custom="fontEntry2""#);
@@ -106179,7 +106179,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="fontEntry""#, "");
@@ -106209,7 +106209,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106246,7 +106246,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106279,7 +106279,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106312,7 +106312,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106345,7 +106345,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106378,7 +106378,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106411,7 +106411,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106444,7 +106444,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106477,7 +106477,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="fillEntry""#, r#"custom="fillEntry2""#);
@@ -106507,7 +106507,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="fillEntry""#, "");
@@ -106537,7 +106537,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106570,7 +106570,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106603,7 +106603,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106636,7 +106636,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106669,7 +106669,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106702,7 +106702,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106735,7 +106735,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106768,7 +106768,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106802,7 +106802,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106843,7 +106843,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106887,7 +106887,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="borderEntry""#, r#"custom="borderEntry2""#);
@@ -106917,7 +106917,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="borderEntry""#, "");
@@ -106947,7 +106947,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -106986,7 +106986,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107019,7 +107019,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107052,7 +107052,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107085,7 +107085,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107118,7 +107118,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="dxfEntry""#, "");
@@ -107148,7 +107148,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107185,7 +107185,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107218,7 +107218,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107251,7 +107251,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107284,7 +107284,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107317,7 +107317,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107349,7 +107349,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107382,7 +107382,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107415,7 +107415,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107448,7 +107448,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107481,7 +107481,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="dxfEntry""#, r#"custom="dxfEntry2""#);
@@ -107511,7 +107511,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellXfs count="4">"#, r#"<cellXfs count="5">"#);
@@ -107542,7 +107542,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellXfs count="4">"#, "<cellXfs>");
@@ -107572,7 +107572,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellXfs count="4">"#, r#"<cellXfs count="abc">"#);
@@ -107601,7 +107601,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellStyles count="1">"#, r#"<cellStyles count="2">"#);
@@ -107632,7 +107632,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellStyles count="1">"#, "<cellStyles>");
@@ -107662,7 +107662,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellStyles count="1">"#, r#"<cellStyles count="abc">"#);
@@ -107688,7 +107688,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107710,7 +107710,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="1""#, r#"custom="2""#);
@@ -107737,7 +107737,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107759,7 +107759,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="1""#, "");
@@ -107789,7 +107789,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellStyleXfs count="1">"#, r#"<cellStyleXfs count="2">"#);
@@ -107820,7 +107820,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<cellStyleXfs count="1">"#, "<cellStyleXfs>");
@@ -107850,7 +107850,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107882,7 +107882,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<numFmts count="1">"#, r#"<numFmts count="2">"#);
@@ -107913,7 +107913,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<numFmts count="1">"#, "<numFmts>");
@@ -107943,7 +107943,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<numFmts count="1">"#, r#"<numFmts count="abc">"#);
@@ -107969,7 +107969,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -107991,7 +107991,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="1""#, r#"custom="2""#);
@@ -108021,7 +108021,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -108051,7 +108051,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -108078,7 +108078,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -108100,7 +108100,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="1""#, "");
@@ -108130,7 +108130,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fonts count="1">"#, r#"<fonts count="2">"#);
@@ -108161,7 +108161,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fonts count="1">"#, "<fonts>");
@@ -108191,7 +108191,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fonts count="1">"#, r#"<fonts count="abc">"#);
@@ -108220,7 +108220,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fills count="2">"#, r#"<fills count="3">"#);
@@ -108251,7 +108251,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fills count="2">"#, "<fills>");
@@ -108281,7 +108281,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fills count="2">"#, r#"<fills count="abc">"#);
@@ -108310,7 +108310,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<borders count="1">"#, r#"<borders count="2">"#);
@@ -108341,7 +108341,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<borders count="1">"#, "<borders>");
@@ -108371,7 +108371,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<borders count="1">"#, r#"<borders count="abc">"#);
@@ -108400,7 +108400,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -108434,7 +108434,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -108467,7 +108467,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -108500,7 +108500,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -108533,7 +108533,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -108566,7 +108566,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"iLevel="1""#, r#"iLevel="2""#);
@@ -108596,7 +108596,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="cell""#, r#"custom="cell2""#);
@@ -108626,7 +108626,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="cell""#, "");
@@ -108656,7 +108656,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -108689,7 +108689,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -108719,7 +108719,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<extLst custom="cell"/>"#, r#"<metadata custom="cell"/>"#);
@@ -108749,7 +108749,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -108782,7 +108782,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" iLevel="1""#, "");
@@ -108812,7 +108812,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -108845,7 +108845,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -108876,7 +108876,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -108909,7 +108909,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -108942,7 +108942,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -108974,7 +108974,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109008,7 +109008,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109041,7 +109041,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"tableStyles count="0""#, r#"tableStyles count="1""#);
@@ -109072,7 +109072,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"tableStyles count="0""#, "tableStyles");
@@ -109102,7 +109102,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"tableStyles count="0""#, r#"tableStyles count="abc""#);
@@ -109128,7 +109128,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109150,7 +109150,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="1""#, r#"custom="2""#);
@@ -109177,7 +109177,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109199,7 +109199,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="1""#, "");
@@ -109229,7 +109229,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109262,7 +109262,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109295,7 +109295,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" defaultTableStyle="TableStyleMedium2""#, "");
@@ -109325,7 +109325,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" defaultPivotStyle="PivotStyleMedium9""#, "");
@@ -109355,7 +109355,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109388,7 +109388,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109421,7 +109421,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109454,7 +109454,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109487,7 +109487,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109524,7 +109524,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109557,7 +109557,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="header""#, r#"custom="header2""#);
@@ -109587,7 +109587,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("alpha<![CDATA[beta]]>", "changed<![CDATA[beta]]>");
@@ -109617,7 +109617,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -109647,7 +109647,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="stripe""#, "");
@@ -109677,7 +109677,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109710,7 +109710,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109743,7 +109743,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109776,7 +109776,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109809,7 +109809,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109842,7 +109842,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" pivot="1""#, "");
@@ -109872,7 +109872,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" table="1""#, "");
@@ -109902,7 +109902,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109935,7 +109935,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -109977,7 +109977,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110018,7 +110018,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110060,7 +110060,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110100,7 +110100,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110133,7 +110133,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110180,7 +110180,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110220,7 +110220,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110253,7 +110253,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110300,7 +110300,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110340,7 +110340,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110373,7 +110373,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110420,7 +110420,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110460,7 +110460,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110493,7 +110493,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110540,7 +110540,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110580,7 +110580,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110613,7 +110613,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110658,7 +110658,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110699,7 +110699,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110741,7 +110741,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110783,7 +110783,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<borders count="1"><border/></borders>"#, "");
@@ -110822,7 +110822,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110864,7 +110864,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110904,7 +110904,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110938,7 +110938,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -110979,7 +110979,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111020,7 +111020,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111057,7 +111057,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111078,7 +111078,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111118,7 +111118,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111152,7 +111152,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111189,7 +111189,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111210,7 +111210,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111251,7 +111251,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111292,7 +111292,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111333,7 +111333,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111370,7 +111370,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111391,7 +111391,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111431,7 +111431,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111466,7 +111466,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111501,7 +111501,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111537,7 +111537,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111573,7 +111573,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111609,7 +111609,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111642,7 +111642,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111675,7 +111675,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111705,7 +111705,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<colors>", r#"<colors custom="1">"#);
@@ -111724,7 +111724,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="1""#, r#"custom="2""#);
@@ -111751,7 +111751,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<colors>", r#"<colors custom="1">"#);
@@ -111770,7 +111770,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="1""#, "");
@@ -111800,7 +111800,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111833,7 +111833,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -111863,7 +111863,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -111896,7 +111896,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(">gamma<color", ">changed<color");
@@ -111926,7 +111926,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -111956,7 +111956,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(">delta</rgbColor>", ">changed</rgbColor>");
@@ -111986,7 +111986,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[epsilon]]>", "<![CDATA[changed]]>");
@@ -112016,7 +112016,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"tint val="-0.25""#, r#"tint val="-0.5""#);
@@ -112044,7 +112044,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -112064,7 +112064,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="entry""#, "");
@@ -112092,7 +112092,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -112112,7 +112112,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="entry""#, "");
@@ -112142,7 +112142,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("tint val=\"-0.25\"", "shade val=\"-0.25\"");
@@ -112172,7 +112172,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -112205,7 +112205,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<tint val="-0.25"/>"#, "");
@@ -112235,7 +112235,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -112268,7 +112268,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -112298,7 +112298,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"alpha val="50000""#, r#"alpha val="25000""#);
@@ -112327,7 +112327,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -112347,7 +112347,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="entry""#, "");
@@ -112378,7 +112378,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -112398,7 +112398,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="entry""#, "");
@@ -112428,7 +112428,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("alpha val=\"50000\"", "shade val=\"50000\"");
@@ -112458,7 +112458,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -112491,7 +112491,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<alpha val="50000"/>"#, "");
@@ -112521,7 +112521,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -112554,7 +112554,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -112584,7 +112584,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"lumMod val="40000""#, r#"lumMod val="30000""#);
@@ -112613,7 +112613,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -112633,7 +112633,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="entry""#, "");
@@ -112664,7 +112664,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -112684,7 +112684,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="entry""#, "");
@@ -112716,7 +112716,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("lumMod val=\"40000\"", "shade val=\"40000\"");
@@ -112746,7 +112746,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -112779,7 +112779,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<lumMod val="40000"/>"#, "");
@@ -112809,7 +112809,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -112842,7 +112842,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -112872,7 +112872,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="palette""#, r#"custom="alternate""#);
@@ -112902,7 +112902,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="palette""#, "");
@@ -112932,7 +112932,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -112965,7 +112965,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -112998,7 +112998,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113035,7 +113035,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<rgbColor ", "<shade ");
@@ -113062,7 +113062,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113082,7 +113082,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="mru""#, "");
@@ -113109,7 +113109,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113129,7 +113129,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="mru""#, r#"custom="alternate""#);
@@ -113159,7 +113159,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113192,7 +113192,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"rgb="FFFFFFFF""#, r#"rgb="FF111111""#);
@@ -113219,7 +113219,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113239,7 +113239,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="entry""#, "");
@@ -113269,7 +113269,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<color ", "<shade ");
@@ -113299,7 +113299,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113332,7 +113332,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113365,7 +113365,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"rgb="FF000000""#, r#"rgb="FF111111""#);
@@ -113392,7 +113392,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113412,7 +113412,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="entry""#, "");
@@ -113442,7 +113442,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<rgbColor ", "<color ");
@@ -113472,7 +113472,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113504,7 +113504,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113536,7 +113536,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113569,7 +113569,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<colors><indexedColors/><mruColors/></colors>", "");
@@ -113607,7 +113607,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113648,7 +113648,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<colors><indexedColors/><mruColors/></colors>", "<extLst/>");
@@ -113686,7 +113686,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113723,7 +113723,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113744,7 +113744,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113784,7 +113784,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113813,7 +113813,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113834,7 +113834,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("  <extLst/>\n", "");
@@ -113872,7 +113872,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113909,7 +113909,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113930,7 +113930,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<extLst/>", "<colors/>");
@@ -113964,7 +113964,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -113985,7 +113985,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<extLst/>", r#"<dxfs count="0"/>"#);
@@ -114019,7 +114019,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -114040,7 +114040,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -114080,7 +114080,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="one""#, r#"custom="three""#);
@@ -114110,7 +114110,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="one""#, "");
@@ -114140,7 +114140,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -114173,7 +114173,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -114206,7 +114206,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -114239,7 +114239,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"preserved="yes""#, r#"preserved="changed""#);
@@ -114269,7 +114269,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" preserved="yes""#, "");
@@ -114299,7 +114299,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -114332,7 +114332,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -114365,7 +114365,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -114398,7 +114398,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"custom="x""#, r#"custom="changed""#);
@@ -114428,7 +114428,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" custom="x""#, "");
@@ -114458,7 +114458,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -114491,7 +114491,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<leaf custom="x"/>"#, r#"<seed custom="x"/>"#);
@@ -114521,7 +114521,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -114554,7 +114554,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"code="alpha""#, r#"code="changed""#);
@@ -114584,7 +114584,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#" code="alpha""#, "");
@@ -114616,7 +114616,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -114649,7 +114649,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<bud code="alpha"/>"#, r#"<sprout code="alpha"/>"#);
@@ -114679,7 +114679,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -114712,7 +114712,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(">alpha\n", ">beta\n");
@@ -114742,7 +114742,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -114775,7 +114775,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(">alpha<![CDATA[beta]]>\n", ">changed<![CDATA[beta]]>\n");
@@ -114805,7 +114805,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[beta]]>", "<![CDATA[changed]]>");
@@ -114835,7 +114835,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(">beta\n", ">changed\n");
@@ -114865,7 +114865,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -114898,7 +114898,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -114931,7 +114931,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[delta]]>", "<![CDATA[changed]]>");
@@ -114961,7 +114961,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(">lambda<", ">changed<");
@@ -114991,7 +114991,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace("<![CDATA[mu]]>", "<![CDATA[changed]]>");
@@ -115021,7 +115021,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -115054,7 +115054,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -115095,7 +115095,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -115136,7 +115136,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -115173,7 +115173,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -115194,7 +115194,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -115235,7 +115235,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -115275,7 +115275,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -115311,7 +115311,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<dxfs count="1">"#, "<dxfs>");
@@ -115341,7 +115341,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<dxfs count="1">"#, r#"<dxfs count="2">"#);
@@ -115371,7 +115371,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<dxfs count="1">"#, r#"<dxfs count="abc">"#);
@@ -115402,7 +115402,7 @@
   <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
   <Override PartName="/xl/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>
 </Types>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "_rels/.rels".to_string(),
@@ -115412,7 +115412,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/workbook.xml".to_string(),
@@ -115425,7 +115425,7 @@
     <sheet name="Sheet1" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/_rels/workbook.xml.rels".to_string(),
@@ -115437,7 +115437,7 @@
   <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
   <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/sheet1.xml".to_string(),
@@ -115453,7 +115453,7 @@
     </row>
   </sheetData>
 </worksheet>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/styles.xml".to_string(),
@@ -115474,7 +115474,7 @@
   </cellXfs>
   <tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleMedium9"/>
 </styleSheet>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/theme/theme1.xml".to_string(),
@@ -115489,7 +115489,7 @@
   </a:themeElements>
   <a:objectDefaults/>
 </a:theme>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
         ]);
 
@@ -115504,7 +115504,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115526,7 +115526,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115549,7 +115549,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115570,7 +115570,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115591,7 +115591,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115648,7 +115648,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115671,7 +115671,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115702,7 +115702,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115729,7 +115729,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115758,7 +115758,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115779,7 +115779,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115801,7 +115801,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115826,7 +115826,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115848,7 +115848,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115870,7 +115870,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115892,7 +115892,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115918,7 +115918,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -115947,7 +115947,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -115968,7 +115968,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -115989,7 +115989,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -116010,7 +116010,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -116031,7 +116031,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -116061,7 +116061,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -116083,7 +116083,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -116106,7 +116106,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -116133,7 +116133,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -116160,7 +116160,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -116186,7 +116186,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -116209,7 +116209,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -116234,7 +116234,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116272,7 +116272,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116294,7 +116294,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116316,7 +116316,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116338,7 +116338,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116360,7 +116360,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116382,7 +116382,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116404,7 +116404,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116425,7 +116425,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116447,7 +116447,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116470,7 +116470,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116491,7 +116491,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116512,7 +116512,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116533,7 +116533,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116554,7 +116554,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116583,7 +116583,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116605,7 +116605,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116627,7 +116627,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116649,7 +116649,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116675,7 +116675,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116701,7 +116701,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116727,7 +116727,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116754,7 +116754,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116781,7 +116781,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116808,7 +116808,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116835,7 +116835,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116863,7 +116863,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116891,7 +116891,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116919,7 +116919,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116947,7 +116947,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -116975,7 +116975,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117003,7 +117003,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117031,7 +117031,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117059,7 +117059,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117087,7 +117087,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117115,7 +117115,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117143,7 +117143,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117230,7 +117230,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117256,7 +117256,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117284,7 +117284,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117312,7 +117312,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117340,7 +117340,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117368,7 +117368,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117396,7 +117396,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117424,7 +117424,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117452,7 +117452,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117480,7 +117480,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117508,7 +117508,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117536,7 +117536,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117564,7 +117564,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117592,7 +117592,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117620,7 +117620,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117648,7 +117648,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117676,7 +117676,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117704,7 +117704,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117732,7 +117732,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117760,7 +117760,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117788,7 +117788,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117816,7 +117816,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -117841,7 +117841,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -117863,7 +117863,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -117884,7 +117884,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -117905,7 +117905,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -117926,7 +117926,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -117947,7 +117947,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -117968,7 +117968,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -117989,7 +117989,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118010,7 +118010,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118031,7 +118031,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118052,7 +118052,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118073,7 +118073,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118094,7 +118094,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118115,7 +118115,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118136,7 +118136,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118157,7 +118157,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118178,7 +118178,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118199,7 +118199,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118220,7 +118220,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118241,7 +118241,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118262,7 +118262,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118283,7 +118283,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118304,7 +118304,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118325,7 +118325,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118346,7 +118346,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118367,7 +118367,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118388,7 +118388,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118409,7 +118409,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118430,7 +118430,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118451,7 +118451,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118472,7 +118472,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118493,7 +118493,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118514,7 +118514,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118540,7 +118540,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118566,7 +118566,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118593,7 +118593,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118620,7 +118620,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118647,7 +118647,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118672,7 +118672,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(r#"<fonts count="1">"#, r#"<fonts count="1" custom="fonts">"#)
@@ -118707,7 +118707,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118728,7 +118728,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118749,7 +118749,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118770,7 +118770,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -118846,7 +118846,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -118868,7 +118868,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -118954,7 +118954,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -118976,7 +118976,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -119038,7 +119038,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -119099,7 +119099,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -119162,7 +119162,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -119390,7 +119390,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -119453,7 +119453,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -119514,7 +119514,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -119577,7 +119577,7 @@
                 .part("xl/theme/theme1.xml")
                 .expect("theme part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("theme xml utf8")
         .replace(
@@ -119598,7 +119598,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -119619,7 +119619,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -119645,7 +119645,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -119670,7 +119670,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -119711,7 +119711,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -119736,7 +119736,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -119765,7 +119765,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -119795,7 +119795,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -119825,7 +119825,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -119862,7 +119862,7 @@
   <Override PartName="/xl/comments1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>
   <Override PartName="/xl/calcChain.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml"/>
 </Types>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "_rels/.rels".to_string(),
@@ -119872,7 +119872,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/workbook.xml".to_string(),
@@ -119885,7 +119885,7 @@
     <sheet name="Sheet1" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/_rels/workbook.xml.rels".to_string(),
@@ -119896,7 +119896,7 @@
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
   <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/calcChain" Target="calcChain.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/sheet1.xml".to_string(),
@@ -119917,7 +119917,7 @@
   </hyperlinks>
   <legacyDrawing r:id="rId2"/>
 </worksheet>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
@@ -119929,7 +119929,7 @@
   <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing" Target="../drawings/vmlDrawing1.vml"/>
   <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="../comments1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/comments1.xml".to_string(),
@@ -119942,14 +119942,14 @@
     <comment ref="A1" authorId="0"><text><t>Preserve me</t></text></comment>
   </commentList>
 </comments>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/drawings/vmlDrawing1.vml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
                 bytes: br#"<xml xmlns:v="urn:schemas-microsoft-com:vml"><v:shape id="CommentShape"/></xml>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/calcChain.xml".to_string(),
@@ -119959,7 +119959,7 @@
 <calcChain xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <c r="B1" i="1"/>
 </calcChain>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
         ]);
 
@@ -120074,7 +120074,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -120181,7 +120181,7 @@
   <Relationship Id="rIdSlicer" Type="http://schemas.microsoft.com/office/2007/relationships/slicer" Target="../slicers/slicer1.xml"/>
   <Relationship Id="rIdTimeline" Type="http://schemas.microsoft.com/office/2011/relationships/timeline" Target="../timelines/timeline1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/pivotTables/pivotTable1.xml".to_string(),
@@ -120190,13 +120190,13 @@
                         .to_string(),
                 ),
                 compression: CompressionMethod::Deflated,
-                bytes: br#"<pivotTableDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="Pivot1"/>"#.to_vec(),
+                bytes: br#"<pivotTableDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="Pivot1"/>"#.to_vec().into(),
             },
             OpcPart {
                 name: "xl/pivotTables/_rels/pivotTable1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdCache" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition" Target="../pivotCache/pivotCacheDefinition1.xml"/></Relationships>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdCache" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition" Target="../pivotCache/pivotCacheDefinition1.xml"/></Relationships>"#.to_vec().into(),
             },
             OpcPart {
                 name: "xl/pivotCache/pivotCacheDefinition1.xml".to_string(),
@@ -120205,13 +120205,13 @@
                         .to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: br#"<pivotCacheDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>"#.to_vec(),
+                bytes: br#"<pivotCacheDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>"#.to_vec().into(),
             },
             OpcPart {
                 name: "xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Deflated,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdRecords" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheRecords" Target="pivotCacheRecords1.xml"/><Relationship Id="rIdConnection" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/connections" Target="../connections.xml"/><Relationship Id="rIdExternal" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath" Target="https://example.com/external-cache" TargetMode="External"/></Relationships>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdRecords" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheRecords" Target="pivotCacheRecords1.xml"/><Relationship Id="rIdConnection" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/connections" Target="../connections.xml"/><Relationship Id="rIdExternal" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath" Target="https://example.com/external-cache" TargetMode="External"/></Relationships>"#.to_vec().into(),
             },
             OpcPart {
                 name: "xl/pivotCache/pivotCacheRecords1.xml".to_string(),
@@ -120220,7 +120220,7 @@
                         .to_string(),
                 ),
                 compression: CompressionMethod::Deflated,
-                bytes: br#"<pivotCacheRecords xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="0"/>"#.to_vec(),
+                bytes: br#"<pivotCacheRecords xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="0"/>"#.to_vec().into(),
             },
             OpcPart {
                 name: "xl/connections.xml".to_string(),
@@ -120229,43 +120229,43 @@
                         .to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: br#"<connections xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>"#.to_vec(),
+                bytes: br#"<connections xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>"#.to_vec().into(),
             },
             OpcPart {
                 name: "xl/slicers/slicer1.xml".to_string(),
                 content_type: Some("application/vnd.ms-excel.slicer+xml".to_string()),
                 compression: CompressionMethod::Deflated,
-                bytes: br#"<slicers xmlns="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"/>"#.to_vec(),
+                bytes: br#"<slicers xmlns="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"/>"#.to_vec().into(),
             },
             OpcPart {
                 name: "xl/slicers/_rels/slicer1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdSlicerCache" Type="http://schemas.microsoft.com/office/2007/relationships/slicerCache" Target="../slicerCaches/slicerCache1.xml"/></Relationships>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdSlicerCache" Type="http://schemas.microsoft.com/office/2007/relationships/slicerCache" Target="../slicerCaches/slicerCache1.xml"/></Relationships>"#.to_vec().into(),
             },
             OpcPart {
                 name: "xl/slicerCaches/slicerCache1.xml".to_string(),
                 content_type: Some("application/vnd.ms-excel.slicerCache+xml".to_string()),
                 compression: CompressionMethod::Stored,
-                bytes: br#"<slicerCaches xmlns="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"/>"#.to_vec(),
+                bytes: br#"<slicerCaches xmlns="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"/>"#.to_vec().into(),
             },
             OpcPart {
                 name: "xl/timelines/timeline1.xml".to_string(),
                 content_type: Some("application/vnd.ms-excel.timeline+xml".to_string()),
                 compression: CompressionMethod::Deflated,
-                bytes: br#"<timelines xmlns="http://schemas.microsoft.com/office/spreadsheetml/2010/11/main"/>"#.to_vec(),
+                bytes: br#"<timelines xmlns="http://schemas.microsoft.com/office/spreadsheetml/2010/11/main"/>"#.to_vec().into(),
             },
             OpcPart {
                 name: "xl/timelines/_rels/timeline1.xml.rels".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdTimelineCache" Type="http://schemas.microsoft.com/office/2011/relationships/timelineCache" Target="../timelineCaches/timelineCache1.xml"/></Relationships>"#.to_vec(),
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdTimelineCache" Type="http://schemas.microsoft.com/office/2011/relationships/timelineCache" Target="../timelineCaches/timelineCache1.xml"/></Relationships>"#.to_vec().into(),
             },
             OpcPart {
                 name: "xl/timelineCaches/timelineCache1.xml".to_string(),
                 content_type: Some("application/vnd.ms-excel.timelineCache+xml".to_string()),
                 compression: CompressionMethod::Stored,
-                bytes: br#"<timelineCacheDefinition xmlns="http://schemas.microsoft.com/office/spreadsheetml/2010/11/main"/>"#.to_vec(),
+                bytes: br#"<timelineCacheDefinition xmlns="http://schemas.microsoft.com/office/spreadsheetml/2010/11/main"/>"#.to_vec().into(),
             },
         ] {
             package.add_part(part).expect("add pivot graph part");
@@ -120283,7 +120283,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>"#
-                .to_vec(),
+                .to_vec().into(),
         }
     }
 
@@ -120308,7 +120308,7 @@
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="../../xl/worksheets/sheet1.xml"/>
   <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/calcChain" Target="calc/calcChain.xml"/>
 </Relationships>"#
-            .to_vec();
+            .to_vec().into();
         package.add_part(workbook_part).expect("move workbook part");
         package
             .add_part(workbook_relationships_part)
@@ -120321,7 +120321,7 @@
                         .to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: br#"<calcChain xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><c r="B1" i="1"/></calcChain>"#.to_vec(),
+                bytes: br#"<calcChain xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><c r="B1" i="1"/></calcChain>"#.to_vec().into(),
             })
             .expect("add relocated calculation chain");
 
@@ -120371,7 +120371,7 @@
   <Override PartName="/xl/data/strings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
   <Override PartName="/documents/book/calc/calcChain.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml"/>
 </Types>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "_rels/.rels".to_string(),
@@ -120381,7 +120381,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument" Target="documents/book/main.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "documents/book/main.xml".to_string(),
@@ -120397,7 +120397,7 @@
     <sheet name="Sheet1" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "documents/book/_rels/main.xml.rels".to_string(),
@@ -120409,7 +120409,7 @@
   <Relationship Id="rId2" Type="http://purl.oclc.org/ooxml/officeDocument/relationships/sharedStrings" Target="../../xl/data/strings.xml"/>
   <Relationship Id="rId3" Type="http://purl.oclc.org/ooxml/officeDocument/relationships/calcChain" Target="calc/calcChain.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/data/strings.xml".to_string(),
@@ -120422,7 +120422,7 @@
 <sst xmlns="http://purl.oclc.org/ooxml/spreadsheetml/main">
   <si><t>strict shared</t></si>
 </sst>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/sheet1.xml".to_string(),
@@ -120440,7 +120440,7 @@
   </sheetData>
   <hyperlinks><hyperlink ref="A1" r:id="rIdHyperlink"/></hyperlinks>
 </worksheet>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
@@ -120450,7 +120450,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdHyperlink" Type="http://purl.oclc.org/ooxml/officeDocument/relationships/hyperlink" Target="https://example.com/strict" TargetMode="External"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "documents/book/calc/calcChain.xml".to_string(),
@@ -120459,7 +120459,7 @@
                         .to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: br#"<calcChain xmlns="http://purl.oclc.org/ooxml/spreadsheetml/main"><c r="A1" i="1"/></calcChain>"#.to_vec(),
+                bytes: br#"<calcChain xmlns="http://purl.oclc.org/ooxml/spreadsheetml/main"><c r="A1" i="1"/></calcChain>"#.to_vec().into(),
             },
         ]);
 
@@ -120525,7 +120525,7 @@
   <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
   <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
 </Types>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "_rels/.rels".to_string(),
@@ -120535,7 +120535,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/workbook.xml".to_string(),
@@ -120548,7 +120548,7 @@
     <sheet name="Sheet1" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/_rels/workbook.xml.rels".to_string(),
@@ -120558,7 +120558,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/sharedStrings.xml".to_string(),
@@ -120568,7 +120568,7 @@
 <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <si><t>shared</t></si>
 </sst>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/sheet1.xml".to_string(),
@@ -120585,13 +120585,13 @@
     </row>
   </sheetData>
 </worksheet>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "customXml/item1.xml".to_string(),
                 content_type: None,
                 compression: CompressionMethod::Stored,
-                bytes: br#"<payload preserved="true"/>"#.to_vec(),
+                bytes: br#"<payload preserved="true"/>"#.to_vec().into(),
             },
         ]);
 
@@ -120627,7 +120627,7 @@
     /// and its content-type override, as desktop Excel writes them.
     fn add_cell_metadata_part(package: &mut OpcPackage, metadata_xml: &str) {
         let replace_text = |package: &mut OpcPackage, part: &str, from: &str, to: &str| {
-            let text = String::from_utf8(package.part(part).expect(part).bytes.clone())
+            let text = String::from_utf8(package.part(part).expect(part).bytes.to_vec())
                 .expect("utf-8 part");
             assert!(text.contains(from), "{part} lacks {from}");
             package
@@ -120654,7 +120654,7 @@
                         .to_string(),
                 ),
                 compression: CompressionMethod::Stored,
-                bytes: metadata_xml.as_bytes().to_vec(),
+                bytes: metadata_xml.as_bytes().to_vec().into(),
             })
             .expect("add cell metadata part");
     }
@@ -120699,7 +120699,7 @@
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
   <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
 </Types>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             standard_package_root_relationship_part(),
             OpcPart {
@@ -120713,7 +120713,7 @@
     <sheet name="Sheet1" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/_rels/workbook.xml.rels".to_string(),
@@ -120723,7 +120723,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/sheet1.xml".to_string(),
@@ -120734,7 +120734,7 @@
   <dimension ref="A1"/>
   <sheetData/>
 </worksheet>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
         ]);
 
@@ -120754,7 +120754,7 @@
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
   <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
 </Types>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             standard_package_root_relationship_part(),
             OpcPart {
@@ -120768,7 +120768,7 @@
     <sheet name="Sheet1" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/_rels/workbook.xml.rels".to_string(),
@@ -120778,7 +120778,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/sheet1.xml".to_string(),
@@ -120790,7 +120790,7 @@
     <sheetView workbookViewId="0"/>
   </sheetViews>
 </worksheet>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
         ]);
 
@@ -120810,7 +120810,7 @@
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
   <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
 </Types>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "_rels/.rels".to_string(),
@@ -120820,7 +120820,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/workbook.xml".to_string(),
@@ -120833,7 +120833,7 @@
     <sheet name="Sheet1" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/_rels/workbook.xml.rels".to_string(),
@@ -120843,7 +120843,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/sheet1.xml".to_string(),
@@ -120864,7 +120864,7 @@
     <mergeCell ref="D4:E5"/>
   </mergeCells>
 </worksheet>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
         ]);
 
@@ -120930,7 +120930,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -121004,7 +121004,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(r#"ref="A1:B1""#, r#"ref="B1:C3""#)
@@ -121021,7 +121021,7 @@
                 .part("xl/comments1.xml")
                 .expect("comments part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("comments xml utf8")
         .replace(r#"ref="A1""#, r#"ref="$C$3""#);
@@ -121044,7 +121044,7 @@
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
   <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
 </Types>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "_rels/.rels".to_string(),
@@ -121054,7 +121054,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/workbook.xml".to_string(),
@@ -121067,7 +121067,7 @@
     <sheet name="Sheet1" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/_rels/workbook.xml.rels".to_string(),
@@ -121077,7 +121077,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/sheet1.xml".to_string(),
@@ -121094,7 +121094,7 @@
     <hyperlink ref="$C$3" r:id="rId1"/>
   </hyperlinks>
 </worksheet>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/_rels/sheet1.xml.rels".to_string(),
@@ -121104,7 +121104,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com" TargetMode="External"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
         ]);
 
@@ -121120,7 +121120,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(
@@ -121142,7 +121142,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(
@@ -121164,7 +121164,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(
@@ -121186,7 +121186,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(
@@ -121214,7 +121214,7 @@
                 .part("xl/worksheets/_rels/sheet1.xml.rels")
                 .expect("sheet rels")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet rels utf8")
         .replace(
@@ -121240,7 +121240,7 @@
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
   <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
 </Types>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "_rels/.rels".to_string(),
@@ -121250,7 +121250,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/workbook.xml".to_string(),
@@ -121263,7 +121263,7 @@
     <sheet name="Sheet1" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/_rels/workbook.xml.rels".to_string(),
@@ -121273,7 +121273,7 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
 </Relationships>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
             OpcPart {
                 name: "xl/worksheets/sheet1.xml".to_string(),
@@ -121289,7 +121289,7 @@
     <hyperlink ref="C3" location="Sheet1!A1" display="Jump"/>
   </hyperlinks>
 </worksheet>"#
-                    .to_vec(),
+                    .to_vec().into(),
             },
         ]);
 
@@ -121331,7 +121331,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -121355,7 +121355,7 @@
                 .part("xl/worksheets/sheet1.xml")
                 .expect("sheet part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("sheet xml utf8")
         .replace(
@@ -121417,7 +121417,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -121439,7 +121439,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(
@@ -121460,7 +121460,7 @@
                 .part("xl/styles.xml")
                 .expect("styles part")
                 .bytes
-                .clone(),
+                .to_vec(),
         )
         .expect("styles xml utf8")
         .replace(

@@ -14,7 +14,7 @@ use super::{
     relationship_target_mode_is_external, validate_xml_root_namespace,
 };
 use excel_model::WorksheetData;
-use office_common::{CellValue, OmError, OmErrorCode, OmResult, SheetKind};
+use office_common::{CellValue, OmError, OmErrorCode, OmResult, SharedBytes, SheetKind};
 use office_opc::OpcPackage;
 use std::collections::BTreeSet;
 
@@ -144,7 +144,7 @@ impl SheetReader {
         &self,
         package: &OpcPackage,
         part_uri: &str,
-        xml: &[u8],
+        xml: &SharedBytes,
     ) -> OmResult<WorksheetData> {
         let namespace = self.dialect.spreadsheetml_namespace();
         validate_xml_root_namespace(xml, b"worksheet", namespace, part_uri)?;
@@ -160,9 +160,9 @@ impl SheetReader {
         // The package part keeps its source spelling. Only the copy that edits are written into
         // takes the canonical one.
         let (mut parsed, source_xml) = match parse_cells(xml) {
-            Ok(parsed) => (parsed, xml.to_vec()),
+            Ok(parsed) => (parsed, xml.clone()),
             Err(error) => match normalize_worksheet_cell_records(xml, namespace)? {
-                Some(source_xml) => (parse_cells(&source_xml)?, source_xml),
+                Some(source_xml) => (parse_cells(&source_xml)?, source_xml.into()),
                 None => return Err(error),
             },
         };

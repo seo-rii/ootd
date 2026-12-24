@@ -103,7 +103,7 @@ impl PartCopier<'_> {
         let bytes = match kind {
             "table" => plain_table(&part.bytes)?,
             "worksheet" => without_code_name(&part.bytes)?,
-            _ => part.bytes.clone(),
+            _ => part.bytes.to_vec(),
         };
         if kind == "image"
             && let Some(name) = self.same_image(content_type, &bytes)

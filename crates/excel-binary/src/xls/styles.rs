@@ -866,7 +866,7 @@ fn theme_in(package: &[u8]) -> Option<Vec<u8>> {
             .eq_ignore_ascii_case("theme/theme/theme1.xml")
     };
     let mut parts = package.parts().iter();
-    Some(parts.find(|part| is_theme(&part.name))?.bytes.clone())
+    Some(parts.find(|part| is_theme(&part.name))?.bytes.to_vec())
 }
 
 /// The theme of workbooks that name its colors but do not bring it along.

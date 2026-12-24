@@ -378,7 +378,7 @@ fn first_other_part(left: &[u8], right: &[u8]) -> OmResult<Option<String>> {
             return Ok(Some(part.name.clone()));
         };
         if part.bytes != other.bytes {
-            let same = part.bytes.iter().zip(&other.bytes);
+            let same = part.bytes.iter().zip(other.bytes.iter());
             let same = same.take_while(|(left, right)| left == right).count();
             let excerpt = |bytes: &[u8]| {
                 let end = bytes.len().min(same + 80);

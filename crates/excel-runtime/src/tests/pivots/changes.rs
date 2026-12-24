@@ -830,7 +830,7 @@ fn charts_know_the_new_name_of_their_table() {
         name: "xl/charts/chart1.xml".to_string(),
         content_type: None,
         compression: Default::default(),
-        bytes: chart.as_bytes().to_vec(),
+        bytes: chart.as_bytes().to_vec().into(),
     };
     package.add_part(part).expect("add a chart");
     let types = part_text(&package, "[Content_Types].xml").replace(

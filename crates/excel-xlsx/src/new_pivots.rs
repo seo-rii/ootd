@@ -13,7 +13,7 @@ use super::xml_tree::{attribute_value, parse_node, replace_spans, with_attribute
 use excel_model::{
     EMPTY_PIVOT_COLUMNS, EMPTY_PIVOT_ROWS, PivotCacheField, PivotSource, PivotTable,
 };
-use office_common::{ExcelLimits, OmError, OmResult, Rect, SheetId};
+use office_common::{ExcelLimits, OmError, OmResult, Rect, SharedBytes, SheetId};
 use std::collections::BTreeSet;
 
 const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -265,7 +265,7 @@ impl LoadedXlsxWorkbook {
         self.know_pivot_parts()
     }
 
-    fn pivot_part_bytes(&self, part_uri: &str) -> OmResult<Vec<u8>> {
+    fn pivot_part_bytes(&self, part_uri: &str) -> OmResult<SharedBytes> {
         let part = self.package.part(part_uri);
         part.map(|part| part.bytes.clone()).ok_or_else(|| {
             OmError::invalid_state(format!("the part {part_uri} of a pivot table is missing"))

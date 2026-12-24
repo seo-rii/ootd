@@ -20,7 +20,7 @@ use excel_model::{
     PivotShowAs, PivotSort, PivotStyle, PivotSubtotal, PivotTable, PivotTopKind, PivotValue,
     end_of_values, range_with_page_fields,
 };
-use office_common::{CellValue, OmError, OmResult, SheetId};
+use office_common::{CellValue, OmError, OmResult, SharedBytes, SheetId};
 use std::ops::Range;
 
 const RECORDS_RELATIONSHIP: &str =
@@ -1217,7 +1217,7 @@ impl<'t> TableWriter<'t> {
 }
 
 impl LoadedXlsxWorkbook {
-    pub(crate) fn part_bytes(&self, part_uri: &str) -> OmResult<Vec<u8>> {
+    pub(crate) fn part_bytes(&self, part_uri: &str) -> OmResult<SharedBytes> {
         let part = self.package.part(part_uri);
         part.map(|part| part.bytes.clone()).ok_or_else(|| {
             OmError::invalid_state(format!("the part {part_uri} of a pivot table is missing"))

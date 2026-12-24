@@ -369,7 +369,7 @@ fn number_formats_of_pivot_tables_get_the_numbers_of_the_other_workbook() {
                 name: "xl/styles.xml".to_string(),
                 content_type: None,
                 compression: Default::default(),
-                bytes: styles(formats).into_bytes(),
+                bytes: styles(formats).into_bytes().into(),
             })
             .expect("styles");
         let kind = format!("{SPREADSHEET}.styles+xml");

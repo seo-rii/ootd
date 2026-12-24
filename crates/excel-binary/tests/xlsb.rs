@@ -10,7 +10,7 @@ use sample::{Records, numbers, sample, sample_with, text, words};
 fn part(converted: &Converted, name: &str) -> String {
     let part = converted.package.part(name);
     let part = part.unwrap_or_else(|| panic!("{name} is missing"));
-    String::from_utf8(part.bytes.clone()).unwrap()
+    String::from_utf8(part.bytes.to_vec()).unwrap()
 }
 
 #[track_caller]
@@ -207,7 +207,7 @@ fn a_damaged_workbook_or_sheet_is_refused() {
     let package = |name: &str, change: fn(&mut Vec<u8>)| {
         let mut bytes = whole.part(name).unwrap().bytes.clone();
         change(&mut bytes);
-        sample_with(&[(name, bytes)])
+        sample_with(&[(name, bytes.to_vec())])
     };
     let cut = |bytes: &mut Vec<u8>| bytes.truncate(bytes.len() / 2 + 1);
     for name in [
@@ -266,7 +266,7 @@ fn no_cut_or_changed_byte_makes_the_conversion_panic() {
             for value in [0x00, 0x7F, 0xFF] {
                 let mut changed = bytes.clone();
                 changed[position] = value;
-                let _ = convert(&sample_with(&[(&name, changed)]));
+                let _ = convert(&sample_with(&[(&name, changed.to_vec())]));
             }
         }
     }
@@ -278,7 +278,7 @@ fn other_packages_are_not_binary_workbooks() {
         name: "xl/workbook.xml".to_string(),
         content_type: Some("application/xml".to_string()),
         compression: Default::default(),
-        bytes: b"<workbook/>".to_vec(),
+        bytes: b"<workbook/>".to_vec().into(),
     }]);
     let package = package.unwrap();
     assert!(!is_binary_workbook(&package));

@@ -295,7 +295,9 @@ fn a_chart_loses_a_deleted_worksheet() {
             name: "xl/worksheets/sheet2.xml".to_string(),
             content_type: None,
             compression: Default::default(),
-            bytes: format!(r#"<worksheet xmlns="{MAIN}"><sheetData/></worksheet>"#).into_bytes(),
+            bytes: format!(r#"<worksheet xmlns="{MAIN}"><sheetData/></worksheet>"#)
+                .into_bytes()
+                .into(),
         })
         .expect("add worksheet");
     let types = part_text(&package, "[Content_Types].xml").replace(

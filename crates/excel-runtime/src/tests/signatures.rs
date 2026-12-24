@@ -22,14 +22,14 @@ fn part(name: &str, content_type: &str, text: &str) -> OpcPart {
         name: name.to_string(),
         content_type: Some(content_type.to_string()),
         compression: CompressionMethod::Deflated,
-        bytes: text.as_bytes().to_vec(),
+        bytes: text.as_bytes().to_vec().into(),
     }
 }
 
 /// A part of the package as text.
 fn text(package: &OpcPackage, name: &str) -> String {
     let part = package.part(name).unwrap_or_else(|| panic!("{name}"));
-    String::from_utf8(part.bytes.clone()).expect("text")
+    String::from_utf8(part.bytes.to_vec()).expect("text")
 }
 
 fn put(package: &mut OpcPackage, name: &str, from: &str, to: &str) {

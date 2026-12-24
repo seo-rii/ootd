@@ -505,7 +505,7 @@ pub(super) fn save_notes(
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<comments xmlns=\"{}\"><authors/><commentList/></comments>",
             dialect.spreadsheetml_namespace()
         )
-        .into_bytes(),
+        .into_bytes().into(),
     };
     let cells = notes_by_source_cell(&source, notes, part_uri)?;
     let written = write_comments(&source, notes, part_uri)?;

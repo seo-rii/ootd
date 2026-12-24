@@ -192,7 +192,7 @@ fn a_prefixed_stylesheet_reads_like_an_unprefixed_one() {
 fn a_sheet_record_without_a_part_keeps_its_place() {
     let codec = XlsxCodec;
     let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
-    let workbook_xml = String::from_utf8(package.part("xl/workbook.xml").unwrap().bytes.clone())
+    let workbook_xml = String::from_utf8(package.part("xl/workbook.xml").unwrap().bytes.to_vec())
         .expect("utf8")
         .replace(
             "<sheets>",
@@ -228,7 +228,7 @@ fn a_sheet_record_without_a_part_keeps_its_place() {
         .expect("save");
     let saved = OpcPackage::from_bytes(&saved).expect("saved package");
     let workbook_xml =
-        String::from_utf8(saved.part("xl/workbook.xml").unwrap().bytes.clone()).expect("utf8");
+        String::from_utf8(saved.part("xl/workbook.xml").unwrap().bytes.to_vec()).expect("utf8");
     assert!(workbook_xml.contains(r#"name="Module1""#), "{workbook_xml}");
     assert!(
         workbook_xml.contains(r#"localSheetId="1""#),
@@ -242,7 +242,7 @@ fn a_sheet_record_without_a_part_keeps_its_place() {
 fn defined_names_keep_their_escaped_characters() {
     let codec = XlsxCodec;
     let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
-    let workbook_xml = String::from_utf8(package.part("xl/workbook.xml").unwrap().bytes.clone())
+    let workbook_xml = String::from_utf8(package.part("xl/workbook.xml").unwrap().bytes.to_vec())
         .expect("utf8")
         .replace(
             "</sheets>",

@@ -56,7 +56,7 @@ fn with_controls(book: &Book, controls: &[&str]) -> Book {
             name: part,
             content_type: None,
             compression: Default::default(),
-            bytes: xml.as_bytes().to_vec(),
+            bytes: xml.as_bytes().to_vec().into(),
         };
         package.add_part(part).expect("add a part");
     }

@@ -51,7 +51,7 @@ fn with_chart(book: &Book, chart: &str) -> Book {
             name: name.to_string(),
             content_type: None,
             compression: Default::default(),
-            bytes: content.as_bytes().to_vec(),
+            bytes: content.as_bytes().to_vec().into(),
         };
         package.add_part(part).expect("add a part");
     }

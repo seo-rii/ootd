@@ -321,7 +321,7 @@ impl WorksheetSupportParts {
         // Comment and VML parts move as bytes; their expected summaries are re-read from the
         // moved bytes so save validation checks the parts the save writes.
         for (part_uri, bytes) in &mut self.comment_part_source_bytes {
-            *bytes = shift_comment_part(bytes, shift)?;
+            *bytes = shift_comment_part(bytes, shift)?.into();
             let summary = parse_comment_part_summary(bytes)?;
             if let Some(anchor_refs) = self.comment_anchor_refs.get_mut(part_uri) {
                 *anchor_refs = summary
@@ -335,7 +335,7 @@ impl WorksheetSupportParts {
             }
         }
         for (part_uri, bytes) in &mut self.vml_drawing_part_source_bytes {
-            *bytes = shift_vml_part(bytes, shift)?;
+            *bytes = shift_vml_part(bytes, shift)?.into();
             if self.vml_drawing_summaries.contains_key(part_uri) {
                 self.vml_drawing_summaries
                     .insert(part_uri.clone(), parse_vml_drawing_part_summary(bytes)?);

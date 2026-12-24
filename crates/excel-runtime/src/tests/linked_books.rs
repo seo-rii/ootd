@@ -133,7 +133,7 @@ fn with_links(mut package: OpcPackage, links: &[(&str, String)]) -> OpcPackage {
                     name,
                     content_type: None,
                     compression: Default::default(),
-                    bytes: content.into_bytes(),
+                    bytes: content.into_bytes().into(),
                 })
                 .expect("add part");
         }

@@ -11,7 +11,7 @@ const FILE_CELLS: [&str; 4] = [
 
 fn grammar_workbook_bytes() -> Vec<u8> {
     let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
-    let sheet = String::from_utf8(package.part(SHEET_PART).expect("sheet").bytes.clone())
+    let sheet = String::from_utf8(package.part(SHEET_PART).expect("sheet").bytes.to_vec())
         .expect("sheet utf-8")
         .replace(
             "  </sheetData>",
@@ -33,7 +33,7 @@ fn saved_sheet(saved: &[u8]) -> String {
             .part(SHEET_PART)
             .expect("sheet")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("sheet utf-8")
 }
@@ -139,7 +139,7 @@ fn typed_formulas_save_with_file_grammar_prefixes() {
 #[test]
 fn defined_name_formulas_use_the_typed_grammar() {
     let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
-    let workbook = String::from_utf8(package.part("xl/workbook.xml").expect("workbook").bytes.clone())
+    let workbook = String::from_utf8(package.part("xl/workbook.xml").expect("workbook").bytes.to_vec())
         .expect("workbook utf-8")
         .replace(
             "</sheets>",
@@ -198,7 +198,7 @@ fn defined_name_formulas_use_the_typed_grammar() {
             .part("xl/workbook.xml")
             .expect("workbook")
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("workbook utf-8");
     for expected in [

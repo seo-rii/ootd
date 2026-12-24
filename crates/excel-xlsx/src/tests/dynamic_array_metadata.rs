@@ -9,11 +9,11 @@ fn part_text(saved: &[u8], part: &str) -> Option<String> {
     OpcPackage::from_bytes(saved)
         .expect("saved package")
         .part(part)
-        .map(|part| String::from_utf8(part.bytes.clone()).expect("utf-8 part"))
+        .map(|part| String::from_utf8(part.bytes.to_vec()).expect("utf-8 part"))
 }
 
 fn with_sheet_rows(mut package: OpcPackage, rows: &str) -> Vec<u8> {
-    let sheet = String::from_utf8(package.part(SHEET_PART).expect("sheet").bytes.clone())
+    let sheet = String::from_utf8(package.part(SHEET_PART).expect("sheet").bytes.to_vec())
         .expect("sheet utf-8")
         .replace("  </sheetData>", &format!("    {rows}\n  </sheetData>"));
     package

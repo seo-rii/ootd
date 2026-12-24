@@ -219,7 +219,7 @@ fn saved_part_text(saved: &[u8], part_name: &str) -> String {
             .part(part_name)
             .unwrap_or_else(|| panic!("saved part {part_name}"))
             .bytes
-            .clone(),
+            .to_vec(),
     )
     .expect("saved part utf-8")
 }
