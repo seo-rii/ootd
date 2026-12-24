@@ -170,6 +170,15 @@ fn copy_and_delete(
         index + 1,
         a1(range.row_first, range.col_first)
     );
+    // Results of a dynamic array that is not copied as a whole come back with the calculation.
+    let state = runtime.workbook_state(workbook)?;
+    let worksheet = state.worksheet_data_for_sheet(state.worksheets()[index].id)?;
+    let mut copied = before.clone();
+    for (&anchor, spill) in &worksheet.spill_ranges {
+        copied.retain(|&(sheet, row, col), _| {
+            sheet != index || (row, col) == anchor || !spill.contains(row, col)
+        });
+    }
     let source = Rect {
         row_last: last,
         ..range
@@ -181,11 +190,11 @@ fn copy_and_delete(
     runtime.dispatch_invoke(source, "Copy", &[OmValue::Object(destination)])?;
     let columns = (range.col_first, range.col_last);
     let width = range.col_last - range.col_first + 1;
-    require_same_rows(
-        &format!("{place} copied"),
-        &rows_of(&before, index, rows.iter().copied(), columns),
-        &rows_of(&cells(runtime, target)?, 0, 1..=all as u32, (1, width)),
-    )?;
+    let expected = rows_of(&copied, index, rows.iter().copied(), columns);
+    let all_expected = rows_of(&before, index, rows.iter().copied(), columns);
+    let mut found = rows_of(&cells(runtime, target)?, 0, 1..=all as u32, (1, width));
+    found.retain(|key, value| expected.contains_key(key) || all_expected.get(key) != Some(&*value));
+    require_same_rows(&format!("{place} copied"), &expected, &found)?;
 
     // With no row shown or none hidden, all rows would be deleted.
     if rows.len() < 2 || rows.len() == all {
@@ -265,6 +274,28 @@ fn delete_blocks(bytes: &[u8], is_together: bool) -> Result<Option<Vec<u8>>, Fai
     Ok(Some(output))
 }
 
+/// The XML of a worksheet without cells that have nothing, not even a format, and without rows of
+/// nothing but such cells. They may be left where cells were.
+fn without_empty_cells(xml: &str) -> String {
+    let mut left = String::with_capacity(xml.len());
+    let mut rest = xml;
+    while let Some(start) = rest.find("<c r=\"") {
+        let (before, cell) = rest.split_at(start);
+        left.push_str(before);
+        let name = cell[6..].find('"').map_or(cell.len(), |end| end + 7);
+        let is_empty = cell[name..].starts_with("/>");
+        let taken = if is_empty { name + 2 } else { name };
+        if !is_empty {
+            left.push_str(&cell[..taken]);
+        }
+        rest = &cell[taken..];
+    }
+    left.push_str(rest);
+    let rows = left.split_inclusive("</row>");
+    let is_empty = |row: &&str| row.starts_with("<row r=\"") && row.ends_with("\"></row>");
+    rows.filter(|row| !is_empty(row)).collect()
+}
+
 /// Blocks of rows that are deleted together leave the file that is left after one by one.
 fn compare_deletions(bytes: &[u8], refusals: &mut Vec<String>) -> Result<(), Failure> {
     let together = delete_blocks(bytes, true);
@@ -276,10 +307,20 @@ fn compare_deletions(bytes: &[u8], refusals: &mut Vec<String>) -> Result<(), Fai
             for bytes in [&together, &one_by_one] {
                 let (runtime, workbook) =
                     open(bytes).map_err(|error| failed(format!("reopen: {}", error.message)))?;
-                found.push((cells(&runtime, workbook)?, parts(&runtime, workbook)?));
+                let mut parts = parts(&runtime, workbook)?;
+                for part in runtime.opaque_parts(workbook)? {
+                    if part.uri.starts_with("/xl/worksheets/sheet") {
+                        let xml = String::from_utf8_lossy(&part.bytes);
+                        parts.insert(part.uri.clone(), without_empty_cells(&xml));
+                    }
+                }
+                found.push((cells(&runtime, workbook)?, parts));
             }
             let cells = first_difference(&found[1].0, &found[0].0);
             let parts = changed_parts(&found[1].1, &found[0].1);
+            if cells.is_none() && parts.is_empty() {
+                return Ok(());
+            }
             Err(failed(format!(
                 "deleting rows together differs in {parts:?}: {cells:?}"
             )))

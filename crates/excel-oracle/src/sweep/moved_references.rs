@@ -5,7 +5,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use excel_runtime::{ExcelRuntime, RuntimeClock, RuntimeEnvironment};
 use office_common::{
-    CellValue, ObjectHandle, OmErrorCode, OmResult, OmValue, Rect, SheetId, SheetKind,
+    CellError, CellValue, ObjectHandle, OmErrorCode, OmResult, OmValue, Rect, SheetId, SheetKind,
     WorkbookHandle,
 };
 
@@ -239,6 +239,9 @@ pub(super) fn move_references(bytes: &[u8]) -> Result<Probe, Failure> {
     let (mut runtime, workbook) = open(bytes)?;
     let before = calculated(&mut runtime, workbook, 1)?;
     let state = runtime.workbook_state(workbook)?;
+    // A formula whose results have no room may find it where it is moved to.
+    let is_blocked = |value: &CellValue| matches!(value, CellValue::Error(CellError::Spill));
+    let has_blocked = before.values().any(|(value, _)| is_blocked(value));
     // The cells of arrays, which have results without having formulas.
     let mut arrays = BTreeSet::new();
     for (index, sheet) in state.worksheets().iter().enumerate() {
@@ -274,7 +277,7 @@ pub(super) fn move_references(bytes: &[u8]) -> Result<Probe, Failure> {
     }
 
     let mut cuts = Vec::<(usize, Rect, usize, Rect)>::new();
-    let mut depends_on_place = false;
+    let mut depends_on_place = has_blocked;
     for (position, &(index, id)) in sheets.iter().enumerate() {
         if cuts.len() == MAX_CUTS {
             break;
@@ -365,7 +368,7 @@ pub(super) fn move_references(bytes: &[u8]) -> Result<Probe, Failure> {
     if let Some(difference) = first_difference(&after, &cells(&reopened, reopened_workbook)?) {
         return Err(failed(format!("cells changed: {difference}")));
     }
-    if after.len() != before.len() {
+    if after.len() != before.len() && !(has_blocked && after.len() > before.len()) {
         return Err(failed(format!(
             "expected {} cells, found {}",
             before.len(),

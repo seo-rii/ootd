@@ -520,6 +520,11 @@ Active order:
    (`docs/interfaces/special_cells.md`). Rows and columns can be fitted to their text. Workbooks with
    a password open and are saved with it (`docs/interfaces/encrypted_ooxml.md`), and binary
    workbooks (`.xlsb`, `.xls`) open as Open XML ones (`docs/interfaces/binary_workbooks.md`).
+   Cells that are copied to another workbook refer to the one they come from, and tables are copied
+   whole. Six phases and the long tail of the plan are done (2026-12): 2,084 of 2,212 corpus files
+   pass every stage, and of 101,363 formulas 71 give another value than the file stores. Phase 7
+   adds members that the macros of the corpus use. After it comes evidence that needs a Windows
+   machine with Excel and a private set of business files.
 
 Every numbered work unit starts with a failing regression and lands as its own reviewable commit.
 The complete `OOTD-001`~`OOTD-086` ordering, regression inventory, and compatibility completion

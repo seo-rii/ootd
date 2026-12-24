@@ -11,7 +11,7 @@ stay in the contracts under `interfaces/`.
 |---|---|---|
 | 1. Keep | open a workbook, change cells, and save it without losing or damaging anything | reached for `.xlsx`/`.xlsm` |
 | 2. Calculate | recalculate it and get the values Excel stored | reached for the functions in use |
-| 3. Restructure | insert and delete rows, columns, and cells, with everything that refers to them | mostly reached |
+| 3. Restructure | insert and delete rows, columns, and cells, with everything that refers to them | reached but for a few edits, listed below |
 | 4. Format | read and change how cells look: number formats, fonts, fills, borders, sizes, merges | mostly reached |
 | 5. Work with content | use tables, filters, validation, comments, and page setup as objects | mostly reached |
 | 6. Every Excel file | `.xlsb`, `.xls`, encrypted, and signed workbooks | mostly reached: encrypted workbooks, `.xlsb`, `.xls`; signed ones can be saved without their signatures |
@@ -27,16 +27,17 @@ twenty-seven stages:
 |---|---|
 | Open | 2,168 (98.0%); 2 are refused, 42 are damaged or do not open |
 | Save unchanged; write cells, save, reopen; recalculate | 2,166 of them; 2 are signed |
-| Insert a row | 2,094 |
-| Delete a column | 2,041 |
-| Pass the first twelve stages | 1,992 (90.1%), 1,966 of them with every formula right |
-| **Pass all twenty-seven stages** | **1,981 (89.6%), 1,955 of them with every formula right** |
+| Insert a row | 2,118 |
+| Delete a column | 2,107 |
+| **Pass all twenty-seven stages** | **2,084 (94.2%), 2,050 of them with every formula right** |
 
-Of 101,363 formulas, 75,497 match and 75 differ; 142 are not calculated, 3,262 read other workbooks,
-22,275 depend on the clock or on random numbers, and 111 have no stored value. The 820 `.xls` files,
-described below, were measured on their own.
+The other 84 files that open stop at the inserted row, the deleted column, or a new table: most of
+them because a pivot table or an array would be cut, which Excel refuses, too.
+[What Still Fails](#what-still-fails) lists the others. Of 101,363 formulas, 75,501 match and 71 differ; 142 are not calculated, 3,262 read other
+workbooks, 22,275 depend on the clock or on random numbers, and 111 have no stored value. The 820
+`.xls` files, described below, were measured on their own.
 
-The rest of this section tells how it got there.
+The rest of this section tells how it got there. The numbers of each phase are those of its time.
 
 ### Before And After Each Phase
 
@@ -69,7 +70,7 @@ eight stages:
 | Of 2,084 files | Passed | Reasons |
 |---|---|---|
 | Format cells, a row, a column, and a merged block | 2,082 | two signed workbooks cannot be saved |
-| Copy cells with their formats into a new workbook | 2,048 | the copied range holds array formulas or data tables, which are refused |
+| Copy cells with their formats into a new workbook | 2,048 | the copied range holds array formulas or data tables, which were refused then |
 
 Phase 3 has added fourteen stages so far, measured on 2026-12-23 over the same files. 1,914 files
 (89.9%) pass all twenty-two stages, and 1,891 of them with every formula right. Without the stage that
@@ -98,8 +99,7 @@ merged cells or arrays. The stage that deletes blocks of rows meets a refusal in
 would cut a table or a pivot table. Because deleted table columns now leave `#REF!` in
 formulas, 1,968 files pass `deleteColumn`, and 1,924 files (90.3%) pass the stages of phase 1 with
 every formula right. Two files with impossible tables, which were edited blindly before, are refused.
-Five files whose rules name another worksheet no longer copy into a new workbook, because the rules
-now come along. In 132 files, `DisplayFormat` refuses a cell that a table or pivot table may format.
+In 132 files, `DisplayFormat` refuses a cell that a table or pivot table may format.
 The stage that renames worksheets cuts cells in 199 files; in the others it proves the new names
 alone. Links or notes were in 146 files before their stage added its own. Copies and moves are refused
 without a trace in 22 Strict workbooks, for pivot tables of an external data source that would go to
@@ -126,8 +126,8 @@ workbook, and 915 change with every calculation. The evidence is in
 [Binary workbooks](interfaces/binary_workbooks.md). The results that differ in test workbooks for
 functions are the next row of phase 4.
 
-**Filters and orders that the files record.** Applying the 34 active filters again hides exactly the
-rows that the files hide in 33 cases; the other one filters by icon, which is refused. Of 30
+**Filters and orders that the files record.** Applying the 34 active filters again, one of them by
+icon, hides exactly the rows that the files hide. Of 30
 recorded sort orders, 23 leave the rows as they are. In three files the rows are out of order
 themselves, and four orders name a range that does not fit its table or its merged cells any more.
 
@@ -146,9 +146,9 @@ filled by a rule, 196 differ by more than one step of a color. LibreOffice appli
 of the file instead of by priority, applies only the first that holds, drops those of pivot tables,
 mixes a pattern into one color, and rounds tints in its own way.
 
-The median file opens in 10 ms and 99% open within 131 ms, with light optimization. Two large files,
-one of them with an 18 MB worksheet, need more for all stages than the minute that each file got;
-they were run alone.
+The median file opens in 10 ms and 99% open within 131 ms, with light optimization. In three large
+files, one of them with an 18 MB worksheet, a stage of many edits needs more than the 30 seconds that
+it got. Run alone with more time, one passes every stage, and the others meet a refusal.
 
 ### How To Read This
 
@@ -163,7 +163,7 @@ they were run alone.
 
 ### Saved Files In Other Readers
 
-- **Schemas.** 26,911 saved files, up to fourteen from each source, have no kind of schema error that
+- **Schemas.** 42,683 saved files, up to 27 from each source, have no kind of schema error that
   their source lacks, except `xml:space="preserve"` on text, which Excel writes too.
 - **openpyxl** reads 2,062 of the sources, and every file saved from them except two that ran out of
   time and those of two sources whose stylesheet or worksheet is not where openpyxl looks for it.
@@ -196,21 +196,24 @@ they were run alone.
 entity bombs. The others are single cases, such as a relationship without an ID
 or a sheet name longer than 31 characters.
 
-**Edits refused where Excel would edit** (26 files for the inserted row, 75 for the deleted column):
+**Edits refused where Excel would edit** (6 files for the inserted row, 9 for the deleted column):
 
 | Insert | Delete | Reason |
 |---|---|---|
-| – | 43 | the deleted column holds the first cell of a merged range that keeps other cells |
-| 14 | 14 | drawings in Strict workbooks, which are not decoded |
-| 2 | 7 | tables that do not fit their columns, or that are filled from outside |
-| 6 | 7 | 3D, relative, or unqualified references in formulas and names |
-| 4 | 4 | spilled arrays, comments without shapes, and unresolved chart sources |
+| 2 | 6 | tables that do not fit their columns, or that are filled from outside |
+| 2 | 1 | spilled arrays |
+| 1 | 1 | print titles with a relative reference |
+| 1 | 1 | comments without shapes |
 
-These fail before anything changes, so no file is damaged.
+These fail before anything changes, so no file is damaged. The other refusals, 42 and 50 files, are
+pivot tables and arrays that would be cut, and rows that would leave the worksheet, which Excel
+refuses, too; two more are the signed workbooks.
 
-**Formulas.** Most of the 75 differences are stale or placeholder values in the files. The known real
-ones are `MODE` with text arguments, `TRIMRANGE` of an array constant, and the last digits of
-`CHISQ` functions.
+**Formulas.** Most of the 71 differences are stale or placeholder values in the files, or come from
+Excel in another language. The known real ones are the last digits of `CHISQ` functions. Three cells
+hold what Excel 2013 made of text arguments of `MODE`; a newer Excel stored other results for the same
+formulas, and those are what OOTD calculates. Of the 142 formulas that are not calculated, most call
+functions of a macro, or none that exist.
 
 **Two signed workbooks** open but cannot be saved as they are, because saving would break the
 signature. They can be once a program deletes it.
@@ -255,7 +258,7 @@ The contract is [Changing cell formats](interfaces/cell_formats.md).
 | Inserted rows and columns take the format of the row above or the column to the left | S | as in Excel's `Insert` without `CopyOrigin` |
 | `PasteSpecial` and `Copy` between workbooks carry formats | M | styles are remapped into the other stylesheet |
 
-### Phase 3 — Work with content (in progress)
+### Phase 3 — Work with content (done, 2026-12)
 
 The contracts are [Tables](interfaces/tables.md),
 [Filters and sorting](interfaces/filters_and_sorting.md),
@@ -284,7 +287,7 @@ The contracts are [Tables](interfaces/tables.md),
 | Links and notes come along with cells that are cut or copied (done) | S |
 | Sparklines come along with cells that are cut or copied (done) | S |
 
-### Phase 4 — The other files
+### Phase 4 — The other files (done, 2026-12)
 
 | Work | Size | Files it opens |
 |---|---|---|
@@ -299,7 +302,7 @@ The contracts are [Tables](interfaces/tables.md),
 | Pivot tables of `.xls` files (done; data of databases and filters are left out) | L | 19 files next to the corpus |
 | Explicit signature removal, so that a signed workbook can be saved (done) | S | 2 files in the corpus |
 
-### Phase 5 — Pivot tables
+### Phase 5 — Pivot tables (done, 2026-12)
 
 | Work | Size | Files it helps |
 |---|---|---|
@@ -314,9 +317,9 @@ The contracts are [Tables](interfaces/tables.md),
 [Pivot tables](interfaces/pivot_tables.md) tells what is done. A pivot table that OOTD cannot change
 is preserved, and Excel refreshes it on open when asked to.
 
-### Phase 6 — Size and speed
+### Phase 6 — Size and speed (done, 2026-12)
 
-Done (L). Made-up workbooks of 16 columns, of which four hold formulas, in a release build on a
+Made-up workbooks of 16 columns, of which four hold formulas, in a release build on a
 machine with four cores; memory is the peak of the whole process:
 
 | Step | 100,000 rows, 11 MB file | 1,000,000 rows, 110 MB file |
@@ -341,18 +344,52 @@ is worth more work before a real workload needs it.
 
 - **Excel itself.** The runner for desktop Excel exists and needs a Windows machine with Excel.
   Until then, results are compared with stored values and other readers. Highest value first: do
-  saved files open without repair, and what does Excel leave when the first cell of a merge is
-  deleted.
+  saved files open without repair, does the rest of a merge stay when its first cell is deleted, and
+  what do number formats show where [no source tells](interfaces/cell_text.md#languages).
 - **Business files.** Run the sweep over a private set of ordinary workbooks and keep only the
   counts and synthetic reproductions. This tells whether the order above is right.
 - **Regression.** Run the sweep before a release and compare with the last run: no file may become
   worse without a reason.
 
-### Long tail, by files affected
+### Long tail (done, 2026-12)
 
-Cells of linked worksheets that do not exist (`#REF!` in Excel, 0 here), ranges that are cut with a
-union (`A1:C3 (A1,C3)`), deleting the first cell of a merge, Strict drawings, filters and orders by
-color or icon, 3D and relative-name references in structural edits, and localized number formats.
+| Work | What it changed |
+|---|---|
+| Deleting the first row or column of a merge leaves the rest merged | 43 files |
+| Strict workbooks are edited in their Transitional form and saved back as Strict | 23 files: drawings, renames, and copies |
+| 3D references and names with relative references in structural edits | 6 files |
+| Filters and orders by color and icon | 1 file of the corpus, 8 test files of LibreOffice |
+| Cells of linked worksheets that do not exist are `#REF!`; ranges can be cut with a union | 2 files |
+| `GROUPBY`, `PIVOTBY`, and `MODE.MULT` return whole tables | programs that use them |
+| Names of months and days, eras, and numerals of other languages in number formats | about 15 files; [what no source shows](interfaces/cell_text.md#languages) stays as it was |
+
+### Phase 7 — What macros use (in progress)
+
+The files of the corpus hold 140 VBA modules with 21,573 lines, which show what programs ask Excel
+for. Of the 365 names after a dot in them, the runtime did not know 182 when this phase began. Most
+of those are user forms, controls, and classes of the programs themselves. The rest, and members next
+to them that work on the content of a workbook, make this phase:
+
+| Work | Size | Evidence |
+|---|---|---|
+| Cells copied to another workbook refer to the one they come from; tables, arrays, and data tables are copied and cut whole (done) | L | 43 files of the corpus that a copy to a new workbook was refused for |
+| `Range.AutoFill` and `DataSeries` | M | 3 modules, and every recorded macro that drags the fill handle |
+| Outlines, tab colors, page breaks | M | 33 worksheets of the corpus have page breaks |
+| Named cell styles: `Range.Style`, `Workbook.Styles` | M | most files that Excel saved have some |
+| `LinkSources`, `ChangeLink`, `BreakLink`, `RemoveDuplicates`, `TextToColumns`, precedents and dependents | M | 3 modules |
+| `Shapes` and the values of form controls | L | 16 modules |
+
+### What is left
+
+What is known to be missing beyond phase 7, in the order that ordinary files are likely to need it:
+
+1. Desktop Excel as the judge: open what OOTD saves, and compare what both calculate and show. This
+   needs a Windows machine, and comes before everything else.
+2. A sweep over ordinary business files, whose owner has to run it.
+3. New slicers and timelines, and their copies; refreshing a pivot table that has a timeline.
+4. Calculated fields, manual groups, and other places for pivot tables that exist.
+5. Themes as objects.
+6. Structural edits through spilled arrays and through tables that are filled from outside.
 
 ## Decision Rules
 

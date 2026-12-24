@@ -752,7 +752,9 @@ Wave 2 exit gate:
    `RuntimeEnvironment::locale`(소수/그룹 구분자와 숫자 날짜 순서, system separator를 끄면
    `Application.DecimalSeparator`/`ThousandsSeparator`가 대신함)이 `VALUE`/`DATEVALUE` coercion을
    결정한다. 계약은 `docs/interfaces/formula_file_grammar.md`와
-   `docs/interfaces/runtime_environment.md`.
+   `docs/interfaces/runtime_environment.md`. 2026-12-24부터 `RuntimeLocale::language`가 언어를
+   밝히지 않은 숫자 서식(`aaa`, `ggge`, `[DBNum1]`, 동아시아 내장 날짜)의 표시를 결정한다. 계약은
+   `docs/interfaces/cell_text.md`.
    **다음 로컬:** `OOTD-078` defined name scope, built-in/hidden name, constant, multi-area/3D/
    external reference와 lifecycle retargeting.
    진행 (2026-09-30, synthetic): name이 constant, name chain, 단일/다중 area range, sheet scope
