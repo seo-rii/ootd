@@ -378,6 +378,18 @@ fn macros_and_properties_come_along() {
 }
 
 #[test]
+fn signatures_are_listed_as_left_out() {
+    let signature = CompoundItem::Stream(b"signature".to_vec());
+    let storage = CompoundItem::Storage(vec![("1".to_string(), signature.clone())].into());
+    for (name, item) in [("_signatures", signature), ("_xmlsignatures", storage)] {
+        let mut sample = OldSample::default();
+        sample.companions.push((name.to_string(), item));
+        let converted = opened(&sample.file());
+        assert_eq!(converted.left_out, ["the digital signatures"], "{name}");
+    }
+}
+
+#[test]
 fn an_encrypted_workbook_needs_its_password() {
     let sample = OldSample::default();
     let mut workbook = OldWorkbook::read(&sample.encrypted_file("Sesame!"))

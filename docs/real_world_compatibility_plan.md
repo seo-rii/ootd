@@ -14,7 +14,7 @@ stay in the contracts under `interfaces/`.
 | 3. Restructure | insert and delete rows, columns, and cells, with everything that refers to them | mostly reached |
 | 4. Format | read and change how cells look: number formats, fonts, fills, borders, sizes, merges | mostly reached |
 | 5. Work with content | use tables, filters, validation, comments, and page setup as objects | mostly reached |
-| 6. Every Excel file | `.xlsb`, `.xls`, encrypted, and signed workbooks | mostly reached: encrypted workbooks, `.xlsb`, `.xls`; signed ones open and cannot be saved |
+| 6. Every Excel file | `.xlsb`, `.xls`, encrypted, and signed workbooks | mostly reached: encrypted workbooks, `.xlsb`, `.xls`; signed ones can be saved without their signatures |
 
 Levels 1 to 3 are about files; levels 4 and 5 are about programs that automate Excel.
 
@@ -192,7 +192,8 @@ These fail before anything changes, so no file is damaged.
 ones are `MODE` with text arguments, `TRIMRANGE` of an array constant, and the last digits of
 `CHISQ` functions.
 
-**Two signed workbooks** open but cannot be saved, because saving would break the signature.
+**Two signed workbooks** open but cannot be saved as they are, because saving would break the
+signature. They can be once a program deletes it.
 
 **What the sweep cannot show** is the object model: a program can set values, formulas, and formats,
 edit the structure, filter and sort, validate and format by condition, set up pages and windows, and
@@ -276,7 +277,7 @@ The contracts are [Tables](interfaces/tables.md),
 | Pictures, shapes, controls, and embedded objects of `.xls` files (done) | L | 84 files next to the corpus |
 | Charts and chart sheets of `.xls` files (done) | L | 40 files next to the corpus |
 | Pivot tables of `.xls` files (done; data of databases and filters are left out) | L | 19 files next to the corpus |
-| Explicit signature removal, so that a signed workbook can be saved | S | 2 files in the corpus |
+| Explicit signature removal, so that a signed workbook can be saved (done) | S | 2 files in the corpus |
 
 ### Phase 5 — Pivot tables
 

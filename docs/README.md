@@ -38,7 +38,7 @@ Some detailed implementation notes currently remain in Korean because they were 
 - [Unsupported execution method contract](interfaces/unsupported_execution_methods.md): refresh, spelling, fixed-format export, and print methods without configured backends.
 - [Binary workbook contract](interfaces/binary_workbooks.md): how `.xlsb` and `.xls` files are opened, what is left out, and how they are saved.
 - [Encrypted workbook contract](interfaces/encrypted_ooxml.md): opening with a password, saving encrypted again, and what the password members do.
-- [OPC digital signature policy](interfaces/digital_signatures.md): artifact inventory and fail-closed package rewrite behavior.
+- [OPC digital signature policy](interfaces/digital_signatures.md): artifact inventory, fail-closed package rewrite behavior, and removing signatures.
 - [Active-content inventory and save policy](interfaces/active_content.md): VBA/XLM/ActiveX/OLE/custom UI markers, lossless preservation, and fail-closed macro conversion.
 - [Behavioral Excel Oracle protocol](test-protocols/behavioral_excel_oracle.md): typed cases, run manifests, desktop Excel execution, and differential gates.
 - [Real file corpus sweep](test-protocols/real_file_corpus_sweep.md): how many real workbooks open, save, edit, and recalculate, and how to read the numbers.

@@ -1181,6 +1181,11 @@ enum RuntimeObjectKind {
         workbook: WorkbookHandle,
         set: Option<Option<u8>>,
     },
+    /// `SignatureSet`, or one of its signatures by its part.
+    Signatures {
+        workbook: WorkbookHandle,
+        signature: Option<String>,
+    },
     Table {
         workbook: WorkbookHandle,
         sheet_id: SheetId,
@@ -2762,6 +2767,10 @@ impl ExcelRuntime {
             RuntimeObjectKind::IconSets { workbook, set } => {
                 self.dispatch_get_icon_sets(workbook, set, member, args)
             }
+            RuntimeObjectKind::Signatures {
+                workbook,
+                signature,
+            } => self.dispatch_get_signatures(workbook, signature.as_deref(), member, args),
             RuntimeObjectKind::Validation { workbook, range } => {
                 self.dispatch_get_validation(workbook, &range, member, args)
             }
@@ -4315,6 +4324,9 @@ impl ExcelRuntime {
                     "FormatConditions and IconSets have no writable {member}"
                 )))
             }
+            RuntimeObjectKind::Signatures { .. } => Err(OmError::unsupported(format!(
+                "setting {member} of signatures is not implemented"
+            ))),
             RuntimeObjectKind::Validation { workbook, range } => {
                 self.dispatch_set_validation(workbook, &range, member, &value, args)
             }
@@ -11132,6 +11144,12 @@ impl ExcelRuntime {
             RuntimeObjectKind::IconSets { workbook, set } => {
                 self.dispatch_get_icon_sets(workbook, set, member, args)
             }
+            RuntimeObjectKind::Signatures {
+                workbook,
+                signature,
+            } => {
+                self.dispatch_invoke_signatures(workbook, signature.as_deref(), member, args)
+            }
             RuntimeObjectKind::Validation { workbook, range } => {
                 self.dispatch_invoke_validation(workbook, &range, member, args)
             }
@@ -17151,7 +17169,7 @@ impl ExcelRuntime {
                 ("Application" | "Workbook" | "Worksheet", "Names")
                     | ("Sheets" | "Worksheets", "FillAcrossSheets")
                     | ("Application", "WorksheetFunction")
-                    | ("Workbook", "IconSets")
+                    | ("Workbook", "IconSets" | "Signatures")
                     | (
                         "Workbook" | "Worksheet",
                         "PrintPreview" | "PrintOut" | "CheckSpelling" | "ExportAsFixedFormat"
@@ -28638,6 +28656,7 @@ fn runtime_object_owner(object: RuntimeObjectKind) -> Option<WorkbookHandle> {
             ..
         }
         | RuntimeObjectKind::IconSets { workbook, .. }
+        | RuntimeObjectKind::Signatures { workbook, .. }
         | RuntimeObjectKind::Table { workbook, .. }
         | RuntimeObjectKind::Filter { workbook, .. }
         | RuntimeObjectKind::Sort { workbook, .. }

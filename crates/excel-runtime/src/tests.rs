@@ -72,6 +72,7 @@
     mod shared_formula_calculation;
     mod sheet_copies;
     mod sheet_groups;
+    mod signatures;
     mod sorting;
     mod sparklines;
     mod special_cells;

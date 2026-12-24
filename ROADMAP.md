@@ -63,7 +63,8 @@ Active order:
 16. `OOTD-063` complete (2026-07-27): load exposes a source signature-artifact inventory and
    every codec/runtime/filesystem/host-writer rewrite refuses both linked and orphan OPC signature
    artifacts before output. Manual package replacement cannot bypass the source policy; signature
-   verification, explicit strip+audit, and re-signing remain unsupported.
+   verification and re-signing remain unsupported. Stage 2 complete (2026-12-24): signatures can be
+   deleted explicitly, with an audit of what went, after which the workbook can be saved.
 17. `OOTD-022` complete / `OOTD-064` stage 1 complete (2026-07-28): source/current package
    inventory covers VBA/XLM/dialog sheets, ActiveX/control properties, OLE/embedded packages, and
    custom UI by path, content type, and relationship. Same-format and macro-capable saves preserve

@@ -104,7 +104,7 @@ relationship-prefix owner cleanup, and macro/dialog-sheet removal in synthetic f
 OOTD-064 remains `Partial` until a pinned desktop Excel corpus proves that complex real-world
 ActiveX/VML drawing anchors, form controls, OLE previews, custom UI callback graphs, and mixed
 macro/dialog sheet metadata open/save/reopen without a repair dialog. Signed packages continue to
-hit the independent signature-mutation refusal before active-content stripping; signature removal
-or re-signing requires the explicit OOTD-063 follow-up policy. The Excel Object Model `SaveAs`
+hit the independent signature-mutation refusal before active-content stripping, until a program
+[removes the signatures](digital_signatures.md); re-signing is not supported. The Excel Object Model `SaveAs`
 surface does not invent a non-Excel optional argument: hosts must select destructive stripping
 through the typed runtime/codec API.

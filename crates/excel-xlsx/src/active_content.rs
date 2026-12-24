@@ -27,10 +27,10 @@ pub struct ActiveContentInventory {
 }
 
 #[derive(Debug, Clone)]
-struct PackageRelationshipEntry {
-    relationship_part_uri: String,
-    owner_part_uri: Option<String>,
-    entry: RelationshipEntry,
+pub(super) struct PackageRelationshipEntry {
+    pub(super) relationship_part_uri: String,
+    pub(super) owner_part_uri: Option<String>,
+    pub(super) entry: RelationshipEntry,
 }
 
 pub(super) fn strip_active_content_from_package(
@@ -376,7 +376,7 @@ pub(super) fn collect_active_content_inventory(
     })
 }
 
-fn collect_package_relationship_entries(
+pub(super) fn collect_package_relationship_entries(
     package: &OpcPackage,
 ) -> OmResult<Vec<PackageRelationshipEntry>> {
     let mut relationships = Vec::new();
@@ -474,7 +474,7 @@ fn active_content_part_uris_from_manifest(package: &OpcPackage) -> OmResult<BTre
     Ok(part_uris)
 }
 
-fn relationship_is_external(relationship: &RelationshipEntry) -> bool {
+pub(super) fn relationship_is_external(relationship: &RelationshipEntry) -> bool {
     relationship
         .target_mode
         .as_deref()

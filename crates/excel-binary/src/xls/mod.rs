@@ -139,6 +139,13 @@ impl OldWorkbook {
             Ok(macros) => self.macros = macros,
             Err(_) => self.left_out.push("macros that are damaged".to_string()),
         }
+        // They vouch for the file as it is, and not for a translation.
+        let mut storages = file.storage_names().into_iter();
+        if storages.any(|name| name.eq_ignore_ascii_case("_xmlsignatures"))
+            || !matches!(file.stream("_signatures"), Ok(None))
+        {
+            self.left_out.push("the digital signatures".to_string());
+        }
         for (name, properties) in ["\u{5}SummaryInformation", "\u{5}DocumentSummaryInformation"]
             .into_iter()
             .zip(&mut self.properties)

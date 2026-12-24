@@ -1,8 +1,9 @@
 # OPC Digital Signature Policy
 
-OOTD can read an OOXML workbook that carries OPC digital-signature artifacts, but it does not
-validate, remove, replace, or create signatures. Every package rewrite is fail-closed so a caller
-cannot silently leave an invalid signature attached to modified workbook content.
+OOTD can read an OOXML workbook that carries OPC digital-signature artifacts, and it takes the
+signatures away where a program says so. It does not validate, replace, or create signatures. Until
+the signatures are gone, every package rewrite is fail-closed, so a caller cannot silently leave an
+invalid signature attached to modified workbook content, or lose one without knowing.
 
 ## Detection Boundary
 
@@ -43,10 +44,49 @@ save. Replacing or removing public package parts manually therefore cannot bypas
 signature policy. Closing with an explicit discard does not rewrite the package and remains
 allowed.
 
+## Removing Signatures
+
+A signature vouches for the file as it was, so a changed workbook can only be saved without it. A
+program asks for that in one of these ways:
+
+- `Workbook.Signatures(1).Delete`, for each signature. `Workbook.Signatures` has `Count` and `Item`;
+  the signatures come by the numbers of their parts.
+- `ExcelRuntime::remove_digital_signatures`, for all of them. It also takes away what is left over
+  when no signature is there anymore.
+- `LoadedXlsxWorkbook::remove_digital_signature` and `remove_digital_signatures` of the codec.
+
+The Rust functions return a `DigitalSignatureInventory` with the parts that went and those with
+relationships that did.
+
+- With a signature go its relationships, its certificates, its content type, and the relationship
+  that names it. The last one takes along everything that signatures use: the origin with its
+  relationship, and the content types of signatures.
+- Nothing else changes in the package. A signature line that a sheet shows stays, as a line that is
+  not signed. The signature of a VBA project belongs to the project and stays too.
+- A part of a signature that something else in the workbook also refers to is not removed: the call
+  fails, and nothing changes.
+- After that `Saved` is `False`, and the next save writes the workbook without signatures. The file on
+  disk keeps them until then. While one signature is left, saving is refused as before.
+- A workbook that is open read-only refuses this like any other change.
+
+What a signature says is not read. `IsValid`, `Signer`, and the other properties of `Signature`,
+and `SignatureSet.Add`, `AddSignatureLine`, and `Commit` return `Unsupported`.
+
+A signed `.xlsb` is treated in the same way, although it is translated when it is opened. The
+signatures of a `.xls` stand beside the workbook and are listed as left out
+([Binary workbooks](binary_workbooks.md)).
+
+## Evidence
+
+`crates/excel-runtime/src/tests/signatures.rs` has synthetic workbooks with one and three signatures,
+with certificates, leftovers, and a signature that another part needs. The `removeSignatures` stage of
+the [sweep](../test-protocols/real_file_corpus_sweep.md) passes for the two signed workbooks of the
+corpus: nothing of the signatures is left, no other part changes, and the workbook can be edited and
+saved after that. openpyxl opens both. No Excel has opened them yet.
+
 ## Remaining Scope
 
-Explicit signature removal needs a typed option, complete relationship/content-type closure
-removal, and an audit manifest. Signature validation needs digest/reference transforms,
+Signature validation needs digest/reference transforms,
 certificate-chain and trust policy, timestamp handling, and pinned real-Excel signed fixtures.
 Re-signing requires a separate key-provider boundary. None of those capabilities is currently
 claimed.

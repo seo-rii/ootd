@@ -311,3 +311,18 @@ fn a_damaged_binary_workbook_is_not_opened() {
         assert_eq!(error.unwrap_err().code, code);
     }
 }
+
+#[test]
+fn a_signed_binary_workbook_is_saved_once_its_signature_is_deleted() {
+    let signed = signed_ooxml_fixture::package_with_fake_digital_signature(&sample_bytes());
+    let mut files = Files::with("book.xlsb", &signed);
+    let workbook = files.open("book.xlsb");
+    let xlsx = OmValue::Number(51.0);
+    let error = files.save_as(workbook, "new.xlsx", xlsx.clone());
+    let error = error.expect_err("signed");
+    assert_eq!(error.code, OmErrorCode::SignedPackageMutationUnsupported);
+    let signature = files.get(workbook, "Signatures", &[OmValue::Number(1.0)]);
+    let deleted = files.runtime.dispatch_invoke(signature, "Delete", &[]);
+    deleted.expect("Delete");
+    files.save_as(workbook, "new.xlsx", xlsx).expect("SaveAs");
+}

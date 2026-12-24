@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 const RELATIONSHIPS_CONTENT_TYPE: &str = "application/vnd.openxmlformats-package.relationships+xml";
-const CONTENT_TYPES: &str = "[Content_Types].xml";
+pub(crate) const CONTENT_TYPES: &str = "[Content_Types].xml";
 
 /// The relationships of one part while they change.
 pub(crate) struct PartRelationships {
@@ -255,7 +255,7 @@ pub fn parts_owned_by<'p>(package: &'p OpcPackage, owner: &'p str) -> OmResult<B
 }
 
 /// The edits that take out the children of an element whose attribute has a certain value.
-fn without_children(
+pub(crate) fn without_children(
     parent: &Node,
     attribute: &str,
     is_removed: impl Fn(&str) -> bool,

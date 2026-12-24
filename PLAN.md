@@ -147,8 +147,9 @@ Wave 1 exit gate:
    origin/signature/certificate relationship type을 source/current package에서 inventory한다.
    서명 artifact가 하나라도 있으면 clean/dirty 구분 없이 모든 codec/runtime/file/host-writer
    rewrite를 stable `SignedPackageMutationUnsupported`로 출력 생성 전에 거부하고 source
-   bytes, 열린 workbook, dirty domains를 유지한다. 암호학적 검증, explicit strip+audit,
-   re-signing은 지원하지 않는다. 세부 계약은 `docs/interfaces/digital_signatures.md`에 있다.
+   bytes, 열린 workbook, dirty domains를 유지한다. 암호학적 검증과 re-signing은 지원하지
+   않는다. 2단계 완료 (2026-12-24): 서명을 명시적으로 지우고 지운 항목을 보고받은 뒤에는
+   저장할 수 있다. 세부 계약은 `docs/interfaces/digital_signatures.md`에 있다.
 7. `OOTD-022` 완료 + `OOTD-064` 1단계 완료 (2026-07-28): VBA project/data/signature,
    XLM/dialog sheet, ActiveX/control property, OLE/embedded package, custom UI를 path,
    content type, relationship marker로 source/current package에서 inventory한다. same-format과

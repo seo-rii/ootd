@@ -12,6 +12,7 @@ mod page_setup;
 mod presentation;
 mod range;
 mod sheets;
+mod signatures;
 mod sorting;
 mod special_cells;
 mod tables;

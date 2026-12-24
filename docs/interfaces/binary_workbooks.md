@@ -42,6 +42,7 @@ that hides the values behind data bars, which means the opposite.
 | Charts, chart sheets | taken over | translated, see below |
 | Pivot tables and their caches | translated, see below | translated, see below |
 | Slicers, timelines, saved views of users, web publishing, consolidation, cube metadata, ranges that only some users may edit, the history of changes | left out | left out |
+| Digital signatures | kept, so that the workbook is saved [once they are deleted](digital_signatures.md) | left out |
 | Smart tags, `x14ac` row and column hints, the calculation chain | dropped without a word: Excel no longer uses them or makes them again | the same |
 
 - Formulas are written from their tokens as the user typed them, with their spaces and line breaks.

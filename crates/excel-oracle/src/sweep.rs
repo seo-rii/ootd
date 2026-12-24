@@ -33,6 +33,7 @@ mod presentation;
 mod shared_formulas;
 mod sheet_copies;
 mod shown_cells;
+mod signatures;
 mod sizes;
 mod tables;
 mod validations;
@@ -129,7 +130,7 @@ pub struct SweepFile {
 }
 
 /// The stages in the order a probe runs them.
-pub const SWEEP_STAGES: [&str; 22] = [
+pub const SWEEP_STAGES: [&str; 23] = [
     "open",
     "saveUnchanged",
     "editCells",
@@ -152,6 +153,7 @@ pub const SWEEP_STAGES: [&str; 22] = [
     "movePivotTables",
     "takeShownCells",
     "fitSizes",
+    "removeSignatures",
 ];
 
 struct Failure {
@@ -303,6 +305,9 @@ pub fn probe_workbook(
         shown_cells::take_shown_cells(bytes)
     });
     run("fitSizes", &mut || sizes::fit_sizes(bytes));
+    run("removeSignatures", &mut || {
+        signatures::remove_signatures(bytes)
+    });
 }
 
 #[derive(Default)]

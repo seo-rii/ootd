@@ -48,6 +48,7 @@ stages run with `DisplayAlerts` off, so such a workbook can be saved
 | `movePivotTables` | up to three worksheets with pivot tables, and up to three with their sources or with tables, are each copied to a new workbook, moved there, and deleted; in both workbooks every pivot table has its cache with its number, every cache is listed and finds its source or the file of it, and pivot charts have their pivot table; cells read back alike after a reopen |
 | `takeShownCells` | in the used range of every worksheet, constants, formulas, and blanks add up to all cells; what the first four filters show is copied to a new workbook without the hidden rows, and deleted so that only these are left; up to 24 blocks of rows of the first worksheet, deleted in one call and one after another, leave the same file, byte for byte |
 | `fitSizes` | the rows and the columns of up to eight worksheets are fitted to their cells, which changes nothing else; sizes read back alike after a reopen, and fitting again changes none; in files from Excel, the sizes are compared with those that the file says were fitted |
+| `removeSignatures` | a signed workbook is not saved before its signatures are deleted; then it is, with the same cells and no other change, and can be edited |
 
 Every stage that reopens a file also requires that all defined names refer to what they did when it
 was saved, and that no `#REF!` in the saved XML was taken for a spill range.

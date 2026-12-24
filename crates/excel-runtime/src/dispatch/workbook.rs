@@ -33,7 +33,7 @@ impl ExcelRuntime {
         if !args.is_empty()
             && !matches!(
                 member,
-                "Worksheets" | "Sheets" | "Charts" | "Names" | "IconSets"
+                "Worksheets" | "Sheets" | "Charts" | "Names" | "IconSets" | "Signatures"
             )
         {
             return Err(OmError::invalid_argument(format!(
@@ -43,6 +43,7 @@ impl ExcelRuntime {
 
         match member {
             "IconSets" => self.workbook_icon_sets(workbook, args),
+            "Signatures" => self.workbook_signatures(workbook, args),
             "Name" => Ok(OmValue::Text(
                 self.workbook_model(workbook)?.display_name.clone(),
             )),
