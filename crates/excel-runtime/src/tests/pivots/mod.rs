@@ -1,6 +1,7 @@
 //! Pivot tables: what they show, the objects for them, and what programs do with them.
 
 mod changes;
+mod charts;
 mod creation;
 mod layouts;
 mod objects;

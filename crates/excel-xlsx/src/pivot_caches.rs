@@ -243,7 +243,7 @@ fn current_source(
 }
 
 /// What becomes of the pivot table that a chart shows.
-enum ChartSource {
+pub(crate) enum ChartSource {
     Same,
     /// The chart is one like others.
     Gone,
@@ -255,7 +255,7 @@ enum ChartSource {
 
 /// Changes which pivot table a chart shows, `[Book]Sheet!Pivot`. `change` gets the names of the
 /// sheet and the pivot table.
-fn with_chart_source(
+pub(crate) fn with_chart_source(
     xml: &[u8],
     change: impl FnOnce(&str, &str) -> ChartSource,
 ) -> OmResult<Vec<u8>> {
@@ -435,7 +435,7 @@ impl LoadedXlsxWorkbook {
             }
         }
         for (part_uri, xml) in renamed {
-            self.package.replace_part_bytes(&part_uri, xml)?;
+            self.put_chart_bytes(&part_uri, xml)?;
         }
         Ok(())
     }

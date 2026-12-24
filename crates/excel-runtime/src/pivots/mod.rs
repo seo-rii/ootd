@@ -1,6 +1,7 @@
 //! Pivot tables: what is in their rows, columns, and cells, from the records of their caches.
 
 mod cells;
+mod charts;
 mod data;
 mod editing;
 mod filters;
@@ -23,6 +24,7 @@ use std::cell::RefCell;
 
 use crate::calc::{CellFormats, FormulaEvaluator};
 
+pub(crate) use charts::{ChartedCells, chart_data};
 pub(crate) use data::{data_field_named, field_named, item_named, value_cell};
 pub(crate) use editing::{EditedTable, Named, TableEditor};
 pub(crate) use labels::{data_field_name, field_name};

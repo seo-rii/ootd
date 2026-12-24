@@ -198,7 +198,7 @@ signature. They can be once a program deletes it.
 **What the sweep cannot show** is the object model: a program can set values, formulas, and formats,
 edit the structure, filter and sort, validate and format by condition, set up pages and windows, and
 work with tables, charts, names, links, notes, and threaded comments, and make, read, refresh, and
-change pivot tables, but the charts and slicers of these do not follow yet.
+change pivot tables, whose charts follow them, but not yet their slicers.
 
 **What the sweep did not see.** Opening its own output hides damage that the codec undoes when it
 reads. LibreOffice, recalculating the moved files, showed one such case, which was as old as the
@@ -288,7 +288,8 @@ The contracts are [Tables](interfaces/tables.md),
 | Refresh from ranges, tables, and names, with styles, merged labels, and rules (done) | L | 130 of 176 caches; the others have their data elsewhere |
 | Change fields, filters, sorting, the layout, and options (done) | L | 145 files with pivot tables, `.xlsb` and `.xls` included |
 | Make new pivot tables, give them other data, and remove them (done) | M | programs that build reports; 1,034 files with lists |
-| PivotCharts that follow their table, slicers | M | 6 files with PivotCharts, none with slicers of pivot tables |
+| PivotCharts that follow their table (done) | M | 6 files with PivotCharts; the series that can be made anew are as Excel stored them |
+| Slicers that follow their pivot table | M | none of the corpus files has slicers of pivot tables |
 
 [Pivot tables](interfaces/pivot_tables.md) tells what is done. A pivot table that OOTD cannot change
 is preserved, and Excel refreshes it on open when asked to.

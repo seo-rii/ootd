@@ -730,10 +730,12 @@ Completed slices:
 - Made new caches and pivot tables from cells of the workbook, gave pivot tables other caches and
   sources, and removed them with their cells (2026-12). 131 of 157 corpus tables that were made a
   second time through the objects show the same cells, and the others differ in what was not copied.
+- Made the series of PivotCharts anew when their pivot table changes (2026-12). The series of the six
+  corpus charts whose table is in their workbook come out as Excel stored them.
 
 Next slices:
 
-- Make the series of PivotCharts anew when their pivot table changes.
+- Let slicers follow their pivot table.
 - Copy slicers and timelines with their caches.
 - Replace duplicate raw cache-record snapshots with a bounded digest or shared backing after the
   preservation contract is stable.

@@ -48,7 +48,7 @@ struct Reading {
 }
 
 /// One side of a reference as spans of rows and columns.
-fn side_of(word: &str) -> Option<Rect> {
+pub(super) fn side_of(word: &str) -> Option<Rect> {
     let plain = word.replace('$', "").to_ascii_uppercase();
     let letters = plain.bytes().take_while(u8::is_ascii_uppercase).count();
     let (column, row) = plain.split_at(letters);

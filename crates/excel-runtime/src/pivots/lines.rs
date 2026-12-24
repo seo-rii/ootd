@@ -332,6 +332,32 @@ pub(super) fn stored_places(table: &PivotTable, is_rows: bool) -> OmResult<Vec<O
     Ok(places.collect())
 }
 
+/// The places of the lines of an axis that a chart shows: those of the innermost items that are
+/// shown, without any totals.
+pub(super) fn charted_lines(table: &PivotTable, is_rows: bool) -> OmResult<Vec<usize>> {
+    let fields = axis_fields(table, is_rows)?;
+    let lines = if is_rows {
+        &table.row_lines
+    } else {
+        &table.column_lines
+    };
+    let is_charted = |line: &PivotLine| {
+        let is_known = |depth: usize| match fields[depth] {
+            AxisField::Values => line.items[depth] < table.data_fields.len(),
+            AxisField::Items(field) => line.items[depth] < table.fields[field].items.len(),
+        };
+        let depth = line.items.len();
+        line.kind == PivotLineKind::Data
+            && depth <= fields.len()
+            && (0..depth).all(is_known)
+            && (depth == fields.len()
+                || depth > 0 && !Shape::of(table, &fields, is_rows, &line.items).is_expanded)
+    };
+    let places = lines.iter().enumerate();
+    let places = places.filter(|(_, line)| is_charted(line));
+    Ok(places.map(|(place, _)| place).collect())
+}
+
 /// Makes the rows, columns, and values of a pivot table from its cache.
 pub(super) fn pivot_layout(
     table: &PivotTable,

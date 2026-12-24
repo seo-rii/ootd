@@ -1212,7 +1212,7 @@ impl<'t> TableWriter<'t> {
 }
 
 impl LoadedXlsxWorkbook {
-    fn part_bytes(&self, part_uri: &str) -> OmResult<Vec<u8>> {
+    pub(crate) fn part_bytes(&self, part_uri: &str) -> OmResult<Vec<u8>> {
         let part = self.package.part(part_uri);
         part.map(|part| part.bytes.clone()).ok_or_else(|| {
             OmError::invalid_state(format!("the part {part_uri} of a pivot table is missing"))

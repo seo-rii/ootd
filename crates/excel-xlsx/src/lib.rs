@@ -50,6 +50,7 @@ mod new_workbook;
 mod package_parts;
 mod pivot;
 mod pivot_caches;
+mod pivot_charts;
 mod pivot_reading;
 mod pivot_writing;
 mod reference_shift;
@@ -72,6 +73,7 @@ use external_data::collect_external_data_inventory;
 pub use dialect::OoxmlDialect;
 pub use book_links::BookPlace;
 pub use new_pivots::NewPivotTable;
+pub use pivot_charts::{PivotChartCategories, PivotChartData, PivotChartSeries};
 pub use package_parts::parts_owned_by;
 use dialect::{
     OoxmlRelationshipKind, classify_relationship_type, relationship_type,
@@ -6051,6 +6053,172 @@ fn collect_sheet_drawing_support_parts(
     })
 }
 
+/// The model of a chart that a part describes. `sheet_id` is the worksheet that the chart is on,
+/// whose own names its formulas may have.
+fn loaded_chart_model(
+    (chart_id, part_uri): (ChartId, &str),
+    summary: Option<&ChartPartSummary>,
+    (workbook_id, display_name): (WorkbookId, &str),
+    worksheets: &[WorksheetModel],
+    defined_names: &DefinedNameTable,
+    sheet_id: SheetId,
+) -> ChartModel {
+    ChartModel {
+        id: chart_id,
+        workbook_id,
+        chart_type: chart_type_from_summary(summary),
+        style: summary.and_then(|summary| summary.style),
+        series: chart_series_from_summary(
+            summary,
+            workbook_id,
+            Some(display_name),
+            worksheets,
+            defined_names,
+            Some(sheet_id),
+        ),
+        title: summary
+            .and_then(|summary| summary.title_text.as_ref())
+            .map(|text| ChartText { text: text.clone() }),
+        legend: summary.filter(|summary| summary.has_legend).map(|summary| {
+            LegendModel {
+                visible: true,
+                position: summary.legend_position,
+                include_in_layout: summary.legend_include_in_layout,
+            }
+        }),
+        vary_by_categories: summary.and_then(|summary| summary.vary_by_categories),
+        gap_width: summary.and_then(|summary| summary.gap_width),
+        gap_depth: summary.and_then(|summary| summary.gap_depth),
+        overlap: summary.and_then(|summary| summary.overlap),
+        bar_shape: summary.and_then(|summary| summary.bar_shape),
+        has_series_lines: summary.and_then(|summary| summary.has_series_lines),
+        has_drop_lines: summary.and_then(|summary| summary.has_drop_lines),
+        has_hi_lo_lines: summary.and_then(|summary| summary.has_hi_lo_lines),
+        has_up_down_bars: summary.and_then(|summary| summary.has_up_down_bars),
+        first_slice_angle: summary.and_then(|summary| summary.first_slice_angle),
+        explosion: summary.and_then(|summary| summary.explosion),
+        bubble_scale: summary.and_then(|summary| summary.bubble_scale),
+        show_negative_bubbles: summary
+            .and_then(|summary| summary.show_negative_bubbles),
+        has_3d_shading: summary.and_then(|summary| summary.has_3d_shading),
+        doughnut_hole_size: summary.and_then(|summary| summary.doughnut_hole_size),
+        second_plot_size: summary.and_then(|summary| summary.second_plot_size),
+        size_represents: summary.and_then(|summary| summary.size_represents),
+        split_type: summary.and_then(|summary| summary.split_type),
+        split_value: summary.and_then(|summary| summary.split_value),
+        data_labels: summary
+            .and_then(|summary| summary.data_labels.as_ref())
+            .map(chart_data_labels_model_from_summary),
+        data_table: summary
+            .and_then(|summary| summary.data_table.as_ref())
+            .map(chart_data_table_model_from_summary),
+        data_table_dirty: false,
+        plot_area_layout: summary.and_then(|summary| summary.plot_area_layout),
+        plot_area_layout_dirty: false,
+        show_data_labels_over_maximum: summary
+            .and_then(|summary| summary.show_data_labels_over_maximum),
+        display_blanks_as: summary.and_then(|summary| summary.display_blanks_as),
+        plot_visible_only: summary.and_then(|summary| summary.plot_visible_only),
+        view_3d: summary.and_then(|summary| summary.view_3d),
+        view_3d_dirty: false,
+        rounded_corners: summary.and_then(|summary| summary.rounded_corners),
+        protection: summary.and_then(|summary| summary.protection),
+        protection_dirty: false,
+        axes: summary
+            .into_iter()
+            .flat_map(|summary| summary.axes.iter())
+            .map(|axis| AxisModel {
+                raw_id: axis.raw_id.clone(),
+                cross_axis_raw_id: axis.cross_axis_raw_id.clone(),
+                deleted: axis.deleted,
+                kind: axis.kind,
+                axis_group: axis.axis_group,
+                title: axis
+                    .title_text
+                    .as_ref()
+                    .map(|text| ChartText { text: text.clone() }),
+                has_major_gridlines: axis.has_major_gridlines,
+                has_minor_gridlines: axis.has_minor_gridlines,
+                major_tick_mark: axis.major_tick_mark,
+                minor_tick_mark: axis.minor_tick_mark,
+                tick_label_position: axis.tick_label_position,
+                tick_label_number_format: axis.tick_label_number_format.clone(),
+                tick_label_number_format_linked: axis.tick_label_number_format_linked,
+                tick_label_spacing: axis.tick_label_spacing,
+                tick_mark_spacing: axis.tick_mark_spacing,
+                axis_between_categories: axis.axis_between_categories,
+                category_type_auto: axis.category_type_auto,
+                base_unit: axis.base_unit,
+                major_unit_scale: axis.major_unit_scale,
+                minor_unit_scale: axis.minor_unit_scale,
+                display_unit: axis.display_unit,
+                has_display_unit_label: axis.has_display_unit_label,
+                display_unit_label: axis
+                    .display_unit_label_text
+                    .as_ref()
+                    .map(|text| ChartText { text: text.clone() }),
+                reverse_plot_order: axis.reverse_plot_order,
+                scale_type: axis.scale_type,
+                log_base: axis.log_base,
+                crosses: axis.crosses,
+                crosses_at: axis.crosses_at,
+                minimum_scale: axis.minimum_scale,
+                maximum_scale: axis.maximum_scale,
+                major_unit: axis.major_unit,
+                minor_unit: axis.minor_unit,
+            })
+            .collect(),
+        groups: summary
+            .into_iter()
+            .flat_map(|summary| summary.groups.iter())
+            .enumerate()
+            .map(|(loaded_index, group)| ChartGroupModel {
+                loaded_index: Some(loaded_index),
+                raw_name: group.raw_name.clone(),
+                chart_type: chart_type_from_group_summary(group),
+                axis_group: group.axis_group,
+                axis_ids: group.axis_ids.clone(),
+                series_raw_indices: group.series_raw_indices.clone(),
+                bar_direction: group.bar_direction.clone(),
+                chart_grouping: group.chart_grouping.clone(),
+                line_has_markers: group.line_has_markers,
+                scatter_style: group.scatter_style.clone(),
+                radar_style: group.radar_style.clone(),
+                of_pie_type: group.of_pie_type.clone(),
+                surface_wireframe: group.surface_wireframe,
+                vary_by_categories: group.vary_by_categories,
+                gap_width: group.gap_width,
+                gap_depth: group.gap_depth,
+                overlap: group.overlap,
+                bar_shape: group.bar_shape,
+                has_series_lines: group.has_series_lines,
+                has_drop_lines: group.has_drop_lines,
+                has_hi_lo_lines: group.has_hi_lo_lines,
+                has_up_down_bars: group.has_up_down_bars,
+                first_slice_angle: group.first_slice_angle,
+                explosion: group.explosion,
+                bubble_scale: group.bubble_scale,
+                show_negative_bubbles: group.show_negative_bubbles,
+                has_3d_shading: group.has_3d_shading,
+                doughnut_hole_size: group.doughnut_hole_size,
+                second_plot_size: group.second_plot_size,
+                size_represents: group.size_represents,
+                split_type: group.split_type,
+                split_value: group.split_value,
+                data_labels: group
+                    .data_labels
+                    .as_ref()
+                    .map(chart_data_labels_model_from_summary),
+                dirty: false,
+            })
+            .collect(),
+        raw_part_uri: Some(part_uri.to_string()),
+        series_topology_dirty: false,
+        content_dirty: false,
+        dirty: false,
+    }
+}
+
 fn build_chart_model_overlay(
     workbook_id: WorkbookId,
     workbook_display_name: &str,
@@ -6079,163 +6247,15 @@ fn build_chart_model_overlay(
             next_chart_id += 1;
             let summary = support_parts.chart_summaries.get(chart_part_uri);
             chart_ids_by_part_uri.insert(chart_part_uri.clone(), chart_id);
-            charts.insert(
-                chart_id,
-                ChartModel {
-                    id: chart_id,
-                    workbook_id,
-                    chart_type: chart_type_from_summary(summary),
-                    style: summary.and_then(|summary| summary.style),
-                    series: chart_series_from_summary(
-                        summary,
-                        workbook_id,
-                        Some(workbook_display_name),
-                        worksheets,
-                        defined_names,
-                        Some(*sheet_id),
-                    ),
-                    title: summary
-                        .and_then(|summary| summary.title_text.as_ref())
-                        .map(|text| ChartText { text: text.clone() }),
-                    legend: summary.filter(|summary| summary.has_legend).map(|summary| {
-                        LegendModel {
-                            visible: true,
-                            position: summary.legend_position,
-                            include_in_layout: summary.legend_include_in_layout,
-                        }
-                    }),
-                    vary_by_categories: summary.and_then(|summary| summary.vary_by_categories),
-                    gap_width: summary.and_then(|summary| summary.gap_width),
-                    gap_depth: summary.and_then(|summary| summary.gap_depth),
-                    overlap: summary.and_then(|summary| summary.overlap),
-                    bar_shape: summary.and_then(|summary| summary.bar_shape),
-                    has_series_lines: summary.and_then(|summary| summary.has_series_lines),
-                    has_drop_lines: summary.and_then(|summary| summary.has_drop_lines),
-                    has_hi_lo_lines: summary.and_then(|summary| summary.has_hi_lo_lines),
-                    has_up_down_bars: summary.and_then(|summary| summary.has_up_down_bars),
-                    first_slice_angle: summary.and_then(|summary| summary.first_slice_angle),
-                    explosion: summary.and_then(|summary| summary.explosion),
-                    bubble_scale: summary.and_then(|summary| summary.bubble_scale),
-                    show_negative_bubbles: summary
-                        .and_then(|summary| summary.show_negative_bubbles),
-                    has_3d_shading: summary.and_then(|summary| summary.has_3d_shading),
-                    doughnut_hole_size: summary.and_then(|summary| summary.doughnut_hole_size),
-                    second_plot_size: summary.and_then(|summary| summary.second_plot_size),
-                    size_represents: summary.and_then(|summary| summary.size_represents),
-                    split_type: summary.and_then(|summary| summary.split_type),
-                    split_value: summary.and_then(|summary| summary.split_value),
-                    data_labels: summary
-                        .and_then(|summary| summary.data_labels.as_ref())
-                        .map(chart_data_labels_model_from_summary),
-                    data_table: summary
-                        .and_then(|summary| summary.data_table.as_ref())
-                        .map(chart_data_table_model_from_summary),
-                    data_table_dirty: false,
-                    plot_area_layout: summary.and_then(|summary| summary.plot_area_layout),
-                    plot_area_layout_dirty: false,
-                    show_data_labels_over_maximum: summary
-                        .and_then(|summary| summary.show_data_labels_over_maximum),
-                    display_blanks_as: summary.and_then(|summary| summary.display_blanks_as),
-                    plot_visible_only: summary.and_then(|summary| summary.plot_visible_only),
-                    view_3d: summary.and_then(|summary| summary.view_3d),
-                    view_3d_dirty: false,
-                    rounded_corners: summary.and_then(|summary| summary.rounded_corners),
-                    protection: summary.and_then(|summary| summary.protection),
-                    protection_dirty: false,
-                    axes: summary
-                        .into_iter()
-                        .flat_map(|summary| summary.axes.iter())
-                        .map(|axis| AxisModel {
-                            raw_id: axis.raw_id.clone(),
-                            cross_axis_raw_id: axis.cross_axis_raw_id.clone(),
-                            deleted: axis.deleted,
-                            kind: axis.kind,
-                            axis_group: axis.axis_group,
-                            title: axis
-                                .title_text
-                                .as_ref()
-                                .map(|text| ChartText { text: text.clone() }),
-                            has_major_gridlines: axis.has_major_gridlines,
-                            has_minor_gridlines: axis.has_minor_gridlines,
-                            major_tick_mark: axis.major_tick_mark,
-                            minor_tick_mark: axis.minor_tick_mark,
-                            tick_label_position: axis.tick_label_position,
-                            tick_label_number_format: axis.tick_label_number_format.clone(),
-                            tick_label_number_format_linked: axis.tick_label_number_format_linked,
-                            tick_label_spacing: axis.tick_label_spacing,
-                            tick_mark_spacing: axis.tick_mark_spacing,
-                            axis_between_categories: axis.axis_between_categories,
-                            category_type_auto: axis.category_type_auto,
-                            base_unit: axis.base_unit,
-                            major_unit_scale: axis.major_unit_scale,
-                            minor_unit_scale: axis.minor_unit_scale,
-                            display_unit: axis.display_unit,
-                            has_display_unit_label: axis.has_display_unit_label,
-                            display_unit_label: axis
-                                .display_unit_label_text
-                                .as_ref()
-                                .map(|text| ChartText { text: text.clone() }),
-                            reverse_plot_order: axis.reverse_plot_order,
-                            scale_type: axis.scale_type,
-                            log_base: axis.log_base,
-                            crosses: axis.crosses,
-                            crosses_at: axis.crosses_at,
-                            minimum_scale: axis.minimum_scale,
-                            maximum_scale: axis.maximum_scale,
-                            major_unit: axis.major_unit,
-                            minor_unit: axis.minor_unit,
-                        })
-                        .collect(),
-                    groups: summary
-                        .into_iter()
-                        .flat_map(|summary| summary.groups.iter())
-                        .enumerate()
-                        .map(|(loaded_index, group)| ChartGroupModel {
-                            loaded_index: Some(loaded_index),
-                            raw_name: group.raw_name.clone(),
-                            chart_type: chart_type_from_group_summary(group),
-                            axis_group: group.axis_group,
-                            axis_ids: group.axis_ids.clone(),
-                            series_raw_indices: group.series_raw_indices.clone(),
-                            bar_direction: group.bar_direction.clone(),
-                            chart_grouping: group.chart_grouping.clone(),
-                            line_has_markers: group.line_has_markers,
-                            scatter_style: group.scatter_style.clone(),
-                            radar_style: group.radar_style.clone(),
-                            of_pie_type: group.of_pie_type.clone(),
-                            surface_wireframe: group.surface_wireframe,
-                            vary_by_categories: group.vary_by_categories,
-                            gap_width: group.gap_width,
-                            gap_depth: group.gap_depth,
-                            overlap: group.overlap,
-                            bar_shape: group.bar_shape,
-                            has_series_lines: group.has_series_lines,
-                            has_drop_lines: group.has_drop_lines,
-                            has_hi_lo_lines: group.has_hi_lo_lines,
-                            has_up_down_bars: group.has_up_down_bars,
-                            first_slice_angle: group.first_slice_angle,
-                            explosion: group.explosion,
-                            bubble_scale: group.bubble_scale,
-                            show_negative_bubbles: group.show_negative_bubbles,
-                            has_3d_shading: group.has_3d_shading,
-                            doughnut_hole_size: group.doughnut_hole_size,
-                            second_plot_size: group.second_plot_size,
-                            size_represents: group.size_represents,
-                            split_type: group.split_type,
-                            split_value: group.split_value,
-                            data_labels: group
-                                .data_labels
-                                .as_ref()
-                                .map(chart_data_labels_model_from_summary),
-                            dirty: false,
-                        })
-                        .collect(),
-                    raw_part_uri: Some(chart_part_uri.clone()),
-                    series_topology_dirty: false,
-                    content_dirty: false,
-                    dirty: false,
-                },
+            let model = loaded_chart_model(
+                (chart_id, chart_part_uri),
+                summary,
+                (workbook_id, workbook_display_name),
+                worksheets,
+                defined_names,
+                *sheet_id,
             );
+            charts.insert(chart_id, model);
         }
 
         for drawing_part_uri in &support_parts.drawing_part_uris {

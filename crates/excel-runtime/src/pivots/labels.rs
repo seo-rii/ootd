@@ -383,7 +383,7 @@ impl Labels<'_> {
     }
 
     /// The label of an item within a longer text.
-    fn item_text(&self, field: i64, item: usize) -> String {
+    pub(super) fn item_text(&self, field: i64, item: usize) -> String {
         match (self.item(field, item), usize::try_from(field)) {
             (CellValue::Text(text), _) => text,
             (_, Ok(field)) => item_text(self.table, self.cache, self.texts, field, item),

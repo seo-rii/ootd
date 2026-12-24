@@ -11,6 +11,7 @@ use office_common::{
 use office_opc::{OpcPackage, OpcPart};
 
 use super::departed_sheets::{active_workbook, saved};
+use super::moved_references::side_of;
 use super::sheet_copies::{sheet_object, took_place};
 use super::tables::object;
 use super::{Cells, Failure, Probe, cells, failed, first_difference, open, reopen, save};
@@ -94,6 +95,38 @@ fn relationships(package: &OpcPackage, part_uri: &str) -> BTreeMap<String, (Stri
         )
     });
     entries.collect()
+}
+
+/// The cells of a reference that may name a worksheet.
+fn cells_named(reference: &str) -> Option<Rect> {
+    let cells = reference.rsplit('!').next()?;
+    let (first, last) = cells.split_once(':').unwrap_or((cells, cells));
+    let (first, last) = (side_of(first)?, side_of(last)?);
+    Some(Rect {
+        row_last: last.row_last,
+        col_last: last.col_last,
+        ..first
+    })
+}
+
+/// Whether each series of a chart shows a column of one of the pivot tables with these cells.
+fn shows_columns(chart: &str, tables: &[Rect]) -> bool {
+    let values = chart.split("val>").skip(1).step_by(2);
+    let mut values = values.filter_map(|values| {
+        let mut tags = values.split('<').filter_map(|tag| tag.split_once('>'));
+        let formula = tags.find(|(name, _)| name.rsplit(':').next() == Some("f"))?;
+        Some(cells_named(formula.1))
+    });
+    values.all(|cells| {
+        cells.is_some_and(|cells| {
+            let mut tables = tables.iter();
+            cells.col_first == cells.col_last
+                && tables.any(|table| {
+                    table.contains(cells.row_first, cells.col_first)
+                        && table.contains(cells.row_last, cells.col_last)
+                })
+        })
+    })
 }
 
 /// What does not fit together among the pivot tables, their caches, and the sources of those.
@@ -190,13 +223,26 @@ pub(super) fn problems(package: &OpcPackage) -> BTreeSet<String> {
             let name = name
                 .and_then(|name| name.split_once('<'))
                 .map(|name| name.0);
-            let Some((sheet, _)) = name.and_then(|name| name.rsplit_once('!')) else {
+            let Some((sheet, table)) = name.and_then(|name| name.rsplit_once('!')) else {
                 continue;
             };
             let sheet = sheet.rsplit(']').next().unwrap_or(sheet).trim_matches('\'');
             let sheet = sheet.replace("&amp;", "&").replace("''", "'");
             if !sheets.contains(&sheet.to_lowercase()) {
                 problems.insert(format!("a chart shows a pivot table of {sheet:?}"));
+            }
+            let table = table.replace("&amp;", "&").to_lowercase();
+            let tables = package.parts().iter();
+            let tables = tables.filter(|part| has_type(part, "pivotTable")).map(text);
+            let tables = tables.filter(|xml| {
+                let definition = elements(xml, "pivotTableDefinition");
+                let name = definition.first().and_then(|table| table.get("name"));
+                name.is_some_and(|name| name.to_lowercase() == table)
+            });
+            let cells = tables.flat_map(|xml| elements(&xml, "location"));
+            let cells = cells.filter_map(|place| cells_named(place.get("ref")?));
+            if !shows_columns(&xml, &cells.collect::<Vec<_>>()) {
+                problems.insert(format!("{} shows other cells", part.name));
             }
         }
     }
@@ -633,4 +679,25 @@ pub(super) fn change_pivot_tables(bytes: &[u8]) -> Result<Probe, Failure> {
     }
     probe.output = Some(output);
     Ok(probe)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{cells_named, shows_columns};
+
+    #[test]
+    fn charts_show_columns_of_tables() {
+        let series = |cells: &str| {
+            format!(
+                "<c:ser><c:tx><c:f>A1</c:f></c:tx><c:val><c:numRef><c:f>'My !'!{cells}</c:f></c:numRef></c:val></c:ser>"
+            )
+        };
+        let tables = [cells_named("A3:C8").expect("cells")];
+        let chart = series("$B$4:$B$8") + &series("$C$4:$C$8");
+        assert!(shows_columns(&chart, &tables));
+        assert!(shows_columns("<c:barChart/>", &tables));
+        for other in ["$B$4:$B$9", "$B$4:$C$8", "$D$4:$D$8", "#REF!"] {
+            assert!(!shows_columns(&(chart.clone() + &series(other)), &tables));
+        }
+    }
 }

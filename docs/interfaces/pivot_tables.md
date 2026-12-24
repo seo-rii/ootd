@@ -85,9 +85,6 @@ A refresh is refused, and nothing changes,
 `RefreshAll` leaves caches alone whose `EnableRefresh` is `False`, and does nothing in a workbook that
 has nothing to refresh. Which of these Excel does in the same way has not been compared with Excel.
 
-The series of a PivotChart are not made anew. They keep the cells that they had, although the table
-may have more or fewer rows and columns now.
-
 Of the 176 caches in 124 OOXML workbooks of the corpus, 46 have their data elsewhere or not at all.
 Refreshing 76 of the others changes no cell, and in 50 it fills tables that a library has written
 without cells. In three of the other four, another program changed the source or the table, and the
@@ -174,8 +171,7 @@ A pivot table can also get other data.
 
 `Range.Clear`, `ClearContents`, and `Delete` take a pivot table away when the range has all of its
 cells, page fields included. The first two are refused for a part of one, as in Excel. A cache that no
-pivot table shows any more leaves the workbook with its records, and a PivotChart becomes an ordinary
-chart of the same cells.
+pivot table shows any more leaves the workbook with its records.
 
 Sources outside the workbook, several ranges, `PivotTableWizard`, and `PivotTable.Location` are not
 supported, nor are new pivot tables in Strict workbooks. A pivot table with slicers can neither be
@@ -191,6 +187,32 @@ language of captions, the form of the field for the data fields, or a page calle
 The corpus sweep makes pivot tables from the first two lists of each workbook, 1,034 of the 2,168 that
 open. The grand totals are the numbers of records, and nothing is left after the tables are cleared.
 LibreOffice kept the new tables in all of the 120 workbooks that were given to it.
+
+## Charts
+
+A PivotChart shows its table again after each refresh and change of it.
+
+- Each column of the table that is no total is a series, up to 255. Its name has the labels above the
+  column with ` - ` between them, or is `Total` where the table has no column fields.
+- Each row that is no total is a category, with a level of labels for each row field. The references
+  of names, categories, and values cover the whole table, totals too, but the stored points do not.
+- A series keeps its looks and its group, such as the line in a chart of columns, while its items stay
+  in the table. A new one comes into the first group. It looks as the table and the chart say for its
+  items, or else has automatic colours.
+- Points with their own looks follow their items. Where every point has its own look, the looks are
+  for the places, as in a pie.
+- What programs have changed in the chart before stays. A renamed table takes its charts along, and
+  without its table a PivotChart becomes an ordinary chart of the same cells.
+
+Scatter, bubble, and stock charts, which Excel does not make from pivot tables, keep their series.
+So do charts of a copied worksheet until the workbook has been saved. `Chart.SetSourceData` with the
+cells of a pivot table makes an ordinary chart.
+
+The rules were found in the eight PivotCharts of the corpus, in six workbooks. Two of the charts name
+worksheets that their workbook does not have, and stay as they are. The series of the other six, two of
+which have none, were made anew from the pivot tables. All references, points, and formats are as Excel
+has stored them, but for the captions of a multidimensional server in one. They are so too when their
+points and references are taken away first.
 
 ## Objects
 

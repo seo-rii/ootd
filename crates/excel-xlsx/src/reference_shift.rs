@@ -373,11 +373,15 @@ fn shift_chart_references(
         .filter_map(|chart| chart.raw_part_uri.as_deref())
         .collect::<Vec<_>>();
     edit_parts(package, &CHART_CONTENT_TYPES, &known, |part_uri, xml| {
-        let changes = Changes::of_part(state, part_uri, log);
-        let xml = follow_pivot_table(xml, &changes)?;
-        edit_xml(&xml, &[b"f", b"sqref"], unchanged, |formula| {
-            Ok(Some(changes.formula(None, formula)))
-        })
+        moved_chart(xml, &Changes::of_part(state, part_uri, log))
+    })
+}
+
+/// A chart part with its references and the name of its pivot table changed.
+pub(crate) fn moved_chart(xml: &[u8], changes: &Changes<'_>) -> OmResult<Vec<u8>> {
+    let xml = follow_pivot_table(xml, changes)?;
+    edit_xml(&xml, &[b"f", b"sqref"], unchanged, |formula| {
+        Ok(Some(changes.formula(None, formula)))
     })
 }
 

@@ -5937,7 +5937,8 @@ Wave 작업은 아래 이름을 우선 사용한다. 이름이 이미 존재하�
   - `Step 8.7 DONE` PivotTable object model and calculation integration
   - 완료: 객체 읽기, 캐시에서 표 계산, `GETPIVOTDATA`, 통합 문서 안의 범위·표·이름에서 새로 고침, 필드 배치·항목·필터·정렬·옵션 변경, 새 캐시와 피벗 테이블 만들기·캐시 교체·삭제(`docs/interfaces/pivot_tables.md`)
   - 범위: `PivotTables`, `PivotTable`, `PivotFields`, `PivotItems`, `PivotCache`, refresh와 `GETPIVOTDATA`를 실제 typed pivot/cache data에 연결
-  - `Step 8.8 PENDING` PivotChart source integration
+  - `Step 8.8 DONE` PivotChart source integration
+  - 완료: 새로 고침·배치 변경 뒤 계열, 범주, 캐시된 점을 표에서 다시 만들고 기존 계열·점의 서식을 항목에 따라 유지(`docs/interfaces/pivot_tables.md#charts`)
   - 범위: typed pivot table/cache가 준비된 뒤 chart source binding과 refresh lifecycle을 연결하며 chart 구조 확장은 `ARCH-019` 범위로 제한
 - 원칙
   - 각 단계는 실패 회귀를 먼저 추가하고 구현 후 focused test, crate test, workspace locked test 순서로 검증한다.

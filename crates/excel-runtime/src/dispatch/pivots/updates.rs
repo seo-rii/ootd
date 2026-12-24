@@ -1,15 +1,16 @@
 //! Refreshing pivot tables from their sources, and laying changed ones out on their sheets.
 
+use super::super::super::calc::CellFormats;
 use super::super::super::pivots::{
-    Before, CellLook, LabelPlace, PlacedTable, placed, refreshed_cache, refreshed_table,
-    whole_range,
+    Before, CellLook, ChartedCells, LabelPlace, PlacedTable, chart_data, placed, refreshed_cache,
+    refreshed_table, whole_range,
 };
 use super::super::super::{ExcelRuntime, RangeProjection};
 use excel_model::{
     EnteredCell, PivotCache, PivotChanges, PivotSource, PivotTable, WorksheetData, add_range,
     without,
 };
-use excel_xlsx::{CellFormat, StyleRequest};
+use excel_xlsx::{CellFormat, PivotChartData, StyleRequest};
 use office_common::{
     CellValue, OmError, OmErrorCode, OmResult, Rect, SheetId, StyleId, WorkbookHandle,
 };
@@ -53,6 +54,23 @@ fn text_at(worksheet: &WorksheetData, key: CellKey) -> Option<String> {
         CellValue::Text(text) => Some(text.clone()),
         CellValue::RichText(text) => Some(text.as_str().to_string()),
         _ => None,
+    }
+}
+
+/// The cells of a sheet with a pivot table that charts show.
+struct SheetCells<'a> {
+    worksheet: &'a WorksheetData,
+    formats: CellFormats<'a>,
+}
+
+impl ChartedCells for SheetCells<'_> {
+    fn value(&self, row: u32, column: u32) -> Option<&CellValue> {
+        Some(&self.worksheet.cells.get(&(row, column))?.value)
+    }
+
+    fn number_format(&self, row: u32, column: u32) -> String {
+        let style = self.worksheet.effective_style((row, column));
+        self.formats.style_number_format(style).to_string()
     }
 }
 
@@ -220,7 +238,47 @@ impl ExcelRuntime {
             self.ensure_pivot_tables_fit(workbook, sheet_id, &tables)?;
             self.write_pivot_cells(workbook, sheet_id, &tables)?;
         }
+        for table in &laid_out {
+            let new = &table.placed.table;
+            self.write_pivot_charts(workbook, (&table.old, &table.changes), new, cache)?;
+        }
         Ok(())
+    }
+
+    /// Lets the charts of a pivot table show what is in its cells now.
+    fn write_pivot_charts(
+        &mut self,
+        workbook: WorkbookHandle,
+        before: (&PivotTable, &PivotChanges),
+        table: &PivotTable,
+        cache: &PivotCache,
+    ) -> OmResult<()> {
+        let loaded = &self.runtime_workbook(workbook)?.loaded;
+        if !loaded.has_pivot_charts(table.sheet_id, &table.name)? {
+            return Ok(());
+        }
+        let data = self.pivot_chart_data(workbook, before, table, cache)?;
+        let loaded = &mut self.editable_workbook(workbook)?.loaded;
+        loaded.write_pivot_chart_series(&data)
+    }
+
+    /// What the charts of a pivot table show with the cells that are on its sheet.
+    fn pivot_chart_data(
+        &self,
+        workbook: WorkbookHandle,
+        before: (&PivotTable, &PivotChanges),
+        table: &PivotTable,
+        cache: &PivotCache,
+    ) -> OmResult<PivotChartData> {
+        let loaded = &self.runtime_workbook(workbook)?.loaded;
+        let styles = loaded.support_parts.styles_summary.as_ref();
+        let cells = SheetCells {
+            worksheet: self.runtime_workbook(workbook)?.worksheet(table.sheet_id)?,
+            formats: CellFormats::new(styles, self.calc_context(workbook)?),
+        };
+        self.with_pivot_texts(workbook, table.sheet_id, |texts| {
+            chart_data(before, table, cache, texts, &cells)
+        })
     }
 
     /// Refuses pivot tables that would cover something that Excel does not let them cover, or
