@@ -152,14 +152,13 @@ fn columns(
 }
 
 impl ExcelRuntime {
-    /// Reads the source data of a pivot cache as it is now.
-    pub(crate) fn pivot_source_columns(
+    /// The cells with the source data of a pivot cache, with the names above them.
+    pub(crate) fn pivot_source_cells(
         &self,
         workbook: WorkbookHandle,
         source: &PivotSource,
-    ) -> OmResult<Vec<SourceColumn>> {
-        let loaded = &self.runtime_workbook(workbook)?.loaded;
-        let state = &loaded.state;
+    ) -> OmResult<(SheetId, Rect)> {
+        let state = &self.runtime_workbook(workbook)?.loaded.state;
         let sheet_named = |name: &str| {
             let mut sheets = state.worksheets().iter();
             let sheet = sheets.find(|sheet| sheet.name.to_lowercase() == name.to_lowercase());
@@ -174,9 +173,9 @@ impl ExcelRuntime {
                 "a pivot table with data from {what} cannot be refreshed"
             ))
         };
-        let (sheet_id, range) = match source {
+        match source {
             PivotSource::Cells { sheet, reference } => {
-                (sheet_named(sheet)?, parse_rect_a1(reference)?)
+                Ok((sheet_named(sheet)?, parse_rect_a1(reference)?))
             }
             PivotSource::Name { name, sheet } => {
                 let scope = sheet.as_deref().map(sheet_named).transpose()?;
@@ -184,14 +183,25 @@ impl ExcelRuntime {
                 let mut evaluator = FormulaEvaluator::new(state, &context);
                 let found = named_cells(state, &mut evaluator, name, scope)?;
                 self.commit_calc_context(&context);
-                found
+                Ok(found)
             }
-            PivotSource::OtherWorkbook => return Err(elsewhere("another workbook")),
-            PivotSource::External => return Err(elsewhere("a database")),
-            PivotSource::Consolidation => return Err(elsewhere("several ranges")),
-            PivotSource::Scenario => return Err(elsewhere("a scenario")),
-            PivotSource::Unknown => return Err(elsewhere("an unknown source")),
-        };
+            PivotSource::OtherWorkbook => Err(elsewhere("another workbook")),
+            PivotSource::External => Err(elsewhere("a database")),
+            PivotSource::Consolidation => Err(elsewhere("several ranges")),
+            PivotSource::Scenario => Err(elsewhere("a scenario")),
+            PivotSource::Unknown => Err(elsewhere("an unknown source")),
+        }
+    }
+
+    /// Reads the source data of a pivot cache as it is now.
+    pub(crate) fn pivot_source_columns(
+        &self,
+        workbook: WorkbookHandle,
+        source: &PivotSource,
+    ) -> OmResult<Vec<SourceColumn>> {
+        let (sheet_id, range) = self.pivot_source_cells(workbook, source)?;
+        let loaded = &self.runtime_workbook(workbook)?.loaded;
+        let state = &loaded.state;
         let styles = loaded.support_parts.styles_summary.as_ref();
         let formats = CellFormats::new(styles, self.calc_context(workbook)?);
         columns(state.worksheet_data_for_sheet(sheet_id)?, range, &formats)

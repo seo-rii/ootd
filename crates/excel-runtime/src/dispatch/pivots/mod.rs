@@ -7,9 +7,12 @@
 
 mod caches;
 mod changes;
+mod creation;
 mod fields;
 mod filters;
 mod items;
+mod places;
+mod removal;
 mod updates;
 
 use super::super::pivots::{
@@ -18,6 +21,7 @@ use super::super::pivots::{
 };
 use super::super::{ExcelRuntime, RuntimeObjectKind, XL_CREATOR_CODE};
 use super::arguments::{Place, at_most, no_arguments, number, position, refused, text_arg};
+use creation::NewCache;
 use excel_model::{PIVOT_VALUES_FIELD, PivotTable, PivotValue};
 use office_common::{
     CellValue, OmError, OmErrorCode, OmResult, OmValue, RangeArea, RangeSet, Rect, SheetId,
@@ -83,6 +87,8 @@ pub(crate) enum PivotPart {
     Caches,
     /// A cache, by its part.
     Cache(Arc<str>),
+    /// A cache that no pivot table shows yet.
+    NewCache(NewCache),
     Tables(SheetId),
     Table(TablePlace),
     Fields(TablePlace, FieldSet),
@@ -99,7 +105,7 @@ impl PivotPart {
     fn name(&self) -> &'static str {
         match self {
             Self::Caches => "PivotCaches",
-            Self::Cache(_) => "PivotCache",
+            Self::Cache(_) | Self::NewCache(_) => "PivotCache",
             Self::Tables(_) => "PivotTables",
             Self::Table(_) => "PivotTable",
             Self::Fields(_, FieldSet::Calculated) => "CalculatedFields",
@@ -115,7 +121,7 @@ impl PivotPart {
     /// The worksheet that the object is on, if it is on one.
     pub(crate) fn sheet_id(&self) -> Option<SheetId> {
         match self {
-            Self::Caches | Self::Cache(_) => None,
+            Self::Caches | Self::Cache(_) | Self::NewCache(_) => None,
             Self::Tables(sheet_id) => Some(*sheet_id),
             Self::Table(place)
             | Self::Fields(place, _)
@@ -216,7 +222,13 @@ impl ExcelRuntime {
         }
         match part {
             PivotPart::Caches => self.pivot_caches_member(workbook, member, args),
+            PivotPart::Cache(_) | PivotPart::NewCache(_) if member == "CreatePivotTable" => {
+                self.create_pivot_table(workbook, part, args, (None, &label))
+            }
             PivotPart::Cache(part_uri) => self.pivot_cache_member(workbook, part_uri, member, args),
+            PivotPart::NewCache(cache) => {
+                self.new_pivot_cache_member(workbook, cache, member, args)
+            }
             PivotPart::Tables(sheet_id) => {
                 let place = Place {
                     workbook,
@@ -295,6 +307,7 @@ impl ExcelRuntime {
         let Place { workbook, sheet_id } = place;
         match member {
             "Item" | "_Default" => self.pivot_table_item(place, args),
+            "Add" => self.add_pivot_table(place, args),
             "Count" => {
                 no_arguments("PivotTables.Count", args)?;
                 let parts = self

@@ -67,12 +67,12 @@ pub use page_setup::{
     PrintedNotes, page_sections, with_page_section,
 };
 pub use pivots::{
-    PIVOT_VALUES_FIELD, PivotAxis, PivotBaseItem, PivotCache, PivotCacheField, PivotChanges,
-    PivotDataField, PivotField, PivotFieldGroup, PivotFilter, PivotFunction, PivotGroupUnit,
-    PivotGrouping, PivotItem, PivotItemKind, PivotLine, PivotLineKind, PivotLocation, PivotOptions,
-    PivotPageField, PivotRecordValue, PivotReportForm, PivotShowAs, PivotSort, PivotSource,
-    PivotStyle, PivotSubtotal, PivotTable, PivotTop, PivotTopKind, PivotValue, end_of_values,
-    range_with_page_fields,
+    EMPTY_PIVOT_COLUMNS, EMPTY_PIVOT_ROWS, PIVOT_VALUES_FIELD, PivotAxis, PivotBaseItem,
+    PivotCache, PivotCacheField, PivotChanges, PivotDataField, PivotField, PivotFieldGroup,
+    PivotFilter, PivotFunction, PivotGroupUnit, PivotGrouping, PivotItem, PivotItemKind, PivotLine,
+    PivotLineKind, PivotLocation, PivotOptions, PivotPageField, PivotRecordValue, PivotReportForm,
+    PivotShowAs, PivotSort, PivotSource, PivotStyle, PivotSubtotal, PivotTable, PivotTop,
+    PivotTopKind, PivotValue, end_of_values, range_with_page_fields,
 };
 pub use reference_changes::{CutCells, ReferenceChange};
 pub use rules::{

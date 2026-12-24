@@ -4,71 +4,76 @@ use super::refresh::{crossed, products, with_part};
 use super::*;
 
 /// The numbers of `XlPivotFieldOrientation`.
-const HIDDEN: f64 = 0.0;
-const ROW: f64 = 1.0;
-const COLUMN: f64 = 2.0;
-const PAGE: f64 = 3.0;
-const DATA: f64 = 4.0;
+pub(super) const HIDDEN: f64 = 0.0;
+pub(super) const ROW: f64 = 1.0;
+pub(super) const COLUMN: f64 = 2.0;
+pub(super) const PAGE: f64 = 3.0;
+pub(super) const DATA: f64 = 4.0;
 
-fn text(text: &str) -> OmValue {
+pub(super) fn text(text: &str) -> OmValue {
     OmValue::Text(text.to_string())
 }
 
-fn number(number: f64) -> OmValue {
+pub(super) fn number(number: f64) -> OmValue {
     OmValue::Number(number)
 }
 
-fn texts(texts: &[&str]) -> OmValue {
+pub(super) fn texts(texts: &[&str]) -> OmValue {
     let values = texts.iter().map(|own| text(own)).collect();
     OmValue::Array(OmArray::new(1, texts.len(), values).expect("an array"))
 }
 
 impl Book {
-    fn try_set(&mut self, of: ObjectHandle, member: &str, value: OmValue) -> OmResult<()> {
+    pub(super) fn try_set(
+        &mut self,
+        of: ObjectHandle,
+        member: &str,
+        value: OmValue,
+    ) -> OmResult<()> {
         self.runtime.dispatch_set(of, member, value, &[])
     }
 
-    fn set(&mut self, of: ObjectHandle, member: &str, value: OmValue) {
+    pub(super) fn set(&mut self, of: ObjectHandle, member: &str, value: OmValue) {
         let set = self.try_set(of, member, value);
         set.unwrap_or_else(|error| panic!("{member}: {error}"));
     }
 
-    fn invoke(&mut self, of: ObjectHandle, member: &str, args: &[OmValue]) -> OmValue {
+    pub(super) fn invoke(&mut self, of: ObjectHandle, member: &str, args: &[OmValue]) -> OmValue {
         let value = self.runtime.dispatch_invoke(of, member, args);
         value.unwrap_or_else(|error| panic!("{member}: {error}"))
     }
 
-    fn message(&mut self, of: ObjectHandle, member: &str, args: &[OmValue]) -> String {
+    pub(super) fn message(&mut self, of: ObjectHandle, member: &str, args: &[OmValue]) -> String {
         let value = self.runtime.dispatch_invoke(of, member, args);
         value.expect_err("an error").message
     }
 
     /// The range of the pivot table and what is in it.
-    fn table(&mut self) -> String {
+    pub(super) fn table(&mut self) -> String {
         let range = self.table_range();
         format!("{range}\n{}", self.shown(&range))
     }
 
     /// The range with the page fields and what is in it.
-    fn whole_table(&mut self) -> String {
+    pub(super) fn whole_table(&mut self) -> String {
         let table = self.pivot();
         let range = self.address(table, "TableRange2");
         format!("{range}\n{}", self.shown(&range))
     }
 
-    fn item(&mut self, field: &str, item: &str) -> ObjectHandle {
+    pub(super) fn item(&mut self, field: &str, item: &str) -> ObjectHandle {
         let field = self.field("PivotFields", field);
         self.object(field, "PivotItems", &[text(item)])
     }
 
     /// The same workbook after it was saved and opened again.
-    fn reopened(&self) -> Book {
+    pub(super) fn reopened(&self) -> Book {
         Book::open(self.save().to_bytes().expect("bytes"))
     }
 
     /// Checks what the pivot table shows, now and after the workbook was saved and refreshed.
     #[track_caller]
-    fn assert_shows(&mut self, expected: &str) {
+    pub(super) fn assert_shows(&mut self, expected: &str) {
         assert_eq!(self.whole_table(), expected);
         let mut other = self.reopened();
         assert_eq!(other.whole_table(), expected, "after saving");
@@ -637,7 +642,7 @@ All|21|35",
     assert_eq!(book.table_range(), "A3:C7");
     book.set(table, "DisplayFieldCaptions", OmValue::Bool(false));
     assert_eq!(book.shown("A3:C4"), "Sum of Units||\n|North|South");
-    let error = book.try_set(table, "SourceData", text("Data!R1C1:R3C4"));
+    let error = book.try_set(table, "RefreshName", text("Someone"));
     assert!(error.is_err());
 }
 

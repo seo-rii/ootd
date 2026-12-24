@@ -1,6 +1,6 @@
 //! `PivotCaches` and `PivotCache`.
 
-use super::super::arguments::{no_arguments, number, position};
+use super::super::arguments::{integer_arg, no_arguments, number, position, refused};
 use super::{PivotPart, index_of, not_found};
 use crate::{ExcelRuntime, RuntimeObjectKind};
 use excel_model::PivotSource;
@@ -28,9 +28,21 @@ fn sheet_text(name: &str) -> String {
 /// `xlMissingItemsDefault`.
 pub(super) const XL_MISSING_ITEMS_DEFAULT: i32 = -1;
 
+/// The most items without data that a cache can keep.
+const LARGEST_MISSING_ITEMS_LIMIT: i32 = 1_048_576;
+
+/// A value for `MissingItemsLimit`, `None` for the one that leaves it to Excel.
+pub(super) fn missing_items_limit(value: &OmValue, label: &str) -> OmResult<Option<u32>> {
+    let limit = integer_arg(value, label)?;
+    if !(XL_MISSING_ITEMS_DEFAULT..=LARGEST_MISSING_ITEMS_LIMIT).contains(&limit) {
+        return Err(refused(label, "is out of range"));
+    }
+    Ok(u32::try_from(limit).ok())
+}
+
 impl ExcelRuntime {
     /// The parts of the caches in the order that the workbook lists them in.
-    fn pivot_cache_uris(&self, workbook: WorkbookHandle) -> OmResult<Vec<String>> {
+    pub(super) fn pivot_cache_uris(&self, workbook: WorkbookHandle) -> OmResult<Vec<String>> {
         let parts = self
             .runtime_workbook(workbook)?
             .loaded
@@ -68,6 +80,7 @@ impl ExcelRuntime {
     ) -> OmResult<OmValue> {
         match member {
             "Item" | "_Default" => self.pivot_cache_item(workbook, args),
+            "Create" | "Add" => self.new_pivot_cache(workbook, member, args),
             "Count" => {
                 no_arguments("PivotCaches.Count", args)?;
                 Ok(number(self.pivot_cache_uris(workbook)?.len() as u32))
@@ -136,7 +149,7 @@ impl ExcelRuntime {
 
     /// The source of a pivot cache as `SourceData` gives it: a name, or a reference in R1C1
     /// notation.
-    fn pivot_source_text(&self, source: &PivotSource) -> OmResult<String> {
+    pub(super) fn pivot_source_text(&self, source: &PivotSource) -> OmResult<String> {
         match source {
             PivotSource::Name { name, sheet: None } => Ok(name.clone()),
             PivotSource::Name {

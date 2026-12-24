@@ -197,9 +197,14 @@ impl Node {
 
     /// The attribute that names a relationship, as in `r:id`, with the prefix that it has here.
     pub(crate) fn relationship(&self) -> Option<(&str, &str)> {
+        self.prefixed_attribute(":id")
+    }
+
+    /// The first attribute with this name after its prefix, and the prefix that it has here.
+    pub(crate) fn prefixed_attribute(&self, colon_and_name: &str) -> Option<(&str, &str)> {
         self.attributes
             .iter()
-            .find(|(name, _)| name.ends_with(":id"))
+            .find(|(name, _)| name.ends_with(colon_and_name))
             .map(|(name, value)| (name.as_str(), value.as_str()))
     }
 

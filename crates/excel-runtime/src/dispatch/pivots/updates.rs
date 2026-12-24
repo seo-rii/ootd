@@ -58,7 +58,7 @@ fn text_at(worksheet: &WorksheetData, key: CellKey) -> Option<String> {
 
 impl ExcelRuntime {
     /// The pivot tables of a workbook that show a cache.
-    fn tables_of_cache(
+    pub(super) fn tables_of_cache(
         &self,
         workbook: WorkbookHandle,
         cache_uri: &str,
@@ -84,15 +84,26 @@ impl ExcelRuntime {
     ) -> OmResult<()> {
         self.editable_workbook(workbook)?;
         self.in_one_edit(workbook, |runtime| {
-            runtime.refresh_cache_parts(workbook, cache_uri)?;
+            runtime.refresh_cache_parts(workbook, cache_uri, true)?;
             runtime.finish_edit(workbook, true)
         })
     }
 
-    fn refresh_cache_parts(&mut self, workbook: WorkbookHandle, cache_uri: &str) -> OmResult<()> {
+    /// `keeps_items` tells whether items that the source does not have any more may stay, as far
+    /// as the cache allows that.
+    pub(super) fn refresh_cache_parts(
+        &mut self,
+        workbook: WorkbookHandle,
+        cache_uri: &str,
+        keeps_items: bool,
+    ) -> OmResult<()> {
         let runtime = self.runtime_workbook(workbook)?;
         let loaded = &runtime.loaded;
-        let old = runtime.pivot_cache(cache_uri)?;
+        let mut old = runtime.pivot_cache(cache_uri)?;
+        let limit = old.missing_items_limit;
+        if !keeps_items {
+            Arc::make_mut(&mut old).missing_items_limit = Some(0);
+        }
         let tables = self.tables_of_cache(workbook, cache_uri)?;
         for table in &tables {
             if loaded.has_slicers_of(&table.name)? {
@@ -111,6 +122,7 @@ impl ExcelRuntime {
         };
         let mut refreshed = refreshed_cache(&old, columns, &is_listed, is_1904)?;
         let context = self.calc_context(workbook)?;
+        refreshed.cache.missing_items_limit = limit;
         refreshed.cache.refreshed_date = context.now();
         self.commit_calc_context(&context);
         refreshed.cache.refreshed_by = Some(self.user_name.clone()).filter(|name| !name.is_empty());
@@ -159,7 +171,7 @@ impl ExcelRuntime {
         self.editable_workbook(workbook)?;
         self.in_one_edit(workbook, |runtime| {
             for cache_uri in &caches {
-                runtime.refresh_cache_parts(workbook, cache_uri)?;
+                runtime.refresh_cache_parts(workbook, cache_uri, true)?;
             }
             runtime.finish_edit(workbook, true)
         })
@@ -238,36 +250,62 @@ impl ExcelRuntime {
         let worksheet = runtime.worksheet(sheet_id)?;
         let before = tables.iter().map(|table| whole_range(&table.old));
         let before = before.collect::<Vec<_>>();
-        let owners = &worksheet.structural_owners;
         for LaidOut { placed, .. } in tables {
             let range = whole_range(&placed.table);
             if before.iter().any(|before| encloses(before, &range)) {
                 continue;
             }
-            if owners
-                .tables
-                .iter()
-                .any(|table| table.range.overlaps(&range))
-            {
-                return Err(blocked("a pivot table cannot overlap a table on its sheet"));
-            }
-            let merges = worksheet.merges_in(range);
-            let is_own = |merge: &Rect| before.iter().any(|before| encloses(before, merge));
-            if !merges.iter().all(is_own) {
-                return Err(blocked("a pivot table cannot cover merged cells"));
-            }
-            let mut filled = worksheet.stored_cells(range).into_iter();
-            let is_in_the_way = |((row, column), cell): (CellKey, &excel_model::CellData)| {
-                is_filled(cell) && !before.iter().any(|before| before.contains(row, column))
-            };
-            if self.display_alerts && filled.any(is_in_the_way) {
+            self.ensure_cells_are_free(worksheet, range, &before)?;
+        }
+        Ok(())
+    }
+
+    /// Refuses a pivot table on cells that it cannot have. Those that pivot tables had `before`
+    /// are free for it.
+    fn ensure_cells_are_free(
+        &self,
+        worksheet: &WorksheetData,
+        range: Rect,
+        before: &[Rect],
+    ) -> OmResult<()> {
+        let mut tables = worksheet.structural_owners.tables.iter();
+        if tables.any(|table| table.range.overlaps(&range)) {
+            return Err(blocked("a pivot table cannot overlap a table on its sheet"));
+        }
+        let merges = worksheet.merges_in(range);
+        let is_own = |merge: &Rect| before.iter().any(|before| encloses(before, merge));
+        if !merges.iter().all(is_own) {
+            return Err(blocked("a pivot table cannot cover merged cells"));
+        }
+        let mut filled = worksheet.stored_cells(range).into_iter();
+        let is_in_the_way = |((row, column), cell): (CellKey, &excel_model::CellData)| {
+            is_filled(cell) && !before.iter().any(|before| before.contains(row, column))
+        };
+        if self.display_alerts && filled.any(is_in_the_way) {
+            return Err(blocked(
+                "the pivot table would replace cells that are not empty: set DisplayAlerts to \
+                 False for that",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Refuses a new pivot table on cells that it cannot have.
+    pub(super) fn ensure_new_pivot_table_fits(
+        &self,
+        workbook: WorkbookHandle,
+        sheet_id: SheetId,
+        range: Rect,
+    ) -> OmResult<()> {
+        let runtime = self.runtime_workbook(workbook)?;
+        for part in runtime.pivot_table_parts(sheet_id)? {
+            if whole_range(&*runtime.pivot_table(sheet_id, &part)?).overlaps(&range) {
                 return Err(blocked(
-                    "the pivot table would replace cells that are not empty: set DisplayAlerts to \
-                     False for that",
+                    "a pivot table cannot overlap another pivot table on its sheet",
                 ));
             }
         }
-        Ok(())
+        self.ensure_cells_are_free(runtime.worksheet(sheet_id)?, range, &[])
     }
 
     /// The styles for the looks of cells.

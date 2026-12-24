@@ -11081,6 +11081,9 @@ impl ExcelRuntime {
         if let Some(value) = self.pivot_member(&object, member, args, true) {
             return value;
         }
+        if let Some(value) = self.remove_pivot_tables_with_cells(handle, &object, member, args) {
+            return value;
+        }
         let focus_surface = Self::runtime_object_focus_surface(&object);
         if let Some(surface) = focus_surface
             && self.focus_member_declared(surface, member)
@@ -25934,7 +25937,10 @@ fn next_available_sequential_part_uri(
     let mut index = 1usize;
     loop {
         let candidate = format!("{prefix}{index}{suffix}");
-        if used_part_names.insert(candidate.clone()) {
+        // Names of parts that differ only in their case are the same.
+        let is_same = |name: &String| name.eq_ignore_ascii_case(&candidate);
+        if !used_part_names.iter().any(is_same) {
+            used_part_names.insert(candidate.clone());
             return candidate;
         }
         index += 1;

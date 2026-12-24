@@ -1,8 +1,8 @@
 //! A changed pivot table as it stands on its sheet: its cells, their styles, and its merges.
 
 use excel_model::{
-    DEFAULT_STYLE, PIVOT_VALUES_FIELD, PivotCache, PivotChanges, PivotLine, PivotLineKind,
-    PivotTable, ranges_of_cells,
+    DEFAULT_STYLE, EMPTY_PIVOT_COLUMNS, EMPTY_PIVOT_ROWS, PIVOT_VALUES_FIELD, PivotCache,
+    PivotChanges, PivotLine, PivotLineKind, PivotTable, ranges_of_cells,
 };
 use office_common::{CellValue, ExcelLimits, OmError, OmErrorCode, OmResult, Rect, StyleId};
 use std::collections::{BTreeSet, HashMap};
@@ -467,10 +467,6 @@ fn kept_fields(old: &[i64], new: &[i64], changes: &PivotChanges) -> usize {
     same.count()
 }
 
-/// The cells that Excel keeps free for a table without fields.
-const EMPTY_HEIGHT: usize = 18;
-const EMPTY_WIDTH: usize = 3;
-
 /// The empty cells of a table without fields. Page fields alone leave one.
 fn empty_grid(old: &PivotTable, table: &PivotTable) -> Grid {
     let has_pages = !table.page_fields.is_empty();
@@ -481,7 +477,7 @@ fn empty_grid(old: &PivotTable, table: &PivotTable) -> Grid {
     if has_pages {
         return vec![vec![None]];
     }
-    vec![vec![None; EMPTY_WIDTH]; EMPTY_HEIGHT]
+    vec![vec![None; EMPTY_PIVOT_COLUMNS as usize]; EMPTY_PIVOT_ROWS as usize]
 }
 
 /// The page fields with their cells as they were, if the table had them already.

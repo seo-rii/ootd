@@ -645,6 +645,7 @@ fn read_pivot_cache(
         save_data: root.flag("saveData", true),
         record_count,
         missing_items_limit: root.number("missingItemsLimit"),
+        created_version: root.number("createdVersion").unwrap_or(0),
         has_calculated_items: root
             .child("calculatedItems")
             .is_some_and(|list| !list.children.is_empty()),

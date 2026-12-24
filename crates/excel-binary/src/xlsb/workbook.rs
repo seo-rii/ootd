@@ -135,7 +135,10 @@ impl<'a> Workbook<'a> {
             let mut values = record.values();
             match record.kind {
                 kind::BUNDLE_SH => workbook.sheets.push(sheet(values)?),
-                kind::WB_PROP => workbook.is_1904 = values.u8()? & 1 != 0,
+                // Some programs write the record without anything in it.
+                kind::WB_PROP => {
+                    workbook.is_1904 = record.data.first().is_some_and(|flags| flags & 1 != 0);
+                }
                 kind::BEGIN_PIVOT_CACHE_ID => {
                     workbook.caches.push((values.u32()?, values.text()?));
                 }

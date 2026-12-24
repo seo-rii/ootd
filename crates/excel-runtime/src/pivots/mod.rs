@@ -26,12 +26,13 @@ use crate::calc::{CellFormats, FormulaEvaluator};
 pub(crate) use data::{data_field_named, field_named, item_named, value_cell};
 pub(crate) use editing::{EditedTable, Named, TableEditor};
 pub(crate) use labels::{data_field_name, field_name};
+pub(crate) use languages::data_caption;
 pub use lines::PivotLayout;
 pub(crate) use parts::{PivotParts, PivotReport, whole_range};
 pub(crate) use places::{Areas, runs};
 pub(crate) use placing::{Before, CellLook, LabelPlace, PlacedTable, placed};
 pub(crate) use records::records_of_item;
-pub(crate) use refresh::{refreshed_cache, refreshed_table};
+pub(crate) use refresh::{other_cache, refreshed_cache, refreshed_table};
 
 /// What pivot tables need to know about their workbook.
 pub(crate) trait PivotTexts {

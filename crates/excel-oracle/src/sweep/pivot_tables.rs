@@ -79,7 +79,7 @@ fn relationships(package: &OpcPackage, part_uri: &str) -> BTreeMap<String, (Stri
         let target = get("Target");
         let mut path = match target.strip_prefix('/') {
             Some(_) => Vec::new(),
-            None => folder.split('/').collect::<Vec<_>>(),
+            None => folder.split('/').filter(|step| !step.is_empty()).collect(),
         };
         for step in target.split('/') {
             match step {
@@ -97,7 +97,7 @@ fn relationships(package: &OpcPackage, part_uri: &str) -> BTreeMap<String, (Stri
 }
 
 /// What does not fit together among the pivot tables, their caches, and the sources of those.
-fn problems(package: &OpcPackage) -> BTreeSet<String> {
+pub(super) fn problems(package: &OpcPackage) -> BTreeSet<String> {
     let mut problems = BTreeSet::new();
     let named = |kind: &str, attributes: &[&str]| {
         let parts = package.parts().iter().filter(|part| has_type(part, kind));
@@ -293,7 +293,7 @@ pub(super) fn move_pivot_tables(bytes: &[u8]) -> Result<Probe, Failure> {
 }
 
 /// Where the pivot tables of each worksheet are, by the places of the worksheets.
-fn pivot_ranges(
+pub(super) fn pivot_ranges(
     runtime: &ExcelRuntime,
     workbook: WorkbookHandle,
 ) -> OmResult<BTreeMap<usize, Vec<Rect>>> {
@@ -338,16 +338,16 @@ fn table_objects(
 }
 
 /// A workbook whose pivot tables are changed step by step.
-struct Steps<'s> {
-    runtime: ExcelRuntime,
+pub(super) struct Steps<'s> {
+    pub(super) runtime: ExcelRuntime,
     workbook: WorkbookHandle,
     /// Its cells after the last step.
-    cells: Cells,
+    pub(super) cells: Cells,
     probe: &'s mut Probe,
 }
 
 impl<'s> Steps<'s> {
-    fn of(
+    pub(super) fn of(
         runtime: ExcelRuntime,
         workbook: WorkbookHandle,
         probe: &'s mut Probe,
@@ -363,7 +363,7 @@ impl<'s> Steps<'s> {
 
     /// Changes a pivot table, which changes no cells but those of pivot tables. One that cannot be
     /// changed stays as it is.
-    fn step<T>(
+    pub(super) fn step<T>(
         &mut self,
         what: &str,
         change: impl FnOnce(&mut ExcelRuntime) -> OmResult<T>,
@@ -444,7 +444,7 @@ pub(super) fn refresh_pivot_tables(bytes: &[u8]) -> Result<Probe, Failure> {
 }
 
 /// Refuses a file whose pivot tables do not fit to their caches if they did before.
-fn ensure_fitting(output: &[u8], earlier: &BTreeSet<String>) -> Result<(), Failure> {
+pub(super) fn ensure_fitting(output: &[u8], earlier: &BTreeSet<String>) -> Result<(), Failure> {
     let new = problems(&OpcPackage::from_bytes(output)?);
     match new.difference(earlier).next() {
         Some(problem) => Err(failed(problem.clone())),
@@ -453,7 +453,7 @@ fn ensure_fitting(output: &[u8], earlier: &BTreeSet<String>) -> Result<(), Failu
 }
 
 /// An object that a member of another has.
-fn member(
+pub(super) fn member(
     runtime: &mut ExcelRuntime,
     of: ObjectHandle,
     name: &str,
@@ -500,7 +500,10 @@ fn first_row_field(
 }
 
 /// Adds a data field that counts, and gives it.
-fn count_records(runtime: &mut ExcelRuntime, table: ObjectHandle) -> OmResult<ObjectHandle> {
+pub(super) fn count_records(
+    runtime: &mut ExcelRuntime,
+    table: ObjectHandle,
+) -> OmResult<ObjectHandle> {
     let first = member(runtime, table, "PivotFields", &[OmValue::Number(1.0)])?;
     let name = OmValue::Text(COUNT_NAME.to_string());
     let args = [OmValue::Object(first), name, OmValue::Number(XL_COUNT)];

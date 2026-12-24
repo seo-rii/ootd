@@ -7,7 +7,7 @@ use super::super::arguments::{
     argument, at_most, bool_arg, integer_arg, no_arguments, position, refused, text_arg,
 };
 use super::super::tables::PIVOT_STYLES;
-use super::caches::XL_MISSING_ITEMS_DEFAULT;
+use super::caches::missing_items_limit;
 use super::fields::{
     CALCULATIONS, FUNCTIONS, FieldRef, XL_AT_BOTTOM, XL_AT_TOP, XL_AUTOMATIC, XL_BOTTOM, XL_MANUAL,
     XL_OUTLINE, XL_TABULAR, XL_TOP, field_of, key_of, orientation,
@@ -45,7 +45,6 @@ const XL_REPEAT_LABELS: i32 = 2;
 const PERCENT_FORMAT: u32 = 10;
 /// The most characters that labels can be indented by.
 const LARGEST_INDENT: i32 = 127;
-const LARGEST_MISSING_ITEMS_LIMIT: i32 = 1_048_576;
 
 fn not_writable(label: &str) -> OmError {
     OmError::unsupported(format!("{label} is not writable"))
@@ -262,6 +261,9 @@ impl ExcelRuntime {
             PivotPart::Cache(part_uri) => {
                 self.set_pivot_cache_member(workbook, part_uri, member, value)
             }
+            PivotPart::NewCache(cache) => {
+                self.set_new_pivot_cache_member(handle, (workbook, cache), member, value)
+            }
             _ => Err(not_writable(&label)),
         }
     }
@@ -295,7 +297,7 @@ impl ExcelRuntime {
         self.editable_workbook(workbook)?;
         self.in_one_edit(workbook, |runtime| {
             let loaded = &mut runtime.editable_workbook(workbook)?.loaded;
-            loaded.rename_pivot_chart_sources(place.sheet_id, &old.name, name)?;
+            loaded.rename_pivot_chart_sources(place.sheet_id, &old.name, Some(name))?;
             let mut new = (*old).clone();
             new.name = name.to_string();
             loaded.write_pivot_table(&new, &PivotChanges::none(&old))?;
@@ -316,6 +318,12 @@ impl ExcelRuntime {
         match member {
             "Name" | "Value" | "_Default" => {
                 return self.rename_pivot_table(workbook, place, &text_arg(value, &label)?);
+            }
+            "SourceData" => return self.set_pivot_table_source(workbook, place, value),
+            "CacheIndex" => {
+                let caches = self.pivot_cache_uris(workbook)?;
+                let cache = &caches[position(value, &label, caches.len())?];
+                return self.share_pivot_cache(workbook, place, cache, true);
             }
             "ManualUpdate" => {
                 // Every change is made at once, which leaves nothing for later.
@@ -412,6 +420,7 @@ impl ExcelRuntime {
         match member {
             "AddFields" => done(self.add_pivot_fields(workbook, place, args)),
             "AddDataField" => Some(self.add_pivot_data_field(workbook, place, args)),
+            "ChangePivotCache" => done(self.change_pivot_cache(workbook, place, args)),
             "ClearTable" | "ClearAllFilters" | "Update" => {
                 if let Err(error) = no_arguments(&label, args) {
                     return Some(Err(error));
@@ -1087,18 +1096,15 @@ impl ExcelRuntime {
         let label = format!("PivotCache.{member}");
         self.editable_workbook(workbook)?;
         self.ensure_pivot_cache(workbook, part_uri)?;
+        if member == "SourceData" {
+            return self.set_pivot_cache_source(workbook, part_uri, value);
+        }
         let old = self.runtime_workbook(workbook)?.pivot_cache(part_uri)?;
         let mut new = (*old).clone();
         match member {
             "RefreshOnFileOpen" => new.refresh_on_load = bool_arg(value, &label)?,
             "EnableRefresh" => new.enable_refresh = bool_arg(value, &label)?,
-            "MissingItemsLimit" => {
-                let limit = integer_arg(value, &label)?;
-                if !(XL_MISSING_ITEMS_DEFAULT..=LARGEST_MISSING_ITEMS_LIMIT).contains(&limit) {
-                    return Err(refused(&label, "is out of range"));
-                }
-                new.missing_items_limit = u32::try_from(limit).ok();
-            }
+            "MissingItemsLimit" => new.missing_items_limit = missing_items_limit(value, &label)?,
             _ => return Err(not_writable(&label)),
         }
         if new == *old {

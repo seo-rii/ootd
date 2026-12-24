@@ -1,9 +1,9 @@
 # Pivot Tables
 
 OOTD reads the pivot tables of a workbook with their caches, calculates what they show, and gives
-programs objects for them. It refreshes those whose data are in the workbook, and programs can
-change their fields, items, filters, and options. All other parts are kept as they are; how they go
-along with copied and deleted worksheets is told in
+programs objects for them. It refreshes those whose data are in the workbook, and programs can make
+new ones and change their fields, items, filters, and options. All other parts are kept as they are;
+how they go along with copied and deleted worksheets is told in
 [Copied worksheets](copied_worksheets.md#pivot-tables).
 
 ## Where Things Are
@@ -22,7 +22,8 @@ along with copied and deleted worksheets is told in
   `groups.rs` make the cache and the items anew, and `placing.rs` has the cells with their styles.
   `editing.rs` has what programs change, and `languages.rs` the words of Excel in some languages.
 - `write_pivot_cache` and `write_pivot_table` in `excel-xlsx` write a changed cache and table into
-  their parts. They change what differs and leave the rest, extensions included.
+  their parts. They change what differs and leave the rest, extensions included. `new_pivots.rs`
+  makes the parts of new ones and takes parts away.
 
 128 OOXML workbooks of the corpus have 237 pivot tables. 56 of the tables have no records, 15 are of
 a program that writes items they do not have, and 1 has calculated items. Of the
@@ -142,16 +143,65 @@ added and removed and an item hidden and shown again, the cells were the same as
 tables fitted to their caches, and were laid out alike after the workbook was saved and opened again.
 LibreOffice opened all 124 changed OOXML workbooks that were given to it.
 
+## Making
+
+`PivotCaches.Create` gives an object for a new cache, and `PivotCache.CreatePivotTable` or
+`PivotTables.Add` puts a pivot table with it into cells. The workbook does not have the cache before
+that. The new table shows no fields and has 18 rows and 3 columns; the members that are told of above
+put fields on it.
+
+- `SourceData` is a `Range`, or a text with cells in R1C1 or A1 notation, a table, or a defined name.
+  Whole columns can be a source too. The source follows cells that are inserted or moved, also
+  between `Create` and `CreatePivotTable`.
+- `TableDestination` is a `Range` or a text with a cell. An empty text, for which Excel adds a
+  worksheet, is not supported.
+- `Version` and `DefaultVersion` go from `xlPivotTableVersion2000` to 8, which is what Excel 365
+  writes. Without them it is `xlPivotTableVersion12`, as the documentation says. Tables of versions
+  before 2007 have the classic form.
+- `TableName` can be left out. The name is `PivotTable` then, with the first number that no pivot
+  table of the workbook has.
+- There must be room for the 18 rows and 3 columns, as for a table that is refreshed.
+
+A pivot table can also get other data.
+
+- `ChangePivotCache` takes a cache or a pivot table. Fields that the other cache does not have leave
+  the table, and items that only the old data had are gone. A new cache for cells keeps the names of
+  fields and the groups of the old one.
+- `CacheIndex` can be set to the number of another cache. As in Excel, this one must have all fields
+  that the table shows.
+- `PivotTable.SourceData` and `PivotCache.SourceData` can be set. A table that shares its cache gets
+  one of its own by the first; the second is for all tables of the cache.
+
+`Range.Clear`, `ClearContents`, and `Delete` take a pivot table away when the range has all of its
+cells, page fields included. The first two are refused for a part of one, as in Excel. A cache that no
+pivot table shows any more leaves the workbook with its records, and a PivotChart becomes an ordinary
+chart of the same cells.
+
+Sources outside the workbook, several ranges, `PivotTableWizard`, and `PivotTable.Location` are not
+supported, nor are new pivot tables in Strict workbooks. A pivot table with slicers can neither be
+removed nor get another cache. Values can still be written into cells of a pivot table, which Excel
+refuses.
+
+What new parts look like was found in the workbooks that Excel has saved, for each version by itself.
+In the corpus, 157 pivot tables have their data in the workbook, and no groups, calculated fields, or
+filters by labels and values. Each was refreshed and made a second time from what the objects say about
+it. 131 show the same cells. The others differ in things that this comparison did not set, such as the
+language of captions, the form of the field for the data fields, or a page called `(blank)`.
+
+The corpus sweep makes pivot tables from the first two lists of each workbook, 1,034 of the 2,168 that
+open. The grand totals are the numbers of records, and nothing is left after the tables are cleared.
+LibreOffice kept the new tables in all of the 120 workbooks that were given to it.
+
 ## Objects
 
 | Object | Members |
 |---|---|
-| `Worksheet.PivotTables` | `Count`, `Item` by number or name, `Parent` |
-| `PivotTable` | `RefreshTable`, `Update`, `AddFields`, `AddDataField`, `ClearTable`, `ClearAllFilters`, `RowAxisLayout`, `SubtotalLocation`, `RepeatAllLabels`, `ActiveFilters`, `Name`, `Parent`, `PivotCache`, `CacheIndex`, `SourceData`, `RefreshDate`, `RefreshName`, `PivotFields`, `RowFields`, `ColumnFields`, `PageFields`, `DataFields`, `VisibleFields`, `HiddenFields`, `CalculatedFields`, `DataPivotField`, `GetPivotData`, `TableRange1`, `TableRange2`, `RowRange`, `ColumnRange`, `DataBodyRange`, `DataLabelRange`, `PageRange`, and its options, such as `RowGrand`, `ColumnGrand`, `NullString`, `TableStyle2`, `ShowTableStyleRowStripes`, and `CompactLayoutRowHeader` |
+| `Worksheet.PivotTables` | `Add`, `Count`, `Item` by number or name, `Parent` |
+| `PivotTable` | `RefreshTable`, `Update`, `ChangePivotCache`, `AddFields`, `AddDataField`, `ClearTable`, `ClearAllFilters`, `RowAxisLayout`, `SubtotalLocation`, `RepeatAllLabels`, `ActiveFilters`, `Name`, `Parent`, `PivotCache`, `CacheIndex`, `SourceData`, `RefreshDate`, `RefreshName`, `PivotFields`, `RowFields`, `ColumnFields`, `PageFields`, `DataFields`, `VisibleFields`, `HiddenFields`, `CalculatedFields`, `DataPivotField`, `GetPivotData`, `TableRange1`, `TableRange2`, `RowRange`, `ColumnRange`, `DataBodyRange`, `DataLabelRange`, `PageRange`, and its options, such as `RowGrand`, `ColumnGrand`, `NullString`, `TableStyle2`, `ShowTableStyleRowStripes`, and `CompactLayoutRowHeader` |
 | `PivotField` | `Name`, `Caption`, `SourceName`, `Orientation`, `Position`, `CurrentPage`, `EnableMultiplePageItems`, `PivotItems`, `VisibleItems`, `HiddenItems`, `PivotFilters`, `AutoSort`, `AutoShow`, `ClearAllFilters`, `LabelRange`, `DataRange`, `Function`, `Calculation`, `BaseField`, `BaseItem`, `NumberFormat`, `Subtotals`, `AutoSortOrder`, `AutoSortField`, `AutoShowType`, `AutoShowRange`, `AutoShowCount`, `AutoShowField`, `DataType`, `IsCalculated`, `Formula`, `AllItemsVisible`, and its layout, such as `LayoutForm`, `LayoutBlankLine`, and `RepeatLabels` |
 | `PivotItem` | `Name`, `Caption`, `Value`, `SourceName`, `Visible`, `Position`, `ShowDetail`, `DrilledDown`, `RecordCount`, `LabelRange`, `DataRange`, `IsCalculated`, `Parent` |
 | `PivotFilters`, `PivotFilter` | `Add`, `Add2`, `Count`, `Item`, `Delete`, `FilterType`, `DataField`, `Value1`, `Value2`, `Name`, `Description`, `Order`, `Active`, `PivotField` |
-| `Workbook.PivotCaches`, `PivotCache` | `Refresh`, `Count`, `Item`, `Index`, `RecordCount`, `SourceType`, `SourceData`, `RefreshDate`, `RefreshName`, `RefreshOnFileOpen`, `EnableRefresh`, `SaveData`, `MissingItemsLimit`, `OLAP`, `Parent` |
+| `Workbook.PivotCaches`, `PivotCache` | `Create`, `Add`, `CreatePivotTable`, `Refresh`, `Count`, `Item`, `Index`, `RecordCount`, `SourceType`, `SourceData`, `RefreshDate`, `RefreshName`, `RefreshOnFileOpen`, `EnableRefresh`, `SaveData`, `MissingItemsLimit`, `OLAP`, `Parent` |
 | `Range` | `PivotTable`, `PivotField`, `PivotItem` of the upper left cell |
 
 - `RefreshOnFileOpen`, `EnableRefresh`, and `MissingItemsLimit` of a cache can be set. An object for a

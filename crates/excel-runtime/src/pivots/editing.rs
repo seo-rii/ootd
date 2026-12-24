@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 
 use super::labels::{data_field_name, field_name};
 use super::languages::Language;
-use super::refresh::{Shared, places_by_label, with_order};
+use super::refresh::{list_items, listed_items, places_by_label, with_order};
 use super::{PivotTexts, data_field_named, field_named};
 
 /// A field that a name can be for.
@@ -165,50 +165,15 @@ impl<'e> TableEditor<'e> {
         items.map(|(place, _)| place).collect()
     }
 
-    /// Lists the values of a field in the cache, as fields on an axis have them. Gives how many
-    /// items there are.
-    fn list_shared_items(&mut self, field: usize) -> OmResult<usize> {
-        let fields = &self.cache.fields;
-        let definition = fields
-            .get(field)
-            .ok_or_else(|| refused("the pivot cache does not have the field"))?;
-        let group = definition.group.as_ref();
-        if let Some(group) = group.filter(|group| group.grouping.is_some()) {
-            return Ok(group.items.len());
-        }
-        if !definition.shared_items.is_empty() {
-            return Ok(definition.shared_items.len());
-        }
-        if !definition.is_in_records {
-            return Err(refused("the field has no items that an axis could show"));
-        }
-        let before = fields[..field].iter();
-        let place = before.filter(|field| field.is_in_records).count();
-        let cache = self.cache.to_mut();
-        let records = cache.records.as_mut().ok_or_else(|| {
-            OmError::unsupported("the workbook does not keep the records of this pivot table")
-        })?;
-        let values = records.iter().map(|record| match record.get(place) {
-            Some(PivotRecordValue::Own(value)) => value.clone(),
-            _ => PivotValue::Missing,
-        });
-        let shared = Shared::new(&values.collect::<Vec<_>>(), &[], 0);
-        for (record, number) in records.iter_mut().zip(shared.numbers) {
-            if let Some(value) = record.get_mut(place) {
-                *value = PivotRecordValue::Shared(number);
-            }
-        }
-        let count = shared.items.len();
-        cache.fields[field].shared_items = shared.items;
-        Ok(count)
-    }
-
     /// Gives a field its items in their order when it comes to an axis for the first time.
     fn ensure_items(&mut self, field: usize) -> OmResult<()> {
         if self.table.fields[field].items.iter().any(is_data) {
             return Ok(());
         }
-        let count = self.list_shared_items(field)?;
+        let count = match listed_items(&self.cache, field)? {
+            Some(count) => count,
+            None => list_items(self.cache.to_mut(), field)?,
+        };
         let source = &self.cache.fields[field];
         let is_grouped = source.group.as_ref();
         let is_grouped = is_grouped.is_some_and(|group| group.grouping.is_some());

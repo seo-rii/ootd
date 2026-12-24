@@ -45,6 +45,7 @@ mod dialect;
 mod digital_signature;
 mod external_data;
 mod external_link_cache;
+mod new_pivots;
 mod new_workbook;
 mod package_parts;
 mod pivot;
@@ -70,6 +71,7 @@ mod xml_tree;
 use external_data::collect_external_data_inventory;
 pub use dialect::OoxmlDialect;
 pub use book_links::BookPlace;
+pub use new_pivots::NewPivotTable;
 pub use package_parts::parts_owned_by;
 use dialect::{
     OoxmlRelationshipKind, classify_relationship_type, relationship_type,

@@ -28,6 +28,7 @@ mod departed_sheets;
 mod filters;
 mod formats;
 mod moved_references;
+mod new_pivot_tables;
 mod pivot_tables;
 mod presentation;
 mod shared_formulas;
@@ -130,7 +131,7 @@ pub struct SweepFile {
 }
 
 /// The stages in the order a probe runs them.
-pub const SWEEP_STAGES: [&str; 25] = [
+pub const SWEEP_STAGES: [&str; 26] = [
     "open",
     "saveUnchanged",
     "editCells",
@@ -153,6 +154,7 @@ pub const SWEEP_STAGES: [&str; 25] = [
     "movePivotTables",
     "refreshPivotTables",
     "changePivotTables",
+    "makePivotTables",
     "takeShownCells",
     "fitSizes",
     "removeSignatures",
@@ -308,6 +310,9 @@ pub fn probe_workbook(
     });
     run("changePivotTables", &mut || {
         pivot_tables::change_pivot_tables(bytes)
+    });
+    run("makePivotTables", &mut || {
+        new_pivot_tables::make_pivot_tables(bytes)
     });
     run("takeShownCells", &mut || {
         shown_cells::take_shown_cells(bytes)

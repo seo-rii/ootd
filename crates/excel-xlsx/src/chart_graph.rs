@@ -2531,10 +2531,19 @@ fn next_available_sequential_part_uri(
     prefix: &str,
     suffix: &str,
 ) -> String {
-    (1..)
+    let candidate = (1..)
         .map(|index| format!("{prefix}{index}{suffix}"))
-        .find(|candidate| used_part_names.insert(candidate.clone()))
-        .expect("part uri search is unbounded")
+        .find(|candidate| !is_part_name_used(used_part_names, candidate))
+        .expect("part uri search is unbounded");
+    used_part_names.insert(candidate.clone());
+    candidate
+}
+
+/// Names of parts that differ only in their case are the same.
+fn is_part_name_used(used_part_names: &BTreeSet<String>, name: &str) -> bool {
+    used_part_names
+        .iter()
+        .any(|used| used.eq_ignore_ascii_case(name))
 }
 
 fn next_available_chart_part_uri(used_part_names: &mut BTreeSet<String>) -> String {
@@ -2559,9 +2568,9 @@ fn next_available_copied_part_uri(
         ));
     }
     let candidate_is_available = |candidate: &str, used_part_names: &BTreeSet<String>| {
-        !used_part_names.contains(candidate)
+        !is_part_name_used(used_part_names, candidate)
             && (!has_relationships_part
-                || !used_part_names.contains(&relationships_part_uri_for(candidate)))
+                || !is_part_name_used(used_part_names, &relationships_part_uri_for(candidate)))
     };
     if candidate_is_available(source_part_uri, used_part_names) {
         used_part_names.insert(source_part_uri.to_string());

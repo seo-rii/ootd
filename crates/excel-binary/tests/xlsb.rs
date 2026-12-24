@@ -83,6 +83,25 @@ fn sheets_without_a_number_get_the_next_free_one() {
 }
 
 #[test]
+fn a_workbook_may_have_empty_settings() {
+    let mut records = Records::default();
+    records.add(131, &[]);
+    records.add(153, &[]);
+    records.add(143, &[]);
+    records.add(156, &[&numbers(&[0, 1]), &text("rId1"), &text("Data")]);
+    records.add(144, &[]);
+    records.add(132, &[]);
+    let workbook = records.into_bytes();
+    let converted = convert(&sample_with(&[("xl/workbook.bin", workbook)])).unwrap();
+    assert_has(&part(&converted, "xl/workbook.xml"), r#"name="Data""#);
+    let left_out = &converted.left_out;
+    assert!(
+        left_out.iter().any(|what| what.contains("settings")),
+        "{left_out:?}"
+    );
+}
+
+#[test]
 fn cells_have_their_values_formulas_and_formats() {
     let converted = convert(&sample()).unwrap();
     let xml = part(&converted, "xl/worksheets/sheet1.xml");

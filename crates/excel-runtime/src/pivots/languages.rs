@@ -92,6 +92,19 @@ const LANGUAGES: [Language; 4] = [
     },
 ];
 
+/// The word for the values of a new pivot table: that of the language that the others of the
+/// workbook have.
+pub(crate) fn data_caption<'c>(
+    mut others: impl Iterator<Item = &'c str>,
+    is_classic: bool,
+) -> &'static str {
+    let known = others.find_map(|own| {
+        let mut languages = LANGUAGES.iter();
+        languages.find(|language| language.values.contains(&own))
+    });
+    known.unwrap_or(&ENGLISH).values[usize::from(is_classic)]
+}
+
 impl Language {
     /// The language of a pivot table with this word for its values.
     pub(super) fn of(values: Option<&str>) -> &'static Self {

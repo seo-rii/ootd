@@ -118,6 +118,10 @@ pub enum PivotRecordValue {
     Own(PivotValue),
 }
 
+/// The rows and columns that Excel keeps free for a pivot table without fields.
+pub const EMPTY_PIVOT_ROWS: u32 = 18;
+pub const EMPTY_PIVOT_COLUMNS: u32 = 3;
+
 /// A pivot cache: a copy of the source data.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PivotCache {
@@ -139,6 +143,8 @@ pub struct PivotCache {
     pub record_count: Option<u32>,
     /// How many items stay that the source no longer has: `None` leaves that to Excel.
     pub missing_items_limit: Option<u32>,
+    /// The number that Excel has for its version of pivot caches.
+    pub created_version: u32,
     pub has_calculated_items: bool,
 }
 

@@ -22,7 +22,7 @@ use std::ops::Range;
 
 const OFFICE_RELATIONSHIPS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const CACHE_RELATIONSHIP: &str =
+pub(crate) const CACHE_RELATIONSHIP: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition";
 
 /// The elements of a workbook that come before the list of its pivot caches.
@@ -401,12 +401,13 @@ pub(crate) fn require_source_in_cells(package: &OpcPackage, part_uri: &str) -> O
 }
 
 impl LoadedXlsxWorkbook {
-    /// Lets the charts of a pivot table have its new name.
+    /// Lets the charts of a pivot table have its new name, or be charts like others if it has none
+    /// any more.
     pub fn rename_pivot_chart_sources(
         &mut self,
         sheet_id: SheetId,
         old: &str,
-        new: &str,
+        new: Option<&str>,
     ) -> OmResult<()> {
         let mut sheets = self.state.worksheets().iter();
         let Some(sheet) = sheets.find(|sheet| sheet.id == sheet_id) else {
@@ -424,10 +425,10 @@ impl LoadedXlsxWorkbook {
                 if !is_own || table.to_lowercase() != old.to_lowercase() {
                     return ChartSource::Same;
                 }
-                ChartSource::Named {
+                new.map_or(ChartSource::Gone, |new| ChartSource::Named {
                     sheet: sheet.to_string(),
                     table: new.to_string(),
-                }
+                })
             })?;
             if xml != part.bytes {
                 renamed.push((part.name.clone(), xml));
@@ -480,7 +481,7 @@ impl LoadedXlsxWorkbook {
     }
 
     /// Enters a cache into the list of the workbook and returns its number.
-    fn list_cache(&mut self, part_uri: &str) -> OmResult<u32> {
+    pub(crate) fn list_cache(&mut self, part_uri: &str) -> OmResult<u32> {
         let document = discover_workbook_main_document(&self.package)?;
         let mut relationships = PartRelationships::of(&self.package, &document.part_uri)?;
         let id = relationships.add_part(CACHE_RELATIONSHIP, part_uri);

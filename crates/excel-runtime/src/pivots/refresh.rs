@@ -47,11 +47,11 @@ fn keys(values: &[PivotValue]) -> HashMap<ValueKey, usize> {
 }
 
 /// The values of a column as items.
-pub(super) struct Shared {
-    pub(super) items: Vec<PivotValue>,
+struct Shared {
+    items: Vec<PivotValue>,
     unused: BTreeSet<usize>,
     /// The number of the item of each record.
-    pub(super) numbers: Vec<usize>,
+    numbers: Vec<usize>,
     /// The new numbers of the items that the field had.
     renumbered: Vec<Option<usize>>,
 }
@@ -59,7 +59,7 @@ pub(super) struct Shared {
 impl Shared {
     /// The items come in the order that the records have them in. Those that no record has any
     /// more come after them, as many as `limit` allows.
-    pub(super) fn new(values: &[PivotValue], known: &[PivotValue], limit: usize) -> Self {
+    fn new(values: &[PivotValue], known: &[PivotValue], limit: usize) -> Self {
         let known_keys = keys(known);
         let mut found = HashMap::<ValueKey, usize>::new();
         let mut items = Vec::new();
@@ -94,6 +94,45 @@ impl Shared {
             renumbered,
         }
     }
+}
+
+/// How many items a field has, if the cache lists them.
+pub(super) fn listed_items(cache: &PivotCache, field: usize) -> OmResult<Option<usize>> {
+    let definition = cache
+        .fields
+        .get(field)
+        .ok_or_else(|| invalid("the pivot cache does not have the field"))?;
+    if let Some((group, _)) = grouped(definition) {
+        return Ok(Some(group.items.len()));
+    }
+    let count = definition.shared_items.len();
+    Ok(Some(count).filter(|count| *count > 0))
+}
+
+/// Lists the values of a field in the cache, as fields on an axis have them. Gives how many items
+/// there are.
+pub(super) fn list_items(cache: &mut PivotCache, field: usize) -> OmResult<usize> {
+    if !cache.fields[field].is_in_records {
+        return Err(invalid("the field has no items that an axis could show"));
+    }
+    let before = cache.fields[..field].iter();
+    let place = before.filter(|field| field.is_in_records).count();
+    let records = cache.records.as_mut().ok_or_else(|| {
+        OmError::unsupported("the workbook does not keep the records of this pivot table")
+    })?;
+    let values = records.iter().map(|record| match record.get(place) {
+        Some(PivotRecordValue::Own(value)) => value.clone(),
+        _ => PivotValue::Missing,
+    });
+    let shared = Shared::new(&values.collect::<Vec<_>>(), &[], 0);
+    for (record, number) in records.iter_mut().zip(shared.numbers) {
+        if let Some(value) = record.get_mut(place) {
+            *value = PivotRecordValue::Shared(number);
+        }
+    }
+    let count = shared.items.len();
+    cache.fields[field].shared_items = shared.items;
+    Ok(count)
 }
 
 /// A cache with the data that its source has now.
@@ -397,6 +436,49 @@ pub(crate) fn refreshed_cache(
         records: Some(records),
         ..old.clone()
     };
+    Ok(RefreshedCache {
+        cache,
+        fields,
+        items,
+    })
+}
+
+/// A cache for a pivot table that showed another one until now. Its fields go by their names, and
+/// their items by their values. `is_listed` tells whether the table has the items of a field.
+pub(crate) fn other_cache(
+    old: &PivotCache,
+    new: &PivotCache,
+    is_listed: &dyn Fn(usize) -> bool,
+) -> OmResult<RefreshedCache> {
+    let mut cache = new.clone();
+    let is_same = |old: &PivotCacheField, new: &PivotCacheField| {
+        old.name.to_lowercase() == new.name.to_lowercase()
+            && old.is_in_records == new.is_in_records
+            && old.formula.is_some() == new.formula.is_some()
+    };
+    let fields = new.fields.iter().map(|field| {
+        let mut known = old.fields.iter();
+        known.position(|known| is_same(known, field))
+    });
+    let fields = fields.collect::<Vec<_>>();
+    let mut items = vec![Vec::new(); old.fields.len()];
+    for (place, number) in fields.iter().enumerate() {
+        let Some(number) = number.filter(|number| is_listed(*number)) else {
+            continue;
+        };
+        if listed_items(&cache, place)?.is_none() {
+            list_items(&mut cache, place)?;
+        }
+        let values = |field: &PivotCacheField| match grouped(field) {
+            Some((group, _)) => group.items.clone(),
+            None => field.shared_items.clone(),
+        };
+        let found = keys(&values(&cache.fields[place]));
+        let known = values(&old.fields[number]).into_iter();
+        items[number] = known
+            .map(|value| found.get(&ValueKey::of(&value)).copied())
+            .collect();
+    }
     Ok(RefreshedCache {
         cache,
         fields,

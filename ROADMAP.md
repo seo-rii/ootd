@@ -695,8 +695,8 @@ Exit criteria for every supported function:
 
 ### M5 — Pivot Tables
 
-Status: in progress. Pivot tables are preserved, read, calculated, refreshed, and changed; real Excel
-reopen evidence remains an external M1 dependency.
+Status: in progress. Pivot tables are preserved, read, calculated, refreshed, changed, and made; real
+Excel reopen evidence remains an external M1 dependency.
 
 Completed slices:
 
@@ -727,10 +727,12 @@ Completed slices:
 - Changed the fields, items, filters, orders, forms, and options of pivot tables (2026-12). The corpus
   sweep adds and removes a data field and hides and shows an item in 145 workbooks, after which the
   cells are as before.
+- Made new caches and pivot tables from cells of the workbook, gave pivot tables other caches and
+  sources, and removed them with their cells (2026-12). 131 of 157 corpus tables that were made a
+  second time through the objects show the same cells, and the others differ in what was not copied.
 
 Next slices:
 
-- Make new pivot tables.
 - Make the series of PivotCharts anew when their pivot table changes.
 - Copy slicers and timelines with their caches.
 - Replace duplicate raw cache-record snapshots with a bounded digest or shared backing after the

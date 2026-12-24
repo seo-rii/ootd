@@ -324,8 +324,9 @@ in the [real-world compatibility plan](docs/real_world_compatibility_plan.md).
   and raw bytes. Save-time gates protect clean and unrelated-cell edits and reject drift or dangling
   internal targets. Worksheets take their pivot tables and caches along when they are copied, moved,
   or deleted. Pivot tables are calculated from their caches, which gives 354,827 of the 355,395
-  values that the corpus files show, and refreshed from sources in the workbook. Programs change
-  their layout, filters, and options. New pivot tables and real Excel reopen evidence remain open.
+  values that the corpus files show, and refreshed from sources in the workbook. Programs make
+  new ones, give them other data, remove them, and change their layout, filters, and options.
+  PivotCharts and slicers that follow their table, and real Excel reopen evidence, remain open.
 - Behavioral Oracle foundation: Rust and .NET contracts, runtime adapter, differential gate bridge,
   COM runner, watchdog, exact suite capture-plan preflight, and the bounded fragment assembly/publish
   CLI are implemented and synthetic/fake-backed tests pass. A source-contract-tested Windows suite

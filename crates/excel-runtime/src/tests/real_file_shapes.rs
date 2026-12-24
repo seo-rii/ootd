@@ -587,3 +587,38 @@ fn a_hancom_office_stylesheet_is_read_through_its_fallbacks() {
     assert_eq!(text(&saved, "xl/styles.xml"), styles);
     assert!(text(&saved, "xl/worksheets/sheet1.xml").contains(r#"<x:c r="A2" s="1">"#));
 }
+
+#[test]
+fn a_new_sheet_does_not_take_the_name_of_a_part_in_capitals() {
+    let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
+    let sheet = text(&package, "xl/worksheets/sheet1.xml");
+    let worksheet = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
+    let name = "xl/worksheets/Sheet2.xml";
+    add(&mut package, name, Some(worksheet), &sheet);
+    edit(&mut package, "xl/_rels/workbook.xml.rels", |xml| {
+        let entry = format!(
+            r#"<Relationship Id="rId20" Type="{OFFICE}/worksheet" Target="worksheets/Sheet2.xml"/>"#
+        );
+        xml.replace("</Relationships>", &format!("{entry}</Relationships>"))
+    });
+    edit(&mut package, "xl/workbook.xml", |xml| {
+        let entry = r#"<sheet name="Second" sheetId="20" r:id="rId20"/>"#;
+        xml.replace("</sheets>", &format!("{entry}</sheets>"))
+    });
+    let (mut runtime, workbook, _) = open(package.to_bytes().expect("bytes"));
+    let before = runtime.worksheets(workbook).expect("sheets").len();
+    let sheets = expect_object_handle(
+        runtime
+            .dispatch_get(workbook.0, "Sheets", &[])
+            .expect("Sheets"),
+    );
+    runtime
+        .dispatch_invoke(sheets, "Add", &[])
+        .expect("a new sheet");
+    assert_eq!(
+        runtime.worksheets(workbook).expect("sheets").len(),
+        before + 1
+    );
+    let saved = save(&runtime, workbook);
+    assert!(saved.contains("xl/worksheets/sheet3.xml"));
+}
