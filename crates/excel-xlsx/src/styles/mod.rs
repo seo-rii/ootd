@@ -7,11 +7,13 @@
 mod colors;
 mod differential;
 mod editor;
+mod sought_colors;
 
 pub use colors::{ColorBase, StyleColor, WorkbookColors};
 pub(crate) use colors::{color_attributes, stated_color};
 pub use differential::{DifferentialFont, DifferentialFormat};
 pub(crate) use editor::read_differential_formats;
+pub use sought_colors::{SoughtColor, text_colors};
 
 use super::chart_graph;
 use super::dialect::{
@@ -594,11 +596,16 @@ impl LoadedXlsxWorkbook {
             .max()
             .map(|style| style + 1);
         let differential_formats = worksheets
-            .flat_map(|data| data.conditional_formats())
-            .filter_map(|rule| match rule.format {
-                RuleFormat::Stylesheet(format) => Some(format as usize),
-                _ => None,
+            .flat_map(|data| {
+                let rules = data.conditional_formats().iter();
+                rules
+                    .filter_map(|rule| match rule.format {
+                        RuleFormat::Stylesheet(format) => Some(format),
+                        _ => None,
+                    })
+                    .chain(sought_colors::sought_formats(data))
             })
+            .map(|format| format as usize)
             .filter(|format| *format >= summary.dxfs.len())
             .max()
             .map_or(0, |format| format.saturating_add(1));

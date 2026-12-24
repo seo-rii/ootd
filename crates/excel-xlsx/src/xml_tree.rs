@@ -412,7 +412,8 @@ pub(crate) fn with_attributes(tag: &[u8], changes: &[(&str, Option<String>)]) ->
     Ok(output)
 }
 
-const COMPATIBILITY_NAMESPACE: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+pub(crate) const COMPATIBILITY_NAMESPACE: &str =
+    "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
 /// The document with a namespace that programs without it are to ignore, and the prefix that it has
 /// there: the one that is wanted, unless the document has another one or uses that for something

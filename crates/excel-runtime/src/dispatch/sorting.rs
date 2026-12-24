@@ -14,9 +14,10 @@ use super::super::{
 use super::arguments::{
     Place, argument, at_most, bool_arg, integer_arg, no_arguments, number, position, refused,
 };
+use super::looks::LookPart;
 use excel_model::{
-    CellData, DEFAULT_STYLE, SortBy, SortDraft, SortHeader, SortKey, SortPlace, SortState,
-    WorksheetData,
+    CellData, DEFAULT_STYLE, IconChoice, SortBy, SortDraft, SortHeader, SortKey, SortPlace,
+    SortState, WorksheetData,
 };
 use office_common::{
     CellValue, OmError, OmErrorCode, OmResult, OmValue, Rect, SheetId, WorkbookHandle,
@@ -24,8 +25,36 @@ use office_common::{
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// `xlSortOnValues`.
+/// `XlSortOn`.
 const SORT_ON_VALUES: i32 = 0;
+const SORT_ON_CELL_COLOR: i32 = 1;
+const SORT_ON_FONT_COLOR: i32 = 2;
+const SORT_ON_ICON: i32 = 3;
+const SORT_ON: [i32; 4] = [
+    SORT_ON_VALUES,
+    SORT_ON_CELL_COLOR,
+    SORT_ON_FONT_COLOR,
+    SORT_ON_ICON,
+];
+
+/// A new key by what `SortOn` says. A color or an icon is set later.
+fn sort_by(sort_on: i32) -> SortBy {
+    match sort_on {
+        SORT_ON_CELL_COLOR => SortBy::CellColor(None),
+        SORT_ON_FONT_COLOR => SortBy::FontColor(None),
+        SORT_ON_ICON => SortBy::Icon(IconChoice::NONE),
+        _ => SortBy::Value,
+    }
+}
+
+fn sort_on(by: &SortBy) -> i32 {
+    match by {
+        SortBy::Value => SORT_ON_VALUES,
+        SortBy::CellColor(_) => SORT_ON_CELL_COLOR,
+        SortBy::FontColor(_) => SORT_ON_FONT_COLOR,
+        SortBy::Icon(_) => SORT_ON_ICON,
+    }
+}
 
 /// What an object stands for among the sort orders of a worksheet. A field is the one that has
 /// this place now, counted from zero.
@@ -56,7 +85,7 @@ impl SortPart {
 /// order, so they are none of these.
 #[derive(Debug, Clone, PartialEq, PartialOrd)]
 enum KeyValue {
-    /// A place in a custom list.
+    /// A place in a custom list, or whether a cell lacks the color or the icon of the key.
     Listed(usize),
     Number(f64),
     Text(TextKey),
@@ -69,6 +98,8 @@ enum KeyValue {
 struct Sorter<'a> {
     worksheet: &'a WorksheetData,
     draft: &'a SortDraft,
+    /// The lines with the color or the icon of each key that is about one, by the key's place.
+    with_looks: BTreeMap<usize, BTreeSet<u32>>,
 }
 
 impl Sorter<'_> {
@@ -80,7 +111,10 @@ impl Sorter<'_> {
         }
     }
 
-    fn key_value(&self, key: &SortKey, line: u32) -> Option<KeyValue> {
+    fn key_value(&self, index: usize, key: &SortKey, line: u32) -> Option<KeyValue> {
+        if let Some(lines) = self.with_looks.get(&index) {
+            return Some(KeyValue::Listed(usize::from(!lines.contains(&line))));
+        }
         let range = key.condition.range;
         let across = if self.draft.sorts_columns {
             range.row_first
@@ -139,7 +173,8 @@ impl Sorter<'_> {
                     .draft
                     .keys
                     .iter()
-                    .map(|key| self.key_value(key, *line))
+                    .enumerate()
+                    .map(|(index, key)| self.key_value(index, key, *line))
                     .collect::<Vec<_>>();
                 (values, *line)
             })
@@ -275,15 +310,15 @@ impl ExcelRuntime {
         draft: &SortDraft,
         label: &str,
     ) -> OmResult<Option<Rect>> {
-        let runtime = self.editable_workbook(place.workbook)?;
+        self.editable_workbook(place.workbook)?;
+        let runtime = self.runtime_workbook(place.workbook)?;
         let worksheet = runtime.worksheet(place.sheet_id)?;
-        let sorter = Sorter { worksheet, draft };
+        let mut sorter = Sorter {
+            worksheet,
+            draft,
+            with_looks: BTreeMap::new(),
+        };
         for (index, key) in draft.keys.iter().enumerate() {
-            if key.condition.by != SortBy::Value {
-                return Err(OmError::unsupported(format!(
-                    "{label} by color or by icon is not supported"
-                )));
-            }
             // Only the column of a key counts, or its row when columns are sorted.
             let (first, last) = sorter.across(rect);
             let across = sorter.across(key.condition.range);
@@ -311,6 +346,21 @@ impl ExcelRuntime {
         let (first, last) = sorter.lines(data);
         if first >= last {
             return Ok(None);
+        }
+        for (index, key) in draft.keys.iter().enumerate() {
+            if let Some(look) = self.look_of_order(place.workbook, &key.condition.by)? {
+                let (across, _) = sorter.across(key.condition.range);
+                let (row_first, col_first) = sorter.cell(first, across);
+                let (row_last, col_last) = sorter.cell(last, across);
+                let cells = Rect {
+                    row_first,
+                    row_last,
+                    col_first,
+                    col_last,
+                };
+                let lines = self.lines_with_look(place, cells, draft.sorts_columns, look)?;
+                sorter.with_looks.insert(index, lines);
+            }
         }
         let (places, sources) = sorter.order(first, last);
         let moved = sorter.moved_cells(&places, &sources, sorter.across(data));
@@ -636,6 +686,20 @@ impl ExcelRuntime {
             .unwrap_or_default())
     }
 
+    /// A field that is being put together.
+    pub(super) fn sort_key(
+        &self,
+        place: Place,
+        sorted: SortPlace,
+        index: usize,
+    ) -> OmResult<SortKey> {
+        let mut keys = self.sort_draft(place, sorted)?.keys;
+        if index >= keys.len() {
+            return Err(field_is_gone());
+        }
+        Ok(keys.swap_remove(index))
+    }
+
     fn change_sort_draft<T>(
         &mut self,
         place: Place,
@@ -824,12 +888,19 @@ impl ExcelRuntime {
                     } else {
                         XL_SORT_ASCENDING
                     })),
-                    "SortOn" => Ok(number(match key.condition.by {
-                        SortBy::Value => SORT_ON_VALUES,
-                        SortBy::CellColor(_) => 1,
-                        SortBy::FontColor(_) => 2,
-                        SortBy::Icon { .. } => 3,
-                    })),
+                    "SortOn" => Ok(number(sort_on(&key.condition.by))),
+                    "SortOnValue" => {
+                        let part = match key.condition.by {
+                            SortBy::Value => {
+                                return Err(OmError::invalid_state(format!(
+                                    "{label} needs a field about a color or an icon"
+                                )));
+                            }
+                            SortBy::Icon(icon) => LookPart::Icon(icon),
+                            _ => LookPart::SortColor(sheet_id, sorted, index),
+                        };
+                        Ok(self.look_object(workbook, part))
+                    }
                     "DataOption" => Ok(number(if key.text_as_numbers {
                         XL_SORT_TEXT_AS_NUMBERS
                     } else {
@@ -902,6 +973,14 @@ impl ExcelRuntime {
                     key.condition.descending = descending;
                 })
             }
+            (SortPart::Field(_, index), "SortOn") => {
+                let new = choice(&SORT_ON)?;
+                self.change_sort_field(place, sorted, index, |key| {
+                    if sort_on(&key.condition.by) != new {
+                        key.condition.by = sort_by(new);
+                    }
+                })
+            }
             (SortPart::Field(_, index), "DataOption") => {
                 let as_numbers =
                     choice(&[XL_SORT_NORMAL, XL_SORT_TEXT_AS_NUMBERS])? == XL_SORT_TEXT_AS_NUMBERS;
@@ -919,7 +998,7 @@ impl ExcelRuntime {
         }
     }
 
-    fn change_sort_field(
+    pub(super) fn change_sort_field(
         &mut self,
         place: Place,
         sorted: SortPlace,
@@ -982,7 +1061,7 @@ impl ExcelRuntime {
                     .filter(|key| !om_value_is_omitted(key))
                     .ok_or_else(|| refused(&label, "needs a Key"))?;
                 let range = self.sort_key_range(place, range, &format!("{label} Key"))?;
-                choice(1, "SortOn", &[SORT_ON_VALUES])?;
+                let sort_on = choice(1, "SortOn", &SORT_ON)?;
                 let order = choice(2, "Order", &[XL_SORT_ASCENDING, XL_SORT_DESCENDING])?;
                 let option = choice(4, "DataOption", &[XL_SORT_NORMAL, XL_SORT_TEXT_AS_NUMBERS])?;
                 if argument(args, 5).is_some() {
@@ -992,6 +1071,7 @@ impl ExcelRuntime {
                 }
                 let mut key = SortKey::new(range, order == XL_SORT_DESCENDING);
                 key.text_as_numbers = option == XL_SORT_TEXT_AS_NUMBERS;
+                key.condition.by = sort_by(sort_on);
                 key.condition.custom_list = argument(args, 3)
                     .map(|list| custom_list(list, &format!("{label} CustomOrder")))
                     .transpose()?
@@ -1010,6 +1090,17 @@ impl ExcelRuntime {
                     }
                     draft.keys.remove(index);
                     Ok(())
+                })?;
+            }
+            (SortPart::Field(_, index), "SetIcon") => {
+                let [icon] = args else {
+                    return Err(OmError::invalid_argument(
+                        "SortField.SetIcon takes one Icon argument",
+                    ));
+                };
+                let icon = self.icon_arg(icon, &label)?;
+                self.change_sort_field(place, sorted, index, |key| {
+                    key.condition.by = SortBy::Icon(icon);
                 })?;
             }
             (SortPart::Field(_, index), "ModifyKey") => {

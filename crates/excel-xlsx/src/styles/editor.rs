@@ -13,7 +13,7 @@ use super::colors::color_attributes;
 use super::differential::{DifferentialFont, DifferentialFormat};
 use super::{
     BorderLine, CellAlignment, CellBorders, CellFill, CellFont, CellFormat, NumberFormat,
-    StyleColor, WorkbookColors,
+    SoughtColor, StyleColor, WorkbookColors,
 };
 use office_common::{OmError, OmResult, StyleId};
 use quick_xml::events::Event;
@@ -1036,6 +1036,28 @@ impl StylesheetEditor<'_> {
         }
         let id = self.differential.find_or_add(node, &self.prefix)?;
         Ok(Some(id as u32))
+    }
+
+    /// The number of the format that a filter or a sort order looks for a color with. Excel states
+    /// the color in the foreground, and in the background another one or the same again.
+    pub(super) fn sought_format(&mut self, color: SoughtColor) -> OmResult<Option<u32>> {
+        let prefix = self.prefix.clone();
+        let mut pattern = Node::new(format!("{prefix}patternFill"));
+        match color {
+            SoughtColor::None => pattern.set("patternType", Some("none".to_string())),
+            SoughtColor::Rgb(rgb) => {
+                let color = StyleColor::rgb(rgb);
+                pattern.set("patternType", Some("solid".to_string()));
+                pattern
+                    .content
+                    .extend(["fgColor", "bgColor"].map(|name| color_node(&prefix, name, &color)));
+            }
+        }
+        let mut fill = Node::new(format!("{prefix}fill"));
+        fill.content.push(Content::Node(pattern));
+        let mut format = Node::new(format!("{prefix}dxf"));
+        format.content.push(Content::Node(fill));
+        self.add_differential(&format)
     }
 
     pub(super) fn change_differential(

@@ -9,7 +9,7 @@ use office_common::{
 };
 
 use crate::formats::spans_between;
-use crate::{Table, WorkbookState, WorksheetData};
+use crate::{IconChoice, Table, WorkbookState, WorksheetData};
 
 /// The name that Excel gives the range of a worksheet's filter.
 const FILTER_NAME: &str = "_xlnm._FilterDatabase";
@@ -66,7 +66,7 @@ pub enum FilterCriteria {
     /// The rows whose cell or font has the color of a differential format.
     Color { format: Option<u32>, is_font: bool },
     /// The rows with an icon of a conditional format, or without one.
-    Icon { set: String, icon: Option<u32> },
+    Icon(IconChoice),
     /// Criteria that this version does not read.
     Unknown,
 }
@@ -126,7 +126,7 @@ pub enum SortBy {
     Value,
     CellColor(Option<u32>),
     FontColor(Option<u32>),
-    Icon { set: String, icon: Option<u32> },
+    Icon(IconChoice),
 }
 
 /// What a `Sort` object sorts: the cells it is told to, those of the worksheet's filter, or those

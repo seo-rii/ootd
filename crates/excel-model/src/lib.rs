@@ -52,8 +52,8 @@ pub use charts::{
 pub use colors::{ColorBase, StyleColor};
 pub use conditional_formats::{
     BarAxis, BarDirection, ColorPoint, ConditionKind, ConditionalFormat, DataBar, DatePeriod,
-    ExtendedBar, IconChoice, IconSet, RuleFormat, TextCondition, Threshold, ThresholdKind,
-    icon_count,
+    ExtendedBar, ICON_SET_COUNT, IconChoice, IconSet, RuleFormat, TextCondition, Threshold,
+    ThresholdKind, icon_count,
 };
 pub use copy_paths::CopyPath;
 pub use filters::{

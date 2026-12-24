@@ -337,7 +337,7 @@ fn a_filter_is_undisturbed_by_what_is_refused() {
         ("F1:G9", vec![n(1.0), t("x")], OmErrorCode::InvalidState),
         (
             "A1",
-            vec![n(1.0), n(255.0), n(8.0)],
+            vec![n(1.0), MISSING, n(13.0)],
             OmErrorCode::Unsupported,
         ),
         (
@@ -383,7 +383,7 @@ fn rows_hidden_by_hand_stay_hidden_when_a_filter_without_criteria_comes_and_goes
 
 #[test]
 fn a_filter_from_a_file_keeps_what_is_not_read() {
-    let filter = r#"<autoFilter ref="A1:B3" xr:uid="{1}" xmlns:xr="urn:x"><filterColumn colId="0"><iconFilter iconSet="3Arrows" iconId="1"/></filterColumn></autoFilter>"#;
+    let filter = r#"<autoFilter ref="A1:B3" xr:uid="{1}" xmlns:xr="urn:x"><filterColumn colId="0"><other/></filterColumn></autoFilter>"#;
     let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
     super::real_file_shapes::edit(&mut package, SHEET, |_| {
         format!(

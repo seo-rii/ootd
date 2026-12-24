@@ -16,7 +16,7 @@ pub use recalculation::{CalculationCell, CalculationCellError, CalculationReport
 
 use other_formats::{OpenedFile, OtherFormat};
 use dispatch::{
-    AnnotationPart, CellFormatPart, FilterPart,
+    AnnotationPart, CellFormatPart, FilterPart, LookPart,
     PagePart, PivotPart, RulePart, RulePlace, RuntimeSheets, SortPart, TablePart,
     RANGE_ANNOTATION_MEMBERS, WORKSHEET_ANNOTATION_MEMBERS, WORKSHEET_LIST_MEMBERS,
     undecoded_chart_sheet,
@@ -1205,6 +1205,11 @@ enum RuntimeObjectKind {
     IconSets {
         workbook: WorkbookHandle,
         set: Option<Option<u8>>,
+    },
+    /// An `Icon`, or the color that a filter or a sort key looks for.
+    Look {
+        workbook: WorkbookHandle,
+        part: LookPart,
     },
     /// `SignatureSet`, or one of its signatures by its part.
     Signatures {
@@ -2803,6 +2808,9 @@ impl ExcelRuntime {
             RuntimeObjectKind::IconSets { workbook, set } => {
                 self.dispatch_get_icon_sets(workbook, set, member, args)
             }
+            RuntimeObjectKind::Look { workbook, part } => {
+                self.dispatch_get_look(workbook, part, member, args)
+            }
             RuntimeObjectKind::Signatures {
                 workbook,
                 signature,
@@ -4363,6 +4371,9 @@ impl ExcelRuntime {
                 Err(OmError::unsupported(format!(
                     "FormatConditions and IconSets have no writable {member}"
                 )))
+            }
+            RuntimeObjectKind::Look { workbook, part } => {
+                self.dispatch_set_look(workbook, part, member, &value, args)
             }
             RuntimeObjectKind::Signatures { .. } => Err(OmError::unsupported(format!(
                 "setting {member} of signatures is not implemented"
@@ -11190,6 +11201,9 @@ impl ExcelRuntime {
             }
             RuntimeObjectKind::IconSets { workbook, set } => {
                 self.dispatch_get_icon_sets(workbook, set, member, args)
+            }
+            RuntimeObjectKind::Look { workbook, part } => {
+                self.dispatch_get_look(workbook, part, member, args)
             }
             RuntimeObjectKind::Signatures {
                 workbook,
@@ -24374,6 +24388,12 @@ impl ExcelRuntime {
                 } if *object_workbook == workbook && *object_sheet_id == sheet_id => {
                     Some(object_id)
                 }
+                RuntimeObjectKind::Look {
+                    workbook: object_workbook,
+                    part,
+                } if *object_workbook == workbook && part.sheet_id() == Some(sheet_id) => {
+                    Some(object_id)
+                }
                 RuntimeObjectKind::Pivot {
                     workbook: object_workbook,
                     part,
@@ -28707,6 +28727,7 @@ fn runtime_object_owner(object: RuntimeObjectKind) -> Option<WorkbookHandle> {
             ..
         }
         | RuntimeObjectKind::IconSets { workbook, .. }
+        | RuntimeObjectKind::Look { workbook, .. }
         | RuntimeObjectKind::Signatures { workbook, .. }
         | RuntimeObjectKind::Pivot { workbook, .. }
         | RuntimeObjectKind::Table { workbook, .. }

@@ -13,10 +13,11 @@ writes. The filter of a table is part of [the table](tables.md).
 | `AutoFilter` | `Range`, `FilterMode`, `Filters`, `Sort`, `ApplyFilter`, `ShowAllData` |
 | `Filters`, `Filter` | `Count`, `Item`; `On`, `Operator`, `Criteria1`, `Criteria2`, `Count` |
 | `Sort` | `SortFields`, `SetRange`, `Rng`, `Header`, `MatchCase`, `Orientation`, `SortMethod`, `Apply` |
-| `SortFields`, `SortField` | `Add`, `Add2`, `Clear`, `Count`, `Item`; `Key`, `Order`, `SortOn`, `DataOption`, `CustomOrder`, `Priority`, `ModifyKey`, `Delete` |
+| `SortFields`, `SortField` | `Add`, `Add2`, `Clear`, `Count`, `Item`; `Key`, `Order`, `SortOn`, `DataOption`, `CustomOrder`, `Priority`, `SortOnValue`, `SetIcon`, `ModifyKey`, `Delete` |
+| `IconSet`, `Icon` | `Item`; `Index`, `Parent` |
 
 A change is made whole or not at all. The state is in `excel-model/src/filters.rs`, the members are
-in `excel-runtime/src/dispatch/filters.rs` and `sorting.rs`.
+in `excel-runtime/src/dispatch/filters.rs`, `sorting.rs`, and `looks.rs`.
 
 ## Filters
 
@@ -41,6 +42,26 @@ in `excel-runtime/src/dispatch/filters.rs` and `sorting.rs`.
 | `Criteria2` with `xlFilterValues` | pairs of a level (year 0 to second 5) and a date |
 | `xlTop10Items` and the other three | the largest or smallest numbers, ties included |
 | `xlFilterDynamic` | a named period around today, a month or quarter of any year, or above or below average |
+| a color with `xlFilterCellColor` or `xlFilterFontColor` | cells that show this fill, or text in this color |
+| an `Icon` with `xlFilterIcon` | cells in which a conditional format shows this icon |
+| `xlFilterNoFill`, `xlFilterNoIcon` | cells without a fill, cells without an icon |
+
+## Colors and icons
+
+Filters and sort keys look at what a cell shows, so conditional formats count and cover the fill
+or the font of the cell.
+
+- A color has to be the same red, green, and blue. A color of the theme counts with its tint.
+- Text without a color of its own is black. A color that only a part of a text has counts too.
+- A fill with a pattern or a gradient has no single color, so it is neither found nor `xlFilterNoFill`.
+- What the style of a table gives its cells does not count. No source says whether it does in Excel.
+- `SortField.SortOn` tells what a key is about: `SortOnValue.Color` sets the color,
+  `SortOnValue.ColorIndex = xlNone` means no fill, and `SetIcon` sets the icon. Without `SetIcon`
+  the key is about cells without an icon.
+- An ascending key puts the cells that it looks for at the top, a descending one at the bottom.
+  The other rows keep their order. One key is needed for each color.
+- The file states a color as the fill of a format in the stylesheet, also for a font color. An icon
+  of the three sets that Excel 2010 added is written next to a fallback for older readers.
 
 ## Sorting
 
@@ -71,7 +92,8 @@ in `excel-runtime/src/dispatch/filters.rs` and `sorting.rs`.
 
 ## Refused
 
-- applying filters by color or by icon, and sorting by them. They are kept, and can be cleared;
+- filters by the automatic font color (`xlFilterAutomaticFontColor`), and by a format from a file
+  whose fill has a pattern or a gradient. The latter are kept, and can be cleared;
 - sorting cells with a link over several rows, or with merged cells that differ from row to row, when
   a row with one of them would move;
 - sorting part of an array or a spill;
@@ -84,5 +106,6 @@ in `excel-runtime/src/dispatch/filters.rs` and `sorting.rs`.
 - Weeks start on Sunday, and lists that the application keeps (`CustomOrder` as a number,
   `OrderCustom`) are not available.
 - Chinese text is ordered by its code points under either `SortMethod`.
+- Filters by color and by icon of `.xls` files are not read.
 - Excel remembers the arguments of the last `Range.Sort` on a worksheet; here, those that are left
   out have their defaults.

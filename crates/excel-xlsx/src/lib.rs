@@ -106,8 +106,8 @@ use state_validation::{
 };
 pub use styles::{
     BorderLine, CellAlignment, CellBorders, CellFill, CellFont, CellFormat, CellProtection,
-    ColorBase, DifferentialFont, DifferentialFormat, NumberFormat, StyleColor, StyleRequest,
-    WorkbookColors,
+    ColorBase, DifferentialFont, DifferentialFormat, NumberFormat, SoughtColor, StyleColor, StyleRequest,
+    WorkbookColors, text_colors,
 };
 pub use worksheet::{DEFAULT_ROW_HEIGHT, WorkbookCellMetadata, WorksheetLayout};
 use worksheet::{

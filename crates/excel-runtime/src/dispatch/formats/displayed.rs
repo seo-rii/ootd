@@ -7,10 +7,11 @@
 use super::super::super::calc::{CellFormats, FormulaEvaluator, RuleLook, RuleMeasures};
 use super::super::super::{ExcelRuntime, RangeProjection, RuntimeObjectKind, XL_CREATOR_CODE};
 use super::super::arguments::no_arguments;
+use super::super::looks::solid_fill;
 use super::borders::BorderPlace;
 use super::{Areas, CellFormatPart, areas, shared, values};
 use excel_model::{ConditionalFormat, intersection, without};
-use excel_xlsx::{BorderLine, CellFill, CellFormat, StyleColor, WorkbookColors};
+use excel_xlsx::{BorderLine, CellFill, CellFormat, WorkbookColors};
 use office_common::{OmError, OmResult, OmValue, RangeSet, Rect, StyleId, WorkbookHandle};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -88,11 +89,7 @@ impl ExcelRuntime {
                     for rule in looks.into_iter().rev() {
                         match rule {
                             RuleLook::Color(color) => {
-                                look.format.fill = CellFill::Pattern {
-                                    pattern: "solid".to_string(),
-                                    foreground: Some(StyleColor::rgb(color)),
-                                    background: None,
-                                };
+                                look.format.fill = solid_fill(color);
                             }
                             RuleLook::Format(rule) => {
                                 let rule: &ConditionalFormat = rule;

@@ -3,8 +3,8 @@
 use super::parser_value::formula_compare_values;
 use super::*;
 use excel_model::{
-    CellRule, ColorPoint, ConditionKind, ConditionalFormat, RuleOperator, Threshold, ThresholdKind,
-    WorksheetData, rule_anchor, rule_formula_at,
+    CellRule, ColorPoint, ConditionKind, ConditionalFormat, IconChoice, IconSet, RuleOperator,
+    Threshold, ThresholdKind, WorksheetData, rule_anchor, rule_formula_at,
 };
 use excel_xlsx::WorkbookColors;
 
@@ -28,6 +28,9 @@ struct RuleMeasure {
     counts: HashMap<ComparedValue, usize>,
     /// The numbers and the colors of a scale, where all of them are known.
     points: Option<Vec<(f64, u32)>>,
+    /// The numbers that the icons after the first one start at, where all of them are known, and
+    /// whether each belongs to its icon.
+    steps: Option<Vec<(f64, bool)>>,
 }
 
 /// A value as the rules for unique and repeated values tell them apart.
@@ -123,6 +126,49 @@ impl FormulaEvaluator<'_> {
             }
         }
         Ok(looks)
+    }
+
+    /// The icon that the rules put in a cell, which is that of the first rule with icons. Only
+    /// numbers have one.
+    pub(crate) fn icon_of(
+        &mut self,
+        sheet_id: SheetId,
+        key: (u32, u32),
+        rules: &[&ConditionalFormat],
+        measures: &mut RuleMeasures,
+        colors: &WorkbookColors,
+    ) -> Result<Option<IconChoice>, FormulaEvalError> {
+        let CellValue::Number(value) = *stored_value(self.worksheet_of(sheet_id)?, key) else {
+            return Ok(None);
+        };
+        for rule in rules.iter().filter(|rule| rule.applies_to(key)) {
+            let ConditionKind::IconSet(icons) = &rule.kind else {
+                let stops = !matches!(
+                    rule.kind,
+                    ConditionKind::DataBar(_) | ConditionKind::ColorScale(_)
+                ) && rule.stops;
+                if stops && self.meets_condition(sheet_id, key, rule, measures, colors)? {
+                    return Ok(None);
+                }
+                continue;
+            };
+            if let Some(formula) = rule.formulas.first()
+                && !self.is_true(sheet_id, key, rule, formula)?
+            {
+                continue;
+            }
+            let measure = self.measure_of(sheet_id, rule, measures, colors)?;
+            let Some(steps) = &measure.steps else {
+                return Ok(None);
+            };
+            let reached = steps.iter().rposition(|(start, includes_equal)| {
+                value > *start || (*includes_equal && value == *start)
+            });
+            let place = reached.map_or(0, |step| step + 1);
+            let icon = icons.shown().get(place).copied();
+            return Ok(icon.filter(|icon| *icon != IconChoice::NONE));
+        }
+        Ok(None)
     }
 
     fn worksheet_of(&self, sheet_id: SheetId) -> Result<&WorksheetData, FormulaEvalError> {
@@ -357,10 +403,15 @@ impl FormulaEvaluator<'_> {
             }
             _ => None,
         };
+        let steps = match &rule.kind {
+            ConditionKind::IconSet(icons) => self.steps_of(sheet_id, rule, icons, &numbers)?,
+            _ => None,
+        };
         let measure = Rc::new(RuleMeasure {
             numbers,
             counts,
             points,
+            steps,
         });
         measures.0.insert(rule.key, Rc::clone(&measure));
         Ok(measure)
@@ -386,6 +437,25 @@ impl FormulaEvaluator<'_> {
             scale.push((number, color));
         }
         Ok(Some(scale))
+    }
+
+    /// The numbers that the icons after the first one start at, or `None` where one of them is not
+    /// known.
+    fn steps_of(
+        &mut self,
+        sheet_id: SheetId,
+        rule: &ConditionalFormat,
+        icons: &IconSet,
+        numbers: &[f64],
+    ) -> Result<Option<Vec<(f64, bool)>>, FormulaEvalError> {
+        let mut steps = Vec::new();
+        for threshold in icons.thresholds.iter().skip(1) {
+            let Some(start) = self.threshold_of(sheet_id, rule, threshold, numbers)? else {
+                return Ok(None);
+            };
+            steps.push((start, threshold.includes_equal));
+        }
+        Ok(Some(steps))
     }
 
     fn threshold_of(

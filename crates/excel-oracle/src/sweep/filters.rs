@@ -11,12 +11,14 @@ use super::tables::{count, is_refusal, object, text};
 use super::{Cells, Failure, Probe, a1, cells, failed, first_difference, open, reopen, save};
 
 /// What each filter gets, one after another.
-const STEPS: [Step; 5] = [
+const STEPS: [Step; 7] = [
     Step::Apply,
     Step::ShowAll,
     Step::Sort { descending: true },
     Step::Sort { descending: false },
+    Step::SortByColor,
     Step::Select,
+    Step::SelectColor,
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -29,6 +31,28 @@ pub(super) enum Step {
     },
     /// Selects the rows whose first cell shows the same as the one below the headers.
     Select,
+    /// Puts the rows first whose first cell has the same fill as the one below the headers.
+    SortByColor,
+    /// Selects these rows.
+    SelectColor,
+}
+
+const XL_NONE: OmValue = OmValue::Number(-4142.0);
+/// `xlFilterCellColor` and `xlFilterNoFill`.
+const BY_COLOR: OmValue = OmValue::Number(8.0);
+const WITHOUT_FILL: OmValue = OmValue::Number(12.0);
+
+/// The color that the fill of a cell shows, or `None` where it has none or one with a pattern.
+fn shown_color(runtime: &mut ExcelRuntime, cell: ObjectHandle) -> Result<Option<OmValue>, Failure> {
+    let shown = object(runtime.dispatch_get(cell, "DisplayFormat", &[])?)?;
+    let interior = object(runtime.dispatch_get(shown, "Interior", &[])?)?;
+    let pattern = runtime.dispatch_get(interior, "Pattern", &[])?;
+    // xlSolid
+    if pattern == OmValue::Number(1.0) {
+        Ok(Some(runtime.dispatch_get(interior, "Color", &[])?))
+    } else {
+        Ok((pattern == XL_NONE).then_some(XL_NONE))
+    }
 }
 
 /// The filters, orders, and hidden rows of all worksheets, and the styles of their cells.
@@ -124,6 +148,50 @@ pub(super) fn take_step(
                 return Err(failed(format!("the row that shows {shown:?} is hidden")));
             }
             runtime.dispatch_get(sheet, "FilterMode", &[])?;
+        }
+        Step::SelectColor | Step::SortByColor => {
+            let rows = object(runtime.dispatch_get(range, "Rows", &[])?)?;
+            if count(runtime, rows)? < 2.0 {
+                return Ok(());
+            }
+            let place = [OmValue::Number(2.0), OmValue::Number(1.0)];
+            let cell = object(runtime.dispatch_get(range, "Cells", &place)?)?;
+            let Some(color) = shown_color(runtime, cell)? else {
+                return Ok(());
+            };
+            if matches!(step, Step::SelectColor) {
+                let (color, operator) = if color == XL_NONE {
+                    (OmValue::Missing, WITHOUT_FILL)
+                } else {
+                    (color, BY_COLOR)
+                };
+                let criterion = [OmValue::Number(1.0), color, operator];
+                runtime.dispatch_invoke(range, "AutoFilter", &criterion)?;
+                let row = object(runtime.dispatch_get(cell, "EntireRow", &[])?)?;
+                if runtime.dispatch_get(row, "Hidden", &[])? != OmValue::Bool(false) {
+                    return Err(failed("the row with the color is hidden"));
+                }
+                return Ok(());
+            }
+            let before = runtime.dispatch_get(cell, "Value2", &[])?;
+            let sort = object(runtime.dispatch_get(filter, "Sort", &[])?)?;
+            let fields = object(runtime.dispatch_get(sort, "SortFields", &[])?)?;
+            let columns = object(runtime.dispatch_get(range, "Columns", &[])?)?;
+            let key = runtime.dispatch_invoke(columns, "Item", &[OmValue::Number(1.0)])?;
+            runtime.dispatch_invoke(fields, "Clear", &[])?;
+            let field = [key, OmValue::Number(1.0), OmValue::Number(1.0)];
+            let field = object(runtime.dispatch_invoke(fields, "Add", &field)?)?;
+            let sought = object(runtime.dispatch_get(field, "SortOnValue", &[])?)?;
+            let member = if color == XL_NONE {
+                "ColorIndex"
+            } else {
+                "Color"
+            };
+            runtime.dispatch_set(sought, member, color, &[])?;
+            runtime.dispatch_invoke(sort, "Apply", &[])?;
+            if runtime.dispatch_get(cell, "Value2", &[])? != before {
+                return Err(failed("the first row with the color did not stay first"));
+            }
         }
     }
     Ok(())

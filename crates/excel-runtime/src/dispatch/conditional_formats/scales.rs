@@ -9,8 +9,8 @@ use super::super::formats::values;
 use super::super::validation::{named_value, shown_formula, value_number};
 use super::{RulePart, RulePlace, names_worksheet};
 use excel_model::{
-    BarAxis, BarDirection, ColorPoint, ConditionKind, DataBar, ExtendedBar, IconChoice, IconSet,
-    StyleColor, Threshold, ThresholdKind, icon_count, rule_formula_at,
+    BarAxis, BarDirection, ColorPoint, ConditionKind, DataBar, ExtendedBar, ICON_SET_COUNT,
+    IconChoice, IconSet, StyleColor, Threshold, ThresholdKind, icon_count, rule_formula_at,
 };
 use excel_xlsx::WorkbookColors;
 use office_common::{OmError, OmResult, OmValue, WorkbookHandle};
@@ -47,31 +47,6 @@ const XL_CUSTOM_SET: i32 = -1;
 /// The last set that the first version of the format knows.
 pub(super) const LAST_PLAIN_SET: u8 = 17;
 const DEFAULT_SET: u8 = 4;
-
-/// The icons of each `XlIconSet`, which starts at 1, as `XlIcon`. The icon of the lowest values
-/// comes first.
-const ICON_SETS: [&[i32]; 20] = [
-    &[3, 2, 1],
-    &[6, 5, 4],
-    &[9, 8, 7],
-    &[12, 11, 10],
-    &[16, 15, 14],
-    &[18, 17, 10],
-    &[21, 20, 19],
-    &[24, 23, 22],
-    &[3, 26, 25, 1],
-    &[6, 28, 27, 4],
-    &[32, 31, 30, 29],
-    &[38, 39, 40, 41],
-    &[13, 12, 11, 10],
-    &[3, 26, 2, 25, 1],
-    &[6, 28, 5, 27, 4],
-    &[37, 38, 39, 40, 41],
-    &[36, 35, 34, 33, 32],
-    &[44, 43, 42],
-    &[47, 46, 45],
-    &[52, 51, 50, 49, 48],
-];
 
 const RED: u32 = 0xFF_00_00;
 
@@ -186,48 +161,15 @@ fn threshold_index(part: RulePart) -> Option<usize> {
     }
 }
 
-/// The icons of a set where each value has the one that it shows.
-fn shown_icons(icons: &IconSet) -> Vec<IconChoice> {
-    if !icons.icons.is_empty() {
-        return icons.icons.clone();
-    }
-    let mut shown = (0..icon_count(icons.set))
-        .map(|place| IconChoice {
-            set: Some(icons.set),
-            place: place as u8,
-        })
-        .collect::<Vec<_>>();
-    if icons.reversed {
-        shown.reverse();
-    }
-    shown
-}
-
 fn icon_number(icon: IconChoice) -> i32 {
-    icon.set
-        .and_then(|set| {
-            ICON_SETS
-                .get(usize::from(set).checked_sub(1)?)?
-                .get(usize::from(icon.place))
-        })
-        .copied()
-        .unwrap_or(XL_ICON_NONE)
+    icon.number().unwrap_or(XL_ICON_NONE)
 }
 
 fn icon_of(number: i32) -> Option<IconChoice> {
     if number == XL_ICON_NONE {
-        return Some(IconChoice {
-            set: None,
-            place: 0,
-        });
+        return Some(IconChoice::NONE);
     }
-    (1..).zip(ICON_SETS).find_map(|(set, icons)| {
-        let place = icons.iter().position(|icon| *icon == number)?;
-        Some(IconChoice {
-            set: Some(set),
-            place: place as u8,
-        })
-    })
+    IconChoice::of_number(number)
 }
 
 /// A number or a formula of a threshold. Excel takes only absolute references here.
@@ -449,7 +391,7 @@ impl ExcelRuntime {
                     })
                 }
                 ("Icon", RulePart::IconCriterion(_), ConditionKind::IconSet(icons)) => {
-                    let icon = shown_icons(icons).get(index).copied();
+                    let icon = icons.shown().get(index).copied();
                     number(icon.map_or(XL_ICON_NONE, icon_number))
                 }
                 _ => return Ok(None),
@@ -623,7 +565,7 @@ impl ExcelRuntime {
             (RulePart::IconCriterion(index), "Icon", ConditionKind::IconSet(icons)) => {
                 let icon = icon_of(integer_arg(value, label)?)
                     .ok_or_else(|| refused(label, "does not have that value"))?;
-                let mut shown = shown_icons(icons);
+                let mut shown = icons.shown();
                 if let Some(old) = shown.get_mut(index) {
                     if icon_number(*old) == icon_number(icon) {
                         return Ok(true);
@@ -689,7 +631,7 @@ impl ExcelRuntime {
         let set = match args {
             [] => None,
             [index] => {
-                let index = position(index, "IconSets.Item Index", ICON_SETS.len())?;
+                let index = position(index, "IconSets.Item Index", ICON_SET_COUNT.into())?;
                 Some(Some(index as u8 + 1))
             }
             _ => {
@@ -713,6 +655,11 @@ impl ExcelRuntime {
         if set.is_none() && matches!(member, "Item" | "_Default") && !args.is_empty() {
             return self.workbook_icon_sets(workbook, args);
         }
+        if let Some(set) = set
+            && matches!(member, "Item" | "_Default")
+        {
+            return self.icon_item(workbook, set, args);
+        }
         let name = if set.is_some() { "IconSet" } else { "IconSets" };
         no_arguments(&format!("{name}.{member}"), args)?;
         Ok(match (member, set) {
@@ -723,7 +670,7 @@ impl ExcelRuntime {
                 OmValue::Object(self.register_object(kind))
             }
             ("Parent", Some(_)) => return self.workbook_icon_sets(workbook, &[]),
-            ("Count", None) => number(ICON_SETS.len() as u32),
+            ("Count", None) => number(ICON_SET_COUNT),
             ("Count", Some(Some(set))) => number(icon_count(set) as u32),
             ("ID", Some(set)) => number(set.map_or(XL_CUSTOM_SET, i32::from)),
             _ => {

@@ -114,6 +114,56 @@ pub struct IconChoice {
     pub place: u8,
 }
 
+/// The icons of each `XlIconSet`, which starts at 1, as `XlIcon`. The icon of the lowest values
+/// comes first. Sets share some of their icons.
+const ICONS: [&[i32]; 20] = [
+    &[3, 2, 1],
+    &[6, 5, 4],
+    &[9, 8, 7],
+    &[12, 11, 10],
+    &[16, 15, 14],
+    &[18, 17, 10],
+    &[21, 20, 19],
+    &[24, 23, 22],
+    &[3, 26, 25, 1],
+    &[6, 28, 27, 4],
+    &[32, 31, 30, 29],
+    &[38, 39, 40, 41],
+    &[13, 12, 11, 10],
+    &[3, 26, 2, 25, 1],
+    &[6, 28, 5, 27, 4],
+    &[37, 38, 39, 40, 41],
+    &[36, 35, 34, 33, 32],
+    &[44, 43, 42],
+    &[47, 46, 45],
+    &[52, 51, 50, 49, 48],
+];
+
+impl IconChoice {
+    /// No icon.
+    pub const NONE: Self = Self {
+        set: None,
+        place: 0,
+    };
+
+    /// The icon as `XlIcon` counts them, or `None` for no icon.
+    pub fn number(self) -> Option<i32> {
+        let set = usize::from(self.set?).checked_sub(1)?;
+        ICONS.get(set)?.get(usize::from(self.place)).copied()
+    }
+
+    /// The icon with this `XlIcon`, in the first set that has it.
+    pub fn of_number(number: i32) -> Option<Self> {
+        (1..).zip(ICONS).find_map(|(set, icons)| {
+            let place = icons.iter().position(|icon| *icon == number)?;
+            Some(Self {
+                set: Some(set),
+                place: place as u8,
+            })
+        })
+    }
+}
+
 /// Icons for the values from each threshold on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct IconSet {
@@ -125,6 +175,28 @@ pub struct IconSet {
     /// The icons where they are not those of the set.
     pub icons: Vec<IconChoice>,
 }
+
+impl IconSet {
+    /// The icons that the values show, the one of the lowest first.
+    pub fn shown(&self) -> Vec<IconChoice> {
+        if !self.icons.is_empty() {
+            return self.icons.clone();
+        }
+        let mut shown = (0..icon_count(self.set))
+            .map(|place| IconChoice {
+                set: Some(self.set),
+                place: place as u8,
+            })
+            .collect::<Vec<_>>();
+        if self.reversed {
+            shown.reverse();
+        }
+        shown
+    }
+}
+
+/// The sets of icons that `XlIconSet` counts from 1.
+pub const ICON_SET_COUNT: u8 = 20;
 
 /// The icons that a set has, by `XlIconSet`.
 pub fn icon_count(set: u8) -> usize {

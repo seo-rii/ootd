@@ -3,17 +3,23 @@
 use std::fmt::Write as _;
 
 use excel_model::{
-    AutoFilter, DateGroup, FilterColumn, FilterCondition, FilterCriteria, FilterOperator, SortBy,
-    SortCondition, SortState, WorksheetData, WorksheetStructuralOwners,
+    AutoFilter, DateGroup, FilterColumn, FilterCondition, FilterCriteria, FilterOperator,
+    IconChoice, SortBy, SortCondition, SortState, WorksheetData, WorksheetStructuralOwners,
 };
 use office_common::{OmError, OmResult, Rect};
 use quick_xml::escape::escape;
 
 use super::cell_text::{decode_cell_text, encode_attribute_text};
 use super::cells::{parse_bounded_a1_rect, rect_reference};
+use super::conditional_formats::{NO_ICONS, icon_set_name, icon_set_number};
 use super::frame::outside_sheet_data;
 use super::layout_changes::{Child, Edits, child_edit, worksheet_children};
-use crate::xml_tree::{Node, parse_node, with_attributes};
+use crate::xml_tree::{COMPATIBILITY_NAMESPACE, Node, X14_NAMESPACE, parse_node, with_attributes};
+
+/// The set of an icon that names none.
+const FIRST_ICONS: &str = "3Arrows";
+/// The last set of icons that the elements of the first version can name.
+const LAST_PLAIN_ICONS: u8 = 17;
 
 /// The elements that come before `autoFilter` in a worksheet, and before `sortState`.
 const BEFORE_FILTER: [&[u8]; 5] = [
@@ -161,7 +167,48 @@ pub(crate) fn parse_auto_filter(node: &Node, xml: &[u8], part_uri: &str) -> OmRe
     Ok(filter)
 }
 
+/// The icon of a filter or a sort order, or `None` for one of a set that is not known.
+fn icon(node: &Node) -> Option<IconChoice> {
+    let Some(place) = node.number("iconId") else {
+        return Some(IconChoice::NONE);
+    };
+    let name = node.attribute("iconSet").unwrap_or(FIRST_ICONS);
+    if name == NO_ICONS {
+        return Some(IconChoice::NONE);
+    }
+    Some(IconChoice {
+        set: Some(icon_set_number(name)?),
+        place,
+    })
+}
+
+/// An element that Excel 2010 changed, which stands in the first choice of an `AlternateContent`.
+/// A part of a file may have lost the declaration of its prefix, so the name has to do.
+fn newer<'n>(node: &'n Node, name: &str) -> Option<&'n Node> {
+    let named = |node: &'n Node, name: &str| {
+        let mut children = node.children.iter();
+        children.find(|child| child.local_name == name.as_bytes())
+    };
+    (node.local_name == b"AlternateContent").then_some(())?;
+    named(named(node, "Choice")?, name)
+}
+
+/// An element for readers that know the icons of Excel 2010, and another one for the rest.
+fn with_fallback(newer: Tag, fallback: &str) -> String {
+    format!(
+        r#"<mc:AlternateContent xmlns:mc="{COMPATIBILITY_NAMESPACE}"><mc:Choice xmlns:x14="{X14_NAMESPACE}" Requires="x14">{}</mc:Choice><mc:Fallback>{fallback}</mc:Fallback></mc:AlternateContent>"#,
+        newer.closed()
+    )
+}
+
+fn is_newer(icon: IconChoice) -> bool {
+    icon.set.is_some_and(|set| set > LAST_PLAIN_ICONS)
+}
+
 fn parse_criteria(node: &Node) -> FilterCriteria {
+    if let Some(filter) = newer(node, "iconFilter") {
+        return icon(filter).map_or(FilterCriteria::Unknown, FilterCriteria::Icon);
+    }
     if !node.is_known {
         return FilterCriteria::Unknown;
     }
@@ -244,10 +291,7 @@ fn parse_criteria(node: &Node) -> FilterCriteria {
             format: node.number("dxfId"),
             is_font: !node.flag("cellColor", true),
         },
-        b"iconFilter" => FilterCriteria::Icon {
-            set: node.attribute("iconSet").unwrap_or_default().to_string(),
-            icon: node.number("iconId"),
-        },
+        b"iconFilter" => icon(node).map_or(FilterCriteria::Unknown, FilterCriteria::Icon),
         _ => FilterCriteria::Unknown,
     }
 }
@@ -257,7 +301,11 @@ pub(crate) fn parse_sort_state(node: &Node, part_uri: &str) -> OmResult<SortStat
     let conditions = node
         .children
         .iter()
-        .filter(|child| child.is("sortCondition"))
+        .filter_map(|child| {
+            let is_plain = child.is("sortCondition");
+            let newer = || newer(child, "sortCondition");
+            is_plain.then_some(child).or_else(newer)
+        })
         .map(|condition| {
             let format = || condition.number("dxfId");
             Ok(SortCondition {
@@ -266,13 +314,7 @@ pub(crate) fn parse_sort_state(node: &Node, part_uri: &str) -> OmResult<SortStat
                 by: match condition.attribute("sortBy") {
                     Some("cellColor") => SortBy::CellColor(format()),
                     Some("fontColor") => SortBy::FontColor(format()),
-                    Some("icon") => SortBy::Icon {
-                        set: condition
-                            .attribute("iconSet")
-                            .unwrap_or_default()
-                            .to_string(),
-                        icon: condition.number("iconId"),
-                    },
+                    Some("icon") => SortBy::Icon(icon(condition).unwrap_or(IconChoice::NONE)),
                     _ => SortBy::Value,
                 },
                 custom_list: condition
@@ -403,10 +445,21 @@ fn criteria_xml(criteria: &FilterCriteria, prefix: &str) -> OmResult<String> {
             .with_some("dxfId", *format)
             .with_some("cellColor", is_font.then_some("0"))
             .closed(),
-        FilterCriteria::Icon { set, icon } => Tag::new(prefix, "iconFilter")
-            .with("iconSet", set)
-            .with_some("iconId", *icon)
-            .closed(),
+        FilterCriteria::Icon(icon) => {
+            let tag = |prefix: &str| {
+                Tag::new(prefix, "iconFilter")
+                    .with("iconSet", icon.set.map_or(FIRST_ICONS, icon_set_name))
+                    .with_some("iconId", icon.set.map(|_| icon.place))
+            };
+            if is_newer(*icon) {
+                let condition = Tag::new(prefix, "customFilter").with("val", "").closed();
+                let filters = Tag::new(prefix, "customFilters");
+                let fallback = filters.around(prefix, "customFilters", &condition);
+                with_fallback(tag("x14:"), &fallback)
+            } else {
+                tag(prefix).closed()
+            }
+        }
         FilterCriteria::Unknown => {
             return Err(OmError::invalid_state(
                 "a filter that was not read cannot be written anew",
@@ -465,6 +518,28 @@ pub(crate) fn auto_filter_xml(
     )
 }
 
+/// A key of a sort order.
+fn condition_tag(condition: &SortCondition, prefix: &str) -> Tag {
+    let tag = Tag::new(prefix, "sortCondition").with_flag("descending", condition.descending);
+    let tag = match &condition.by {
+        SortBy::Value => tag,
+        SortBy::CellColor(_) => tag.with("sortBy", "cellColor"),
+        SortBy::FontColor(_) => tag.with("sortBy", "fontColor"),
+        SortBy::Icon(_) => tag.with("sortBy", "icon"),
+    };
+    let tag = tag.with("ref", rect_reference(&condition.range)).with_some(
+        "customList",
+        condition.custom_list.as_deref().map(encode_attribute_text),
+    );
+    match &condition.by {
+        SortBy::Value => tag,
+        SortBy::CellColor(format) | SortBy::FontColor(format) => tag.with_some("dxfId", *format),
+        SortBy::Icon(icon) => tag
+            .with_some("iconSet", icon.set.map(icon_set_name))
+            .with_some("iconId", icon.set.map(|_| icon.place)),
+    }
+}
+
 /// The XML of a sort order.
 pub(crate) fn sort_state_xml(
     sort: &SortState,
@@ -474,25 +549,17 @@ pub(crate) fn sort_state_xml(
     let flag = |value: bool| value.then(|| "1".to_string());
     let mut content = String::new();
     for condition in &sort.conditions {
-        let tag = Tag::new(prefix, "sortCondition").with_flag("descending", condition.descending);
-        let tag = match &condition.by {
-            SortBy::Value => tag,
-            SortBy::CellColor(_) => tag.with("sortBy", "cellColor"),
-            SortBy::FontColor(_) => tag.with("sortBy", "fontColor"),
-            SortBy::Icon { .. } => tag.with("sortBy", "icon"),
-        };
-        let tag = tag.with("ref", rect_reference(&condition.range)).with_some(
-            "customList",
-            condition.custom_list.as_deref().map(encode_attribute_text),
-        );
-        content += &match &condition.by {
-            SortBy::Value => tag,
-            SortBy::CellColor(format) | SortBy::FontColor(format) => {
-                tag.with_some("dxfId", *format)
+        content += &match condition.by {
+            SortBy::Icon(icon) if is_newer(icon) => {
+                let without_icon = SortCondition {
+                    by: SortBy::Icon(IconChoice::NONE),
+                    ..condition.clone()
+                };
+                let fallback = condition_tag(&without_icon, prefix).closed();
+                with_fallback(condition_tag(condition, "x14:"), &fallback)
             }
-            SortBy::Icon { set, icon } => tag.with("iconSet", set).with_some("iconId", *icon),
-        }
-        .closed();
+            _ => condition_tag(condition, prefix).closed(),
+        };
     }
     element_xml(
         "sortState",

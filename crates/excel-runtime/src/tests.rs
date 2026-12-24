@@ -57,6 +57,7 @@
     mod iterative_calculation;
     mod legacy_array_calculation;
     mod linked_books;
+    mod looks;
     mod name_collections;
     mod page_setup;
     mod passwords;

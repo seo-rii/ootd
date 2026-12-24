@@ -1,8 +1,8 @@
 //! Reading and writing table parts without a package around them.
 
 use excel_model::{
-    DateGroup, FilterCondition, FilterCriteria, FilterOperator, SortBy, SortCondition, Table,
-    TableKind, TotalsCalculation,
+    DateGroup, FilterCondition, FilterCriteria, FilterOperator, IconChoice, SortBy, SortCondition,
+    Table, TableKind, TotalsCalculation,
 };
 use office_common::Rect;
 
@@ -130,10 +130,21 @@ fn every_kind_of_criteria_can_be_written_anew() {
         ),
         (
             r#"<iconFilter iconSet="3Arrows" iconId="2"/>"#,
-            FilterCriteria::Icon {
-                set: "3Arrows".to_string(),
-                icon: Some(2),
-            },
+            FilterCriteria::Icon(IconChoice {
+                set: Some(1),
+                place: 2,
+            }),
+        ),
+        (
+            r#"<iconFilter iconSet="3Arrows"/>"#,
+            FilterCriteria::Icon(IconChoice::NONE),
+        ),
+        (
+            r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="x14" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:iconFilter iconSet="5Boxes" iconId="4"/></mc:Choice><mc:Fallback><customFilters><customFilter val=""/></customFilters></mc:Fallback></mc:AlternateContent>"#,
+            FilterCriteria::Icon(IconChoice {
+                set: Some(20),
+                place: 4,
+            }),
         ),
     ] {
         let xml = with_filter(&format!(
@@ -173,7 +184,24 @@ fn sort_orders_are_read_and_written() {
         by: SortBy::Value,
         custom_list: Some("low,high".to_string()),
     });
-    let mut reread = parse(&write(&xml, &table, MAIN), MAIN);
+    // An icon of Excel 2010 stands next to what other readers take instead.
+    sort.conditions.push(SortCondition {
+        range: sort.conditions[0].range,
+        descending: true,
+        by: SortBy::Icon(IconChoice {
+            set: Some(18),
+            place: 2,
+        }),
+        custom_list: None,
+    });
+    let written = write(&xml, &table, MAIN);
+    assert!(
+        written.contains(
+            r#" Requires="x14"><x14:sortCondition descending="1" sortBy="icon" ref="B2:B9" iconSet="3Stars" iconId="2"/></mc:Choice><mc:Fallback><sortCondition descending="1" sortBy="icon" ref="B2:B9"/></mc:Fallback>"#
+        ),
+        "{written}"
+    );
+    let mut reread = parse(&written, MAIN);
     reread.changed = table.changed;
     assert_eq!(reread, table);
 }

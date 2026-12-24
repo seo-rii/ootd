@@ -9,6 +9,7 @@ use super::*;
 use excel_model::{
     AutoFilter, DateGroup, FilterCondition, FilterCriteria, FilterOperator, WorksheetData,
 };
+use std::collections::BTreeMap;
 
 /// What a cell of a filtered column is compared by.
 struct FilteredCell<'a> {
@@ -52,11 +53,13 @@ enum ComparedWith {
 
 impl CellFormats<'_> {
     /// The rows of a filter's range that meet all its criteria. The bounds that the criteria keep
-    /// for readers become those of today's values.
+    /// for readers become those of today's values. For each column whose criteria are about a color
+    /// or an icon, `with_looks` has the rows with it.
     pub(crate) fn rows_shown(
         &self,
         worksheet: &WorksheetData,
         filter: &mut AutoFilter,
+        with_looks: &BTreeMap<u32, BTreeSet<u32>>,
     ) -> OmResult<BTreeSet<u32>> {
         let Some((first, last)) = worksheet.filterable_rows(filter.range) else {
             return Ok(BTreeSet::new());
@@ -66,6 +69,10 @@ impl CellFormats<'_> {
             let Some(criteria) = &mut column.criteria else {
                 continue;
             };
+            if let Some(rows) = with_looks.get(index) {
+                shown.retain(|row| rows.contains(row));
+                continue;
+            }
             let col = filter.range.col_first + index;
             let numbers = || {
                 (first..=last).filter_map(|row| match worksheet.cells.get(&(row, col))?.value {
@@ -162,12 +169,7 @@ impl CellFormats<'_> {
                 }
                 test
             }
-            FilterCriteria::Color { .. } | FilterCriteria::Icon { .. } => {
-                return Err(OmError::unsupported(
-                    "applying a filter by color or by icon is not supported",
-                ));
-            }
-            FilterCriteria::Unknown => {
+            FilterCriteria::Color { .. } | FilterCriteria::Icon(_) | FilterCriteria::Unknown => {
                 return Err(OmError::unsupported(
                     "the filter has criteria that cannot be applied",
                 ));

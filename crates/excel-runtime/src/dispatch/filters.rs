@@ -2,22 +2,24 @@
 //! columns.
 //!
 //! A change to the criteria of one column applies those of all columns again. When one of them
-//! cannot be applied, such as a filter by color, the change is refused and nothing is hidden.
+//! cannot be applied, the change is refused and nothing is hidden.
 
 use super::super::calc::CellFormats;
 use super::super::{ExcelRuntime, RuntimeObjectKind, RuntimeWorkbook, XL_CREATOR_CODE};
 use super::arguments::{
     Place, argument, at_most, bool_arg, integer_arg, no_arguments, number, position, refused,
 };
+use super::looks::{Look, LookPart};
 use super::sorting::SortPart;
 use excel_model::{
     AutoFilter, DateGroup, FilterColumn, FilterCondition, FilterCriteria, FilterOperator,
-    SortPlace, WorksheetData,
+    IconChoice, SortPlace, WorksheetData,
 };
+use excel_xlsx::SoughtColor;
 use office_common::{
     OmArray, OmError, OmErrorCode, OmResult, OmValue, Rect, SheetId, WorkbookHandle,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// `XlAutoFilterOperator`.
 const XL_AND: i32 = 1;
@@ -31,6 +33,9 @@ const XL_FILTER_CELL_COLOR: i32 = 8;
 const XL_FILTER_FONT_COLOR: i32 = 9;
 const XL_FILTER_ICON: i32 = 10;
 const XL_FILTER_DYNAMIC: i32 = 11;
+const XL_FILTER_NO_FILL: i32 = 12;
+const XL_FILTER_AUTOMATIC_FONT_COLOR: i32 = 13;
+const XL_FILTER_NO_ICON: i32 = 14;
 
 /// The periods and averages that a filter can be about, in the order of
 /// `XlDynamicFilterCriteria`, which starts at 1.
@@ -317,8 +322,9 @@ fn criteria(
                 high: None,
             })
         }
-        _ => Err(OmError::unsupported(
-            "Range.AutoFilter by color or by icon is not supported",
+        _ => Err(refused(
+            "Range.AutoFilter Operator",
+            "is not an XlAutoFilterOperator value",
         )),
     }
 }
@@ -455,21 +461,7 @@ fn stated_criteria(criteria: &FilterCriteria) -> OmResult<StatedCriteria> {
                 .map_or(OmValue::Empty, |index| number(index as u32 + 1)),
             second: None,
         },
-        FilterCriteria::Color { is_font, .. } => StatedCriteria {
-            operator: if *is_font {
-                XL_FILTER_FONT_COLOR
-            } else {
-                XL_FILTER_CELL_COLOR
-            },
-            first: OmValue::Empty,
-            second: None,
-        },
-        FilterCriteria::Icon { .. } => StatedCriteria {
-            operator: XL_FILTER_ICON,
-            first: OmValue::Empty,
-            second: None,
-        },
-        FilterCriteria::Unknown => {
+        FilterCriteria::Color { .. } | FilterCriteria::Icon(_) | FilterCriteria::Unknown => {
             return Err(OmError::unsupported(
                 "the filter has criteria that were not read",
             ));
@@ -478,7 +470,7 @@ fn stated_criteria(criteria: &FilterCriteria) -> OmResult<StatedCriteria> {
 }
 
 impl ExcelRuntime {
-    fn filter_object(&mut self, place: Place, part: FilterPart) -> OmValue {
+    pub(super) fn filter_object(&mut self, place: Place, part: FilterPart) -> OmValue {
         OmValue::Object(self.register_object(RuntimeObjectKind::Filter {
             workbook: place.workbook,
             sheet_id: place.sheet_id,
@@ -501,6 +493,114 @@ impl ExcelRuntime {
         })
     }
 
+    /// The criteria of a column, counted from zero in the filter's range.
+    pub(super) fn criteria_of_column(
+        &self,
+        place: Place,
+        owner: FilterPlace,
+        index: u32,
+    ) -> OmResult<FilterCriteria> {
+        let filter = self
+            .runtime_workbook(place.workbook)?
+            .filter(place.sheet_id, owner)?;
+        let column = filter.ok_or_else(no_filter)?.columns.get(&index);
+        column
+            .and_then(|column| column.criteria.clone())
+            .ok_or_else(|| OmError::invalid_state("the filter has no criteria for the column"))
+    }
+
+    /// The rows with the color or the icon that a column of a filter looks for, for each column
+    /// that does.
+    fn rows_with_looks(
+        &self,
+        place: Place,
+        filter: &AutoFilter,
+    ) -> OmResult<BTreeMap<u32, BTreeSet<u32>>> {
+        let worksheet = self
+            .runtime_workbook(place.workbook)?
+            .worksheet(place.sheet_id)?;
+        let mut found = BTreeMap::new();
+        let Some((row_first, row_last)) = worksheet.filterable_rows(filter.range) else {
+            return Ok(found);
+        };
+        for (index, column) in &filter.columns {
+            let criteria = column.criteria.as_ref();
+            let look = criteria
+                .map(|criteria| self.look_of_criteria(place.workbook, criteria))
+                .transpose()?;
+            if let Some(look) = look.flatten() {
+                let col = filter.range.col_first + index;
+                let cells = Rect {
+                    row_first,
+                    row_last,
+                    col_first: col,
+                    col_last: col,
+                };
+                found.insert(*index, self.lines_with_look(place, cells, false, look)?);
+            }
+        }
+        Ok(found)
+    }
+
+    /// What `Operator` and `Criteria1` look for, or `None` where they are about values.
+    fn stated_look(
+        &self,
+        workbook: WorkbookHandle,
+        operator: i32,
+        criterion: Option<&OmValue>,
+    ) -> OmResult<Option<Look>> {
+        const LABEL: &str = "Range.AutoFilter Criteria1";
+        let needed = || criterion.ok_or_else(|| refused(LABEL, "is needed"));
+        let color = || self.sought_rgb(workbook, "Color", needed()?, LABEL);
+        Ok(Some(match operator {
+            XL_FILTER_CELL_COLOR => Look::Fill(SoughtColor::Rgb(color()?)),
+            XL_FILTER_FONT_COLOR => Look::Font(color()?),
+            XL_FILTER_ICON => Look::Icon(self.icon_arg(needed()?, LABEL)?),
+            XL_FILTER_NO_FILL => Look::Fill(SoughtColor::None),
+            XL_FILTER_NO_ICON => Look::Icon(IconChoice::NONE),
+            // How a file states this is not known.
+            XL_FILTER_AUTOMATIC_FONT_COLOR => {
+                return Err(OmError::unsupported(
+                    "Range.AutoFilter by the automatic font color is not supported",
+                ));
+            }
+            _ => return Ok(None),
+        }))
+    }
+
+    /// The members of a `Filter` whose criteria look for something.
+    fn look_member(
+        &mut self,
+        place: Place,
+        (owner, index): (FilterPlace, u32),
+        look: Look,
+        member: &str,
+    ) -> OmResult<OmValue> {
+        let part = match (member, look) {
+            ("Count", _) => return Ok(number(1)),
+            ("Operator", look) => {
+                return Ok(number(match look {
+                    Look::Fill(SoughtColor::None) => XL_FILTER_NO_FILL,
+                    Look::Fill(_) => XL_FILTER_CELL_COLOR,
+                    Look::Font(_) => XL_FILTER_FONT_COLOR,
+                    Look::Icon(IconChoice::NONE) => XL_FILTER_NO_ICON,
+                    Look::Icon(_) => XL_FILTER_ICON,
+                }));
+            }
+            ("Criteria1", Look::Icon(icon)) => LookPart::Icon(icon),
+            ("Criteria1", _) => LookPart::FilterColor(place.sheet_id, owner, index),
+            _ => {
+                return Err(OmError::invalid_state(format!(
+                    "Filter.{member} needs a second criterion"
+                )));
+            }
+        };
+        if matches!(look, Look::Font(_)) {
+            return self.dispatch_get_look(place.workbook, part, "Color", &[]);
+        }
+        Ok(self.look_object(place.workbook, part))
+    }
+
     /// Puts a filter in the place of the one that is there, and hides the rows that it does not
     /// show. A filter that hides nothing leaves rows that were hidden by hand alone.
     pub(super) fn put_filter(
@@ -510,13 +610,17 @@ impl ExcelRuntime {
         mut filter: Option<AutoFilter>,
     ) -> OmResult<()> {
         let context = self.calc_context(place.workbook)?;
+        let with_looks = match &filter {
+            Some(filter) => self.rows_with_looks(place, filter)?,
+            None => BTreeMap::new(),
+        };
         let runtime = self.editable_workbook(place.workbook)?;
         let old = runtime.filter(place.sheet_id, owner)?.cloned();
         let shown = match &mut filter {
             Some(filter) if filter.is_active() => {
                 let styles = runtime.loaded.support_parts.styles_summary.as_ref();
                 let formats = CellFormats::new(styles, context);
-                Some(formats.rows_shown(runtime.worksheet(place.sheet_id)?, filter)?)
+                Some(formats.rows_shown(runtime.worksheet(place.sheet_id)?, filter, &with_looks)?)
             }
             _ => None,
         };
@@ -758,7 +862,9 @@ impl ExcelRuntime {
             .transpose()?
             .unwrap_or(XL_AND);
         let second = argument(args, 3);
+        let look = self.stated_look(workbook, operator, argument(args, 1))?;
         let criteria = match argument(args, 1) {
+            _ if look.is_some() => None,
             None if second.is_none() => None,
             first => {
                 let formats = CellFormats::new(
@@ -778,6 +884,16 @@ impl ExcelRuntime {
             .transpose()?
             .or_else(|| Some(filter.columns.get(&index)?.shows_button))
             .unwrap_or(true);
+        if let Some(look) = look {
+            self.in_one_edit(workbook, |runtime| {
+                let criteria = Some(runtime.criteria_of_look(workbook, look)?);
+                filter
+                    .columns
+                    .insert(index, FilterColumn::new(criteria, shows_button));
+                runtime.put_filter(place, owner, Some(filter))
+            })?;
+            return Ok(OmValue::Bool(true));
+        }
         if criteria.is_none() && shows_button {
             filter.columns.remove(&index);
         } else {
@@ -849,7 +965,7 @@ impl ExcelRuntime {
                 let criteria = filter
                     .columns
                     .get(&index)
-                    .and_then(|column| column.criteria.as_ref());
+                    .and_then(|column| column.criteria.clone());
                 match member {
                     "On" => return Ok(OmValue::Bool(criteria.is_some())),
                     "Parent" => return Ok(self.filter_object(place, FilterPart::Columns(owner))),
@@ -865,7 +981,10 @@ impl ExcelRuntime {
                         )))
                     };
                 };
-                let stated = stated_criteria(criteria)?;
+                if let Some(look) = self.look_of_criteria(workbook, &criteria)? {
+                    return self.look_member(place, (owner, index), look, member);
+                }
+                let stated = stated_criteria(&criteria)?;
                 match member {
                     "Operator" => Ok(number(stated.operator)),
                     "Count" => Ok(number(match (&stated.first, &stated.second) {

@@ -31,7 +31,7 @@ const XL_READING_ORDERS: [i32; 3] = [-5002, -5003, -5004];
 /// The palette places that stand for the text and background colors of the system.
 const SYSTEM_TEXT: ColorBase = ColorBase::Indexed(64);
 const SYSTEM_BACKGROUND: ColorBase = ColorBase::Indexed(65);
-const WHITE: u32 = 0xFF_FF_FF;
+pub(in crate::dispatch) const WHITE: u32 = 0xFF_FF_FF;
 
 /// Line styles with the `LineStyle` and `Weight` that Excel gives them.
 const LINES: [(&str, i32, i32); 13] = [

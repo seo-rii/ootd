@@ -99,7 +99,7 @@ const ICON_SETS: [&str; 20] = [
     "3Triangles",
     "5Boxes",
 ];
-const NO_ICONS: &str = "NoIcons";
+pub(super) const NO_ICONS: &str = "NoIcons";
 const DEFAULT_ICONS: &str = "3TrafficLights1";
 
 const DIRECTIONS: [(&str, BarDirection); 3] = [
@@ -421,12 +421,12 @@ fn read_bar(scale: &Node, space: Space, low: Threshold, high: Threshold) -> Opti
     })))
 }
 
-fn icon_set_number(name: &str) -> Option<u8> {
+pub(super) fn icon_set_number(name: &str) -> Option<u8> {
     let place = ICON_SETS.iter().position(|known| *known == name)?;
     u8::try_from(place + 1).ok()
 }
 
-fn icon_set_name(set: u8) -> &'static str {
+pub(super) fn icon_set_name(set: u8) -> &'static str {
     ICON_SETS
         .get(usize::from(set).wrapping_sub(1))
         .copied()
