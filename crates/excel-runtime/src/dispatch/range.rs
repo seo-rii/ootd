@@ -8,7 +8,7 @@ use super::super::{
 };
 use office_common::{
     GetRangeValuesSpec, OmArray, OmError, OmErrorCode, OmResult, OmValue, RangeArea, RangeSet,
-    Rect, SetRangeValuesSpec, SheetId, SheetScope, WorkbookHandle,
+    Rect, SetRangeValuesSpec, SheetId, SheetScope, WorkbookHandle, shift_formula_a1_references,
 };
 
 impl ExcelRuntime {
@@ -770,6 +770,24 @@ impl ExcelRuntime {
             | "FormulaLocal" | "FormulaR1C1Local" | "Formula2Local" | "Formula2R1C1Local" => {
                 let values = match value {
                     OmValue::Array(array) => array,
+                    // One formula for several cells is relative to the first of them.
+                    OmValue::Text(text)
+                        if text.starts_with('=')
+                            && matches!(
+                                member,
+                                "Formula" | "FormulaLocal" | "Formula2" | "Formula2Local"
+                            ) =>
+                    {
+                        let mut formulas = Vec::with_capacity(rect.checked_cell_count_usize()?);
+                        for row in 0..i64::from(rect.height()) {
+                            for col in 0..i64::from(rect.width()) {
+                                formulas.push(OmValue::Text(shift_formula_a1_references(
+                                    &text, row, col,
+                                )));
+                            }
+                        }
+                        OmArray::new(rect.height() as usize, rect.width() as usize, formulas)?
+                    }
                     scalar => OmArray::new(
                         rect.height() as usize,
                         rect.width() as usize,

@@ -123,6 +123,8 @@ fn links_and_texts() -> OldRecords {
     name(0x20, 1, &[6], &printed);
     let filtered = [&[0x3B][..], &words(&[1, 2, 4, 0, 1])].concat();
     name(0x21, 2, &[0x0D], &filtered);
+    // No cell in 256 columns, but one in the sheets of later versions.
+    name(0, 0, b"TAX2010", &[0x1E, 7, 0]);
     let mut texts = [&long(8)[..], &long(6)].concat();
     for item in ["Item", "Price", "With tax"] {
         texts.extend(text(item));

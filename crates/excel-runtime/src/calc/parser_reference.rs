@@ -82,6 +82,57 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     ) -> Result<Option<FormulaReference>, FormulaEvalError> {
         self.skip_whitespace();
         let start = self.index;
+        let Some(mut reference) = self.try_parse_reference_span(branches)? else {
+            self.index = start;
+            return Ok(None);
+        };
+        loop {
+            let end = self.index;
+            self.skip_whitespace();
+            if self.index > end
+                && self.peek_char().is_some_and(|ch| {
+                    is_formula_name_start(ch)
+                        || ch.is_ascii_digit()
+                        || matches!(ch, '$' | '\'' | '(')
+                })
+                && let Some(right) = self.try_parse_reference_span(false)?
+            {
+                reference = reference_intersection(&reference, &right)?;
+                continue;
+            }
+            self.index = end;
+            return Ok(Some(reference));
+        }
+    }
+
+    /// Whether rows such as `2:3`, or a reference in parentheses with an operator after it, such
+    /// as `(A1):B2`, begin here.
+    pub(super) fn begins_with_rows_or_a_group(&self) -> bool {
+        let rest = &self.input[self.index..];
+        if rest.starts_with('(') {
+            let Ok(end) = self.call_end(self.index + 1) else {
+                return false;
+            };
+            let after = &self.input[end..];
+            let operand = after.trim_start();
+            return operand.starts_with(':')
+                || (operand.len() < after.len()
+                    && operand.starts_with(|ch: char| {
+                        is_formula_name_start(ch)
+                            || ch.is_ascii_digit()
+                            || matches!(ch, '$' | '\'' | '(')
+                    }));
+        }
+        rest.trim_start_matches(|ch: char| ch.is_ascii_digit())
+            .starts_with(':')
+    }
+
+    /// References with `:` between them, which binds tighter than the space of an intersection.
+    fn try_parse_reference_span(
+        &mut self,
+        branches: bool,
+    ) -> Result<Option<FormulaReference>, FormulaEvalError> {
+        let start = self.index;
         let Some(mut reference) = self.try_parse_reference_term(branches)? else {
             self.index = start;
             return Ok(None);
@@ -89,26 +140,16 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         loop {
             let end = self.index;
             self.skip_whitespace();
-            if self.consume_char(':') {
-                self.skip_whitespace();
-                let Some(right) = self.try_parse_reference_term(branches)? else {
-                    self.index = start;
-                    return Ok(None);
-                };
-                reference = reference_span(&reference, &right)?;
-                continue;
+            if !self.consume_char(':') {
+                self.index = end;
+                return Ok(Some(reference));
             }
-            if self.index > end
-                && self
-                    .peek_char()
-                    .is_some_and(|ch| is_formula_name_start(ch) || matches!(ch, '$' | '\''))
-                && let Some(right) = self.try_parse_reference_term(false)?
-            {
-                reference = reference_intersection(&reference, &right)?;
-                continue;
-            }
-            self.index = end;
-            return Ok(Some(reference));
+            self.skip_whitespace();
+            let Some(right) = self.try_parse_reference_term(branches)? else {
+                self.index = start;
+                return Ok(None);
+            };
+            reference = reference_span(&reference, &right)?;
         }
     }
 

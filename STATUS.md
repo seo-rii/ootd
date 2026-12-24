@@ -304,11 +304,10 @@ in the [real-world compatibility plan](docs/real_world_compatibility_plan.md).
   and `RAND`/`RANDBETWEEN`/`RANDARRAY` draw from a reproducible per-session stream. Every
   calendar conversion in formula evaluation honors the workbook 1900/1904 date system. The
   contract is `docs/interfaces/runtime_environment.md`.
-- Calculation order: each cycle memoizes every formula cell result and evaluates lexical
-  precedents in post-order on an explicit stack, so volatile results are consistent across
-  dependents, shared precedents are evaluated once, and deep chains or long cycles cannot
-  overflow the native stack. Run-time references (`INDIRECT`/`OFFSET`) still recurse, and there
-  is no persistent dependency index yet. With `calcPr@iterate` enabled, workbook calculation
+- Calculation order: each cycle memoizes every formula cell result. References in a formula's text say
+  what to calculate first, and a formula that then reads a cell without a result waits for it, so
+  references computed at run time (`INDIRECT`/`OFFSET`) need no more stack, and only formulas that
+  really read each other are circular. There is no persistent dependency index yet. With `calcPr@iterate` enabled, workbook calculation
   iterates circular references up to `iterateCount` passes or until results move by at most
   `iterateDelta`. The contract is `docs/interfaces/calculation_order.md`.
 - Calculation metadata lifecycle: `calcPr` mode, source `calcId`, and cache-completion state are

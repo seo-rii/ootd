@@ -16,10 +16,13 @@ use std::io::Cursor;
 use std::rc::Rc;
 
 mod aggregate_functions;
+mod calculation_order;
+mod cash_flows;
 mod cell_text;
 mod conditional_formats;
 mod context;
 mod criteria;
+mod database;
 mod date_time;
 mod engineering;
 mod evaluator;
@@ -45,19 +48,23 @@ mod parser_text;
 mod parser_value;
 mod range_values;
 mod reference_text;
+mod regression;
 mod scalar_functions;
+mod securities;
 mod structured;
 mod text;
 mod text_order;
 mod validations;
 
 use aggregate_functions::*;
+use calculation_order::{CalculationWalk, UnsettledCell};
 pub(crate) use cell_text::CellFormats;
 pub(crate) use conditional_formats::{RuleLook, RuleMeasures};
 pub(super) use context::CalcContext;
 #[cfg(test)]
 pub(super) use context::formula_current_excel_serial;
 use criteria::*;
+use database::DATABASE_FUNCTION_NAMES;
 #[cfg(test)]
 pub(super) use date_time::formula_date_serial_from_args;
 use date_time::*;
@@ -75,8 +82,11 @@ use parser_elements::*;
 use parser_reference::*;
 use parser_table_lookup::*;
 use parser_value::*;
+use range_values::numeric_text;
 pub(super) use reference_text::*;
+use regression::REGRESSION_FUNCTION_NAMES;
 use scalar_functions::*;
+use securities::CouponPart;
 use structured::*;
 pub(super) use text::*;
 pub(crate) use text_order::TextKey;
@@ -540,10 +550,7 @@ const ARRAY_ARGUMENT_FUNCTION_NAMES: &[&str] = &[
     "FORECAST",
     "FORECAST.LINEAR",
     "FTEST",
-    "GROWTH",
     "INTERCEPT",
-    "LINEST",
-    "LOGEST",
     "MDETERM",
     "MODE",
     "MODE.MULT",
@@ -558,7 +565,6 @@ const ARRAY_ARGUMENT_FUNCTION_NAMES: &[&str] = &[
     "SUMX2PY2",
     "SUMXMY2",
     "T.TEST",
-    "TREND",
     "TTEST",
 ];
 
@@ -732,11 +738,10 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
 
     /// Consumes an error literal such as `#N/A` or `#VALUE!` and returns the error it denotes.
     fn parse_error_literal(&mut self) -> Option<FormulaEvalError> {
-        const LITERALS: [(&str, FormulaEvalError); 8] = [
+        const LITERALS: [(&str, FormulaEvalError); 7] = [
             ("#NULL!", FormulaEvalError::Null),
             ("#DIV/0!", FormulaEvalError::Div0),
             ("#VALUE!", FormulaEvalError::Value),
-            ("#REF!", FormulaEvalError::Ref),
             ("#NAME?", FormulaEvalError::Name),
             ("#NUM!", FormulaEvalError::Num),
             ("#N/A", FormulaEvalError::NA),
@@ -769,6 +774,17 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 .is_some_and(|literal| literal.eq_ignore_ascii_case("#REF!"))
         {
             self.index += end + 6;
+            return Some(FormulaEvalError::Ref);
+        }
+        // A deleted sheet leaves the cells: `#REF!$A$1:$B$2`.
+        if rest
+            .get(..5)
+            .is_some_and(|literal| literal.eq_ignore_ascii_case("#REF!"))
+        {
+            let cells = rest[5..]
+                .find(|ch: char| !ch.is_ascii_alphanumeric() && !matches!(ch, '$' | ':'))
+                .map_or(&rest[5..], |end| &rest[5..5 + end]);
+            self.index += 5 + parse_rect_a1(cells).map_or(0, |_| cells.len());
             return Some(FormulaEvalError::Ref);
         }
         let (literal, error) = LITERALS.into_iter().find(|(literal, _)| {
@@ -1130,723 +1146,19 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             };
         }
         if name.eq_ignore_ascii_case("NPV") {
-            let rate = self.parse_comparison()?;
-            if !rate.is_finite() {
-                return Err(FormulaEvalError::Value);
-            }
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let discount = 1.0 + rate;
-            let mut discount_factor = 1.0;
-            let mut total = 0.0;
-            let mut saw_value_argument = false;
-            macro_rules! record_cash_flow {
-                ($cash_flow:expr) => {{
-                    let cash_flow = $cash_flow;
-                    if !cash_flow.is_finite() {
-                        return Err(FormulaEvalError::Value);
-                    }
-                    discount_factor *= discount;
-                    if discount_factor == 0.0 {
-                        return Err(FormulaEvalError::Div0);
-                    }
-                    if !discount_factor.is_finite() {
-                        return Err(FormulaEvalError::Num);
-                    }
-                    total += cash_flow / discount_factor;
-                    if !total.is_finite() {
-                        return Err(FormulaEvalError::Num);
-                    }
-                }};
-            }
-            loop {
-                self.skip_whitespace();
-                if self.consume_char(')') {
-                    return if saw_value_argument {
-                        Ok(total)
-                    } else {
-                        Err(FormulaEvalError::Value)
-                    };
-                }
-                saw_value_argument = true;
-                let checkpoint = self.index;
-                if let Some((target_sheet_id, rect, next_index)) = self.try_parse_reference()? {
-                    self.index = next_index;
-                    self.skip_whitespace();
-                    if self.peek_char().is_none_or(|ch| matches!(ch, ',' | ')')) {
-                        for row in rect.row_first..=rect.row_last {
-                            for col in rect.col_first..=rect.col_last {
-                                match self
-                                    .evaluator
-                                    .cell_value_or_blank(target_sheet_id, row, col)
-                                {
-                                    Ok(CellValue::Number(number)) => record_cash_flow!(number),
-                                    Ok(_) => {}
-                                    Err(FormulaEvalError::Unsupported) => {
-                                        return Err(FormulaEvalError::Unsupported);
-                                    }
-                                    Err(_) => {}
-                                }
-                            }
-                        }
-                    } else {
-                        self.index = checkpoint;
-                        if self.parse_string_literal()?.is_none() {
-                            let identifier_checkpoint = self.index;
-                            if let Some(identifier) = self.parse_identifier() {
-                                self.skip_whitespace();
-                                if !(identifier.eq_ignore_ascii_case("TRUE")
-                                    || identifier.eq_ignore_ascii_case("FALSE"))
-                                    || self.peek_char() == Some('(')
-                                {
-                                    self.index = identifier_checkpoint;
-                                    if let Ok(value) = self.parse_catchable_argument()? {
-                                        record_cash_flow!(value);
-                                    }
-                                }
-                            } else {
-                                self.index = identifier_checkpoint;
-                                if let Ok(value) = self.parse_catchable_argument()? {
-                                    record_cash_flow!(value);
-                                }
-                            }
-                        }
-                    }
-                } else if self.parse_string_literal()?.is_none() {
-                    let identifier_checkpoint = self.index;
-                    if let Some(identifier) = self.parse_identifier() {
-                        self.skip_whitespace();
-                        if !(identifier.eq_ignore_ascii_case("TRUE")
-                            || identifier.eq_ignore_ascii_case("FALSE"))
-                            || self.peek_char() == Some('(')
-                        {
-                            self.index = identifier_checkpoint;
-                            if let Ok(value) = self.parse_catchable_argument()? {
-                                record_cash_flow!(value);
-                            }
-                        }
-                    } else {
-                        self.index = identifier_checkpoint;
-                        if let Ok(value) = self.parse_catchable_argument()? {
-                            record_cash_flow!(value);
-                        }
-                    }
-                }
-                self.skip_whitespace();
-                if self.consume_char(',') {
-                    continue;
-                }
-                if self.consume_char(')') {
-                    return Ok(total);
-                }
-                return Err(FormulaEvalError::Unsupported);
-            }
+            return self.parse_npv_function();
         }
         if name.eq_ignore_ascii_case("XNPV") {
-            let rate = self.parse_comparison()?;
-            if !rate.is_finite() {
-                return Err(FormulaEvalError::Value);
-            }
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-
-            let mut values = Vec::new();
-            self.skip_whitespace();
-            let checkpoint = self.index;
-            if let Some((target_sheet_id, rect, next_index)) = self.try_parse_reference()? {
-                self.index = next_index;
-                self.skip_whitespace();
-                if self.peek_char().is_none_or(|ch| ch == ',') {
-                    for row in rect.row_first..=rect.row_last {
-                        for col in rect.col_first..=rect.col_last {
-                            match self
-                                .evaluator
-                                .cell_value_or_blank(target_sheet_id, row, col)?
-                            {
-                                CellValue::Number(number) => values.push(number),
-                                CellValue::Error(error) => {
-                                    return Err(formula_eval_error_from_cell_error(error));
-                                }
-                                CellValue::Blank
-                                | CellValue::Bool(_)
-                                | CellValue::Text(_)
-                                | CellValue::IsoDateTime(_)
-                                | CellValue::RichText(_) => {
-                                    return Err(FormulaEvalError::Value);
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    self.index = checkpoint;
-                    if self.parse_string_literal()?.is_some() {
-                        return Err(FormulaEvalError::Value);
-                    }
-                    let identifier_checkpoint = self.index;
-                    if let Some(identifier) = self.parse_identifier() {
-                        self.skip_whitespace();
-                        if (identifier.eq_ignore_ascii_case("TRUE")
-                            || identifier.eq_ignore_ascii_case("FALSE"))
-                            && self.peek_char() != Some('(')
-                        {
-                            return Err(FormulaEvalError::Value);
-                        }
-                    }
-                    self.index = identifier_checkpoint;
-                    values.push(self.parse_comparison()?);
-                }
-            } else {
-                if self.parse_string_literal()?.is_some() {
-                    return Err(FormulaEvalError::Value);
-                }
-                let identifier_checkpoint = self.index;
-                if let Some(identifier) = self.parse_identifier() {
-                    self.skip_whitespace();
-                    if (identifier.eq_ignore_ascii_case("TRUE")
-                        || identifier.eq_ignore_ascii_case("FALSE"))
-                        && self.peek_char() != Some('(')
-                    {
-                        return Err(FormulaEvalError::Value);
-                    }
-                }
-                self.index = identifier_checkpoint;
-                values.push(self.parse_comparison()?);
-            }
-
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-
-            let mut dates = Vec::new();
-            self.skip_whitespace();
-            let checkpoint = self.index;
-            if let Some((target_sheet_id, rect, next_index)) = self.try_parse_reference()? {
-                self.index = next_index;
-                self.skip_whitespace();
-                if self.peek_char().is_some_and(|ch| ch == ')') {
-                    for row in rect.row_first..=rect.row_last {
-                        for col in rect.col_first..=rect.col_last {
-                            let date = match self.evaluator.cell_value_or_blank(
-                                target_sheet_id,
-                                row,
-                                col,
-                            )? {
-                                CellValue::Number(number) => number,
-                                CellValue::Error(error) => {
-                                    return Err(formula_eval_error_from_cell_error(error));
-                                }
-                                CellValue::Blank
-                                | CellValue::Bool(_)
-                                | CellValue::Text(_)
-                                | CellValue::IsoDateTime(_)
-                                | CellValue::RichText(_) => {
-                                    return Err(FormulaEvalError::Value);
-                                }
-                            };
-                            let serial =
-                                self.evaluator.context.date_system().security_date(date)?;
-                            dates.push(serial);
-                        }
-                    }
-                } else {
-                    self.index = checkpoint;
-                    if self.parse_string_literal()?.is_some() {
-                        return Err(FormulaEvalError::Value);
-                    }
-                    let identifier_checkpoint = self.index;
-                    if let Some(identifier) = self.parse_identifier() {
-                        self.skip_whitespace();
-                        if (identifier.eq_ignore_ascii_case("TRUE")
-                            || identifier.eq_ignore_ascii_case("FALSE"))
-                            && self.peek_char() != Some('(')
-                        {
-                            return Err(FormulaEvalError::Value);
-                        }
-                    }
-                    self.index = identifier_checkpoint;
-                    let date = self.parse_comparison()?;
-                    let serial = self.evaluator.context.date_system().security_date(date)?;
-                    dates.push(serial);
-                }
-            } else {
-                if self.parse_string_literal()?.is_some() {
-                    return Err(FormulaEvalError::Value);
-                }
-                let identifier_checkpoint = self.index;
-                if let Some(identifier) = self.parse_identifier() {
-                    self.skip_whitespace();
-                    if (identifier.eq_ignore_ascii_case("TRUE")
-                        || identifier.eq_ignore_ascii_case("FALSE"))
-                        && self.peek_char() != Some('(')
-                    {
-                        return Err(FormulaEvalError::Value);
-                    }
-                }
-                self.index = identifier_checkpoint;
-                let date = self.parse_comparison()?;
-                let serial = self.evaluator.context.date_system().security_date(date)?;
-                dates.push(serial);
-            }
-
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            if values.len() != dates.len()
-                || !values.iter().any(|value| *value > 0.0)
-                || !values.iter().any(|value| *value < 0.0)
-            {
-                return Err(FormulaEvalError::Num);
-            }
-            if values.iter().any(|value| !value.is_finite()) {
-                return Err(FormulaEvalError::Value);
-            }
-            let start_date = dates[0];
-            let discount = 1.0 + rate;
-            let mut total = 0.0;
-            for (value, date) in values.iter().zip(dates.iter()) {
-                if *date < start_date {
-                    return Err(FormulaEvalError::Num);
-                }
-                let years = (*date - start_date) as f64 / 365.0;
-                let denominator = discount.powf(years);
-                if denominator == 0.0 || !denominator.is_finite() {
-                    return Err(FormulaEvalError::Num);
-                }
-                total += value / denominator;
-                if !total.is_finite() {
-                    return Err(FormulaEvalError::Num);
-                }
-            }
-            return Ok(total);
+            return self.parse_xnpv_function();
         }
         if name.eq_ignore_ascii_case("XIRR") {
-            let mut values = Vec::new();
-            self.skip_whitespace();
-            let checkpoint = self.index;
-            if let Some((target_sheet_id, rect, next_index)) = self.try_parse_reference()? {
-                self.index = next_index;
-                self.skip_whitespace();
-                if self.peek_char().is_none_or(|ch| ch == ',') {
-                    for row in rect.row_first..=rect.row_last {
-                        for col in rect.col_first..=rect.col_last {
-                            match self
-                                .evaluator
-                                .cell_value_or_blank(target_sheet_id, row, col)?
-                            {
-                                CellValue::Number(number) => values.push(number),
-                                CellValue::Error(error) => {
-                                    return Err(formula_eval_error_from_cell_error(error));
-                                }
-                                CellValue::Blank
-                                | CellValue::Bool(_)
-                                | CellValue::Text(_)
-                                | CellValue::IsoDateTime(_)
-                                | CellValue::RichText(_) => {
-                                    return Err(FormulaEvalError::Value);
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    self.index = checkpoint;
-                    if self.parse_string_literal()?.is_some() {
-                        return Err(FormulaEvalError::Value);
-                    }
-                    let identifier_checkpoint = self.index;
-                    if let Some(identifier) = self.parse_identifier() {
-                        self.skip_whitespace();
-                        if (identifier.eq_ignore_ascii_case("TRUE")
-                            || identifier.eq_ignore_ascii_case("FALSE"))
-                            && self.peek_char() != Some('(')
-                        {
-                            return Err(FormulaEvalError::Value);
-                        }
-                    }
-                    self.index = identifier_checkpoint;
-                    values.push(self.parse_comparison()?);
-                }
-            } else {
-                if self.parse_string_literal()?.is_some() {
-                    return Err(FormulaEvalError::Value);
-                }
-                let identifier_checkpoint = self.index;
-                if let Some(identifier) = self.parse_identifier() {
-                    self.skip_whitespace();
-                    if (identifier.eq_ignore_ascii_case("TRUE")
-                        || identifier.eq_ignore_ascii_case("FALSE"))
-                        && self.peek_char() != Some('(')
-                    {
-                        return Err(FormulaEvalError::Value);
-                    }
-                }
-                self.index = identifier_checkpoint;
-                values.push(self.parse_comparison()?);
-            }
-
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-
-            let mut dates = Vec::new();
-            self.skip_whitespace();
-            let checkpoint = self.index;
-            if let Some((target_sheet_id, rect, next_index)) = self.try_parse_reference()? {
-                self.index = next_index;
-                self.skip_whitespace();
-                if self.peek_char().is_some_and(|ch| matches!(ch, ',' | ')')) {
-                    for row in rect.row_first..=rect.row_last {
-                        for col in rect.col_first..=rect.col_last {
-                            let date = match self.evaluator.cell_value_or_blank(
-                                target_sheet_id,
-                                row,
-                                col,
-                            )? {
-                                CellValue::Number(number) => number,
-                                CellValue::Error(error) => {
-                                    return Err(formula_eval_error_from_cell_error(error));
-                                }
-                                CellValue::Blank
-                                | CellValue::Bool(_)
-                                | CellValue::Text(_)
-                                | CellValue::IsoDateTime(_)
-                                | CellValue::RichText(_) => {
-                                    return Err(FormulaEvalError::Value);
-                                }
-                            };
-                            let serial =
-                                self.evaluator.context.date_system().security_date(date)?;
-                            dates.push(serial);
-                        }
-                    }
-                } else {
-                    self.index = checkpoint;
-                    if self.parse_string_literal()?.is_some() {
-                        return Err(FormulaEvalError::Value);
-                    }
-                    let identifier_checkpoint = self.index;
-                    if let Some(identifier) = self.parse_identifier() {
-                        self.skip_whitespace();
-                        if (identifier.eq_ignore_ascii_case("TRUE")
-                            || identifier.eq_ignore_ascii_case("FALSE"))
-                            && self.peek_char() != Some('(')
-                        {
-                            return Err(FormulaEvalError::Value);
-                        }
-                    }
-                    self.index = identifier_checkpoint;
-                    let date = self.parse_comparison()?;
-                    let serial = self.evaluator.context.date_system().security_date(date)?;
-                    dates.push(serial);
-                }
-            } else {
-                if self.parse_string_literal()?.is_some() {
-                    return Err(FormulaEvalError::Value);
-                }
-                let identifier_checkpoint = self.index;
-                if let Some(identifier) = self.parse_identifier() {
-                    self.skip_whitespace();
-                    if (identifier.eq_ignore_ascii_case("TRUE")
-                        || identifier.eq_ignore_ascii_case("FALSE"))
-                        && self.peek_char() != Some('(')
-                    {
-                        return Err(FormulaEvalError::Value);
-                    }
-                }
-                self.index = identifier_checkpoint;
-                let date = self.parse_comparison()?;
-                let serial = self.evaluator.context.date_system().security_date(date)?;
-                dates.push(serial);
-            }
-
-            self.skip_whitespace();
-            let mut guess = 0.1;
-            if self.consume_char(',') {
-                guess = self.parse_comparison()?;
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-            } else if !self.consume_char(')') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            if !guess.is_finite() || values.iter().any(|value| !value.is_finite()) {
-                return Err(FormulaEvalError::Value);
-            }
-            if guess <= -1.0
-                || values.len() != dates.len()
-                || !values.iter().any(|value| *value > 0.0)
-                || !values.iter().any(|value| *value < 0.0)
-            {
-                return Err(FormulaEvalError::Num);
-            }
-            let start_date = dates[0];
-            let xirr_value = |rate: f64| -> Result<(f64, f64), FormulaEvalError> {
-                if !rate.is_finite() || rate <= -1.0 {
-                    return Err(FormulaEvalError::Num);
-                }
-                let discount = 1.0 + rate;
-                let mut value = 0.0;
-                let mut derivative = 0.0;
-                for (cash_flow, date) in values.iter().zip(dates.iter()) {
-                    if *date < start_date {
-                        return Err(FormulaEvalError::Num);
-                    }
-                    let years = (*date - start_date) as f64 / 365.0;
-                    let denominator = discount.powf(years);
-                    if denominator == 0.0 || !denominator.is_finite() {
-                        return Err(FormulaEvalError::Num);
-                    }
-                    value += cash_flow / denominator;
-                    derivative -= years * cash_flow / (denominator * discount);
-                }
-                if value.is_finite() && derivative.is_finite() {
-                    Ok((value, derivative))
-                } else {
-                    Err(FormulaEvalError::Num)
-                }
-            };
-
-            const XIRR_MAX_ITERATIONS: usize = 100;
-            const XIRR_TOLERANCE: f64 = 1e-8;
-            let mut rate = guess;
-            for _ in 0..XIRR_MAX_ITERATIONS {
-                let (value, derivative) = xirr_value(rate)?;
-                if value.abs() <= XIRR_TOLERANCE {
-                    return Ok(rate);
-                }
-                if derivative == 0.0 {
-                    break;
-                }
-                let next_rate = rate - value / derivative;
-                if !next_rate.is_finite() || next_rate <= -1.0 {
-                    break;
-                }
-                if (next_rate - rate).abs() <= XIRR_TOLERANCE {
-                    return Ok(next_rate);
-                }
-                rate = next_rate;
-            }
-            return Err(FormulaEvalError::Num);
+            return self.parse_xirr_function();
         }
         if name.eq_ignore_ascii_case("IRR") {
-            let mut values = Vec::new();
-            self.skip_whitespace();
-            let checkpoint = self.index;
-            if let Some((target_sheet_id, rect, next_index)) = self.try_parse_reference()? {
-                self.index = next_index;
-                self.skip_whitespace();
-                if self.peek_char().is_none_or(|ch| matches!(ch, ',' | ')')) {
-                    for row in rect.row_first..=rect.row_last {
-                        for col in rect.col_first..=rect.col_last {
-                            match self
-                                .evaluator
-                                .cell_value_or_blank(target_sheet_id, row, col)?
-                            {
-                                CellValue::Number(number) => values.push(number),
-                                CellValue::Error(error) => {
-                                    return Err(formula_eval_error_from_cell_error(error));
-                                }
-                                CellValue::Blank
-                                | CellValue::Bool(_)
-                                | CellValue::Text(_)
-                                | CellValue::IsoDateTime(_)
-                                | CellValue::RichText(_) => {}
-                            }
-                        }
-                    }
-                } else {
-                    self.index = checkpoint;
-                    if self.parse_string_literal()?.is_some() {
-                        return Err(FormulaEvalError::Value);
-                    }
-                    values.push(self.parse_comparison()?);
-                }
-            } else {
-                if self.parse_string_literal()?.is_some() {
-                    return Err(FormulaEvalError::Value);
-                }
-                values.push(self.parse_comparison()?);
-            }
-            self.skip_whitespace();
-            let mut guess = 0.1;
-            if self.consume_char(',') {
-                guess = self.parse_comparison()?;
-                self.skip_whitespace();
-                if !self.consume_char(')') {
-                    return Err(FormulaEvalError::Unsupported);
-                }
-            } else if !self.consume_char(')') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            if !guess.is_finite() || values.iter().any(|value| !value.is_finite()) {
-                return Err(FormulaEvalError::Value);
-            }
-            if guess <= -1.0
-                || values.len() < 2
-                || !values.iter().any(|value| *value > 0.0)
-                || !values.iter().any(|value| *value < 0.0)
-            {
-                return Err(FormulaEvalError::Num);
-            }
-
-            let irr_value = |rate: f64| -> Result<(f64, f64), FormulaEvalError> {
-                if !rate.is_finite() || rate <= -1.0 {
-                    return Err(FormulaEvalError::Num);
-                }
-                let factor = 1.0 + rate;
-                let mut denominator = 1.0;
-                let mut value = 0.0;
-                let mut derivative = 0.0;
-                for (index, cash_flow) in values.iter().enumerate() {
-                    if index > 0 {
-                        denominator *= factor;
-                        if denominator == 0.0 || !denominator.is_finite() {
-                            return Err(FormulaEvalError::Num);
-                        }
-                    }
-                    value += cash_flow / denominator;
-                    if index > 0 {
-                        derivative -= index as f64 * cash_flow / (denominator * factor);
-                    }
-                }
-                if value.is_finite() && derivative.is_finite() {
-                    Ok((value, derivative))
-                } else {
-                    Err(FormulaEvalError::Num)
-                }
-            };
-
-            const IRR_MAX_ITERATIONS: usize = 20;
-            const IRR_TOLERANCE: f64 = 1e-7;
-            let mut rate = guess;
-            for _ in 0..IRR_MAX_ITERATIONS {
-                let (value, derivative) = irr_value(rate)?;
-                if value.abs() <= IRR_TOLERANCE {
-                    return Ok(rate);
-                }
-                if derivative == 0.0 {
-                    break;
-                }
-                let next_rate = rate - value / derivative;
-                if !next_rate.is_finite() || next_rate <= -1.0 {
-                    break;
-                }
-                if (next_rate - rate).abs() <= IRR_TOLERANCE {
-                    return Ok(next_rate);
-                }
-                rate = next_rate;
-            }
-            return Err(FormulaEvalError::Num);
+            return self.parse_irr_function();
         }
         if name.eq_ignore_ascii_case("MIRR") {
-            let mut values = Vec::new();
-            self.skip_whitespace();
-            let checkpoint = self.index;
-            if let Some((target_sheet_id, rect, next_index)) = self.try_parse_reference()? {
-                self.index = next_index;
-                self.skip_whitespace();
-                if self.peek_char().is_none_or(|ch| ch == ',') {
-                    for row in rect.row_first..=rect.row_last {
-                        for col in rect.col_first..=rect.col_last {
-                            match self
-                                .evaluator
-                                .cell_value_or_blank(target_sheet_id, row, col)?
-                            {
-                                CellValue::Number(number) => values.push(number),
-                                CellValue::Error(error) => {
-                                    return Err(formula_eval_error_from_cell_error(error));
-                                }
-                                CellValue::Blank
-                                | CellValue::Bool(_)
-                                | CellValue::Text(_)
-                                | CellValue::IsoDateTime(_)
-                                | CellValue::RichText(_) => {}
-                            }
-                        }
-                    }
-                } else {
-                    self.index = checkpoint;
-                    if self.parse_string_literal()?.is_some() {
-                        return Err(FormulaEvalError::Value);
-                    }
-                    values.push(self.parse_comparison()?);
-                }
-            } else {
-                if self.parse_string_literal()?.is_some() {
-                    return Err(FormulaEvalError::Value);
-                }
-                values.push(self.parse_comparison()?);
-            }
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let finance_rate = self.parse_comparison()?;
-            self.skip_whitespace();
-            if !self.consume_char(',') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            let reinvest_rate = self.parse_comparison()?;
-            self.skip_whitespace();
-            if !self.consume_char(')') {
-                return Err(FormulaEvalError::Unsupported);
-            }
-            if !finance_rate.is_finite()
-                || !reinvest_rate.is_finite()
-                || values.iter().any(|value| !value.is_finite())
-            {
-                return Err(FormulaEvalError::Value);
-            }
-            if values.len() < 2
-                || !values.iter().any(|value| *value > 0.0)
-                || !values.iter().any(|value| *value < 0.0)
-            {
-                return Err(FormulaEvalError::Div0);
-            }
-            let finance_factor = 1.0 + finance_rate;
-            let reinvest_factor = 1.0 + reinvest_rate;
-            let periods = values.len() - 1;
-            let mut future_positive = 0.0;
-            let mut present_negative = 0.0;
-            for (index, value) in values.iter().enumerate() {
-                if *value > 0.0 {
-                    let exponent =
-                        i32::try_from(periods - index).map_err(|_| FormulaEvalError::Num)?;
-                    future_positive += value * reinvest_factor.powi(exponent);
-                    if !future_positive.is_finite() {
-                        return Err(FormulaEvalError::Num);
-                    }
-                } else if *value < 0.0 {
-                    let exponent = i32::try_from(index).map_err(|_| FormulaEvalError::Num)?;
-                    let denominator = finance_factor.powi(exponent);
-                    if denominator == 0.0 {
-                        return Err(FormulaEvalError::Div0);
-                    }
-                    if !denominator.is_finite() {
-                        return Err(FormulaEvalError::Num);
-                    }
-                    present_negative += value / denominator;
-                    if !present_negative.is_finite() {
-                        return Err(FormulaEvalError::Num);
-                    }
-                }
-            }
-            if future_positive <= 0.0 || present_negative >= 0.0 {
-                return Err(FormulaEvalError::Num);
-            }
-            let result = (future_positive / -present_negative).powf(1.0 / periods as f64) - 1.0;
-            return if result.is_finite() {
-                Ok(result)
-            } else {
-                Err(FormulaEvalError::Num)
-            };
+            return self.parse_mirr_function();
         }
         if name.eq_ignore_ascii_case("FV") {
             return self.parse_fv_function();
@@ -2126,12 +1438,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             || name.eq_ignore_ascii_case("FORECAST.ETS.STAT")
         {
             return self.parse_forecast_ets_function(name);
-        }
-        if name.eq_ignore_ascii_case("LINEST") || name.eq_ignore_ascii_case("LOGEST") {
-            return self.parse_regression_coefficient_function(name.eq_ignore_ascii_case("LOGEST"));
-        }
-        if name.eq_ignore_ascii_case("TREND") || name.eq_ignore_ascii_case("GROWTH") {
-            return self.parse_regression_prediction_function(name.eq_ignore_ascii_case("GROWTH"));
         }
         if name.eq_ignore_ascii_case("CORREL")
             || name.eq_ignore_ascii_case("PEARSON")
@@ -2469,13 +1775,27 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
         let function =
             FormulaAggregateFunction::from_name(name).ok_or(FormulaEvalError::Unsupported)?;
+        let is_mode = matches!(
+            function,
+            FormulaAggregateFunction::ModeSngl | FormulaAggregateFunction::ModeMult
+        );
         let mut values = Vec::new();
         loop {
             self.skip_whitespace();
             if self.consume_char(')') {
                 return function.evaluate(values.as_slice());
             }
-            values.extend(self.parse_aggregate_argument()?);
+            // The modes take no text, not even when it reads as a number.
+            let start = self.index;
+            if !is_mode
+                || !matches!(
+                    self.parse_typed_comparison(),
+                    Ok(FormulaValueProbe::Text(_))
+                )
+            {
+                self.index = start;
+                values.extend(self.parse_aggregate_argument()?);
+            }
             self.skip_whitespace();
             if self.consume_char(',') {
                 continue;
@@ -2546,12 +1866,17 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         function: FormulaScalarFunction,
     ) -> Result<f64, FormulaEvalError> {
         let mut args = Vec::new();
+        self.skip_whitespace();
+        if self.consume_char(')') {
+            return function.evaluate(args.as_slice(), self.evaluator.context);
+        }
         loop {
             self.skip_whitespace();
-            if self.consume_char(')') {
-                return function.evaluate(args.as_slice(), self.evaluator.context);
-            }
-            args.push(self.parse_comparison()?);
+            args.push(if matches!(self.peek_char(), Some(',' | ')')) {
+                function.omitted_argument(args.len())
+            } else {
+                self.parse_comparison()?
+            });
             self.skip_whitespace();
             if self.consume_char(',') {
                 continue;
@@ -2640,25 +1965,26 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 })
             }};
         }
+        // An empty argument is `FALSE`.
+        let mut after_comma = false;
         loop {
             self.skip_whitespace();
-            if self.consume_char(')') {
+            if !after_comma && self.consume_char(')') {
                 return finish_logical!();
             }
 
             if let Some(reference) = self.parse_reference_set_before_boundary(&[',', ')'])? {
                 for (target_sheet_id, rect) in reference.areas() {
-                    for row in rect.row_first..=rect.row_last {
-                        for col in rect.col_first..=rect.col_last {
-                            let value =
-                                self.evaluator
-                                    .cell_value_or_blank(*target_sheet_id, row, col)?;
-                            record_value!(formula_value_probe_from_cell_value(value), true);
-                        }
+                    let cells = self.evaluator.range_values(*target_sheet_id, *rect)?;
+                    for (_, value) in cells.iter() {
+                        record_value!(formula_value_probe_from_cell_value(value.clone()), true);
                     }
                 }
+            } else if self.peek_char() == Some(',')
+                || (after_comma && self.peek_char() == Some(')'))
+            {
+                record_value!(FormulaValueProbe::Bool(false), false);
             } else {
-                self.skip_whitespace();
                 match self.parse_value_probe_argument()? {
                     // Like a range, an array contributes its logicals and numbers.
                     FormulaValueProbe::Array(array) => {
@@ -2672,22 +1998,13 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
 
             self.skip_whitespace();
             if self.consume_char(',') {
+                after_comma = true;
                 continue;
             }
             if self.consume_char(')') {
                 return finish_logical!();
             }
             return Err(FormulaEvalError::Unsupported);
-        }
-    }
-
-    fn parse_catchable_argument(
-        &mut self,
-    ) -> Result<Result<f64, FormulaEvalError>, FormulaEvalError> {
-        match self.parse_comparison() {
-            Ok(value) => Ok(Ok(value)),
-            Err(FormulaEvalError::Unsupported) => Err(FormulaEvalError::Unsupported),
-            Err(error) => Ok(Err(error)),
         }
     }
 

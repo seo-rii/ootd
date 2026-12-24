@@ -24,7 +24,7 @@ use calc::{
     format_formula_string_literal,
     format_rect_address_with_flags, format_rect_r1c1_address_with_flags, formula_cell_error_text,
     formula_sheet_address_qualifier, parse_rect_a1,
-    shift_formula_a1_references, shift_formula_a1_references_wrapping,
+    shift_formula_a1_references_wrapping,
     split_reference_union_text, worksheet_function_formula_name,
 };
 #[cfg(test)]

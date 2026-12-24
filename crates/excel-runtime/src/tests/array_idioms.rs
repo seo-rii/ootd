@@ -464,3 +464,34 @@ fn numbers_read_exponents() {
     ];
     check_formulas(&seeds(), &cases);
 }
+
+#[test]
+fn arrays_that_depend_on_other_arrays_settle_in_one_calculation() {
+    let seeds = [
+        ("A1", text("b")),
+        ("A2", text("a")),
+        ("A3", text("b")),
+        ("A4", text("c")),
+    ];
+    // Each formula stands before the one that it depends on.
+    let cases = [
+        (
+            "Formula2",
+            "C1",
+            "=TEXTJOIN(\"-\",TRUE,D1#)",
+            text("a1-b2-c1"),
+        ),
+        (
+            "Formula2",
+            "D1",
+            "=SORT(E1#)&COUNTIF(A1:A4,SORT(E1#))",
+            text("a1"),
+        ),
+        ("Formula2", "E1", "=UNIQUE(A1:A4)", text("b")),
+        ("Formula2", "D9", "=SUM(E9:F10)", number(10.0)),
+        ("Formula2", "E9", "=SEQUENCE(2,ROWS(E1#)-1)", number(1.0)),
+        ("Formula2", "H1", "=SEQUENCE(2)", error(CellError::Spill)),
+        ("Formula2", "H2", "=ROWS(E1#)", number(3.0)),
+    ];
+    check(&seeds, &cases);
+}

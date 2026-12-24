@@ -251,6 +251,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     fn text_can_hold_array(&self, text: &str) -> bool {
         text.contains('{')
             || formula_calls_any(text, &ARRAY_FUNCTION_NAMES)
+            || formula_calls_any(text, &REGRESSION_FUNCTION_NAMES)
             || self
                 .bindings
                 .iter()
@@ -272,7 +273,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     ) -> Result<Option<FormulaValueProbe>, FormulaEvalError> {
         let arguments = self.call_arguments(arguments_start)?;
         let ranges_are_arrays = self.evaluator.range_operands_are_arrays;
-        if arguments.spans.len() > ELEMENT_MARKS
+        if (!ranges_are_arrays && matches!(name, "VLOOKUP" | "HLOOKUP"))
+            || arguments.spans.len() > ELEMENT_MARKS
             || (!ranges_are_arrays
                 && !self.text_can_hold_array(&self.input[arguments_start..arguments.end]))
         {

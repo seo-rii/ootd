@@ -9,6 +9,9 @@ This is not full Excel parity, but it is no longer accurate to describe the runt
 - `Application.Evaluate`: evaluates a formula expression against the active sheet context.
 - `Worksheet.Evaluate`: evaluates a formula expression against the target worksheet context.
 - `Range.Formula` / `Range.FormulaR1C1`: stored formulas participate in recalculation through the same evaluator.
+  One formula for several cells is meant for the first of them: in the others its relative references
+  move along, so `Range("B2:B9").Formula = "=A2*10"` gives each row its own. With several areas, that is
+  the first cell of the first area.
 
 ## Current Formula Scope
 
@@ -233,7 +236,10 @@ Roman numeral notes:
 - `F.TEST` / `FTEST`, `T.TEST` / `TTEST`, and `Z.TEST` / `ZTEST` cover variance, mean, and z-test probability calculations over numeric arguments and ranges.
 - `BINOM.DIST`, `BINOM.DIST.RANGE`, `BINOM.INV`, `HYPGEOM.DIST`, and `NEGBINOM.DIST` cover scalar discrete statistical distribution calculations, including compatibility aliases where Excel exposes them.
 - `KURT`, `SKEW`, `SKEW.P`, `PROB`, `PERCENTOF`, `MODE.MULT`, `FREQUENCY`, `MDETERM`, `MINVERSE`, `MMULT`, and `MUNIT` cover focused scalar statistical and matrix calculations over numeric arguments and ranges.
-- `GAMMA`, `CONFIDENCE.NORM`, `CONFIDENCE.T`, `FORECAST` / `FORECAST.LINEAR`, `FORECAST.ETS*`, `LINEST`, `LOGEST`, `TREND`, `GROWTH`, and `STEYX` cover scalar gamma, confidence interval, forecast, and linear/exponential regression calculations. The ETS helpers validate Excel's argument shapes and options, sort and aggregate duplicate timeline points, complete missing timeline slots, detect or apply seasonality, and return deterministic forecast, confidence, seasonality, and statistic scalars.
+- `GAMMA`, `CONFIDENCE.NORM`, `CONFIDENCE.T`, `FORECAST` / `FORECAST.LINEAR`, `FORECAST.ETS*`, and `STEYX` cover scalar gamma, confidence interval, and forecast calculations. The ETS helpers validate Excel's argument shapes and options, sort and aggregate duplicate timeline points, complete missing timeline slots, detect or apply seasonality, and return deterministic forecast, confidence, seasonality, and statistic scalars.
+- `LINEST`, `LOGEST`, `TREND`, and `GROWTH` fit one or several variables, in columns or in rows, with or without a constant (`calc/regression.rs`). They return all coefficients and statistics, or a value for each new x, as an array. A variable that the others already explain gets the coefficient 0. Every value has to be a number.
+- `T.TEST` / `TTEST` keeps the fraction of the degrees of freedom of samples with unequal variances. `MODE` ignores text and logicals of ranges and arrays, and text arguments.
+- `GAMMA.INV` and `CHISQ.INV` of 0, and `CHISQ.INV.RT` of 1, are 0.
 - `BETA.INV`, `CHISQ.INV`, `F.INV`, `GAMMA.INV`, `LOGNORM.INV`, `NORM.INV`, `NORM.S.INV`, and `T.INV` cover scalar inverse cumulative distribution calculations and include the legacy aliases currently listed above.
 - Continuous distribution helpers use iterative approximations for regularized beta/gamma and inverse CDF calculations, so they target practical worksheet compatibility rather than bit-for-bit Excel parity.
 - `GAUSS`, `PHI`, and `STANDARDIZE` cover scalar standard-normal helpers.
@@ -304,14 +310,16 @@ Financial notes:
 
 - `DOLLARDE` and `DOLLARFR` truncate the denominator argument before conversion, return `#NUM!` for negative denominators, and return `#DIV/0!` when the truncated denominator is zero.
 - `FVSCHEDULE` compounds the principal by each scheduled rate. Range schedules treat blank cells as zero rates and return `#VALUE!` for text or logical cells.
-- `NPV` discounts ordered end-of-period cash flows and ignores empty, logical, text, and error values inside value arguments.
-- `XNPV` discounts irregular cash flows over a 365-day year, truncates date serials to integers, and returns `#NUM!` for length mismatches or dates before the first date.
+- `NPV` discounts ordered end-of-period cash flows and ignores what is no number in its value arguments: empty cells, logicals, text, and errors.
+- `XNPV` discounts irregular cash flows over a 365-day year, truncates date serials to integers, and returns `#NUM!` for length mismatches, dates before the first date, and rates that are not above 0.
 - `IRR` preserves value order, ignores text, logical, and empty cells in range inputs, and uses a 20-iteration solve with the documented `10%` default guess.
-- `XIRR` solves the rate for irregular dated cash flows with the same date validation as `XNPV` and uses a 100-iteration solve with the documented `10%` default guess.
+- `XIRR` solves the rate for irregular dated cash flows with the same date validation as `XNPV` and uses a 100-iteration solve with the documented `10%` default guess. Where the steps lead away from the guess, it looks for the nearest rate on both sides of it.
+- These functions take ranges, unions, and computed arrays.
 - `MIRR` preserves value order, includes zero cash flows as periods, and ignores text, logical, and empty cells in range inputs.
+- The securities functions share one count of days (`calc/securities.rs`) with `YEARFRAC` and `DAYS360`. An empty cell is day 0, a date like any other. Values that Excel stored in test workbooks are in `tests/securities.rs`.
 - `DISC`, `INTRATE`, `RECEIVED`, `PRICEDISC`, and `YIELDDISC` cover discounted securities using the same basis values as `YEARFRAC`.
 - `PRICEMAT` and `YIELDMAT` cover securities that pay interest at maturity, validating issue, settlement, and maturity dates against the same basis values.
-- `ODDFPRICE`, `ODDFYIELD`, `ODDLPRICE`, and `ODDLYIELD` cover focused odd-first and odd-last coupon price/yield calculations over the existing coupon schedule basis model.
+- `ODDFPRICE`, `ODDFYIELD`, `ODDLPRICE`, and `ODDLYIELD` cover bonds whose first or last period is shorter or longer than the others, counted in the periods that a regular bond would have there.
 - `ACCRINT` calculates periodic accrued interest across normal and odd first coupon periods, honoring the optional `calc_method` argument.
 - `ACCRINTM` calculates interest accrued to maturity using `YEARFRAC` basis values and defaults omitted par to `1000`.
 - `TBILLEQ`, `TBILLPRICE`, and `TBILLYIELD` cover Treasury bill formulas, using actual days and rejecting maturities more than 365 days after settlement.
@@ -324,7 +332,7 @@ Financial notes:
 - `SLN` and `SYD` cover straight-line and sum-of-years' digits depreciation with `#NUM!` for non-positive life or out-of-range periods.
 - `DB` covers fixed-declining balance depreciation with the optional first-year month argument and Excel's three-decimal fixed rate rounding.
 - `DDB` covers double-declining balance depreciation with an optional factor and caps each period so accumulated depreciation does not drop below salvage value.
-- `AMORDEGRC` covers French-accounting degressive depreciation, including coefficient selection, integer depreciation rounding, and final-period rate changes.
+- `AMORDEGRC` covers French-accounting degressive depreciation, including coefficient selection, integer depreciation rounding, and the last periods, which halve and then use up the rest.
 - `AMORLINC` covers French-accounting linear depreciation, including prorated first periods and salvage-value caps.
 - `VDB` covers variable declining-balance depreciation over full or partial periods, including the optional straight-line switch.
 - `EFFECT` and `NOMINAL` truncate compounding periods to an integer. `RRI` and `PDURATION` cover direct logarithmic/compound-growth rate helpers.
@@ -492,15 +500,15 @@ Lookup notes:
 - `MATCH` supports exact, ascending approximate, and descending approximate match over one row or column; a wider range is `#N/A`.
 - `LOOKUP` supports the vector form and the array form, which searches the first row or column (the longer side) and returns from the last.
 - `XMATCH` supports exact match, wildcard match, exact-or-next-smaller, exact-or-next-larger, forward or reverse linear search, and ascending or descending binary search over one-dimensional ranges.
-- `VLOOKUP` and `HLOOKUP` support exact and ascending approximate table lookup.
+- `VLOOKUP` and `HLOOKUP` support exact and ascending approximate table lookup. An approximate lookup takes the last of equal keys. A last argument that is there but empty (`VLOOKUP(x,t,2,)`) is an exact lookup. A column below 1 is `#VALUE!` and one past the table `#REF!`, and that comes before the search. An index may be text that reads as a number. In an ordinary formula they use the first of several lookup values; only an array formula looks up all of them.
 - `XLOOKUP` supports scalar one-dimensional lookup and return arrays, `if_not_found`, exact match, wildcard match, exact-or-next-smaller, exact-or-next-larger, forward or reverse linear search, and ascending or descending binary search.
-- `INDEX`, `OFFSET`, `INDIRECT`, and `TRIMRANGE` return references: they can be an operand of `:` and of a space (intersection), and functions that take ranges take them. `INDEX` selects areas of a union, takes a row or column of 0 or left empty as all of them, counts the columns of a single row with one index, drops the fraction of an index, and takes computed arrays. `IF` and `CHOOSE` return the reference they select. A union where one value is wanted is `#VALUE!`, and an empty intersection is `#NULL!`.
+- `INDEX`, `OFFSET`, `INDIRECT`, and `TRIMRANGE` return references: they can be an operand of `:` and of a space (intersection), and functions that take ranges take them. `INDEX` selects areas of a union, takes a row or column of 0 or left empty as all of them, counts the columns of a single row with one index, wants both positions in a table of several rows and columns, drops the fraction of an index, and takes computed arrays. `IF` and `CHOOSE` return the reference they select. A union where one value is wanted is `#VALUE!`, and an empty intersection is `#NULL!`.
 - `GETPIVOTDATA` parses field/item pairs and returns the scalar value at the pivot-table anchor reference when no pivot cache metadata is available.
-- `INDIRECT` supports A1 text and focused R1C1 text conversion. `TRIMRANGE` supports leading/trailing row and column trim modes, and so do the saved forms of `A1.:.B9`, `A1.:B9`, and `A1:.B9`.
+- `INDIRECT` supports A1 text and focused R1C1 text conversion. Text in the other style is `#REF!`. `TRIMRANGE` supports leading/trailing row and column trim modes, and so do the saved forms of `A1.:.B9`, `A1.:B9`, and `A1:.B9`.
 - `ROW()` and `COLUMN()` without arguments resolve against the formula cell position during recalculation.
 - `Formula2` and `Formula2Local` materialize two-dimensional spill ranges for `FILTER`, `SORT`, `SORTBY`, `UNIQUE`, `TAKE`, `DROP`, `CHOOSECOLS`, `CHOOSEROWS`, `TRANSPOSE`, `SEQUENCE`, `EXPAND`, `HSTACK`, `VSTACK`, `TOCOL`, `TOROW`, `WRAPROWS`, and `WRAPCOLS`. This includes row/column filtering, row- or column-oriented sorting, multiple `SORTBY` keys, row/column uniqueness, signed selection counts, ordered repeated row/column indexes, mixed-type source values, explicit/default padding, and row- or column-major flattening.
 - Spill recalculation replaces the previous extent, clears cells no longer in the result, and returns `#SPILL!` without overwriting an occupied destination cell. `Formula` retains the existing scalar compatibility behavior for these functions.
-- `BYROW`, `BYCOL`, `MAP`, `SCAN`, `REDUCE`, `MAKEARRAY`, `FREQUENCY`, `MMULT`, `MINVERSE`, `MUNIT`, and `TEXTSPLIT` return whole arrays too, and all of these functions take ranges and computed arrays alike. A lambda argument can be a function name (`=BYROW(A1:B3,SUM)`). `GROUPBY`, `PIVOTBY`, `LINEST`, `LOGEST`, `TREND`, `GROWTH`, and `MODE.MULT` still return only their first value.
+- `BYROW`, `BYCOL`, `MAP`, `SCAN`, `REDUCE`, `MAKEARRAY`, `FREQUENCY`, `MMULT`, `MINVERSE`, `MUNIT`, and `TEXTSPLIT` return whole arrays too, and all of these functions take ranges and computed arrays alike. A lambda argument can be a function name (`=BYROW(A1:B3,SUM)`). So do `LINEST`, `LOGEST`, `TREND`, and `GROWTH`. `GROUPBY`, `PIVOTBY`, and `MODE.MULT` still return only their first value.
 - `GROUPBY` and `PIVOTBY` support first-group scalar aggregation over workbook ranges for `SUM`, `AVERAGE`, `COUNT`, `COUNTA`, `MAX`, `MIN`, and `PRODUCT`.
 - `AREAS` returns the explicit area count for supported reference sets; `ADDRESS` supports A1/R1C1 text output with absolute/relative flags and optional sheet text.
 - `CELL` supports focused metadata types such as `address`, `row`, `col`, `contents`, `type`, `format`, `filename`, `width`, `prefix`, `color`, `parentheses`, and `protect` for the upper-left cell of a reference. `width` comes from the column records. `filename` is the path the workbook was opened from; without one, a saved value stays. The formatting types keep the saved value of a cell with a style.
@@ -539,10 +547,10 @@ Lookup notes:
 
 Date/time notes:
 
-- Date helpers use Excel's 1900 date system, including the compatibility serial `60` for `1900-02-29` and day `0` (`1900-01-00`). Securities functions reject day 0.
+- Date helpers use Excel's 1900 date system, including the compatibility serial `60` for `1900-02-29` and day `0` (`1900-01-00`).
 - `DATE` supports month and day rollover, such as month `13` and day `0`.
-- `DAYS360` supports the U.S. (NASD) and European methods.
-- `YEARFRAC` supports bases `0` through `4`, with basis `0`/`4` using the matching 30/360 day-count variants.
+- `DAYS360` supports the U.S. (NASD) and European methods. The U.S. method takes the last day of any month as the 30th for the start.
+- `YEARFRAC` supports bases `0` through `4`, with basis `0`/`4` using the matching 30/360 day-count variants. Basis `1` takes the length of the year from the dates: up to a year apart, 366 days if both are in a leap year or a 29 February is between them; further apart, the mean of all their years.
 - `WEEKDAY` supports return types `1`, `2`, `3`, and `11` through `17`; `WEEKNUM` supports return types `1`, `2`, `11` through `17`, and ISO return type `21`.
 - `WORKDAY.INTL` and `NETWORKDAYS.INTL` support Excel weekend codes `1` through `7` and `11` through `17`, plus seven-character weekend masks.
 - `TIME` produces fractional-day serial values, with hour/minute/second rollover for non-negative arguments.
@@ -582,6 +590,8 @@ Database notes:
 - `D*` helpers support a rectangular database with header row, numeric field indexes or field-name text, and criteria ranges where rows are OR clauses and nonblank columns are AND criteria.
 - Database criteria follow the criteria rules above, except that text without an operator selects text that begins with it (`="=text"` selects equal text).
 - `DCOUNT` and `DCOUNTA` without a field, or with field 0, count the matching records.
+- A criterion below a heading that is no label is a computed one: a formula about the first record, which is read again for each of the others. The label of a column stands for the record's cell in it. TRUE and numbers other than 0 select a record.
+- A criterion that is empty text matches text of any kind. Empty cells of the field do not count for `DGET`, which is `#VALUE!` without a value and `#NUM!` with several.
 
 ### Error and information helpers
 
@@ -757,7 +767,8 @@ External data notes:
   values. An array larger than 4,194,304 cells is reported as unsupported.
 - `Range.Formula` and formulas loaded without array metadata use **implicit intersection**: where one
   value is wanted, a multi-cell range is the cell in the formula's own row or column, and
-  `#VALUE!` when there is none (`=A1:A3*2` in `C2` reads `A2`). `Range.Formula2`, dynamic-array
+  `#VALUE!` when there is none (`=A1:A3*2` in `C2` reads `A2`). A range of several rows and columns is
+  the cell in the same row and column as the formula, which then stands on another worksheet. `Range.Formula2`, dynamic-array
   formulas, and legacy array formulas calculate with whole arrays, and so do defined names and the
   arguments of functions that always take arrays, such as `SUMPRODUCT`, `MMULT`, and `LOOKUP`.
 - **Structured references** (`Items[Total]`, `Items[[#This Row],[Count]]`, `Items[@Count]`,
@@ -774,6 +785,9 @@ External data notes:
 - Dynamic array support currently covers in-memory `Formula2`/`Formula2Local` spill materialization for the projection functions listed above, spill replacement, and obstruction errors. XLSX dynamic-array metadata round-trip, the functions that still return only their first value, and broader `Formula2` parity remain incomplete.
 - Lookup/reference support now includes workbook and worksheet scoped names, explicit multi-area references for supported functions, and 3D reference expansion for aggregate-style formulas. External workbook references (`[1]Sheet1!A1`) read the cached values in the workbook's `externalLink` parts without opening the linked file. It is still a focused subset and does not model broader lookup/reference families yet.
 - Runtime Range object support preserves explicit multi-area order for address, areas, count, scalar assignment, calculation, find/replace, clear, fill, offset/resize, first-area row/column projections, same-sheet `Range.Select`/`Application.Goto`/`Application.Selection`, and focused chart source binding. `Worksheet.Range`, `Worksheet.Cells`, and `Application.Range` return cells without selecting them. Active-cell fallbacks and cross-sheet selection fallbacks still use first-area boundaries; `Worksheet.Range` endpoint arguments and `Range.Sort` keys require single-area ranges. Which areas `Range.Copy`, `Range.Cut`, and pastes take is in [Changing cell formats](cell_formats.md#copies); clipboard payloads retain `RangeSet` metadata for chart source binding.
+- Reference operators bind as in Excel: `:` before a space (intersection), and a space before a comma (union). `2:2 C1:C3` and `(B1):B9` are references too.
+- `#REF!$A$1` and `#REF!A1:B2`, which are cells of a deleted worksheet, are `#REF!`, also as arguments that take ranges: `COUNTIF(#REF!,1)`.
+- `AND`, `OR`, and `XOR` take an argument that is left empty as FALSE, and text only when it spells a logical. No result is a negative zero.
 - Numbers read exponents (`9.99E+307`). An argument that takes whole numbers drops the fraction of any other number.
 - Unsupported formulas should fail predictably, but the runtime does not yet aim for 1:1 compatibility with Excel's full calculation engine.
 

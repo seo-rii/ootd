@@ -46,6 +46,8 @@ that hides the values behind data bars, which means the opposite.
 - Formulas are written from their tokens as the user typed them, with their spaces and line breaks.
   Functions of later versions keep the prefixes that `.xlsx` has too (`_xlfn.`). A name of the
   workbook that a name of the worksheet hides is written as `[0]!Name`.
+- A name of an `.xls` that is a cell in the larger sheets of later versions, such as `TAX2010` or `On2`,
+  gets a `_` in front, in the formulas too. Excel does the same when it converts such a workbook.
 - A formula that cannot be written, because it has an unknown token or names a table that is gone,
   is left out. The cell keeps its value.
 - A workbook with a VBA project or a macro sheet is treated as `.xlsm`, any other as `.xlsx`. A
@@ -126,10 +128,11 @@ knows the password of one. Six files are encrypted, in all three ways, and the o
 
 - Something is left out of 155 of them: pictures, shapes, or controls of 85, charts of 30, pivot
   tables of 19, chart sheets of 12, and in a few files what else the table above names.
-- They have 100,080 formulas. 90,618 give what the file stored. 5,475 others are in four files
+- They have 100,080 formulas. 91,694 give what the file stored. 5,477 others are in four files
   whose values other programs left, are out of date, or come from functions with French arguments.
-  Most of the rest are in test workbooks of functions, and are listed as work in the
-  [plan](../real_world_compatibility_plan.md).
+  Most of the 358 left are values that LibreOffice stored, which rounds and counts days in its own way,
+  results of functions in a language or with a currency that is not known here, and random numbers.
+  1,524 read other workbooks, 915 change with the time, and 52 are in circles.
 - What the translation gives has no error against the schemas. 38 files of POI have a twin in the
   XML format: cells, formulas, formats, rules, names, and page setups are the same, but where the
   twins themselves differ, and but for `[0]!Name`, which is written as `Name`.

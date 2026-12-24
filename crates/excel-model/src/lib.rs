@@ -2049,10 +2049,14 @@ impl WorkbookState {
                 other => (CellValue::try_from(other)?, None),
             };
             updates.reserve(checked_rect_cell_count_sum(&rects)?);
+            let first = (rects[0].row_first, rects[0].col_first);
             for rect in &rects {
                 for row in rect.row_first..=rect.row_last {
                     for col in rect.col_first..=rect.col_last {
-                        updates.push(((row, col), cell_value.clone(), formula.clone()));
+                        let formula = formula
+                            .as_ref()
+                            .map(|formula| formula.copied(first, (row, col)));
+                        updates.push(((row, col), cell_value.clone(), formula));
                     }
                 }
             }
@@ -6467,7 +6471,7 @@ mod tests {
     }
 
     #[test]
-    fn set_range_formulas_scalar_broadcasts_to_multi_area_ranges() {
+    fn one_formula_for_several_areas_is_relative_to_the_first_cell() {
         let mut state = sample_state();
         state
             .set_range_formulas(
@@ -6485,13 +6489,13 @@ mod tests {
             .expect("worksheet data");
         assert!(worksheet.dirty);
         assert_eq!(worksheet.dirty_cells, BTreeSet::from([(1, 1), (3, 3)]));
-        for key in [(1, 1), (3, 3)] {
+        for (key, formula) in [((1, 1), "SUM(B1:B2)"), ((3, 3), "SUM(D3:D4)")] {
             let cell = worksheet.cells.get(&key).expect("formula cell");
             assert_eq!(cell.value, CellValue::Blank);
             assert_eq!(
                 cell.formula,
                 Some(FormulaSource {
-                    text: "SUM(B1:B2)".to_string(),
+                    text: formula.to_string(),
                     is_r1c1: false,
                 })
             );

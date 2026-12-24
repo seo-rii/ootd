@@ -264,15 +264,6 @@ impl DateSystem {
         formula_ymd_from_serial(serial + self.offset_days() as f64)
     }
 
-    /// A date of the securities functions, to which day 0 is no date and any bad date is
-    /// `#VALUE!`.
-    pub(super) fn security_date(self, serial: f64) -> Result<i64, FormulaEvalError> {
-        formula_serial_integer(serial)
-            .ok()
-            .filter(|&serial| self.serial_1900(serial) > 0 && self.ymd(serial as f64).is_ok())
-            .ok_or(FormulaEvalError::Value)
-    }
-
     pub(super) fn serial_from_args(
         self,
         year: f64,

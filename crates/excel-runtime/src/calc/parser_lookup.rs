@@ -220,8 +220,14 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             }
             if !a1_style {
                 let (base_row, base_col) = self.current_position.unwrap_or((1, 1));
-                reference_text =
+                let converted =
                     convert_formula_r1c1_to_a1(reference_text.as_str(), base_row, base_col);
+                // Text in the other style, such as `B2`, is no reference.
+                let cells = converted.rsplit('!').next().unwrap_or_default();
+                if converted == reference_text && parse_rect_a1(cells.trim()).is_ok() {
+                    return Err(FormulaEvalError::Ref);
+                }
+                reference_text = converted;
             }
             let reference_text = self.evaluator.with_a1_table_references(
                 reference_text.as_str(),
@@ -350,7 +356,18 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     }
 
     pub(super) fn parse_reference_argument(&mut self) -> Result<(SheetId, Rect), FormulaEvalError> {
-        Ok(self.parse_reference_set_argument()?.single_area()?)
+        let start = self.index;
+        match self.parse_reference_set_argument() {
+            // What is no reference can be an error, such as `#REF!`.
+            Err(FormulaEvalError::Value) => {
+                self.index = start;
+                match self.parse_value_probe_argument() {
+                    Ok(FormulaValueProbe::Error(error)) => Err(error),
+                    _ => Err(FormulaEvalError::Value),
+                }
+            }
+            reference => Ok(reference?.single_area()?),
+        }
     }
 
     pub(super) fn parse_reference_set_before_boundary(

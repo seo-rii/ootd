@@ -412,6 +412,13 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     }
 
     fn parse_typed_primary(&mut self) -> Result<FormulaValueProbe, FormulaEvalError> {
+        if self.begins_with_rows_or_a_group() {
+            let start = self.index;
+            if let Some(reference) = self.try_parse_reference_operand(false)? {
+                return formula_error_value(self.reference_value(&reference));
+            }
+            self.index = start;
+        }
         if self.consume_char('(') {
             let value = self.parse_typed_comparison()?;
             self.skip_whitespace();
@@ -662,12 +669,14 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             _ if ARRAY_FUNCTION_NAMES.contains(&upper.as_str()) => {
                 Some(self.parse_array_function(&upper))
             }
+            _ if REGRESSION_FUNCTION_NAMES.contains(&upper.as_str()) => {
+                Some(self.parse_regression_function(&upper))
+            }
             _ if is_reference_function_name(&upper) => {
                 Some(self.parse_reference_function_value(&upper))
             }
-            "DAVERAGE" | "DCOUNT" | "DCOUNTA" | "DGET" | "DMAX" | "DMIN" | "DPRODUCT"
-            | "DSTDEV" | "DSTDEVP" | "DSUM" | "DVAR" | "DVARP" => {
-                Some(self.parse_database_value_function(name))
+            _ if DATABASE_FUNCTION_NAMES.contains(&upper.as_str()) => {
+                Some(self.parse_database_function(&upper))
             }
             _ if CRITERIA_FUNCTION_NAMES.contains(&upper.as_str()) => {
                 Some(self.parse_criteria_function(name))

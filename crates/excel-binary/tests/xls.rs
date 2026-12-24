@@ -33,6 +33,7 @@ fn old_workbooks_become_packages_of_the_xml_format() {
         r#"<sheet name="Two words" sheetId="2" state="hidden" r:id="rId2"/>"#,
         r#"<definedName name="Total">Data!$B$5</definedName>"#,
         r#"<definedName name="_xlnm.Print_Area" localSheetId="0">Data!$A$1:$C$5</definedName>"#,
+        r#"<definedName name="_TAX2010">7</definedName>"#,
         r#"codeName="ThisWorkbook""#,
     ] {
         assert_has(&xml, piece);
@@ -163,6 +164,19 @@ fn a_formula_that_cannot_be_written_leaves_its_value() {
             "the formula of Two words!A4: the formula of its group is for other cells",
         ]
     );
+}
+
+#[test]
+fn formulas_follow_a_name_that_became_a_cell() {
+    let converted = with_second_sheet(|sheet| {
+        // The fourth name of the sample, then the first.
+        formula(sheet, [0, 0, 15], 7.0, &[0x23, 4, 0, 0, 0]);
+        formula(sheet, [1, 0, 15], 8.0, &[0x23, 1, 0, 0, 0]);
+    });
+    let xml = part(&converted, "xl/worksheets/sheet2.xml");
+    assert_has(&xml, r#"<c r="A1"><f>_TAX2010</f><v>7</v></c>"#);
+    assert_has(&xml, r#"<c r="A2"><f>Total</f><v>8</v></c>"#);
+    assert_eq!(converted.left_out, Vec::<String>::new());
 }
 
 #[test]

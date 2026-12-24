@@ -4,7 +4,7 @@
 //! the values themselves: a number is compared with numbers only, and text with text.
 
 use super::date_time::formula_weekday_monday0_from_serial;
-use super::range_values::numeric_text;
+
 use super::*;
 use excel_model::{
     AutoFilter, DateGroup, FilterCondition, FilterCriteria, FilterOperator, WorksheetData,

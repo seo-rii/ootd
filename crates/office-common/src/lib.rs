@@ -1588,6 +1588,25 @@ pub struct FormulaSource {
     pub is_r1c1: bool,
 }
 
+impl FormulaSource {
+    /// The formula of the cell `to` (a row and a column) that a copy from the cell `from` gives.
+    pub fn copied(&self, from: (u32, u32), to: (u32, u32)) -> Self {
+        let text = if self.is_r1c1 {
+            self.text.clone()
+        } else {
+            shift_formula_a1_references(
+                &self.text,
+                i64::from(to.0) - i64::from(from.0),
+                i64::from(to.1) - i64::from(from.1),
+            )
+        };
+        Self {
+            text,
+            is_r1c1: self.is_r1c1,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkbookModel {
     pub id: WorkbookId,

@@ -6,7 +6,6 @@
 
 use super::super::super::{
     EXCEL_MAX_COLUMN_INDEX, EXCEL_MAX_ROW_INDEX, ExcelRuntime, RuntimeWorkbook,
-    shift_formula_a1_references,
 };
 use super::super::arguments::names_worksheet;
 use super::values;
@@ -255,15 +254,8 @@ impl PlacedCopy {
     }
 }
 
-fn moved_formula(mut formula: FormulaSource, from: Key, to: Key) -> FormulaSource {
-    if !formula.is_r1c1 {
-        formula.text = shift_formula_a1_references(
-            &formula.text,
-            i64::from(to.0) - i64::from(from.0),
-            i64::from(to.1) - i64::from(from.1),
-        );
-    }
-    formula
+fn moved_formula(formula: FormulaSource, from: Key, to: Key) -> FormulaSource {
+    formula.copied(from, to)
 }
 
 fn transposed_formula(mut formula: FormulaSource, from: Key, to: Key) -> FormulaSource {

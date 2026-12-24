@@ -300,7 +300,7 @@ fn split_text(text: &str, delimiters: &[String], case_insensitive: bool) -> Vec<
 impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     /// The remaining arguments of a call as values, with `Omitted` for an empty one. Arguments
     /// that `takes_array` selects read ranges as arrays in every formula.
-    fn parse_call_arguments(
+    pub(super) fn parse_call_arguments(
         &mut self,
         takes_array: impl Fn(usize) -> bool,
     ) -> Result<Vec<FormulaValueProbe>, FormulaEvalError> {
@@ -327,7 +327,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     }
 
     /// A numeric argument, or `default` when it is omitted.
-    fn number_or(
+    pub(super) fn number_or(
         &self,
         arguments: &[FormulaValueProbe],
         index: usize,
@@ -348,7 +348,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         formula_integer_argument(self.number_or(arguments, index, default as f64)?)
     }
 
-    fn flag(
+    pub(super) fn flag(
         &self,
         arguments: &[FormulaValueProbe],
         index: usize,

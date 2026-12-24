@@ -223,8 +223,9 @@ impl FormulaEvaluator<'_> {
             values,
             index: OnceCell::new(),
         });
-        // Iterative calculation reads values that change within the cycle.
-        if !self.context.iterative() {
+        // Iterative calculation reads values that change within the cycle, and a formula that is
+        // set aside may have read values that are not final.
+        if !self.context.iterative() && !self.walk.is_set_aside() {
             self.context.ranges().borrow_mut().insert(key, &values);
         }
         Ok(values)

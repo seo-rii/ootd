@@ -1,6 +1,6 @@
 //! Criteria: the conditions of `COUNTIF`, `SUMIFS`, their relatives, and the database functions.
 
-use super::range_values::{RangeValues, ValueKey, numeric_text};
+use super::range_values::{RangeValues, ValueKey};
 use super::*;
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -102,10 +102,13 @@ impl Criterion {
             )
         );
         let operand = if rest.is_empty() {
-            if operator.is_some() {
-                Operand::Blank
-            } else {
-                Operand::EmptyText
+            match (operator, plain) {
+                (Some(_), _) => Operand::Blank,
+                (None, PlainText::Equals) => Operand::EmptyText,
+                // Any text begins with empty text.
+                (None, PlainText::BeginsWith) => {
+                    Operand::Pattern(vec![FormulaWildcardToken::AnySequence])
+                }
             }
         } else if let Some(number) = numeric_text(rest, context) {
             Operand::Number(number)

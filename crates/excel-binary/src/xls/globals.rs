@@ -372,6 +372,19 @@ impl Globals {
         Bytes(data)
     }
 
+    /// Another name for one that is a cell of the larger sheets of later versions, such as `TAX2010`.
+    /// Excel puts `_` before such a name.
+    fn name_that_is_no_cell(&self, name: &str) -> Option<String> {
+        if !is_cell_of_a_large_sheet(name) {
+            return None;
+        }
+        let mut free = format!("_{name}");
+        while (self.names.iter()).any(|other| other.text.eq_ignore_ascii_case(&free)) {
+            free.insert(0, '_');
+        }
+        Some(free)
+    }
+
     fn write_names(&self, out: &mut Records, report: &mut Report) {
         let scope = self.scope();
         let mut known = BTreeSet::new();
@@ -381,6 +394,8 @@ impl Globals {
                 Some(function) if has_plain_name(function) => (function, true),
                 _ => (name.text.as_str(), name.text.starts_with("_xlfn.")),
             };
+            let free = self.name_that_is_no_cell(text);
+            let text = free.as_deref().unwrap_or(text);
             let sheet = name.sheet.map(|sheet| {
                 let sheet = self.sheets.get(sheet);
                 sheet.and_then(|sheet| sheet.number)
@@ -550,4 +565,19 @@ impl Settings {
         let data = data.u32(calculation.iterations).f64(calculation.change);
         data.u32(count).u16(flags)
     }
+}
+
+fn is_cell_of_a_large_sheet(name: &str) -> bool {
+    let letters = name.bytes().take_while(u8::is_ascii_alphabetic).count();
+    let (column, row) = name.split_at(letters);
+    if !(1..=3).contains(&letters) || !row.bytes().all(|digit| digit.is_ascii_digit()) {
+        return false;
+    }
+    let column = column.bytes().fold(0, |number, letter| {
+        number * 26 + u32::from(letter.to_ascii_uppercase() - b'A') + 1
+    });
+    column <= 16_384
+        && row
+            .parse()
+            .is_ok_and(|row: u32| (1..=1_048_576).contains(&row))
 }

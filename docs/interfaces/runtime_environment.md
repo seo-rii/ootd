@@ -69,5 +69,4 @@ The regressions are in `crates/excel-runtime/src/tests/runtime_environment.rs`.
 - The locale covers text-to-number and text-to-date coercion, the separators of formatted numbers,
   and the short date of `Range.Text` ([Cell text](cell_text.md)). Month and day names, list
   separators in `FormulaLocal`, and localized function names are not localized.
-- Functions that validate a whole-day serial before converting it (`DAYS360`, `ISOWEEKNUM`,
-  `YEARFRAC`) still reject serial 0, which is 1904-01-01 in the 1904 system.
+- `ISOWEEKNUM` still rejects serial 0, which is 1904-01-01 in the 1904 system.

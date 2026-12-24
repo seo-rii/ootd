@@ -178,27 +178,32 @@ impl LookupVector {
     }
 
     /// The last value not above the lookup value by the binary search Excel makes, which reads
-    /// past blanks, errors, and values of other types. Once it has met an equal value, only
-    /// others beside it can take its place.
+    /// past blanks, errors, and values of other types. From an equal value it walks to the last
+    /// of the equal ones that follow.
     fn last_not_above(&self, lookup_value: &FormulaValueProbe) -> Option<usize> {
-        let mut low = 0;
-        let mut high = self.len;
-        let mut best = None;
-        let mut equal = false;
-        while low < high {
-            let middle = low + (high - 1 - low) / 2;
-            let found = self
-                .values
-                .iter_from(middle as u64)
-                .take_while(|(offset, _)| (*offset as usize) < high)
-                .find_map(|(offset, value)| {
+        let ordered_from = |first: usize, end: usize| {
+            self.values
+                .iter_from(first as u64)
+                .take_while(move |(offset, _)| (*offset as usize) < end)
+                .filter_map(|(offset, value)| {
                     let value = formula_value_probe_from_cell_value(value.clone());
                     formula_value_probe_ordering(&value, lookup_value)
                         .map(|ordering| (offset as usize, ordering))
-                });
-            match found {
-                Some((position, ordering)) if ordering.is_eq() || (ordering.is_lt() && !equal) => {
-                    equal |= ordering.is_eq();
+                })
+        };
+        let mut low = 0;
+        let mut high = self.len;
+        let mut best = None;
+        while low < high {
+            let middle = low + (high - 1 - low) / 2;
+            match ordered_from(middle, high).next() {
+                Some((position, Ordering::Equal)) => {
+                    return ordered_from(position, high)
+                        .take_while(|(_, ordering)| ordering.is_eq())
+                        .last()
+                        .map(|(position, _)| position);
+                }
+                Some((position, Ordering::Less)) => {
                     best = Some(position);
                     low = position + 1;
                 }

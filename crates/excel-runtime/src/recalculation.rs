@@ -6,7 +6,7 @@ use super::{
     EXCEL_MAX_COLUMN_INDEX, EXCEL_MAX_ROW_INDEX, ExcelRuntime, FormulaArrayResult,
     FormulaEvaluator, RuntimeCalculationSnapshot, WorkbookCalculationState,
 };
-use excel_model::{FormulaGroupKind, WorkbookState};
+use excel_model::{FormulaGroupKind, WorkbookState, WorksheetData};
 use office_common::{CellError, CellValue, ObjectHandle, OmResult, Rect, SheetId, WorkbookHandle};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -39,6 +39,124 @@ fn legacy_array_cell_value(result: &FormulaArrayResult, row: usize, col: usize) 
         return CellValue::Error(CellError::NA);
     }
     result.values[row * result.cols + col].clone()
+}
+
+/// Whether the cells from an anchor on already show the whole result of its formula.
+fn spill_shows(worksheet: &WorksheetData, anchor: (u32, u32), result: &FormulaArrayResult) -> bool {
+    worksheet.spill_ranges.get(&anchor).is_some_and(|rect| {
+        (rect.height() as usize, rect.width() as usize) == (result.rows, result.cols)
+            && result.values.iter().enumerate().all(|(index, value)| {
+                let row = anchor.0 + (index / result.cols) as u32;
+                let col = anchor.1 + (index % result.cols) as u32;
+                worksheet
+                    .cells
+                    .get(&(row, col))
+                    .is_some_and(|cell| cell.value == *value)
+            })
+    })
+}
+
+/// Writes the result of an array formula from its anchor on, or `#SPILL!` into the anchor where
+/// it does not fit.
+fn write_spill(
+    worksheet: &mut WorksheetData,
+    anchor: (u32, u32),
+    result: FormulaArrayResult,
+) -> OmResult<()> {
+    let (row, col) = anchor;
+    worksheet.clear_owned_spill(anchor)?;
+    worksheet.dirty = true;
+    worksheet.dirty_cells.insert(anchor);
+    let last = |first: u32, count: usize, limit: u32| {
+        let last = first
+            .checked_add(u32::try_from(count).ok()?)?
+            .checked_sub(1)?;
+        (last <= limit).then_some(last)
+    };
+    let rect = last(row, result.rows, EXCEL_MAX_ROW_INDEX)
+        .zip(last(col, result.cols, EXCEL_MAX_COLUMN_INDEX))
+        .map(|(row_last, col_last)| Rect {
+            row_first: row,
+            row_last,
+            col_first: col,
+            col_last,
+        })
+        .filter(|rect| {
+            !(row..=rect.row_last).any(|target_row| {
+                (col..=rect.col_last).any(|target_col| {
+                    let key = (target_row, target_col);
+                    key != anchor
+                        && worksheet.cells.get(&key).is_some_and(|cell| {
+                            cell.formula.is_some() || !matches!(cell.value, CellValue::Blank)
+                        })
+                })
+            })
+        });
+    let Some(rect) = rect else {
+        if let Some(cell) = worksheet.cells.get_mut(&anchor) {
+            cell.value = CellValue::Error(CellError::Spill);
+        }
+        return Ok(());
+    };
+    for (index, value) in result.values.into_iter().enumerate() {
+        let key = (
+            row + (index / result.cols) as u32,
+            col + (index % result.cols) as u32,
+        );
+        if key == anchor {
+            if let Some(cell) = worksheet.cells.get_mut(&key) {
+                cell.value = value;
+            }
+            continue;
+        }
+        if let Some(cell) = worksheet.cells.get_mut(&key) {
+            cell.value = value;
+            cell.formula = None;
+        } else {
+            let style_id = worksheet.inherited_style(key);
+            worksheet.cells.insert(
+                key,
+                excel_model::CellData {
+                    value,
+                    formula: None,
+                    style_id,
+                },
+            );
+        }
+        worksheet.spill_owners.insert(key, anchor);
+        worksheet.dirty_cells.insert(key);
+    }
+    worksheet.spill_ranges.insert(anchor, rect);
+    Ok(())
+}
+
+/// What a pass over the formulas of one or more sheets did to array formulas, whose results are
+/// written only after the arrays of a sheet are calculated.
+#[derive(Clone, Copy, Debug, Default)]
+struct ArrayOutcome {
+    formulas: usize,
+    arrays: usize,
+    changed: bool,
+    /// Whether formulas were calculated with the results of arrays from before the pass.
+    outdated: bool,
+}
+
+impl ArrayOutcome {
+    /// Adds the outcome of the sheet calculated next. A changed array was too late for the other
+    /// arrays of its sheet and for all formulas of the sheets before it.
+    fn add(&mut self, sheet: Self) {
+        self.outdated |= sheet.changed && (self.formulas > 0 || sheet.arrays > 1);
+        self.formulas += sheet.formulas;
+        self.arrays += sheet.arrays;
+        self.changed |= sheet.changed;
+    }
+
+    /// Whether another pass would change nothing. Each pass settles at least one more array of a
+    /// chain of them, so more passes than arrays mean that they depend on each other in a circle.
+    fn is_settled(&self, passes: u32) -> bool {
+        const MAX_PASSES: u32 = 100;
+        !self.outdated || passes as usize > self.arrays || passes >= MAX_PASSES
+    }
 }
 
 /// A one-based formula-cell address within a runtime workbook.
@@ -261,26 +379,27 @@ impl ExcelRuntime {
             .loaded
             .calculation_properties
             .iteration();
-        let passes = if iteration.enabled {
-            iteration.max_iterations
-        } else {
-            1
-        };
         let context = self
             .calc_context(workbook)?
             .with_iteration(iteration.enabled);
-        let mut report = CalculationReport::default();
-        for _ in 0..passes {
+        let first_random_state = context.random_state();
+        let mut report;
+        let mut pass = 0;
+        loop {
+            pass += 1;
+            context.set_random_state(first_random_state);
             let before = iteration
                 .enabled
                 .then(|| self.formula_cell_values(workbook, &sheet_ids))
                 .transpose()?;
             report = CalculationReport::default();
+            let mut arrays = ArrayOutcome::default();
             for &sheet_id in &sheet_ids {
                 let sheet_report =
                     self.calculate_sheet_formulas_in_context(workbook, sheet_id, None, &context);
                 self.commit_calc_context(&context);
-                let sheet_report = sheet_report?;
+                let (sheet_report, sheet_arrays) = sheet_report?;
+                arrays.add(sheet_arrays);
                 report.evaluated.extend(sheet_report.evaluated);
                 report.unsupported.extend(sheet_report.unsupported);
                 report.external.extend(sheet_report.external);
@@ -290,10 +409,15 @@ impl ExcelRuntime {
             }
             context.forget_cell_results();
             let Some(before) = before else {
-                break;
+                if arrays.is_settled(pass) {
+                    break;
+                }
+                continue;
             };
             let after = self.formula_cell_values(workbook, &sheet_ids)?;
-            if formula_values_converged(&before, &after, iteration.max_change) {
+            if pass >= iteration.max_iterations
+                || formula_values_converged(&before, &after, iteration.max_change)
+            {
                 break;
             }
         }
@@ -315,9 +439,22 @@ impl ExcelRuntime {
         scope: Option<Rect>,
     ) -> OmResult<CalculationReport> {
         let context = self.calc_context(workbook)?;
-        let report = self.calculate_sheet_formulas_in_context(workbook, sheet_id, scope, &context);
-        self.commit_calc_context(&context);
-        report
+        let first_random_state = context.random_state();
+        let mut pass = 0;
+        loop {
+            pass += 1;
+            context.set_random_state(first_random_state);
+            let result =
+                self.calculate_sheet_formulas_in_context(workbook, sheet_id, scope, &context);
+            self.commit_calc_context(&context);
+            let (report, sheet_arrays) = result?;
+            let mut arrays = ArrayOutcome::default();
+            arrays.add(sheet_arrays);
+            if arrays.is_settled(pass) {
+                return Ok(report);
+            }
+            context.forget_cell_results();
+        }
     }
 
     /// The cached value of every formula cell, compared between iterative calculation passes.
@@ -374,7 +511,7 @@ impl ExcelRuntime {
         sheet_id: SheetId,
         scope: Option<Rect>,
         context: &CalcContext,
-    ) -> OmResult<CalculationReport> {
+    ) -> OmResult<(CalculationReport, ArrayOutcome)> {
         let state = &self.runtime_workbook(workbook)?.loaded.state;
         let worksheet = state.worksheet_data_for_sheet(sheet_id)?;
         let formula_cells = worksheet
@@ -403,7 +540,7 @@ impl ExcelRuntime {
             })
             .collect::<Vec<_>>();
         if formula_cells.is_empty() {
-            return Ok(CalculationReport::default());
+            return Ok(Default::default());
         }
 
         let formula_has_external_workbook_reference = |formula: &str| {
@@ -451,6 +588,10 @@ impl ExcelRuntime {
         let mut legacy_array_updates = Vec::<(Rect, FormulaArrayResult)>::new();
         let mut scalar_formula_cells = Vec::new();
         let mut external_cells = BTreeSet::new();
+        let mut arrays = ArrayOutcome {
+            formulas: formula_cells.len(),
+            ..ArrayOutcome::default()
+        };
         for (row, col, formula, is_dynamic, legacy_array_range) in formula_cells {
             let calculation_cell = CalculationCell {
                 sheet_id,
@@ -468,6 +609,7 @@ impl ExcelRuntime {
             {
                 external_cells.insert((row, col));
             }
+            arrays.arrays += usize::from(is_dynamic || legacy_array_range.is_some());
             if let Some(range) = legacy_array_range {
                 let mut evaluator = FormulaEvaluator::new(state, context);
                 let result = match evaluator
@@ -568,87 +710,17 @@ impl ExcelRuntime {
                 .loaded
                 .state
                 .worksheet_data_for_sheet_mut(sheet_id)?;
-            for (anchor @ (row, col), result) in dynamic_updates {
-                worksheet.clear_owned_spill(anchor)?;
-                worksheet.dirty = true;
-                worksheet.dirty_cells.insert(anchor);
+            for (anchor, result) in dynamic_updates {
+                if spill_shows(worksheet, anchor, &result) {
+                    continue;
+                }
+                let before = worksheet.spill_ranges.get(&anchor).copied();
+                let spills = result.values.len() > 1;
+                write_spill(worksheet, anchor, result)?;
                 formula_cache_changed = true;
-                let Some(row_last) = row
-                    .checked_add(u32::try_from(result.rows).unwrap_or(u32::MAX))
-                    .and_then(|value| value.checked_sub(1))
-                else {
-                    if let Some(cell) = worksheet.cells.get_mut(&anchor) {
-                        cell.value = CellValue::Error(CellError::Spill);
-                    }
-                    continue;
-                };
-                let Some(col_last) = col
-                    .checked_add(u32::try_from(result.cols).unwrap_or(u32::MAX))
-                    .and_then(|value| value.checked_sub(1))
-                else {
-                    if let Some(cell) = worksheet.cells.get_mut(&anchor) {
-                        cell.value = CellValue::Error(CellError::Spill);
-                    }
-                    continue;
-                };
-                if row_last > EXCEL_MAX_ROW_INDEX || col_last > EXCEL_MAX_COLUMN_INDEX {
-                    if let Some(cell) = worksheet.cells.get_mut(&anchor) {
-                        cell.value = CellValue::Error(CellError::Spill);
-                    }
-                    continue;
-                }
-                let spill_rect = Rect {
-                    row_first: row,
-                    row_last,
-                    col_first: col,
-                    col_last,
-                };
-                let obstructed = (row..=row_last).any(|target_row| {
-                    (col..=col_last).any(|target_col| {
-                        let key = (target_row, target_col);
-                        key != anchor
-                            && worksheet.cells.get(&key).is_some_and(|cell| {
-                                cell.formula.is_some() || !matches!(cell.value, CellValue::Blank)
-                            })
-                    })
-                });
-                if obstructed {
-                    if let Some(cell) = worksheet.cells.get_mut(&anchor) {
-                        cell.value = CellValue::Error(CellError::Spill);
-                    }
-                    worksheet.dirty = true;
-                    worksheet.dirty_cells.insert(anchor);
-                    continue;
-                }
-
-                for (index, value) in result.values.into_iter().enumerate() {
-                    let row_offset = index / result.cols;
-                    let col_offset = index % result.cols;
-                    let key = (row + row_offset as u32, col + col_offset as u32);
-                    if key == anchor {
-                        if let Some(cell) = worksheet.cells.get_mut(&key) {
-                            cell.value = value;
-                        }
-                    } else if let Some(cell) = worksheet.cells.get_mut(&key) {
-                        cell.value = value;
-                        cell.formula = None;
-                        worksheet.spill_owners.insert(key, anchor);
-                    } else {
-                        let style_id = worksheet.inherited_style(key);
-                        worksheet.cells.insert(
-                            key,
-                            excel_model::CellData {
-                                value,
-                                formula: None,
-                                style_id,
-                            },
-                        );
-                        worksheet.spill_owners.insert(key, anchor);
-                    }
-                    worksheet.dirty_cells.insert(key);
-                }
-                worksheet.spill_ranges.insert(anchor, spill_rect);
-                worksheet.dirty = true;
+                // Formulas that read a single result calculate it themselves.
+                let after = worksheet.spill_ranges.get(&anchor).copied();
+                arrays.changed |= before != after || (spills && after.is_some());
             }
             context.forget_cell_results();
         }
@@ -678,6 +750,7 @@ impl ExcelRuntime {
                             worksheet.dirty_cells.insert(key);
                             worksheet.dirty = true;
                             formula_cache_changed = true;
+                            arrays.changed = true;
                         }
                     }
                 }
@@ -756,6 +829,6 @@ impl ExcelRuntime {
         report.circular.sort_unstable();
         report.volatile.sort_unstable();
         report.errors.sort_by_key(|outcome| outcome.cell);
-        Ok(report)
+        Ok((report, arrays))
     }
 }

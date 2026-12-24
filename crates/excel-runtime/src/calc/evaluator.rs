@@ -46,7 +46,8 @@ fn formula_is_bare_reference(
     )
 }
 
-/// The single cell an implicit intersection selects from `rect` at `position`.
+/// The single cell an implicit intersection selects from `rect` at `position`: the one in the
+/// same row and column where the rectangle has several of each.
 pub(super) fn implicit_intersection_cell(
     rect: Rect,
     position: Option<(u32, u32)>,
@@ -55,6 +56,9 @@ pub(super) fn implicit_intersection_cell(
         return Some((rect.row_first, rect.col_first));
     }
     let (row, col) = position?;
+    if rect.contains(row, col) {
+        return Some((row, col));
+    }
     if rect.col_first == rect.col_last && (rect.row_first..=rect.row_last).contains(&row) {
         return Some((row, rect.col_first));
     }
@@ -67,7 +71,7 @@ pub(super) fn implicit_intersection_cell(
 pub(crate) struct FormulaEvaluator<'a> {
     pub(super) state: &'a WorkbookState,
     pub(super) context: &'a CalcContext,
-    pub(super) visiting: BTreeSet<(SheetId, u32, u32)>,
+    pub(super) walk: CalculationWalk,
     pub(super) resolving_names: BTreeSet<DefinedNameId>,
     /// Whether a range operand is an array of its cells. An ordinary formula instead reads the one
     /// cell of the range in its own row or column, except in arguments that take arrays.
@@ -82,7 +86,7 @@ impl<'a> FormulaEvaluator<'a> {
         Self {
             state,
             context,
-            visiting: BTreeSet::new(),
+            walk: CalculationWalk::default(),
             resolving_names: BTreeSet::new(),
             range_operands_are_arrays: true,
             reads_stored_values: false,
@@ -115,16 +119,8 @@ impl<'a> FormulaEvaluator<'a> {
         row: u32,
         col: u32,
     ) -> Result<CellValue, FormulaEvalError> {
-        self.evaluate_precedents_in_dependency_order(sheet_id, row, col);
-        self.evaluate_cell(sheet_id, row, col)
-    }
-
-    /// The stored value of a cell, which iterative calculation reads across a circular reference.
-    fn previous_cell_value(&self, key: (SheetId, u32, u32)) -> CellValue {
-        self.state
-            .formula_sheet_data(key.0)
-            .and_then(|worksheet| worksheet.cells.get(&(key.1, key.2)))
-            .map_or(CellValue::Blank, |cell| cell.value.clone())
+        let key = (sheet_id, row, col);
+        self.calculate_in_order(key, |evaluator| evaluator.calculate_cell(key))
     }
 
     /// The formula text of a cell in A1 form, or `None` for a value cell.
@@ -167,7 +163,7 @@ impl<'a> FormulaEvaluator<'a> {
     /// defined-name references.
     /// Function-call names and string literals are skipped; references computed at run time
     /// (`INDIRECT`, `OFFSET`) are resolved by ordinary evaluation instead.
-    fn unsettled_formula_precedents(
+    pub(super) fn unsettled_formula_precedents(
         &mut self,
         key: (SheetId, u32, u32),
     ) -> Vec<(SheetId, u32, u32)> {
@@ -224,70 +220,23 @@ impl<'a> FormulaEvaluator<'a> {
         precedents
     }
 
-    /// Evaluates the formula precedents of a cell before the cell itself, walking the lexical
-    /// dependency graph with an explicit stack. Every precedent result is memoized in the
-    /// calculation context, so evaluating the cell afterwards never recurses through a long
-    /// chain.
-    ///
-    /// A lexical back edge does not prove a cycle, because reference-only arguments such as
-    /// `AREAS(A1:B2)` or `ROWS(A1:A2)` never read the referenced values. The back-edge target
-    /// therefore reads as provisionally circular only while the rest of its cycle is evaluated,
-    /// exactly as recursive evaluation would observe it through its visiting guard, and the
-    /// target itself is evaluated normally once its precedents are known.
-    pub(super) fn evaluate_precedents_in_dependency_order(
-        &mut self,
-        sheet_id: SheetId,
-        row: u32,
-        col: u32,
-    ) {
-        let root = (sheet_id, row, col);
-        let mut path_members = BTreeSet::<(SheetId, u32, u32)>::new();
-        let mut provisional = BTreeSet::<(SheetId, u32, u32)>::new();
-        let mut finished = BTreeSet::<(SheetId, u32, u32)>::new();
-        let mut stack = vec![(root, false)];
-        while let Some((key, expanded)) = stack.pop() {
-            if expanded {
-                path_members.remove(&key);
-                finished.insert(key);
-                if provisional.remove(&key) {
-                    self.context.forget_cell_result(key);
-                }
-                if key != root && !self.context.has_cell_result(key) {
-                    let _ = self.evaluate_cell(key.0, key.1, key.2);
-                }
-                continue;
-            }
-            if finished.contains(&key) || self.context.has_cell_result(key) {
-                continue;
-            }
-            if path_members.contains(&key) {
-                if provisional.insert(key) {
-                    let provisional_result = if self.context.iterative() {
-                        Ok(self.previous_cell_value(key))
-                    } else {
-                        Err(FormulaEvalError::Circular)
-                    };
-                    self.context.remember_cell_result(key, &provisional_result);
-                }
-                continue;
-            }
-            path_members.insert(key);
-            stack.push((key, true));
-            for precedent in self.unsettled_formula_precedents(key).into_iter().rev() {
-                if !finished.contains(&precedent) {
-                    stack.push((precedent, false));
-                }
-            }
-        }
-    }
-
     pub(crate) fn evaluate_dynamic_array_formula_cell_result(
         &mut self,
         sheet_id: SheetId,
         row: u32,
         col: u32,
     ) -> Result<FormulaArrayResult, FormulaEvalError> {
-        self.evaluate_precedents_in_dependency_order(sheet_id, row, col);
+        self.calculate_in_order((sheet_id, row, col), |evaluator| {
+            evaluator.calculate_array_formula(sheet_id, row, col)
+        })
+    }
+
+    fn calculate_array_formula(
+        &mut self,
+        sheet_id: SheetId,
+        row: u32,
+        col: u32,
+    ) -> Result<FormulaArrayResult, FormulaEvalError> {
         if let Some(Err(FormulaEvalError::Circular)) =
             self.context.cell_result((sheet_id, row, col))
         {
@@ -299,9 +248,7 @@ impl<'a> FormulaEvaluator<'a> {
             .and_then(|worksheet| worksheet.cells.get(&(row, col)))
             .and_then(|cell| cell.formula.as_ref())
             .ok_or(FormulaEvalError::Unsupported)?;
-        if !self.visiting.insert((sheet_id, row, col)) {
-            return Err(FormulaEvalError::Circular);
-        }
+        self.walk.enter((sheet_id, row, col));
         let formula_text = self.formula_a1_text(formula, (sheet_id, row, col));
         let formula_text =
             self.resolve_implicit_intersections(sheet_id, &formula_text, Some((row, col)));
@@ -312,8 +259,11 @@ impl<'a> FormulaEvaluator<'a> {
             Ok(FormulaValueProbe::Array(mut array)) => {
                 // A formula that reads a blank cell shows 0.
                 for value in &mut array.values {
-                    if matches!(value, CellValue::Blank) {
-                        *value = CellValue::Number(0.0);
+                    match value {
+                        CellValue::Blank => *value = CellValue::Number(0.0),
+                        // Excel has no negative zero.
+                        CellValue::Number(number) => *number += 0.0,
+                        _ => {}
                     }
                 }
                 Ok(array)
@@ -325,7 +275,9 @@ impl<'a> FormulaEvaluator<'a> {
                 .map(FormulaArrayResult::single),
         };
         self.range_operands_are_arrays = arrays;
-        self.visiting.remove(&(sheet_id, row, col));
+        if self.walk.leave() {
+            return Err(FormulaEvalError::Circular);
+        }
         result
     }
 
@@ -342,11 +294,28 @@ impl<'a> FormulaEvaluator<'a> {
             })
     }
 
+    /// The value a formula reads from a cell.
     pub(super) fn evaluate_cell(
         &mut self,
         sheet_id: SheetId,
         row: u32,
         col: u32,
+    ) -> Result<CellValue, FormulaEvalError> {
+        self.cell_result((sheet_id, row, col), true)
+    }
+
+    /// The result of a cell whose turn it is in the order of calculation.
+    pub(super) fn calculate_cell(
+        &mut self,
+        key: (SheetId, u32, u32),
+    ) -> Result<CellValue, FormulaEvalError> {
+        self.cell_result(key, false)
+    }
+
+    fn cell_result(
+        &mut self,
+        (sheet_id, row, col): (SheetId, u32, u32),
+        reads: bool,
     ) -> Result<CellValue, FormulaEvalError> {
         let Some(cell) = self
             .state
@@ -373,20 +342,39 @@ impl<'a> FormulaEvaluator<'a> {
         if let Some(result) = self.context.cell_result((sheet_id, row, col)) {
             return result;
         }
-        if !self.visiting.insert((sheet_id, row, col)) {
-            if self.context.iterative() {
-                return Ok(cell.value.clone());
+        let key = (sheet_id, row, col);
+        if reads {
+            if self.walk.is_idle() {
+                return self.calculate_in_order(key, |evaluator| evaluator.calculate_cell(key));
             }
-            return Err(FormulaEvalError::Circular);
+            let iterative = self.context.iterative();
+            match self.walk.read(key, iterative) {
+                UnsettledCell::Calculate => {}
+                UnsettledCell::Circular if iterative => {
+                    return Ok(cell.value.clone());
+                }
+                UnsettledCell::Circular | UnsettledCell::Wait => {
+                    return Err(FormulaEvalError::Circular);
+                }
+            }
         }
+        self.walk.enter(key);
         let formula_text = self.formula_a1_text(formula, (sheet_id, row, col));
         let ordinary = !self.is_array_formula_cell((sheet_id, row, col));
         let arrays = std::mem::replace(&mut self.range_operands_are_arrays, !ordinary);
-        let result = self.evaluate_formula_text(sheet_id, &formula_text, Some((row, col)));
+        let mut result = self.evaluate_formula_text(sheet_id, &formula_text, Some((row, col)));
         self.range_operands_are_arrays = arrays;
-        self.visiting.remove(&(sheet_id, row, col));
-        self.context
-            .remember_cell_result((sheet_id, row, col), &result);
+        if let Ok(CellValue::Number(number)) = &mut result {
+            // Excel has no negative zero.
+            *number += 0.0;
+        }
+        let circular = self.walk.leave();
+        if circular {
+            result = Err(FormulaEvalError::Circular);
+        }
+        if circular || !self.walk.is_set_aside() {
+            self.context.remember_cell_result(key, &result);
+        }
         result
     }
 

@@ -185,12 +185,6 @@ impl CalcContext {
         self.cell_results.borrow_mut().insert(key, result.clone());
     }
 
-    pub(super) fn forget_cell_result(&self, key: (SheetId, u32, u32)) {
-        self.cell_results.borrow_mut().remove(&key);
-        self.ranges.borrow_mut().clear();
-        self.settled_areas.borrow_mut().clear();
-    }
-
     /// The workbook's tables, which one calculation cycle does not change.
     pub(super) fn tables(&self, state: &WorkbookState) -> &TableIndex {
         self.tables.get_or_init(|| TableIndex::new(state))
@@ -203,6 +197,12 @@ impl CalcContext {
     /// The random stream state after every draw made through this context.
     pub(crate) fn random_state(&self) -> u64 {
         self.random_state.get()
+    }
+
+    /// Goes back to an earlier state, so that another pass of the same cycle draws the same
+    /// numbers.
+    pub(crate) fn set_random_state(&self, state: u64) {
+        self.random_state.set(state);
     }
 
     pub(super) fn now_serial(&self) -> Result<f64, FormulaEvalError> {

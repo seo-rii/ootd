@@ -34,6 +34,7 @@
     mod array_idioms;
     mod auto_fit;
     mod binary_workbooks;
+    mod cell_entry;
     mod cell_format_changes;
     mod cell_formats;
     mod everyday_formulas;
@@ -44,9 +45,12 @@
     mod chart_paste_fail_closed;
     mod chart_paste_handle_lifecycle;
     mod chart_paste_values_transaction;
+    mod calculation_order;
     mod criteria_functions;
+    mod database_functions;
     mod defined_name_semantics;
     mod formula_checks;
+    mod function_arguments;
     mod implicit_intersection;
     mod iterative_calculation;
     mod legacy_array_calculation;
@@ -61,8 +65,10 @@
     mod range_paste_special_transaction;
     mod range_structural_shift_transaction;
     mod real_file_shapes;
+    mod regression;
     mod repeated_copies;
     mod runtime_environment;
+    mod securities;
     mod shared_formula_calculation;
     mod sheet_copies;
     mod sheet_groups;
@@ -8379,8 +8385,8 @@
                 OmValue::Error(CellError::NA),
                 OmValue::Error(CellError::Div0),
                 OmValue::Error(CellError::Div0),
-                OmValue::Error(CellError::NA),
-                OmValue::Error(CellError::Div0),
+                OmValue::Error(CellError::Ref),
+                OmValue::Number(6.0),
                 OmValue::Error(CellError::Num),
             ]
         );
@@ -16297,7 +16303,7 @@
                             OmValue::Text(
                                 "=COUPDAYS(DATE(2011,11,15),DATE(2011,1,25),2,1)".to_string(),
                             ),
-                            OmValue::Text("=COUPDAYS(0,DATE(2011,11,15),2,1)".to_string()),
+                            OmValue::Text("=COUPDAYS(-1,DATE(2011,11,15),2,1)".to_string()),
                         ],
                     )
                     .expect("coupon schedule financial formulas"),
@@ -16410,7 +16416,7 @@
                                 "=PRICE(DATE(2008,2,15),DATE(2017,11,15),0.0575,0.065,100,2,5)"
                                     .to_string(),
                             ),
-                            OmValue::Text("=PRICE(0,DATE(2017,11,15),0.0575,0.065,100,2,0)"
+                            OmValue::Text("=PRICE(-1,DATE(2017,11,15),0.0575,0.065,100,2,0)"
                                 .to_string()),
                         ],
                     )
@@ -16488,7 +16494,7 @@
                                     .to_string(),
                             ),
                             OmValue::Text(
-                                "=ODDFYIELD(DATE(2023,7,1),DATE(2025,1,1),DATE(2023,1,1),DATE(2024,1,1),0.1,99.85602423543864,100,1,3)"
+                                "=ODDFYIELD(DATE(2023,7,1),DATE(2025,1,1),DATE(2023,1,1),DATE(2024,1,1),0.1,99.88090841198128,100,1,3)"
                                     .to_string(),
                             ),
                             OmValue::Text(
@@ -16496,7 +16502,7 @@
                                     .to_string(),
                             ),
                             OmValue::Text(
-                                "=ODDLYIELD(DATE(2024,7,1),DATE(2025,1,1),DATE(2024,1,1),0.1,99.87962318471394,100,1,3)"
+                                "=ODDLYIELD(DATE(2024,7,1),DATE(2025,1,1),DATE(2024,1,1),0.1,99.76197380915828,100,1,3)"
                                     .to_string(),
                             ),
                             OmValue::Text(
@@ -16533,7 +16539,7 @@
         let OmValue::Array(values) = values else {
             panic!("expected odd coupon price/yield value array");
         };
-        let expected_numbers = [99.85602423543864, 0.1, 99.87962318471394, 0.1];
+        let expected_numbers = [99.88090841198128, 0.1, 99.76197380915828, 0.1];
         for (index, expected) in expected_numbers.into_iter().enumerate() {
             let number = expect_number(values.values[index].clone());
             assert!(
@@ -16599,12 +16605,12 @@
                                     .to_string(),
                             ),
                             OmValue::Text("=PRICEMAT(366,181,1,0.1,0.1,3)".to_string()),
-                            OmValue::Text("=PRICEMAT(181,366,181,0.1,0.1,3)".to_string()),
+                            OmValue::Text("=PRICEMAT(181,366,182,0.1,0.1,3)".to_string()),
                             OmValue::Text("=PRICEMAT(181,366,1,-0.1,0.1,3)".to_string()),
                             OmValue::Text("=PRICEMAT(181,366,1,0.1,-0.1,3)".to_string()),
                             OmValue::Text("=YIELDMAT(181,366,1,0.1,0,3)".to_string()),
                             OmValue::Text("=PRICEMAT(181,366,1,0.1,0.1,5)".to_string()),
-                            OmValue::Text("=PRICEMAT(0,366,1,0.1,0.1,3)".to_string()),
+                            OmValue::Text("=PRICEMAT(-1,366,1,0.1,0.1,3)".to_string()),
                         ],
                     )
                     .expect("price/yield at maturity financial formulas"),
@@ -16738,7 +16744,7 @@
                                 "=DURATION(DATE(2048,1,1),DATE(2018,7,1),0.08,0.09,2,1)"
                                     .to_string(),
                             ),
-                            OmValue::Text("=DURATION(0,366,0.08,0.09,2,1)".to_string()),
+                            OmValue::Text("=DURATION(-1,366,0.08,0.09,2,1)".to_string()),
                         ],
                     )
                     .expect("duration financial formulas"),
@@ -17037,7 +17043,7 @@
                             OmValue::Number(1.0),
                             OmValue::Number(366.0),
                             OmValue::Number(1.0),
-                            OmValue::Number(0.0),
+                            OmValue::Number(-1.0),
                             OmValue::Number(1.0),
                             OmValue::Number(1.0),
                             OmValue::Number(1.0),
@@ -17224,7 +17230,7 @@
             &[
                 OmValue::Error(CellError::Num),
                 OmValue::Error(CellError::Num),
-                OmValue::Error(CellError::Num),
+                OmValue::Error(CellError::NA),
                 OmValue::Error(CellError::Num),
                 OmValue::Error(CellError::Value),
             ]
@@ -17275,7 +17281,7 @@
                             OmValue::Text("=PRICEDISC(1, 366, 0, 100, 3)".to_string()),
                             OmValue::Text("=RECEIVED(1, 366, 90, 1, 3)".to_string()),
                             OmValue::Text("=YIELDDISC(1, 366, 0, 100, 3)".to_string()),
-                            OmValue::Text("=INTRATE(0, 366, 90, 100, 3)".to_string()),
+                            OmValue::Text("=INTRATE(-1, 366, 90, 100, 3)".to_string()),
                         ],
                     )
                     .expect("discount security financial formulas"),
@@ -17385,11 +17391,11 @@
                                     .to_string(),
                             ),
                             OmValue::Text(
-                                "=ACCRINT(0,DATE(2008,7,1),DATE(2009,1,1),0.12,1000,2,0)"
+                                "=ACCRINT(-1,DATE(2008,7,1),DATE(2009,1,1),0.12,1000,2,0)"
                                     .to_string(),
                             ),
                             OmValue::Text(
-                                "=ACCRINT(DATE(2008,1,1),0,DATE(2009,1,1),0.12,1000,2,0)"
+                                "=ACCRINT(DATE(2008,1,1),-1,DATE(2009,1,1),0.12,1000,2,0)"
                                     .to_string(),
                             ),
                         ],
@@ -17477,7 +17483,7 @@
                             OmValue::Text("=ACCRINTM(1, 366, 0, 1000, 3)".to_string()),
                             OmValue::Text("=ACCRINTM(1, 366, 0.1, 0, 3)".to_string()),
                             OmValue::Text("=ACCRINTM(1, 366, 0.1, 1000, 5)".to_string()),
-                            OmValue::Text("=ACCRINTM(0, 366, 0.1, 1000, 3)".to_string()),
+                            OmValue::Text("=ACCRINTM(-1, 366, 0.1, 1000, 3)".to_string()),
                         ],
                     )
                     .expect("ACCRINTM formulas"),
@@ -17542,15 +17548,15 @@
                         9,
                         1,
                         vec![
-                            OmValue::Text("=TBILLEQ(1, 361, 0.1)".to_string()),
+                            OmValue::Text("=TBILLEQ(1, 181, 0.1)".to_string()),
                             OmValue::Text("=TBILLPRICE(1, 361, 0.1)".to_string()),
                             OmValue::Text("=TBILLYIELD(1, 361, 90)".to_string()),
                             OmValue::Text("=TBILLEQ(361, 1, 0.1)".to_string()),
-                            OmValue::Text("=TBILLPRICE(1, 367, 0.1)".to_string()),
-                            OmValue::Text("=TBILLYIELD(1, 367, 90)".to_string()),
+                            OmValue::Text("=TBILLPRICE(1, 368, 0.1)".to_string()),
+                            OmValue::Text("=TBILLYIELD(1, 368, 90)".to_string()),
                             OmValue::Text("=TBILLEQ(1, 361, 0)".to_string()),
                             OmValue::Text("=TBILLYIELD(1, 361, 0)".to_string()),
-                            OmValue::Text("=TBILLPRICE(0, 361, 0.1)".to_string()),
+                            OmValue::Text("=TBILLPRICE(-1, 361, 0.1)".to_string()),
                         ],
                     )
                     .expect("treasury bill financial formulas"),
@@ -17572,7 +17578,7 @@
         assert_eq!(
             values.values,
             vec![
-                OmValue::Number(36.5 / 324.0),
+                OmValue::Number(36.5 / 342.0),
                 OmValue::Number(90.0),
                 OmValue::Number(1.0 / 9.0),
                 OmValue::Error(CellError::Num),
@@ -18175,7 +18181,7 @@
                                     .to_string(),
                             ),
                             OmValue::Text(
-                                "=AMORDEGRC(1000,DATE(2008,1,1),DATE(2008,7,1),100,1,0.24,0)"
+                                "=AMORDEGRC(1000,DATE(2008,1,1),DATE(2008,7,1),100,1,0.5,0)"
                                     .to_string(),
                             ),
                             OmValue::Text(
@@ -18199,7 +18205,7 @@
                                     .to_string(),
                             ),
                             OmValue::Text(
-                                "=AMORDEGRC(1000,0,DATE(2008,7,1),100,1,0.5,0)".to_string(),
+                                "=AMORDEGRC(1000,-1,DATE(2008,7,1),100,1,0.5,0)".to_string(),
                             ),
                         ],
                     )
@@ -18226,11 +18232,11 @@
                 OmValue::Number(330.0),
                 OmValue::Number(225.0),
                 OmValue::Number(366.0),
-                OmValue::Number(228.0),
+                OmValue::Number(229.0),
                 OmValue::Number(143.0),
-                OmValue::Number(119.0),
+                OmValue::Number(89.0),
                 OmValue::Number(0.0),
-                OmValue::Number(119.0),
+                OmValue::Number(74.0),
             ]
         );
         assert_eq!(
@@ -18297,7 +18303,7 @@
                                     .to_string(),
                             ),
                             OmValue::Text(
-                                "=AMORLINC(1000,DATE(2008,1,1),DATE(2008,7,1),1000,1,0.5,0)"
+                                "=AMORLINC(1000,DATE(2008,1,1),DATE(2008,7,1),1001,1,0.5,0)"
                                     .to_string(),
                             ),
                             OmValue::Text(
@@ -18317,7 +18323,7 @@
                                     .to_string(),
                             ),
                             OmValue::Text(
-                                "=AMORLINC(1000,0,DATE(2008,7,1),100,1,0.5,0)".to_string(),
+                                "=AMORLINC(1000,-1,DATE(2008,7,1),100,1,0.5,0)".to_string(),
                             ),
                         ],
                     )
@@ -23422,13 +23428,13 @@
                         "TBillEq",
                         &[
                             OmValue::Number(1.0),
-                            OmValue::Number(361.0),
+                            OmValue::Number(181.0),
                             OmValue::Number(0.1),
                         ],
                     )
                     .expect("WorksheetFunction.TBillEq")
             ),
-            36.5 / 324.0
+            36.5 / 342.0
         );
         assert_eq!(
             expect_number(
@@ -23759,7 +23765,7 @@
                 )
                 .expect("WorksheetFunction.OddFPrice"),
         );
-        assert!((odd_f_price - 99.85602423543864).abs() < 1e-8);
+        assert!((odd_f_price - 99.88090841198128).abs() < 1e-8);
         let odd_f_yield = expect_number(
             runtime
                 .dispatch_invoke(
@@ -23771,7 +23777,7 @@
                         OmValue::Number(odd_first_issue),
                         OmValue::Number(odd_first_coupon),
                         OmValue::Number(0.1),
-                        OmValue::Number(99.85602423543864),
+                        OmValue::Number(99.88090841198128),
                         OmValue::Number(100.0),
                         OmValue::Number(1.0),
                         OmValue::Number(3.0),
@@ -23804,7 +23810,7 @@
                 )
                 .expect("WorksheetFunction.OddLPrice"),
         );
-        assert!((odd_l_price - 99.87962318471394).abs() < 1e-8);
+        assert!((odd_l_price - 99.76197380915828).abs() < 1e-8);
         let odd_l_yield = expect_number(
             runtime
                 .dispatch_invoke(
@@ -23815,7 +23821,7 @@
                         OmValue::Number(odd_last_maturity),
                         OmValue::Number(odd_last_interest),
                         OmValue::Number(0.1),
-                        OmValue::Number(99.87962318471394),
+                        OmValue::Number(99.76197380915828),
                         OmValue::Number(100.0),
                         OmValue::Number(1.0),
                         OmValue::Number(3.0),
@@ -26767,7 +26773,7 @@
                 OmValue::Number(182.0 / 365.0),
                 OmValue::Number(0.5),
                 OmValue::Number(1.0),
-                OmValue::Number(-1.0),
+                OmValue::Number(1.0),
                 OmValue::Number(182.0 / 365.0),
                 OmValue::Error(CellError::Num),
                 OmValue::Error(CellError::Num),

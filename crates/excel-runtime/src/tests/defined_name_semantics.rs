@@ -518,3 +518,48 @@ fn external_workbook_names_read_their_cached_references() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+#[test]
+fn a_name_of_a_deleted_sheet_is_a_deleted_reference() {
+    let mut package = OpcPackage::from_bytes(&synthetic_workbook_bytes()).expect("package");
+    let workbook = super::moved_references::part_text(&package, "xl/workbook.xml").replace(
+            "</sheets>",
+            r##"</sheets><definedNames><definedName name="Gone">#REF!$A$1:$A$3</definedName></definedNames>"##,
+        );
+    package
+        .replace_part_bytes("xl/workbook.xml", workbook.into_bytes())
+        .expect("replace workbook");
+    let mut book = super::structural_edits::Book::open(package.to_bytes().expect("bytes"));
+    let cell = expect_object_handle(
+        book.runtime
+            .dispatch_invoke(book.sheet, "Range", &[OmValue::Text("K1:K4".to_string())])
+            .expect("Range"),
+    );
+    let formulas = ["=SUM(Gone)", "=Gone", "=COUNT(Gone,1)", "=IFERROR(Gone,1)"];
+    book.runtime
+        .dispatch_set(
+            cell,
+            "Formula",
+            OmValue::Array(
+                OmArray::new(
+                    4,
+                    1,
+                    formulas
+                        .map(|text| OmValue::Text(text.to_string()))
+                        .to_vec(),
+                )
+                .expect("array"),
+            ),
+            &[],
+        )
+        .expect("Formula");
+    book.runtime
+        .calculate_workbook_with_report(book.workbook)
+        .expect("calculate");
+    let reference = OmValue::from(CellValue::Error(CellError::Ref));
+    assert_eq!(book.value("K1"), reference);
+    assert_eq!(book.value("K2"), reference);
+    // `COUNT` counts numbers and takes errors for none.
+    assert_eq!(book.value("K3"), OmValue::Number(1.0));
+    assert_eq!(book.value("K4"), OmValue::Number(1.0));
+}

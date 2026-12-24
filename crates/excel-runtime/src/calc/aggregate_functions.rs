@@ -242,13 +242,14 @@ impl FormulaAggregateFunction {
                 Ok(result as f64)
             }
             FormulaAggregateFunction::ModeMult | FormulaAggregateFunction::ModeSngl => {
+                let mut counts = HashMap::<u64, usize>::new();
+                for value in values {
+                    *counts.entry((value + 0.0).to_bits()).or_default() += 1;
+                }
                 let mut mode = None;
                 let mut mode_count = 1_usize;
                 for value in values {
-                    let count = values
-                        .iter()
-                        .filter(|candidate| **candidate == *value)
-                        .count();
+                    let count = counts[&(value + 0.0).to_bits()];
                     if count > mode_count {
                         mode = Some(*value);
                         mode_count = count;

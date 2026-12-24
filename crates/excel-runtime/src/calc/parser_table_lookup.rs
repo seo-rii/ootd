@@ -148,7 +148,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         Ok(OptionalArgument::Number(self.parse_comparison()?))
     }
 
-    fn expect_char(&mut self, expected: char) -> Result<(), FormulaEvalError> {
+    pub(super) fn expect_char(&mut self, expected: char) -> Result<(), FormulaEvalError> {
         self.skip_whitespace();
         if self.consume_char(expected) {
             Ok(())
@@ -173,6 +173,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             .get(area)
             .copied()
             .ok_or(FormulaEvalError::Ref)?;
+        if col.is_none() && row >= 0 && rect.height() > 1 && rect.width() > 1 {
+            return Err(FormulaEvalError::Ref);
+        }
         let (row, col) = index_position(row, col, rect.height() as usize, rect.width() as usize)?;
         let (row_first, row_last) = row.map_or((rect.row_first, rect.row_last), |row| {
             (rect.row_first + row as u32, rect.row_first + row as u32)
@@ -398,20 +401,44 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         &mut self,
         horizontal: bool,
     ) -> Result<FormulaValueProbe, FormulaEvalError> {
-        let lookup_value = self.parse_value_probe_argument()?;
+        // Arrays look up their first value only, except in array formulas.
+        let lookup_value = formula_first_element(self.parse_value_probe_argument()?);
         self.expect_char(',')?;
         let table = self.parse_table_argument(false)?;
         self.expect_char(',')?;
-        let result_index = formula_integer_argument(self.parse_comparison()?)?;
-        let mode = match self.parse_optional_number_argument()? {
-            OptionalArgument::Absent => FormulaLookupMode::ApproxAscending,
-            OptionalArgument::Empty | OptionalArgument::Number(0.0) => FormulaLookupMode::Exact,
-            OptionalArgument::Number(_) => FormulaLookupMode::ApproxAscending,
+        let result_index = self.parse_value_probe_argument()?;
+        self.skip_whitespace();
+        let mode = if self.consume_char(',') {
+            self.skip_whitespace();
+            if self.peek_char() == Some(')') {
+                FormulaValueProbe::Omitted
+            } else {
+                self.parse_value_probe_argument()?
+            }
+        } else {
+            FormulaValueProbe::Bool(true)
         };
         self.expect_char(')')?;
         if let FormulaValueProbe::Error(error) = lookup_value {
             return Err(error);
         }
+        let mode = match mode {
+            // Text is no logical here, not even `"FALSE"`.
+            FormulaValueProbe::Text(_) => return Err(FormulaEvalError::Value),
+            FormulaValueProbe::Omitted => FormulaLookupMode::Exact,
+            mode if formula_number_from_value_probe(mode.clone())? == 0.0 => {
+                FormulaLookupMode::Exact
+            }
+            _ => FormulaLookupMode::ApproxAscending,
+        };
+        // An index that is an error or no number points at nothing.
+        let result_index = match formula_first_element(result_index) {
+            FormulaValueProbe::Text(text) => {
+                numeric_text(&text, self.evaluator.context).ok_or(FormulaEvalError::Ref)
+            }
+            index => formula_number_from_value_probe(index).map_err(|_| FormulaEvalError::Ref),
+        }
+        .and_then(formula_integer_argument)?;
         let (orientation, results) = if horizontal {
             (FormulaLookupOrientation::FirstRow, table.rows())
         } else {
@@ -501,9 +528,11 @@ fn index_position(
         None if cols == 1 => (row, 1),
         col => (row, col.unwrap_or(0)),
     };
+    if row < 0 || col < 0 {
+        return Err(FormulaEvalError::Value);
+    }
     let position = |index: i64, size: usize| match index {
         0 => Ok(None),
-        index if index < 0 => Err(FormulaEvalError::Value),
         index if index > size as i64 => Err(FormulaEvalError::Ref),
         index => Ok(Some(index as usize - 1)),
     };

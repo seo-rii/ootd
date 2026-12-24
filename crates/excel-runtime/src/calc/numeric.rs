@@ -137,24 +137,18 @@ pub(super) fn formula_regularized_beta(
     }
 }
 
-pub(super) fn formula_student_t_cdf(x: f64, degrees: f64) -> Result<f64, FormulaEvalError> {
-    if !x.is_finite() || !degrees.is_finite() {
+/// The part of Student's distribution beyond `t`, for any number of degrees of freedom.
+pub(super) fn formula_student_t_right_tail_from_abs(
+    t: f64,
+    degrees: f64,
+) -> Result<f64, FormulaEvalError> {
+    if !t.is_finite() || !degrees.is_finite() {
         return Err(FormulaEvalError::Value);
     }
     if degrees < 1.0 {
         return Err(FormulaEvalError::Num);
     }
-    let degrees = degrees.trunc();
-    let beta_x = degrees / (degrees + x * x);
-    let tail = 0.5 * formula_regularized_beta(beta_x, degrees / 2.0, 0.5)?;
-    Ok(if x >= 0.0 { 1.0 - tail } else { tail })
-}
-
-pub(super) fn formula_student_t_right_tail_from_abs(
-    t: f64,
-    degrees: f64,
-) -> Result<f64, FormulaEvalError> {
-    formula_student_t_cdf(t.abs(), degrees).map(|value| (1.0 - value).clamp(0.0, 1.0))
+    Ok(0.5 * formula_regularized_beta(degrees / (degrees + t * t), degrees / 2.0, 0.5)?)
 }
 
 pub(super) fn formula_f_right_tail(
