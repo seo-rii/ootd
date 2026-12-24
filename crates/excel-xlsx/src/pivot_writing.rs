@@ -90,18 +90,18 @@ fn open_tag(tag: Vec<u8>) -> Vec<u8> {
 }
 
 /// Makes the elements of a part, which all have the prefix of its root.
-struct Elements {
+pub(super) struct Elements {
     prefix: String,
 }
 
 impl Elements {
-    fn of(xml: &[u8]) -> Self {
+    pub(super) fn of(xml: &[u8]) -> Self {
         Self {
             prefix: String::from_utf8_lossy(&root_element_prefix(xml)).into_owned(),
         }
     }
 
-    fn empty(&self, name: &str, attributes: &[(&str, Option<String>)]) -> Vec<u8> {
+    pub(super) fn empty(&self, name: &str, attributes: &[(&str, Option<String>)]) -> Vec<u8> {
         let mut tag = format!("<{}{name}", self.prefix);
         for (name, value) in attributes {
             if let Some(value) = value {
@@ -112,7 +112,12 @@ impl Elements {
         tag.into_bytes()
     }
 
-    fn filled(&self, name: &str, attributes: &[(&str, Option<String>)], content: &[u8]) -> Vec<u8> {
+    pub(super) fn filled(
+        &self,
+        name: &str,
+        attributes: &[(&str, Option<String>)],
+        content: &[u8],
+    ) -> Vec<u8> {
         self.closed(open_tag(self.empty(name, attributes)), name, content)
     }
 
@@ -130,7 +135,7 @@ impl Elements {
     }
 
     /// A list with the number of its elements.
-    fn list(&self, name: &str, elements: &[Vec<u8>]) -> Vec<u8> {
+    pub(super) fn list(&self, name: &str, elements: &[Vec<u8>]) -> Vec<u8> {
         let count = [("count", number(elements.len()))];
         self.filled(name, &count, &elements.concat())
     }
@@ -1217,27 +1222,6 @@ impl LoadedXlsxWorkbook {
         part.map(|part| part.bytes.clone()).ok_or_else(|| {
             OmError::invalid_state(format!("the part {part_uri} of a pivot table is missing"))
         })
-    }
-
-    /// Whether a slicer or a timeline belongs to a pivot table with a name.
-    pub fn has_slicers_of(&self, name: &str) -> OmResult<bool> {
-        let folders = ["/xl/slicercaches/", "/xl/timelinecaches/"];
-        for part in self.package.parts() {
-            let place = part.name.to_lowercase();
-            if !place.ends_with(".xml") || !folders.iter().any(|folder| place.starts_with(folder)) {
-                continue;
-            }
-            let root = parse_node(&part.bytes, None)?;
-            let mut tables = listed(&root, "pivotTables", "pivotTable");
-            let is_named = |table: &Node| {
-                let own = table.attribute("name").unwrap_or_default();
-                own.to_lowercase() == name.to_lowercase()
-            };
-            if tables.any(is_named) {
-                return Ok(true);
-            }
-        }
-        Ok(false)
     }
 
     /// Whether the workbook takes data from elsewhere.

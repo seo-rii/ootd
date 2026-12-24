@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 use super::labels::{data_field_name, field_name};
 use super::languages::Language;
+use super::record_filters::source_field;
 use super::refresh::{list_items, listed_items, places_by_label, with_order};
 use super::{PivotTexts, data_field_named, field_named};
 
@@ -305,6 +306,43 @@ impl<'e> TableEditor<'e> {
         places.filter(|place| !items[*place].is_hidden).collect()
     }
 
+    /// Whether a field is one of those with some names in the source.
+    fn has_control(&self, names: &[String], field: usize) -> bool {
+        let mut names = names.iter();
+        names.any(|name| source_field(self.cache(), name) == Some(field))
+    }
+
+    /// Shows the items of a field that another pivot table with the same slicer shows. They go by
+    /// their numbers in the cache.
+    pub(crate) fn hide_items(&mut self, field: usize, hidden: &BTreeSet<usize>) {
+        if self.table.hidden_items(field) == *hidden {
+            return;
+        }
+        let items = self.table.fields[field].items.iter_mut().enumerate();
+        let mut shown = Vec::new();
+        for (place, item) in items {
+            if let PivotItemKind::Data(number) = item.kind {
+                item.is_hidden = hidden.contains(&number);
+                if !item.is_hidden {
+                    shown.push(place);
+                }
+            }
+        }
+        if self.page(field).is_some() {
+            let is_one = shown.len() == 1 && !hidden.is_empty();
+            if is_one {
+                self.show_only(field, None);
+            }
+            self.table.fields[field].multiple_items_selected = !is_one && !hidden.is_empty();
+            if let Some(page) = self.page(field) {
+                page.item = shown.first().copied().filter(|_| is_one);
+            }
+        } else if !hidden.is_empty() && !self.table.options.multiple_field_filters {
+            self.clear_label_filters(field);
+            self.clear_value_filters(field);
+        }
+    }
+
     /// The filter of a page field, which is one item, becomes one that several items can have.
     fn hide_other_pages(&mut self, field: usize) {
         let item = self.page(field).and_then(|page| page.item.take());
@@ -428,6 +466,7 @@ impl<'e> TableEditor<'e> {
             top: Some(top),
             conditions: Vec::new(),
             texts: [None, None],
+            has_whole_days: false,
         })?;
         Ok(())
     }
@@ -486,7 +525,10 @@ impl<'e> TableEditor<'e> {
         self.forget_lines(axis);
         if let Ok(number) = usize::try_from(field) {
             self.table.fields[number].axis = None;
-            self.clear_label_filters(number);
+            // A timeline filters a field that is on no axis too.
+            if !self.has_control(&self.table.timelines, number) {
+                self.clear_label_filters(number);
+            }
             self.clear_value_filters(number);
         }
     }
@@ -750,13 +792,27 @@ impl<'e> TableEditor<'e> {
             is_outline: options.outline,
             ..PivotField::default()
         };
-        let fields = self.table.fields.iter().map(|old| PivotField {
-            number_format_id: old.number_format_id,
-            includes_new_items: old.includes_new_items,
-            ..new.clone()
+        let fields = self.table.fields.iter().enumerate().map(|(number, old)| {
+            let mut field = PivotField {
+                number_format_id: old.number_format_id,
+                includes_new_items: old.includes_new_items,
+                ..new.clone()
+            };
+            // A slicer keeps the items that it shows.
+            if self.has_control(&self.table.slicers, number) {
+                field.subtotals.clone_from(&old.subtotals);
+                field.items.clone_from(&old.items);
+                for item in &mut field.items {
+                    item.is_hidden = false;
+                }
+            }
+            field
         });
         let fields = fields.collect::<Vec<_>>();
-        for field in 0..fields.len() {
+        for (field, new) in fields.iter().enumerate() {
+            if !new.items.is_empty() {
+                continue;
+            }
             let places = vec![None; self.table.fields[field].items.len()];
             self.set_items(field, Vec::new(), places);
         }

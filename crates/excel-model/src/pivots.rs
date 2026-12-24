@@ -405,6 +405,8 @@ pub struct PivotFilter {
     pub conditions: Vec<(String, String)>,
     /// What labels are compared with.
     pub texts: [Option<String>; 2],
+    /// Whether a date with a time counts as its day.
+    pub has_whole_days: bool,
 }
 
 /// Where a pivot table is.
@@ -439,6 +441,80 @@ pub struct PivotTable {
     pub column_lines: Vec<PivotLine>,
     pub filters: Vec<PivotFilter>,
     pub style: PivotStyle,
+    /// The names in the source of the fields that slicers filter. The items that they hide count
+    /// even where the field is on no axis.
+    pub slicers: Vec<String>,
+    /// The names in the source of the fields that timelines filter.
+    pub timelines: Vec<String>,
+}
+
+/// An item of a slicer for pivot tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SlicerItem {
+    /// The number of the item among those that the cache of the pivot tables shares.
+    pub number: usize,
+    pub is_selected: bool,
+    /// Whether the other filters of the pivot tables leave records of the item.
+    pub has_data: bool,
+}
+
+/// How a slicer shows items without data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlicerCrossFilter {
+    /// Like the others.
+    None,
+    /// After those with data.
+    DataAtTop,
+    /// In their places, but they look different.
+    InPlace,
+    /// Not at all.
+    Hidden,
+}
+
+/// What a slicer for pivot tables shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlicerItems {
+    pub is_descending: bool,
+    pub sorts_by_lists: bool,
+    /// Whether items are shown that the source does not have any more.
+    pub shows_missing: bool,
+    pub cross_filter: SlicerCrossFilter,
+    /// The items in the order that the slicer has them in.
+    pub items: Vec<SlicerItem>,
+}
+
+/// What a slicer cache is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SlicerCacheKind {
+    /// Pivot tables with data of the workbook or a relational source.
+    Items(SlicerItems),
+    /// Data of a multidimensional server.
+    Server,
+    /// A table.
+    Table,
+    /// A timeline, which is for dates.
+    Timeline,
+}
+
+/// The state of slicers or timelines, without their boxes on worksheets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlicerCache {
+    pub part_uri: String,
+    pub name: String,
+    /// The name of the field in the source of the pivot tables.
+    pub source_name: String,
+    /// The worksheets and names of the pivot tables that it filters.
+    pub tables: Vec<(SheetId, String)>,
+    pub kind: SlicerCacheKind,
+}
+
+impl SlicerCache {
+    /// Whether it filters a pivot table.
+    pub fn is_for(&self, sheet_id: SheetId, name: &str) -> bool {
+        let name = name.to_lowercase();
+        let mut tables = self.tables.iter();
+        tables.any(|(sheet, own)| *sheet == sheet_id && own.to_lowercase() == name)
+    }
 }
 
 /// Where the labels of the row fields are.
@@ -571,6 +647,24 @@ impl PivotTable {
             (wrap, false) => (place % wrap, place / wrap),
             (wrap, true) => (place / wrap, place % wrap),
         }
+    }
+
+    /// The numbers of the items of a field that a manual filter hides, that for one page included.
+    pub fn hidden_items(&self, field: usize) -> BTreeSet<usize> {
+        let mut pages = self.page_fields.iter();
+        let page = pages.find(|page| page.field == field);
+        let page = page.and_then(|page| page.item);
+        let items = self.fields.get(field).map(|field| field.items.as_slice());
+        let items = items.unwrap_or_default().iter().enumerate();
+        items
+            .filter_map(|(place, item)| {
+                let is_hidden = page.map_or(item.is_hidden, |page| page != place);
+                match item.kind {
+                    PivotItemKind::Data(number) if is_hidden => Some(number),
+                    _ => None,
+                }
+            })
+            .collect()
     }
 
     /// How many rows and columns of page fields there are.

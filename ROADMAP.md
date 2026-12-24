@@ -722,7 +722,7 @@ Completed slices:
   corpus, 354,827 are what the files store.
 - Refreshed pivot tables from ranges, tables, and names of their workbook (2026-12): items and groups
   that come and go, styles, merged labels, and conditional formats, with `RefreshTable`,
-  `PivotCache.Refresh`, and `RefreshAll`. Refreshing 126 of the 130 corpus caches whose data are in
+  `PivotCache.Refresh`, and `RefreshAll`. Refreshing 125 of the 130 corpus caches whose data are in
   their workbook changes no cell that Excel had filled.
 - Changed the fields, items, filters, orders, forms, and options of pivot tables (2026-12). The corpus
   sweep adds and removes a data field and hides and shows an item in 145 workbooks, after which the
@@ -732,10 +732,13 @@ Completed slices:
   second time through the objects show the same cells, and the others differ in what was not copied.
 - Made the series of PivotCharts anew when their pivot table changes (2026-12). The series of the six
   corpus charts whose table is in their workbook come out as Excel stored them.
+- Kept slicers and their pivot tables alike when either changes, with `Workbook.SlicerCaches` for
+  programs, and let slicers and timelines filter fields that are on no axis (2026-12). The corpus has
+  no such slicers, so this rests on the file format's description and on synthetic workbooks.
 
 Next slices:
 
-- Let slicers follow their pivot table.
+- Make new slicers and take slicers away.
 - Copy slicers and timelines with their caches.
 - Replace duplicate raw cache-record snapshots with a bounded digest or shared backing after the
   preservation contract is stable.

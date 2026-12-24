@@ -12,6 +12,7 @@ mod lines;
 mod parts;
 mod places;
 mod placing;
+mod record_filters;
 mod records;
 mod refresh;
 mod shown_as;
@@ -33,8 +34,9 @@ pub use lines::PivotLayout;
 pub(crate) use parts::{PivotParts, PivotReport, whole_range};
 pub(crate) use places::{Areas, runs};
 pub(crate) use placing::{Before, CellLook, LabelPlace, PlacedTable, placed};
+pub(crate) use record_filters::{items_with_data, source_field};
 pub(crate) use records::records_of_item;
-pub(crate) use refresh::{other_cache, refreshed_cache, refreshed_table};
+pub(crate) use refresh::{other_cache, refreshed_cache, refreshed_table, sorted_places};
 
 /// What pivot tables need to know about their workbook.
 pub(crate) trait PivotTexts {

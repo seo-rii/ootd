@@ -3,7 +3,9 @@
 use excel_model::{PivotCache, PivotFilter, PivotTop, PivotTopKind, PivotValue};
 use office_common::{OmError, OmResult};
 
+use super::PivotTexts;
 use super::cells::{Cells, EVERYTHING, HiddenGroups};
+use super::record_filters::source_field;
 
 /// One rule for the items of a field.
 enum Rule<'t> {
@@ -22,7 +24,12 @@ pub(super) fn hidden_by_filters(
     for is_rows in [true, false] {
         let fields = cells.axis(is_rows).items().collect::<Vec<_>>();
         for (depth, field) in fields.iter().enumerate() {
-            let filters = table.filters.iter().filter(|filter| filter.field == *field);
+            // Timelines leave out records and not items.
+            let mut timelines = table.timelines.iter();
+            let has_timeline = timelines.any(|name| source_field(cache, name) == Some(*field));
+            let filters = table.filters.iter().filter(|filter| {
+                filter.field == *field && !(has_timeline && is_about_labels(filter))
+            });
             let mut rules = filters.map(Rule::Filter).collect::<Vec<_>>();
             rules.extend(table.fields[*field].automatic_show.map(Rule::Top));
             for rule in rules {
@@ -154,6 +161,69 @@ fn top_items(items: impl Iterator<Item = (usize, f64)>, top: PivotTop) -> Vec<us
     shown.map(|(_, (item, _))| *item).collect()
 }
 
+/// Whether a filter is about labels or dates and not about the values of data fields.
+pub(super) fn is_about_labels(filter: &PivotFilter) -> bool {
+    filter.top.is_none() && !filter.kind.starts_with("value")
+}
+
+/// The numbers that a condition compares with, if it has only such.
+fn limits(filter: &PivotFilter) -> Option<Vec<f64>> {
+    let limits = filter.conditions.iter();
+    let limits = limits.map(|(_, value)| value.trim().parse::<f64>().ok());
+    let limits = limits.collect::<Option<Vec<_>>>()?;
+    Some(limits).filter(|limits| !limits.is_empty())
+}
+
+fn unknown(filter: &PivotFilter) -> OmError {
+    OmError::unsupported(format!(
+        "a pivot table with a filter of the kind {}",
+        filter.kind
+    ))
+}
+
+/// Whether a number meets a condition, `None` for one with a name that is not known.
+fn compared(kind: &str, value: f64, limits: &[f64]) -> Option<bool> {
+    let first = limits[0];
+    let second = limits.get(1).copied().unwrap_or(first);
+    Some(match kind {
+        "Equal" => value == first,
+        "NotEqual" => value != first,
+        "GreaterThan" | "NewerThan" => value > first,
+        "GreaterThanOrEqual" | "NewerThanOrEqual" => value >= first,
+        "LessThan" | "OlderThan" => value < first,
+        "LessThanOrEqual" | "OlderThanOrEqual" => value <= first,
+        "Between" => (first..=second).contains(&value),
+        "NotBetween" => !(first..=second).contains(&value),
+        _ => return None,
+    })
+}
+
+/// Whether a value meets a condition on dates. What is no date does not.
+pub(super) fn is_date_shown(
+    filter: &PivotFilter,
+    value: Option<&PivotValue>,
+    texts: &dyn PivotTexts,
+) -> OmResult<bool> {
+    let refused = || unknown(filter);
+    let serial = match value {
+        Some(PivotValue::Date(value) | PivotValue::Number(value)) => Some(*value),
+        _ => None,
+    };
+    if let Some(kind) = filter.kind.strip_prefix("date") {
+        let limits = limits(filter).ok_or_else(refused)?;
+        let serial = serial.map(|serial| match filter.has_whole_days {
+            true => serial.floor(),
+            false => serial,
+        });
+        let is_met = serial.map(|serial| compared(kind, serial, &limits));
+        return is_met.map_or(Ok(false), |is_met| is_met.ok_or_else(refused));
+    }
+    let is_in = |serial| texts.is_in_period(&filter.kind, serial);
+    // The name is looked at even if there is no date.
+    let of_none = is_in(0.0).ok_or_else(refused)?;
+    Ok(serial.is_some_and(|serial| is_in(serial).unwrap_or(of_none)))
+}
+
 /// Whether an item meets a condition on its label or on its value.
 fn is_shown(
     cells: &Cells<'_>,
@@ -163,61 +233,15 @@ fn is_shown(
     item: usize,
     value: &dyn Fn(usize) -> f64,
 ) -> OmResult<bool> {
-    let limits = || {
-        let limits = filter
-            .conditions
-            .iter()
-            .map(|(_, value)| value.trim().parse::<f64>());
-        limits
-            .collect::<Result<Vec<_>, _>>()
-            .ok()
-            .filter(|limits| !limits.is_empty())
-    };
-    let refused = || {
-        OmError::unsupported(format!(
-            "a pivot table with a filter of the kind {}",
-            filter.kind
-        ))
-    };
-    let compare = |kind: &str, value: f64, limits: &[f64]| {
-        let first = limits[0];
-        let second = limits.get(1).copied().unwrap_or(first);
-        Some(match kind {
-            "Equal" => value == first,
-            "NotEqual" => value != first,
-            "GreaterThan" | "NewerThan" => value > first,
-            "GreaterThanOrEqual" | "NewerThanOrEqual" => value >= first,
-            "LessThan" | "OlderThan" => value < first,
-            "LessThanOrEqual" | "OlderThanOrEqual" => value <= first,
-            "Between" => (first..=second).contains(&value),
-            "NotBetween" => !(first..=second).contains(&value),
-            _ => return None,
-        })
-    };
+    let refused = || unknown(filter);
     if let Some(kind) = filter.kind.strip_prefix("value") {
-        let limits = limits().ok_or_else(refused)?;
+        let limits = limits(filter).ok_or_else(refused)?;
         let value = value(filter.data_field.unwrap_or(0));
-        return compare(kind, value, &limits).ok_or_else(refused);
-    }
-    if let Some(kind) = filter.kind.strip_prefix("date") {
-        let limits = limits().ok_or_else(refused)?;
-        return match super::item_value(cells.table, cache, field, item) {
-            Some(PivotValue::Date(value) | PivotValue::Number(value)) => {
-                compare(kind, *value, &limits).ok_or_else(refused)
-            }
-            _ => Ok(false),
-        };
+        return compared(kind, value, &limits).ok_or_else(refused);
     }
     let Some(kind) = filter.kind.strip_prefix("caption") else {
-        let is_in = |serial| cells.texts().is_in_period(&filter.kind, serial);
-        // The name is looked at even if there is no date.
-        let of_none = is_in(0.0).ok_or_else(refused)?;
-        return Ok(match super::item_value(cells.table, cache, field, item) {
-            Some(PivotValue::Date(value) | PivotValue::Number(value)) => {
-                is_in(*value).unwrap_or(of_none)
-            }
-            _ => false,
-        });
+        let value = super::item_value(cells.table, cache, field, item);
+        return is_date_shown(filter, value, cells.texts());
     };
     let label = cells.item_text(cache, field, item).to_lowercase();
     let texts = filter
@@ -232,7 +256,7 @@ fn is_shown(
         second.parse::<f64>(),
     );
     if let (Ok(label), Ok(first), Ok(second)) = numbers
-        && let Some(is_shown) = compare(kind, label, &[first, second])
+        && let Some(is_shown) = compared(kind, label, &[first, second])
     {
         return Ok(is_shown);
     }

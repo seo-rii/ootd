@@ -9,6 +9,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap};
 
 use super::groups::{Steps, renamed_groups};
+use super::languages::Language;
 use super::source::SourceColumn;
 use super::{PivotTexts, item_value};
 use crate::calc::TextKey;
@@ -500,13 +501,15 @@ fn rank(value: Option<&PivotValue>) -> u8 {
 /// What the label of an item is sorted by.
 struct LabelKey {
     rank: u8,
+    /// Texts of lists come before others.
+    listed: (usize, usize),
     number: f64,
     text: TextKey,
 }
 
 impl LabelKey {
     fn order(&self, other: &Self) -> Ordering {
-        let ranks = self.rank.cmp(&other.rank);
+        let ranks = (self.rank, self.listed).cmp(&(other.rank, other.listed));
         let numbers = || self.number.total_cmp(&other.number);
         ranks
             .then_with(numbers)
@@ -521,9 +524,24 @@ pub(crate) fn places_by_label(
     texts: &dyn PivotTexts,
     field: usize,
 ) -> Vec<usize> {
+    let is_descending = table.fields[field].sort == PivotSort::Descending;
+    let has_lists = table.options.custom_list_sort;
+    sorted_places(table, cache, texts, field, (is_descending, has_lists))
+}
+
+/// The places of a field's items when they are sorted by their labels, for a slicer that has an
+/// order of its own. `has_lists` tells whether days and months have their own order.
+pub(crate) fn sorted_places(
+    table: &PivotTable,
+    cache: &PivotCache,
+    texts: &dyn PivotTexts,
+    field: usize,
+    (is_descending, has_lists): (bool, bool),
+) -> Vec<usize> {
     let definition = &table.fields[field];
     let steps = cache.fields.get(field).and_then(grouped);
     let has_steps = matches!(steps, Some((_, PivotGrouping::Steps { .. })));
+    let language = Language::of(table.options.data_caption.as_deref());
     let key = |place: usize| {
         let item = &definition.items[place];
         let value = item_value(table, cache, field, place);
@@ -547,6 +565,10 @@ pub(crate) fn places_by_label(
         };
         LabelKey {
             rank: if has_steps { 0 } else { rank(shown) },
+            listed: match has_lists {
+                true => language.place_in_lists(&text),
+                false => (0, 0),
+            },
             number,
             text: TextKey::new(&text, false),
         }
@@ -557,7 +579,6 @@ pub(crate) fn places_by_label(
         .into_iter()
         .map(|place| (key(place), place))
         .collect::<Vec<_>>();
-    let is_descending = definition.sort == PivotSort::Descending;
     keyed.sort_by(|(left, _), (right, _)| {
         let order = left.order(right);
         if is_descending {
@@ -639,6 +660,12 @@ fn refreshed_items(
         }
     }
     items.splice(end..end, new_items);
+    // Where the last item that was shown is gone, all are.
+    if hides_some && !items.iter().any(|item| is_item(item) && !item.is_hidden) {
+        for item in &mut items {
+            item.is_hidden = false;
+        }
+    }
     (items, places)
 }
 

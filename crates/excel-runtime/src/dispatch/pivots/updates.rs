@@ -6,6 +6,7 @@ use super::super::super::pivots::{
     refreshed_table, whole_range,
 };
 use super::super::super::{ExcelRuntime, RangeProjection};
+use super::slicers::ensure_controls_stay_right;
 use excel_model::{
     EnteredCell, PivotCache, PivotChanges, PivotSource, PivotTable, WorksheetData, add_range,
     without,
@@ -124,9 +125,10 @@ impl ExcelRuntime {
         }
         let tables = self.tables_of_cache(workbook, cache_uri)?;
         for table in &tables {
-            if loaded.has_slicers_of(&table.name)? {
+            if !table.timelines.is_empty() {
+                // It has a cache of its own with the dates.
                 return Err(OmError::unsupported(format!(
-                    "the pivot table '{}' has slicers, which cannot be refreshed yet",
+                    "the pivot table '{}' has a timeline, which cannot be refreshed yet",
                     table.name
                 )));
             }
@@ -150,6 +152,7 @@ impl ExcelRuntime {
                 self.with_pivot_texts(workbook, table.sheet_id, |texts| {
                     Ok(refreshed_table(&table, &refreshed, texts))
                 })?;
+            ensure_controls_stay_right(&table, &new, &refreshed.cache)?;
             changes.push(TableChange {
                 old: table,
                 new,
@@ -242,7 +245,8 @@ impl ExcelRuntime {
             let new = &table.placed.table;
             self.write_pivot_charts(workbook, (&table.old, &table.changes), new, cache)?;
         }
-        Ok(())
+        let tables = laid_out.iter().map(|table| &table.placed.table);
+        self.write_pivot_slicers(workbook, &tables.collect::<Vec<_>>(), cache)
     }
 
     /// Lets the charts of a pivot table show what is in its cells now.

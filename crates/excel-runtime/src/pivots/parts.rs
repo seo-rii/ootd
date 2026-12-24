@@ -53,9 +53,15 @@ pub(crate) fn whole_range(table: &PivotTable) -> Rect {
 
 impl RuntimeWorkbook {
     fn part_hash(&self, part_uri: &str) -> u64 {
+        self.parts_hash(&[part_uri])
+    }
+
+    fn parts_hash(&self, part_uris: &[&str]) -> u64 {
         let mut hasher = DefaultHasher::new();
-        let part = self.loaded.package.part(part_uri);
-        part.map(|part| &part.bytes).hash(&mut hasher);
+        for part_uri in part_uris {
+            let part = self.loaded.package.part(part_uri);
+            part.map(|part| &part.bytes).hash(&mut hasher);
+        }
         hasher.finish()
     }
 
@@ -79,11 +85,10 @@ impl RuntimeWorkbook {
 
     fn read_once<T>(
         &self,
-        part_uri: &str,
+        (part_uri, hash): (&str, u64),
         known: impl Fn(&mut Read) -> &mut Known<T>,
         read: impl FnOnce() -> OmResult<T>,
     ) -> OmResult<Arc<T>> {
-        let hash = self.part_hash(part_uri);
         if let Some((before, value)) = known(&mut self.pivots.read()).get(part_uri)
             && *before == hash
         {
@@ -102,7 +107,11 @@ impl RuntimeWorkbook {
         part_uri: &str,
     ) -> OmResult<Arc<PivotTable>> {
         let read = || self.loaded.read_pivot_table(part_uri, sheet_id);
-        let mut table = self.read_once(part_uri, |read| &mut read.tables, read)?;
+        // Which slicers filter it is in their parts.
+        let slicers = self.loaded.slicer_cache_parts()?;
+        let parts = slicers.iter().map(String::as_str).chain([part_uri]);
+        let hash = self.parts_hash(&parts.collect::<Vec<_>>());
+        let mut table = self.read_once((part_uri, hash), |read| &mut read.tables, read)?;
         let range = self.loaded.current_pivot_range(&table);
         if range != table.location.range || table.sheet_id != sheet_id {
             let moved = Arc::make_mut(&mut table);
@@ -115,7 +124,8 @@ impl RuntimeWorkbook {
     /// A pivot cache without its records and with the source that its part states.
     pub(crate) fn pivot_cache(&self, part_uri: &str) -> OmResult<Arc<PivotCache>> {
         let read = || self.loaded.read_pivot_cache_definition(part_uri);
-        self.read_once(part_uri, |read| &mut read.caches, read)
+        let part = (part_uri, self.part_hash(part_uri));
+        self.read_once(part, |read| &mut read.caches, read)
     }
 
     /// The parts of the pivot tables of a worksheet, in the order that the worksheet has them in.
@@ -126,6 +136,21 @@ impl RuntimeWorkbook {
             Some(part_uri) => self.loaded.pivot_table_parts(part_uri),
             None => Ok(Vec::new()),
         }
+    }
+
+    /// The pivot table with a name on a worksheet.
+    pub(crate) fn pivot_table_named(
+        &self,
+        sheet_id: SheetId,
+        name: &str,
+    ) -> OmResult<Option<Arc<PivotTable>>> {
+        for part in self.pivot_table_parts(sheet_id)? {
+            let table = self.pivot_table(sheet_id, &part)?;
+            if table.name.to_lowercase() == name.to_lowercase() {
+                return Ok(Some(table));
+            }
+        }
+        Ok(None)
     }
 
     /// The pivot table that a cell belongs to, its page fields included.

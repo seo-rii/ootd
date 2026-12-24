@@ -59,6 +59,7 @@ mod shared_strings;
 mod sheet_copies;
 mod sheet_reading;
 mod sheet_translation;
+mod slicer_caches;
 mod state_validation;
 mod structural_shift;
 mod styles;

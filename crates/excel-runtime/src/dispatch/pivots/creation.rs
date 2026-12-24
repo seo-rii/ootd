@@ -9,6 +9,7 @@ use super::super::arguments::{
     Place, argument, at_most, bool_arg, integer_arg, no_arguments, number, refused, text_arg,
 };
 use super::caches::{XL_MISSING_ITEMS_DEFAULT, missing_items_limit};
+use super::slicers::ensure_controls_stay_right;
 use super::updates::TableChange;
 use super::{PivotPart, TablePlace, is_same, no_cache};
 use excel_model::{PivotChanges, PivotSource, PivotTable};
@@ -389,9 +390,11 @@ impl ExcelRuntime {
         self.editable_workbook(workbook)?;
         let table = self.open_pivot_table(workbook, place)?;
         let old_uri = table.cache_part_uri.clone().ok_or_else(no_cache)?;
+        self.ensure_slicers_are_only_for(workbook, &table)?;
         self.in_one_edit(workbook, |runtime| {
             let cache_uri = runtime.enter_new_cache(workbook, new, Some(&old_uri))?;
             let loaded = &mut runtime.editable_workbook(workbook)?.loaded;
+            loaded.move_slicers_to_cache(table.sheet_id, &table.name, &cache_uri)?;
             loaded.move_pivot_table_to_cache(&place.part_uri, &cache_uri)?;
             loaded.remove_unused_pivot_caches(&BTreeSet::from([old_uri]))?;
             runtime.refresh_cache_parts(workbook, &cache_uri, keeps_items)?;
@@ -415,13 +418,8 @@ impl ExcelRuntime {
         if old_uri == cache_uri {
             return Ok(());
         }
+        self.ensure_slicers_are_only_for(workbook, &table)?;
         let runtime = self.runtime_workbook(workbook)?;
-        if runtime.loaded.has_slicers_of(&table.name)? {
-            return Err(OmError::unsupported(format!(
-                "the pivot table '{}' has slicers, which cannot show another cache yet",
-                table.name
-            )));
-        }
         let old = runtime.pivot_cache(&old_uri)?;
         let new = runtime.pivot_cache_with_records(cache_uri)?;
         for cache in [&old, &new] {
@@ -451,8 +449,10 @@ impl ExcelRuntime {
             Ok(refreshed_table(&table, &other, texts))
         })?;
         changed.cache_part_uri = Some(cache_uri.to_string());
+        ensure_controls_stay_right(&table, &changed, &other.cache)?;
         self.in_one_edit(workbook, |runtime| {
             let loaded = &mut runtime.editable_workbook(workbook)?.loaded;
+            loaded.move_slicers_to_cache(table.sheet_id, &table.name, cache_uri)?;
             loaded.move_pivot_table_to_cache(&place.part_uri, cache_uri)?;
             if other.cache != *new {
                 let fields = (0..other.cache.fields.len()).map(Some).collect::<Vec<_>>();

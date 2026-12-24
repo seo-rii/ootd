@@ -20,7 +20,9 @@ how they go along with copied and deleted worksheets is told in
   rows and columns, `shown_as.rs` has the "show values as" calculations, `filters.rs` the filters,
   and `labels.rs` the texts. For a refresh, `source.rs` reads the source, `refresh.rs` and
   `groups.rs` make the cache and the items anew, and `placing.rs` has the cells with their styles.
-  `editing.rs` has what programs change, and `languages.rs` the words of Excel in some languages.
+  `editing.rs` has what programs change, `record_filters.rs` the filters of whole records, and
+  `languages.rs` the words of Excel in some languages.
+- `slicer_caches.rs` in `excel-xlsx` reads and writes the state of slicers.
 - `write_pivot_cache` and `write_pivot_table` in `excel-xlsx` write a changed cache and table into
   their parts. They change what differs and leave the rest, extensions included. `new_pivots.rs`
   makes the parts of new ones and takes parts away.
@@ -62,8 +64,12 @@ What a refresh does was found in the workbooks that Excel has saved:
   was about it, and a new one is not shown.
 - Items go by their values, texts without case, and keep the spelling that they had. A new item comes
   last, or where the field sorts it. It is hidden if the field hides others and does not include new
-  items. An item without data is not shown but kept, unless `MissingItemsLimit` says otherwise, and
+  items. If all items that were shown are gone, the others are shown. An item without data is not shown but kept, unless `MissingItemsLimit` says otherwise, and
   has its place when the data come back.
+- Items that are sorted by their labels have numbers first, then texts. Those of the lists that
+  Excel has built in come before the others and in their order, such as `Jan` before `Feb`, unless
+  `SortUsingCustomLists` is `False`. The lists are those of an English Excel, and for tables in Korean
+  also the Korean days and months. Tables in other languages have no lists.
 - Groups of numbers and dates whose ends are automatic get new ends. A new item of a field with
   groups made by hand is a group of its own.
 - The upper left cell stays where it is. Each cell gets the style that the cell for the same item had,
@@ -80,15 +86,16 @@ A refresh is refused, and nothing changes,
 - when the table would cover another pivot table, a table, or merged cells;
 - when it would replace cells that are not empty, unless `Application.DisplayAlerts` is `False`. Excel
   asks the user there;
-- for pivot tables with calculated items or with slicers.
+- for pivot tables with calculated items or with timelines.
 
 `RefreshAll` leaves caches alone whose `EnableRefresh` is `False`, and does nothing in a workbook that
 has nothing to refresh. Which of these Excel does in the same way has not been compared with Excel.
 
 Of the 176 caches in 124 OOXML workbooks of the corpus, 46 have their data elsewhere or not at all.
-Refreshing 76 of the others changes no cell, and in 50 it fills tables that a library has written
-without cells. In three of the other four, another program changed the source or the table, and the
-fourth is the table with 508 cells that is told of above.
+Refreshing 75 of the others changes no cell, and in 50 it fills tables that a library has written
+without cells. In three of the other five, another program changed the source or the table, and the
+fourth is the table with 508 cells that is told of above. The fifth has English months that an Excel in
+Russian, which does not have them in its lists, has sorted by their letters.
 
 ## Changing
 
@@ -132,8 +139,8 @@ Where neither these workbooks nor the documentation of Excel say what happens, O
   of the corpus have some of the German, Hungarian, and Russian words, and none of the Korean ones.
 
 A change is refused where a refresh would find no room. `AutoSort` by a line or a subtotal, filters with
-an order, with member properties, or by whole days for dates with times, and other items in tables with
-slicers are not supported. Neither are `CalculatedFields.Add` and `Range.Group`.
+an order, with member properties, or by whole days for dates with times, and other filters for the field
+of a timeline are not supported. Neither are `CalculatedFields.Add` and `Range.Group`.
 
 In 145 workbooks of the corpus, up to three pivot tables each were changed. Where a data field was
 added and removed and an item hidden and shown again, the cells were the same as before; the changed
@@ -168,15 +175,17 @@ A pivot table can also get other data.
   that the table shows.
 - `PivotTable.SourceData` and `PivotCache.SourceData` can be set. A table that shares its cache gets
   one of its own by the first; the second is for all tables of the cache.
+- The slicers of a table go along with it. If one is for other pivot tables too, the table keeps its
+  cache, as in Excel.
 
 `Range.Clear`, `ClearContents`, and `Delete` take a pivot table away when the range has all of its
 cells, page fields included. The first two are refused for a part of one, as in Excel. A cache that no
 pivot table shows any more leaves the workbook with its records.
 
 Sources outside the workbook, several ranges, `PivotTableWizard`, and `PivotTable.Location` are not
-supported, nor are new pivot tables in Strict workbooks. A pivot table with slicers can neither be
-removed nor get another cache. Values can still be written into cells of a pivot table, which Excel
-refuses.
+supported, nor are new pivot tables in Strict workbooks. A pivot table with slicers cannot be removed,
+and one with a timeline cannot get another cache either. Values can still be written into cells of a
+pivot table, which Excel refuses.
 
 What new parts look like was found in the workbooks that Excel has saved, for each version by itself.
 In the corpus, 157 pivot tables have their data in the workbook, and no groups, calculated fields, or
@@ -214,6 +223,33 @@ which have none, were made anew from the pivot tables. All references, points, a
 has stored them, but for the captions of a multidimensional server in one. They are so too when their
 points and references are taken away first.
 
+## Slicers
+
+A slicer shows the items of a field, and what is selected there is the filter of the field in all pivot
+tables that the slicer is for. OOTD keeps the two alike.
+
+- When a program selects items, hides items of a table, or chooses a page, the other pivot tables with
+  the same slicers get the same items. They are changed together, or not at all.
+- A slicer also filters a field that is on no axis of its table: records with other items do not count.
+  Without a slicer, the hidden items of such a field have no effect, as a workbook that Excel has saved
+  shows.
+- After each refresh and change, the slicer has the items of the field, new ones included, in its own
+  order. An item has no data when no record is left for it under the other filters of labels, pages,
+  slicers, and timelines, in any of its tables. Filters by values are not looked at. Items without data
+  come last where the slicer says so.
+- The slicer keeps to its pivot table when the table gets another name, other data, or fields on other
+  places. A change that takes its field out of the source is refused.
+
+A timeline filters its table by the dates of each record, also when the field is on no axis. The table can
+be changed, but not the dates, and it cannot be refreshed: the list of dates of a timeline is in a pivot
+cache of its own.
+
+None of the workbooks of the corpus has slicers or timelines of pivot tables. The parts are read and
+written as [MS-XLSX](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/2c5dee00-eff2-4b22-92b6-0738acd4475e)
+describes them. What they do is taken from there and from the documentation of Excel, and has not been
+compared with a workbook that Excel has saved. New slicers, taking slicers away, their looks and places,
+and slicers for tables and for multidimensional servers are not supported.
+
 ## Objects
 
 | Object | Members |
@@ -224,10 +260,16 @@ points and references are taken away first.
 | `PivotItem` | `Name`, `Caption`, `Value`, `SourceName`, `Visible`, `Position`, `ShowDetail`, `DrilledDown`, `RecordCount`, `LabelRange`, `DataRange`, `IsCalculated`, `Parent` |
 | `PivotFilters`, `PivotFilter` | `Add`, `Add2`, `Count`, `Item`, `Delete`, `FilterType`, `DataField`, `Value1`, `Value2`, `Name`, `Description`, `Order`, `Active`, `PivotField` |
 | `Workbook.PivotCaches`, `PivotCache` | `Create`, `Add`, `CreatePivotTable`, `Refresh`, `Count`, `Item`, `Index`, `RecordCount`, `SourceType`, `SourceData`, `RefreshDate`, `RefreshName`, `RefreshOnFileOpen`, `EnableRefresh`, `SaveData`, `MissingItemsLimit`, `OLAP`, `Parent` |
+| `Workbook.SlicerCaches` | `Count`, `Item` by number or name, `Parent` |
+| `SlicerCache` | `ClearManualFilter`, `ClearAllFilters`, `SlicerItems`, `VisibleSlicerItems`, `PivotTables`, `Name`, `SourceName`, `Index`, `FilterCleared`, `CrossFilterType`, `SortItems`, `SortUsingCustomLists`, `ShowAllItems`, `SlicerCacheType`, `SourceType`, `List`, `OLAP`, `RequireManualUpdate`, `Parent` |
+| `SlicerItems`, `SlicerItem` | `Count`, `Item` by number or name, `Selected`, `HasData`, `Name`, `Caption`, `Value`, `SourceName`, `Parent` |
 | `Range` | `PivotTable`, `PivotField`, `PivotItem` of the upper left cell |
 
 - `RefreshOnFileOpen`, `EnableRefresh`, and `MissingItemsLimit` of a cache can be set. An object for a
   data field or a filter stays with it when others come or go.
+- `Selected`, `CrossFilterType`, `SortItems`, `SortUsingCustomLists`, and `ShowAllItems` of slicers can be
+  set. The last selected item stays selected, and `CrossFilterType` cannot be changed to or from the
+  type that hides items. `HasData` is an error without cross filtering, as in Excel.
 - `PivotFields` has the fields of the source in their order. A name also finds a data field, and the
   field with the names of the data fields. That one is also in `RowFields` or `ColumnFields` when
   there are several data fields.

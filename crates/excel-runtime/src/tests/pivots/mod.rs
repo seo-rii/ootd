@@ -6,6 +6,7 @@ mod creation;
 mod layouts;
 mod objects;
 mod refresh;
+mod slicers;
 mod values;
 
 use super::moved_references::{package_of, relationships};
@@ -44,6 +45,8 @@ struct Shape {
     columns: Vec<i64>,
     /// Page fields with the places of their items.
     pages: Vec<(usize, Option<usize>)>,
+    /// Fields that have items although they are on no axis.
+    listed: Vec<usize>,
     /// The attributes of the data fields after their names and fields.
     data: Vec<(&'static str, usize, &'static str)>,
     /// Attributes of the pivot table.
@@ -65,6 +68,7 @@ impl Shape {
             rows: Vec::new(),
             columns: Vec::new(),
             pages: Vec::new(),
+            listed: Vec::new(),
             data: vec![("Sum of Units", UNITS, "")],
             options: "",
             fields: Vec::new(),
@@ -105,6 +109,7 @@ impl Shape {
         self.rows.contains(&number)
             || self.columns.contains(&number)
             || pages.any(|page| page.0 == field)
+            || self.listed.contains(&field)
     }
 
     fn sheet(&self) -> String {
@@ -189,7 +194,7 @@ impl Shape {
                 r#"axis="axisRow""#
             } else if self.columns.contains(&number) {
                 r#"axis="axisCol""#
-            } else if self.is_shown(field) {
+            } else if self.is_shown(field) && !self.listed.contains(&field) {
                 r#"axis="axisPage""#
             } else {
                 ""

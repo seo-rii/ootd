@@ -487,6 +487,9 @@ fn filter(node: &Node) -> PivotFilter {
         top,
         conditions: conditions.collect(),
         texts: [owned(node, "stringValue1"), owned(node, "stringValue2")],
+        has_whole_days: listed(node, "extLst", "ext")
+            .filter_map(|ext| ext.child("pivotFilter"))
+            .any(|filter| filter.flag("useWholeDay", false)),
     }
 }
 
@@ -600,6 +603,8 @@ fn read_pivot_table(
             shows_column_stripes: shows("showColStripes"),
             shows_last_column: shows("showLastColumn"),
         },
+        slicers: Vec::new(),
+        timelines: Vec::new(),
     })
 }
 
@@ -671,7 +676,9 @@ impl LoadedXlsxWorkbook {
     /// Reads a pivot table. Its place is the one that the part has, without later changes of the
     /// worksheet.
     pub fn read_pivot_table(&self, part_uri: &str, sheet_id: SheetId) -> OmResult<PivotTable> {
-        read_pivot_table(&self.package, part_uri, sheet_id)
+        let mut table = read_pivot_table(&self.package, part_uri, sheet_id)?;
+        (table.slicers, table.timelines) = self.filter_controls_of(sheet_id, &table.name)?;
+        Ok(table)
     }
 
     /// The parts of the pivot caches, with the numbers that the workbook gives them.

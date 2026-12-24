@@ -17,7 +17,41 @@ pub(super) struct Language {
     pub(super) blank: &'static str,
     /// What the names of new data fields begin with.
     names: &'static [(PivotFunction, &'static str)],
+    /// The lists that Excel has built in, whose texts have an order of their own.
+    lists: &'static [List],
 }
+
+type List = &'static [&'static str];
+
+const ENGLISH_LISTS: [List; 4] = [
+    &["sun", "mon", "tue", "wed", "thu", "fri", "sat"],
+    &[
+        "sunday",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+    ],
+    &[
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ],
+    &[
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ],
+];
 
 const ENGLISH: Language = Language {
     values: ["Values", "Data"],
@@ -41,9 +75,11 @@ const ENGLISH: Language = Language {
         (PivotFunction::Var, "Var of "),
         (PivotFunction::VarP, "Varp of "),
     ],
+    lists: &ENGLISH_LISTS,
 };
 
-/// Words that are not known for a language are the English ones.
+/// Words that are not known for a language are the English ones. Lists are not: an Excel in
+/// Russian has sorted English months by their letters.
 const LANGUAGES: [Language; 4] = [
     Language {
         values: ["값", "데이터"],
@@ -58,6 +94,26 @@ const LANGUAGES: [Language; 4] = [
             (PivotFunction::Sum, "합계 : "),
             (PivotFunction::Count, "개수 : "),
             (PivotFunction::Average, "평균 : "),
+        ],
+        lists: &[
+            ENGLISH_LISTS[0],
+            ENGLISH_LISTS[1],
+            ENGLISH_LISTS[2],
+            ENGLISH_LISTS[3],
+            &["일", "월", "화", "수", "목", "금", "토"],
+            &[
+                "일요일",
+                "월요일",
+                "화요일",
+                "수요일",
+                "목요일",
+                "금요일",
+                "토요일",
+            ],
+            &[
+                "1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월",
+                "12월",
+            ],
         ],
     },
     Language {
@@ -74,12 +130,14 @@ const LANGUAGES: [Language; 4] = [
             (PivotFunction::Count, "Anzahl von "),
             (PivotFunction::Average, "Mittelwert von "),
         ],
+        lists: &[],
     },
     Language {
         values: ["Értékek", "Adatok"],
         row_labels: "Sorcímkék",
         column_labels: "Oszlopcímkék",
         grand_total: "Végösszeg",
+        lists: &[],
         ..ENGLISH
     },
     Language {
@@ -88,6 +146,7 @@ const LANGUAGES: [Language; 4] = [
         column_labels: "Названия столбцов",
         grand_total: "Общий итог",
         total: "Итог",
+        lists: &[],
         ..ENGLISH
     },
 ];
@@ -114,6 +173,17 @@ impl Language {
             words.any(|word| Some(*word) == values)
         });
         found.unwrap_or(&ENGLISH)
+    }
+
+    /// The place of a text in the lists, or one after them.
+    pub(super) fn place_in_lists(&self, text: &str) -> (usize, usize) {
+        let text = text.to_lowercase();
+        let mut lists = self.lists.iter().enumerate();
+        let found = lists.find_map(|(number, list)| {
+            let place = list.iter().position(|own| *own == text)?;
+            Some((number, place))
+        });
+        found.unwrap_or((self.lists.len(), 0))
     }
 
     /// The name of a new data field.

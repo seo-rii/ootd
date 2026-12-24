@@ -105,6 +105,10 @@ impl<'c> Records<'c> {
         })
     }
 
+    pub(super) fn cache(&self) -> &'c PivotCache {
+        self.cache
+    }
+
     pub(super) fn len(&self) -> usize {
         self.records.len()
     }

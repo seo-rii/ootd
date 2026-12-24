@@ -2,6 +2,7 @@
 
 use super::super::super::pivots::whole_range;
 use super::super::super::{ExcelRuntime, RuntimeObjectKind};
+use super::slicers::has_controls;
 use excel_model::PivotTable;
 use excel_xlsx::{CellFormat, StyleRequest};
 use office_common::{
@@ -98,7 +99,7 @@ impl ExcelRuntime {
     /// Takes a pivot table off its sheet. Its cells keep what they show.
     fn remove_pivot_table(&mut self, workbook: WorkbookHandle, table: &PivotTable) -> OmResult<()> {
         let loaded = &mut self.editable_workbook(workbook)?.loaded;
-        if loaded.has_slicers_of(&table.name)? {
+        if has_controls(table) {
             return Err(OmError::unsupported(format!(
                 "the pivot table '{}' has slicers, without which it cannot be removed yet",
                 table.name

@@ -40,8 +40,8 @@ Not implemented yet:
 
 - a complete Excel object model facade,
 - shapes and page breaks as objects; they are preserved and move with edits, but have no typed API,
-- slicers that follow their pivot table, and pivot tables with data from outside the workbook; others
-  are read, calculated, refreshed, changed, and made, and their charts follow them,
+- new slicers, and pivot tables with data from outside the workbook; others are read, calculated,
+  refreshed, changed, and made, and their charts and slicers follow them,
 - writing `.xls` and `.xlsb` files,
 - full Excel calculation parity, and results observed in desktop Excel: the behavioral runner exists,
   but no real Excel run or Windows capture bundle is pinned yet,

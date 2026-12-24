@@ -72,7 +72,8 @@ pub use pivots::{
     PivotFilter, PivotFunction, PivotGroupUnit, PivotGrouping, PivotItem, PivotItemKind, PivotLine,
     PivotLineKind, PivotLocation, PivotOptions, PivotPageField, PivotRecordValue, PivotReportForm,
     PivotShowAs, PivotSort, PivotSource, PivotStyle, PivotSubtotal, PivotTable, PivotTop,
-    PivotTopKind, PivotValue, end_of_values, range_with_page_fields,
+    PivotTopKind, PivotValue, SlicerCache, SlicerCacheKind, SlicerCrossFilter, SlicerItem,
+    SlicerItems, end_of_values, range_with_page_fields,
 };
 pub use reference_changes::{CutCells, ReferenceChange};
 pub use rules::{

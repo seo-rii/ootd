@@ -28,7 +28,7 @@ impl Book {
     }
 
     /// `PivotCaches.Create` for cells of the workbook.
-    fn new_cache(&mut self, source: OmValue) -> ObjectHandle {
+    pub(super) fn new_cache(&mut self, source: OmValue) -> ObjectHandle {
         let caches = self.caches();
         expect_object_handle(self.invoke(caches, "Create", &[number(1.0), source]))
     }

@@ -13,6 +13,7 @@ mod filters;
 mod items;
 mod places;
 mod removal;
+mod slicers;
 mod updates;
 
 use super::super::pivots::{
@@ -99,6 +100,15 @@ pub(crate) enum PivotPart {
     Filters(TablePlace, Option<FieldKey>),
     /// A filter, by its number.
     Filter(TablePlace, u32),
+    SlicerCaches,
+    /// The state of a slicer or a timeline, by its part.
+    SlicerCache(Arc<str>),
+    /// The items of a slicer, all or only those that are selected.
+    SlicerItems(Arc<str>, bool),
+    /// An item of a slicer, by its value in the source.
+    SlicerItem(Arc<str>, PivotValue),
+    /// The pivot tables that a slicer filters.
+    SlicerTables(Arc<str>),
 }
 
 impl PivotPart {
@@ -115,13 +125,25 @@ impl PivotPart {
             Self::Item(..) => "PivotItem",
             Self::Filters(..) => "PivotFilters",
             Self::Filter(..) => "PivotFilter",
+            Self::SlicerCaches => "SlicerCaches",
+            Self::SlicerCache(_) => "SlicerCache",
+            Self::SlicerItems(..) => "SlicerItems",
+            Self::SlicerItem(..) => "SlicerItem",
+            Self::SlicerTables(_) => "SlicerPivotTables",
         }
     }
 
     /// The worksheet that the object is on, if it is on one.
     pub(crate) fn sheet_id(&self) -> Option<SheetId> {
         match self {
-            Self::Caches | Self::Cache(_) | Self::NewCache(_) => None,
+            Self::Caches
+            | Self::Cache(_)
+            | Self::NewCache(_)
+            | Self::SlicerCaches
+            | Self::SlicerCache(_)
+            | Self::SlicerItems(..)
+            | Self::SlicerItem(..)
+            | Self::SlicerTables(_) => None,
             Self::Tables(sheet_id) => Some(*sheet_id),
             Self::Table(place)
             | Self::Fields(place, _)
@@ -183,6 +205,12 @@ impl ExcelRuntime {
                 match args.is_empty() {
                     true => Ok(self.pivot_object(*workbook, PivotPart::Caches)),
                     false => self.pivot_cache_item(*workbook, args),
+                }
+            }
+            RuntimeObjectKind::Workbook { workbook } if member == "SlicerCaches" => {
+                match args.is_empty() {
+                    true => Ok(self.pivot_object(*workbook, PivotPart::SlicerCaches)),
+                    false => self.slicer_cache_item(*workbook, args),
                 }
             }
             RuntimeObjectKind::Worksheet { workbook, sheet_id } if member == "PivotTables" => {
@@ -254,6 +282,19 @@ impl ExcelRuntime {
             }
             PivotPart::Filter(table, id) => {
                 self.pivot_filter_member(workbook, (table, *id), member, args)
+            }
+            PivotPart::SlicerCaches => self.slicer_caches_member(workbook, member, args),
+            PivotPart::SlicerCache(slicer) => {
+                self.slicer_cache_member(workbook, slicer, member, args)
+            }
+            PivotPart::SlicerItems(slicer, only_visible) => {
+                self.slicer_items_member(workbook, (slicer, *only_visible), member, args)
+            }
+            PivotPart::SlicerItem(slicer, value) => {
+                self.slicer_item_member(workbook, (slicer, value), member, args)
+            }
+            PivotPart::SlicerTables(slicer) => {
+                self.slicer_tables_member(workbook, slicer, member, args)
             }
         }
     }

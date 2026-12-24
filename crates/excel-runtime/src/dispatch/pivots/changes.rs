@@ -13,6 +13,7 @@ use super::fields::{
     XL_OUTLINE, XL_TABULAR, XL_TOP, field_of, key_of, orientation,
 };
 use super::items::{EVERYTHING, items_in, place_of};
+use super::slicers::ensure_controls_stay_right;
 use super::updates::TableChange;
 use super::{
     FieldKey, ItemKey, ItemSet, PivotPart, TablePlace, XL_DOWN_THEN_OVER, XL_OVER_THEN_DOWN,
@@ -133,7 +134,9 @@ impl ExcelRuntime {
         if table == *old && new_cache.is_none() {
             return Ok(result);
         }
-        self.ensure_slicers_stay_right(workbook, &old, &table)?;
+        let known_cache = new_cache.as_ref().unwrap_or(&cache);
+        ensure_controls_stay_right(&old, &table, known_cache)?;
+        let mut tables = self.changes_by_slicers(workbook, (&old, &table), known_cache)?;
         let new_places = changes.data_fields.clone();
         self.in_one_edit(workbook, |runtime| {
             if let Some(cache) = &new_cache {
@@ -141,13 +144,13 @@ impl ExcelRuntime {
                 let loaded = &mut runtime.editable_workbook(workbook)?.loaded;
                 loaded.write_pivot_cache(cache, &fields)?;
             }
-            let change = TableChange {
+            tables.push(TableChange {
                 old,
                 new: table,
                 changes,
-            };
+            });
             let new_cache = new_cache.as_ref().unwrap_or(&cache);
-            runtime.lay_out_pivot_tables(workbook, vec![change], &cache, new_cache)?;
+            runtime.lay_out_pivot_tables(workbook, tables, &cache, new_cache)?;
             runtime.finish_edit(workbook, true)
         })?;
         self.move_data_field_objects(workbook, place, &new_places);
@@ -173,27 +176,6 @@ impl ExcelRuntime {
             loaded.write_pivot_table(&new, &PivotChanges::none(&old))?;
             runtime.finish_edit(workbook, true)
         })
-    }
-
-    /// Slicers have the items that they show in parts of their own.
-    fn ensure_slicers_stay_right(
-        &self,
-        workbook: WorkbookHandle,
-        old: &PivotTable,
-        new: &PivotTable,
-    ) -> OmResult<()> {
-        let mut fields = old.fields.iter().zip(&new.fields);
-        let has_same_items = fields.all(|(old, new)| old.items == new.items)
-            && old.page_fields == new.page_fields
-            && old.filters == new.filters;
-        let loaded = &self.runtime_workbook(workbook)?.loaded;
-        if has_same_items || !loaded.has_slicers_of(&old.name)? {
-            return Ok(());
-        }
-        Err(OmError::unsupported(format!(
-            "the pivot table '{}' has slicers, which cannot follow other items yet",
-            old.name
-        )))
     }
 
     /// The objects for data fields stand for places, which can be others after a change.
@@ -261,6 +243,12 @@ impl ExcelRuntime {
             PivotPart::Cache(part_uri) => {
                 self.set_pivot_cache_member(workbook, part_uri, member, value)
             }
+            PivotPart::SlicerCache(slicer) => {
+                self.set_slicer_cache_member(workbook, slicer, member, value)
+            }
+            PivotPart::SlicerItem(slicer, item) => {
+                self.set_slicer_item_member(workbook, (slicer, item), member, value)
+            }
             PivotPart::NewCache(cache) => {
                 self.set_new_pivot_cache_member(handle, (workbook, cache), member, value)
             }
@@ -289,15 +277,11 @@ impl ExcelRuntime {
                 )));
             }
         }
-        if runtime.loaded.has_slicers_of(&old.name)? {
-            return Err(OmError::unsupported(
-                "a pivot table with slicers cannot get another name yet",
-            ));
-        }
         self.editable_workbook(workbook)?;
         self.in_one_edit(workbook, |runtime| {
             let loaded = &mut runtime.editable_workbook(workbook)?.loaded;
             loaded.rename_pivot_chart_sources(place.sheet_id, &old.name, Some(name))?;
+            loaded.rename_pivot_table_in_slicers(place.sheet_id, &old.name, name)?;
             let mut new = (*old).clone();
             new.name = name.to_string();
             loaded.write_pivot_table(&new, &PivotChanges::none(&old))?;

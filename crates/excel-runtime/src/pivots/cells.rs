@@ -7,6 +7,7 @@ use office_common::{OmError, OmResult};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::PivotTexts;
+use super::record_filters::RecordFilters;
 use super::records::{Records, item_places};
 use super::totals::Totals;
 
@@ -134,26 +135,6 @@ impl Axis {
     }
 }
 
-/// What the items of fields that do not belong to an axis are hidden by.
-struct Pages<'t> {
-    field: usize,
-    shown: Option<usize>,
-    places: BTreeMap<usize, usize>,
-    table: &'t PivotTable,
-}
-
-impl Pages<'_> {
-    fn has(&self, records: &Records<'_>, record: usize) -> bool {
-        let item = records.item(record, self.field);
-        let place = item.and_then(|item| self.places.get(&item).copied());
-        match (self.shown, place) {
-            (Some(shown), place) => place == Some(shown),
-            (None, Some(place)) => !self.table.fields[self.field].items[place].is_hidden,
-            (None, None) => true,
-        }
-    }
-}
-
 /// Groups that a filter hides: whether they are of the rows, and their items.
 pub(super) type HiddenGroups = BTreeSet<(bool, Vec<usize>)>;
 
@@ -246,19 +227,13 @@ impl<'t> Cells<'t> {
     ) -> OmResult<Self> {
         let mut rows = Axis::new(table, true)?;
         let mut columns = Axis::new(table, false)?;
-        let pages = table.page_fields.iter().map(|page| Pages {
-            field: page.field,
-            shown: page.item,
-            places: item_places(table, page.field),
-            table,
-        });
-        let pages = pages.collect::<Vec<_>>();
+        let filters = RecordFilters::besides_axes(table, records, texts);
         let (measures, measured) = measures_of(table, records)?;
         let row_items = AxisItems::of(&rows, table);
         let column_items = AxisItems::of(&columns, table);
         let mut totals = Vec::<HashMap<usize, Vec<Totals>>>::new();
         for record in 0..records.len() {
-            if !pages.iter().all(|page| page.has(records, record)) {
+            if !filters.keep(records, record)? {
                 continue;
             }
             let Some(row) = row_items.of_record(records, record)? else {

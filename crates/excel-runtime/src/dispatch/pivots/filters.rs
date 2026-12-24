@@ -300,6 +300,7 @@ impl ExcelRuntime {
                 None => conditions(kind, &values),
             },
             texts,
+            has_whole_days: false,
         };
         let id = self.change_pivot_table(workbook, place, |editor| editor.add_filter(filter))?;
         Ok(self.pivot_filter_object(workbook, place, id))
