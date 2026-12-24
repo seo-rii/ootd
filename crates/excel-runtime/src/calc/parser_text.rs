@@ -861,12 +861,10 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         // Text that reads as a number is formatted as one: `TEXT("12.5","0")`.
         let context = self.evaluator.context;
         let value = match value {
-            FormulaValueProbe::Text(text) => {
-                match formula_value_text(context.date_system(), context.locale(), &text) {
-                    Ok(number) => FormulaValueProbe::Number(number),
-                    Err(_) => FormulaValueProbe::Text(text),
-                }
-            }
+            FormulaValueProbe::Text(text) => match formula_value_text(context, &text) {
+                Ok(number) => FormulaValueProbe::Number(number),
+                Err(_) => FormulaValueProbe::Text(text),
+            },
             value => value,
         };
         formula_format_text(&value, &format, context.date_system(), context.locale())
@@ -1785,11 +1783,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if !self.consume_char(')') {
             return Err(FormulaEvalError::Unsupported);
         }
-        formula_value_text(
-            self.evaluator.context.date_system(),
-            self.evaluator.context.locale(),
-            text.as_str(),
-        )
+        formula_value_text(self.evaluator.context, &text)
     }
 
     pub(super) fn parse_numbervalue_function(&mut self) -> Result<f64, FormulaEvalError> {

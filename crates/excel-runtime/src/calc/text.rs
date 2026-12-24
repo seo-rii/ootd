@@ -301,10 +301,10 @@ pub(super) fn formula_numbervalue(
 }
 
 pub(super) fn formula_value_text(
-    date_system: DateSystem,
-    locale: RuntimeLocale,
+    context: &CalcContext,
     text: &str,
 ) -> Result<f64, FormulaEvalError> {
+    let locale = context.locale();
     let mut body = text.trim();
     if body.is_empty() {
         return Err(FormulaEvalError::Value);
@@ -359,31 +359,13 @@ pub(super) fn formula_value_text(
     let mut value = match formula_numbervalue(body, &decimal, &group) {
         Ok(value) => value,
         Err(FormulaEvalError::Value) if !accounting_negative && !explicit_negative => {
-            if let Ok(value) = formula_datevalue_text(date_system, locale, body) {
-                value
-            } else if let Ok(value) = formula_timevalue_text(body) {
-                value
-            } else {
-                let mut parsed = None;
-                for (index, ch) in body.char_indices() {
-                    if !ch.is_whitespace() {
-                        continue;
-                    }
-                    let date_text = body[..index].trim_end();
-                    let time_text = body[index..].trim_start();
-                    if date_text.is_empty() || time_text.is_empty() {
-                        continue;
-                    }
-                    if let (Ok(date), Ok(time)) = (
-                        formula_datevalue_text(date_system, locale, date_text),
-                        formula_timevalue_text(time_text),
-                    ) {
-                        parsed = Some(date + time);
-                        break;
-                    }
-                }
-                parsed.ok_or(FormulaEvalError::Value)?
-            }
+            entered_text::number(body, locale)
+                .map(|(number, _)| number)
+                .or_else(|| {
+                    let (serial, _) = entered_text::date_and_time(body, context, locale)?;
+                    Some(serial)
+                })
+                .ok_or(FormulaEvalError::Value)?
         }
         Err(error) => return Err(error),
     };

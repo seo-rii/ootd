@@ -92,6 +92,7 @@ fn is_format_member(member: &str) -> bool {
             | "ReadingOrder"
             | "Locked"
             | "FormulaHidden"
+            | "PrefixCharacter"
     )
 }
 

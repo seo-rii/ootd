@@ -572,6 +572,7 @@ pub(in crate::dispatch) fn cell_value(format: &CellFormat, member: &str) -> Opti
         ),
         "Locked" => OmValue::Bool(format.protection.locked),
         "FormulaHidden" => OmValue::Bool(format.protection.formula_hidden),
+        "PrefixCharacter" => OmValue::Text(if format.quote_prefix { "'" } else { "" }.to_string()),
         _ => return None,
     })
 }

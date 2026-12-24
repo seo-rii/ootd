@@ -705,12 +705,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     /// `VALUE` converts it or is `#VALUE!`.
     pub(super) fn typed_number(&self, value: FormulaValueProbe) -> Result<f64, FormulaEvalError> {
         match value {
-            FormulaValueProbe::Text(text) => formula_value_text(
-                self.evaluator.context.date_system(),
-                self.evaluator.context.locale(),
-                text.as_str(),
-            )
-            .map_err(|_| FormulaEvalError::Value),
+            FormulaValueProbe::Text(text) => formula_value_text(self.evaluator.context, &text)
+                .map_err(|_| FormulaEvalError::Value),
             FormulaValueProbe::Array(array) if array.values.len() == 1 => {
                 self.typed_number(formula_first_element(FormulaValueProbe::Array(array)))
             }

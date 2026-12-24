@@ -4364,47 +4364,8 @@ impl ExcelRuntime {
                         "Value" | "Value2" | "Formula" | "FormulaR1C1" | "Formula2"
                         | "Formula2R1C1" | "FormulaLocal" | "FormulaR1C1Local"
                         | "Formula2Local" | "Formula2R1C1Local" => {
-                            let values = match value {
-                                OmValue::Array(array) => array,
-                                scalar => OmArray::new(1, 1, vec![scalar])?,
-                            };
-                            if matches!(member, "Formula2" | "Formula2Local") {
-                                self.set_range_dynamic_array_formulas(SetRangeValuesSpec {
-                                    workbook,
-                                    range: RangeRef::try_from(&range)?,
-                                    values,
-                                })?;
-                            } else if matches!(member, "Formula" | "FormulaLocal") {
-                                self.set_range_formulas(SetRangeValuesSpec {
-                                    workbook,
-                                    range: RangeRef::try_from(&range)?,
-                                    values,
-                                })?;
-                            } else if matches!(
-                                member,
-                                "FormulaR1C1"
-                                    | "Formula2R1C1"
-                                    | "FormulaR1C1Local"
-                                    | "Formula2R1C1Local"
-                            ) {
-                                let spec = SetRangeValuesSpec {
-                                    workbook,
-                                    range: RangeRef::try_from(&range)?,
-                                    values,
-                                };
-                                if matches!(member, "Formula2R1C1" | "Formula2R1C1Local") {
-                                    self.set_range_dynamic_array_r1c1_formulas(spec)?;
-                                } else {
-                                    self.set_range_r1c1_formulas(spec)?;
-                                }
-                            } else {
-                                self.set_range_values(SetRangeValuesSpec {
-                                    workbook,
-                                    range: RangeRef::try_from(&range)?,
-                                    values,
-                                })?;
-                            }
-                            Ok(())
+                            let range = RangeRef::try_from(&range)?;
+                            self.enter_values(workbook, &range, member, &value)
                         }
                         _ => Err(OmError::unsupported(format!(
                             "Range.{member} is not writable"
@@ -11457,100 +11418,13 @@ impl ExcelRuntime {
                     };
 
                     let (sheet_id, rects) = Self::range_set_single_sheet_rects(&range)?;
-                    let replacements = {
-                        let runtime = self.runtime_workbook(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let worksheet = runtime
-                            .loaded
-                            .state
-                            .worksheet_data_for_sheet(sheet_id)?;
-                        let mut replacements = BTreeMap::new();
-                        for rect in rects {
-                            for row in rect.row_first..=rect.row_last {
-                                for col in rect.col_first..=rect.col_last {
-                                    let key = (row, col);
-                                    let next_cell = match worksheet.cells.get(&key) {
-                                        Some(cell) => {
-                                            let candidate =
-                                                if let Some(formula) = cell.formula.as_ref() {
-                                                    format!("={}", formula.text)
-                                                } else {
-                                                    find_cell_value_text(&cell.value)
-                                                };
-                                            let Some(next_text) =
-                                                replace_candidate(&candidate)
-                                            else {
-                                                continue;
-                                            };
-                                            let mut next_cell = cell.clone();
-                                            if let Some(next_formula) =
-                                                next_text.strip_prefix('=')
-                                            {
-                                                if cell.formula.as_ref().is_some_and(|formula| {
-                                                    formula.text == next_formula
-                                                }) {
-                                                    continue;
-                                                }
-                                                let is_r1c1 = cell
-                                                    .formula
-                                                    .as_ref()
-                                                    .is_some_and(|formula| formula.is_r1c1);
-                                                next_cell.value = CellValue::Blank;
-                                                next_cell.formula = Some(FormulaSource {
-                                                    text: next_formula.to_string(),
-                                                    is_r1c1,
-                                                });
-                                            } else {
-                                                next_cell.value = if next_text.is_empty() {
-                                                    CellValue::Blank
-                                                } else {
-                                                    CellValue::Text(next_text)
-                                                };
-                                                next_cell.formula = None;
-                                            }
-                                            (!(matches!(next_cell.value, CellValue::Blank)
-                                                && next_cell.formula.is_none()
-                                                && next_cell.style_id.is_none()))
-                                            .then_some(next_cell)
-                                        }
-                                        None => {
-                                            let Some(next_text) = replace_candidate("") else {
-                                                continue;
-                                            };
-                                            if next_text.is_empty() {
-                                                continue;
-                                            }
-                                            Some(excel_model::CellData {
-                                                value: CellValue::Text(next_text),
-                                                formula: None,
-                                                style_id: None,
-                                            })
-                                        }
-                                    };
-                                    if worksheet.cells.get(&key) != next_cell.as_ref() {
-                                        replacements.insert(key, next_cell);
-                                    }
-                                }
-                            }
-                        }
-                        replacements
-                    };
-                    let replaced_any = {
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        let replaced_any = runtime
-                            .loaded
-                            .state
-                            .replace_cells_with_change(sheet_id, replacements)?;
-                        if replaced_any {
-                            runtime.mark_semantic_dirty();
-                        }
-                        replaced_any
-                    };
+                    let replaced_any = self.replace_texts(
+                        workbook,
+                        sheet_id,
+                        &rects,
+                        what.is_empty(),
+                        replace_candidate,
+                    )?;
                     if replaced_any {
                         self.find_state = None;
                         self.cut_copy_mode = None;

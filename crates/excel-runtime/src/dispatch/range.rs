@@ -8,7 +8,7 @@ use super::super::{
 };
 use office_common::{
     GetRangeValuesSpec, OmArray, OmError, OmErrorCode, OmResult, OmValue, RangeArea, RangeSet,
-    Rect, SetRangeValuesSpec, SheetId, SheetScope, WorkbookHandle, shift_formula_a1_references,
+    Rect, SheetId, SheetScope, WorkbookHandle,
 };
 
 impl ExcelRuntime {
@@ -768,66 +768,8 @@ impl ExcelRuntime {
         match member {
             "Value" | "Value2" | "Formula" | "FormulaR1C1" | "Formula2" | "Formula2R1C1"
             | "FormulaLocal" | "FormulaR1C1Local" | "Formula2Local" | "Formula2R1C1Local" => {
-                let values = match value {
-                    OmValue::Array(array) => array,
-                    // One formula for several cells is relative to the first of them.
-                    OmValue::Text(text)
-                        if text.starts_with('=')
-                            && matches!(
-                                member,
-                                "Formula" | "FormulaLocal" | "Formula2" | "Formula2Local"
-                            ) =>
-                    {
-                        let mut formulas = Vec::with_capacity(rect.checked_cell_count_usize()?);
-                        for row in 0..i64::from(rect.height()) {
-                            for col in 0..i64::from(rect.width()) {
-                                formulas.push(OmValue::Text(shift_formula_a1_references(
-                                    &text, row, col,
-                                )));
-                            }
-                        }
-                        OmArray::new(rect.height() as usize, rect.width() as usize, formulas)?
-                    }
-                    scalar => OmArray::new(
-                        rect.height() as usize,
-                        rect.width() as usize,
-                        vec![scalar; rect.checked_cell_count_usize()?],
-                    )?,
-                };
-                if matches!(member, "Formula2" | "Formula2Local") {
-                    self.set_range_dynamic_array_formulas(SetRangeValuesSpec {
-                        workbook,
-                        range: self.range_ref(workbook, sheet_id, rect)?,
-                        values,
-                    })?;
-                } else if matches!(member, "Formula" | "FormulaLocal") {
-                    self.set_range_formulas(SetRangeValuesSpec {
-                        workbook,
-                        range: self.range_ref(workbook, sheet_id, rect)?,
-                        values,
-                    })?;
-                } else if matches!(
-                    member,
-                    "FormulaR1C1" | "Formula2R1C1" | "FormulaR1C1Local" | "Formula2R1C1Local"
-                ) {
-                    let spec = SetRangeValuesSpec {
-                        workbook,
-                        range: self.range_ref(workbook, sheet_id, rect)?,
-                        values,
-                    };
-                    if matches!(member, "Formula2R1C1" | "Formula2R1C1Local") {
-                        self.set_range_dynamic_array_r1c1_formulas(spec)?;
-                    } else {
-                        self.set_range_r1c1_formulas(spec)?;
-                    }
-                } else {
-                    self.set_range_values(SetRangeValuesSpec {
-                        workbook,
-                        range: self.range_ref(workbook, sheet_id, rect)?,
-                        values,
-                    })?;
-                }
-                self.refit_written_rows(workbook, sheet_id, rect)
+                let range = self.range_ref(workbook, sheet_id, rect)?;
+                self.enter_values(workbook, &range, member, &value)
             }
             _ => Err(OmError::unsupported(format!(
                 "Range.{member} is not writable"

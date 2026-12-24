@@ -585,6 +585,9 @@ impl<'a> StylesheetEditor<'a> {
             }
             format.set("applyProtection", flag(true));
         }
+        if new.quote_prefix != old.quote_prefix {
+            format.set("quotePrefix", flag(new.quote_prefix));
+        }
         self.add_format(&format)
     }
 

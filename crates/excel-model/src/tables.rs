@@ -847,6 +847,13 @@ impl WorksheetData {
         )))
     }
 
+    /// Whether a cell is the header of a table's column, which is always text.
+    pub fn is_table_header(&self, row: u32, col: u32) -> bool {
+        (self.structural_owners.tables.iter())
+            .filter_map(Table::header_range)
+            .any(|header| header.contains(row, col))
+    }
+
     /// Refuses a formula in a header cell, whose text is the name of its column.
     pub(crate) fn ensure_headers_get_no_formula(
         &self,

@@ -407,6 +407,29 @@ struct DetachedArray {
     children: Vec<(u32, u32)>,
 }
 
+/// What a program or a person writes into a cell.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnteredCell {
+    pub row: u32,
+    pub col: u32,
+    pub value: CellValue,
+    pub formula: Option<FormulaSource>,
+    /// Whether the formula may spill, as one of `Range.Formula2` does.
+    pub is_dynamic_array: bool,
+}
+
+impl EnteredCell {
+    pub fn value(row: u32, col: u32, value: CellValue) -> Self {
+        Self {
+            row,
+            col,
+            value,
+            formula: None,
+            is_dynamic_array: false,
+        }
+    }
+}
+
 impl WorksheetData {
     /// The style that a cell the worksheet does not store takes from its row or, failing that,
     /// its column. A value written there keeps it.
@@ -1847,7 +1870,7 @@ impl WorkbookState {
                     let value = CellValue::try_from(
                         values.values[row_offset * values.cols + col_offset].clone(),
                     )?;
-                    updates.push(((row, col), value));
+                    updates.push(EnteredCell::value(row, col, value));
                 }
             }
         } else {
@@ -1862,59 +1885,90 @@ impl WorkbookState {
             for rect in &rects {
                 for row in rect.row_first..=rect.row_last {
                     for col in rect.col_first..=rect.col_last {
-                        updates.push(((row, col), value.clone()));
+                        updates.push(EnteredCell::value(row, col, value.clone()));
                     }
                 }
             }
         }
 
+        self.write_entered_cells(sheet_id, ReplacedCells::Areas(&rects), updates)
+    }
+
+    /// Writes values and formulas into cells, and makes what depends on them follow.
+    pub fn enter_cells(&mut self, sheet_id: SheetId, cells: Vec<EnteredCell>) -> OmResult<bool> {
+        for cell in &cells {
+            ExcelLimits::validate_cell(cell.row, cell.col)?;
+        }
+        let keys = cells.iter().map(|cell| (cell.row, cell.col)).collect();
+        self.write_entered_cells(sheet_id, ReplacedCells::Keys(&keys), cells)
+    }
+
+    fn write_entered_cells(
+        &mut self,
+        sheet_id: SheetId,
+        replaced: ReplacedCells<'_>,
+        cells: Vec<EnteredCell>,
+    ) -> OmResult<bool> {
         let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
-        worksheet.ensure_spill_children_are_not_edited(updates.iter().map(|(key, _)| *key))?;
-        let mut changed = worksheet.leave_shared_formulas(ReplacedCells::Areas(&rects));
-        for (key, value) in updates {
+        worksheet.ensure_headers_get_no_formula(
+            (cells.iter())
+                .filter(|cell| cell.formula.is_some())
+                .map(|cell| (cell.row, cell.col)),
+        )?;
+        worksheet
+            .ensure_spill_children_are_not_edited(cells.iter().map(|cell| (cell.row, cell.col)))?;
+        let mut changed = worksheet.leave_shared_formulas(replaced);
+        for cell in cells {
+            let EnteredCell {
+                row,
+                col,
+                value,
+                formula,
+                is_dynamic_array,
+            } = cell;
+            let key = (row, col);
+            let is_dynamic_formula = is_dynamic_array && formula.is_some();
             let unchanged = worksheet.cells.get(&key).is_some_and(|existing| {
                 existing.value == value
-                    && existing.formula.is_none()
-                    && !worksheet.spill_owners.contains_key(&key)
-                    && !worksheet.spill_ranges.contains_key(&key)
+                    && existing.formula == formula
+                    && worksheet.dynamic_array_formulas.contains(&key) == is_dynamic_formula
+                    && (formula.is_some()
+                        || !worksheet.spill_owners.contains_key(&key)
+                            && !worksheet.spill_ranges.contains_key(&key))
             });
             if unchanged {
                 continue;
             }
             let metadata_changed = worksheet.prepare_cell_for_edit_with_change(key);
+            let is_empty = matches!(value, CellValue::Blank) && formula.is_none();
             if let Some(existing) = worksheet.cells.get_mut(&key) {
                 existing.value = value;
-                existing.formula = None;
-                if matches!(existing.value, CellValue::Blank) && existing.style_id.is_none() {
+                existing.formula = formula;
+                if is_empty && existing.style_id.is_none() {
                     worksheet.cells.remove(&key);
                 }
-                worksheet.dirty = true;
-                worksheet.dirty_cells.insert(key);
-                changed = true;
-                continue;
-            }
-
-            if !matches!(value, CellValue::Blank) {
+            } else if !is_empty {
                 let style_id = worksheet.inherited_style(key);
                 worksheet.cells.insert(
                     key,
                     CellData {
                         value,
-                        formula: None,
+                        formula,
                         style_id,
                     },
                 );
-                worksheet.dirty = true;
-                worksheet.dirty_cells.insert(key);
-                changed = true;
-            } else if metadata_changed {
-                worksheet.dirty = true;
-                worksheet.dirty_cells.insert(key);
-                changed = true;
+            } else if !metadata_changed {
+                continue;
+            }
+            worksheet.dirty = true;
+            worksheet.dirty_cells.insert(key);
+            changed = true;
+            if is_dynamic_formula {
+                worksheet.dynamic_array_formulas.insert(key);
             }
         }
 
-        self.follow_table_cells(sheet_id, ReplacedCells::Areas(&rects))?;
+        self.follow_table_cells(sheet_id, replaced)?;
         Ok(changed)
     }
 
@@ -2022,7 +2076,13 @@ impl WorkbookState {
                         }
                         other => (CellValue::try_from(other)?, None),
                     };
-                    updates.push(((row, col), cell_value, formula));
+                    updates.push(EnteredCell {
+                        row,
+                        col,
+                        value: cell_value,
+                        formula,
+                        is_dynamic_array: dynamic_array,
+                    });
                 }
             }
         } else {
@@ -2056,69 +2116,19 @@ impl WorkbookState {
                         let formula = formula
                             .as_ref()
                             .map(|formula| formula.copied(first, (row, col)));
-                        updates.push(((row, col), cell_value.clone(), formula));
+                        updates.push(EnteredCell {
+                            row,
+                            col,
+                            value: cell_value.clone(),
+                            formula,
+                            is_dynamic_array: dynamic_array,
+                        });
                     }
                 }
             }
         }
 
-        let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
-        worksheet.ensure_headers_get_no_formula(
-            updates
-                .iter()
-                .filter(|(_, _, formula)| formula.is_some())
-                .map(|(key, _, _)| *key),
-        )?;
-        worksheet.ensure_spill_children_are_not_edited(updates.iter().map(|(key, _, _)| *key))?;
-        let mut changed = worksheet.leave_shared_formulas(ReplacedCells::Areas(&rects));
-        for (key, cell_value, formula) in updates {
-            let is_dynamic_formula = dynamic_array && formula.is_some();
-            let unchanged = worksheet.cells.get(&key).is_some_and(|existing| {
-                existing.value == cell_value
-                    && existing.formula == formula
-                    && worksheet.dynamic_array_formulas.contains(&key) == is_dynamic_formula
-            });
-            if unchanged {
-                continue;
-            }
-            let metadata_changed = worksheet.prepare_cell_for_edit_with_change(key);
-            if let Some(existing) = worksheet.cells.get_mut(&key) {
-                existing.value = cell_value;
-                existing.formula = formula;
-                if matches!(existing.value, CellValue::Blank)
-                    && existing.style_id.is_none()
-                    && existing.formula.is_none()
-                {
-                    worksheet.cells.remove(&key);
-                }
-                worksheet.dirty = true;
-                worksheet.dirty_cells.insert(key);
-                changed = true;
-            } else if !matches!(cell_value, CellValue::Blank) || formula.is_some() {
-                let style_id = worksheet.inherited_style(key);
-                worksheet.cells.insert(
-                    key,
-                    CellData {
-                        value: cell_value,
-                        formula,
-                        style_id,
-                    },
-                );
-                worksheet.dirty = true;
-                worksheet.dirty_cells.insert(key);
-                changed = true;
-            } else if metadata_changed {
-                worksheet.dirty = true;
-                worksheet.dirty_cells.insert(key);
-                changed = true;
-            }
-            if is_dynamic_formula {
-                worksheet.dynamic_array_formulas.insert(key);
-            }
-        }
-
-        self.follow_table_cells(sheet_id, ReplacedCells::Areas(&rects))?;
-        Ok(changed)
+        self.write_entered_cells(sheet_id, ReplacedCells::Areas(&rects), updates)
     }
 
     pub fn replace_cells_with_change(

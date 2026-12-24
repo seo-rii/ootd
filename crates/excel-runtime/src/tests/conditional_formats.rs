@@ -316,7 +316,7 @@ fn conditions_hold_where_excel_says() {
     let mut book = Book::new(&["1|a|x", "2|b|y", "3|A|x", "7||", "7|Tea time|7"]);
     book.set_value("D1", yes(true));
     book.set_formula("D2", "=1/0");
-    book.set_value("D3", t("7"));
+    book.set_value("D3", t("'7"));
     let cases: Vec<(&str, Vec<OmValue>, &[f64])> = vec![
         (
             "A1:A5",

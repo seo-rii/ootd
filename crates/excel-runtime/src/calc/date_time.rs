@@ -3,174 +3,52 @@
 
 use super::*;
 
+/// `DATEVALUE`. Unlike a cell, it takes `Feb. 29th, 2024`.
 pub(super) fn formula_datevalue_text(
-    date_system: DateSystem,
-    locale: RuntimeLocale,
+    context: &CalcContext,
     text: &str,
 ) -> Result<f64, FormulaEvalError> {
-    let trimmed = text.trim();
-    if trimmed.chars().any(|ch| ch.is_ascii_alphabetic()) {
-        let normalized = trimmed.replace([',', '-', '/'], " ");
-        let parts = normalized.split_whitespace().collect::<Vec<_>>();
-        if parts.len() != 3 {
-            return Err(FormulaEvalError::Value);
+    let mut plain = String::with_capacity(text.len());
+    let mut rest = text.trim();
+    while let Some(ch) = rest.chars().next() {
+        let after = plain.chars().next_back();
+        rest = &rest[ch.len_utf8()..];
+        if ch == '.' && after.is_some_and(|after| after.is_ascii_alphabetic()) {
+            continue;
         }
-        let month_names = [
-            ("JAN", "JANUARY"),
-            ("FEB", "FEBRUARY"),
-            ("MAR", "MARCH"),
-            ("APR", "APRIL"),
-            ("MAY", "MAY"),
-            ("JUN", "JUNE"),
-            ("JUL", "JULY"),
-            ("AUG", "AUGUST"),
-            ("SEP", "SEPTEMBER"),
-            ("OCT", "OCTOBER"),
-            ("NOV", "NOVEMBER"),
-            ("DEC", "DECEMBER"),
-        ];
-        let mut month_index = None;
-        for (index, part) in parts.iter().enumerate() {
-            let token = part.trim_end_matches('.').to_ascii_uppercase();
-            if let Some((month_zero_based, _)) =
-                month_names.iter().enumerate().find(|(_, (short, long))| {
-                    token == *short || token == *long || (token == "SEPT" && *long == "SEPTEMBER")
-                })
-            {
-                if month_index.is_some() {
-                    return Err(FormulaEvalError::Value);
-                }
-                month_index = Some((index, month_zero_based as i64 + 1));
-            }
+        plain.push(ch);
+        let ordinal = ["st", "nd", "rd", "th"].into_iter().find(|ordinal| {
+            let end = rest.get(..2).unwrap_or_default();
+            ch.is_ascii_digit() && end.eq_ignore_ascii_case(ordinal)
+        });
+        if ordinal.is_some() && !rest[2..].starts_with(|ch: char| ch.is_ascii_alphanumeric()) {
+            rest = &rest[2..];
         }
-        let Some((month_position, month)) = month_index else {
-            return Err(FormulaEvalError::Value);
-        };
-        let parse_numeric_part = |part: &str| -> Result<i64, FormulaEvalError> {
-            let value = part.trim_end_matches('.');
-            let lower = value.to_ascii_lowercase();
-            let value = if lower.ends_with("st")
-                || lower.ends_with("nd")
-                || lower.ends_with("rd")
-                || lower.ends_with("th")
-            {
-                &value[..value.len() - 2]
-            } else {
-                value
-            };
-            if value.is_empty() {
-                return Err(FormulaEvalError::Value);
-            }
-            value.parse::<i64>().map_err(|_| FormulaEvalError::Value)
-        };
-        let (year, day) = match month_position {
-            0 => (parse_numeric_part(parts[2])?, parse_numeric_part(parts[1])?),
-            1 if parts[0].trim().len() == 4 => {
-                (parse_numeric_part(parts[0])?, parse_numeric_part(parts[2])?)
-            }
-            1 => (parse_numeric_part(parts[2])?, parse_numeric_part(parts[0])?),
-            _ => return Err(FormulaEvalError::Value),
-        };
-        if !(1900..=9999).contains(&year) || day < 1 {
-            return Err(FormulaEvalError::Value);
-        }
-        if year == 1900 && month == 2 && day == 29 {
-            return Ok(60.0);
-        }
-        if day > i64::from(days_in_excel_month(year, month as u32)) {
-            return Err(FormulaEvalError::Value);
-        }
-        return date_system.serial_from_args(year as f64, month as f64, day as f64);
     }
-    // `.` separates dates only where it cannot be a decimal point.
-    let separator = if trimmed.contains('-') {
-        '-'
-    } else if trimmed.contains('/') {
-        '/'
-    } else if trimmed.contains('.') && locale.decimal_separator != '.' {
-        '.'
-    } else {
-        return Err(FormulaEvalError::Value);
-    };
-    let parts = trimmed.split(separator).collect::<Vec<_>>();
-    if parts.len() != 3 || parts.iter().any(|part| part.trim().is_empty()) {
-        return Err(FormulaEvalError::Value);
-    }
-    let parse_part = |part: &str| -> Result<i64, FormulaEvalError> {
-        part.trim()
-            .parse::<i64>()
-            .map_err(|_| FormulaEvalError::Value)
-    };
-    let first = parse_part(parts[0])?;
-    let second = parse_part(parts[1])?;
-    let third = parse_part(parts[2])?;
-    let (year, month, day) = if parts[0].trim().len() == 4 {
-        (first, second, third)
-    } else {
-        match locale.date_order {
-            RuntimeDateOrder::MonthDayYear => (third, first, second),
-            RuntimeDateOrder::DayMonthYear => (third, second, first),
-            RuntimeDateOrder::YearMonthDay => (first, second, third),
-        }
-    };
-    if !(1900..=9999).contains(&year) || !(1..=12).contains(&month) || day < 1 {
-        return Err(FormulaEvalError::Value);
-    }
-    if year == 1900 && month == 2 && day == 29 {
-        return Ok(60.0);
-    }
-    if day > i64::from(days_in_excel_month(year, month as u32)) {
-        return Err(FormulaEvalError::Value);
-    }
-    date_system.serial_from_args(year as f64, month as f64, day as f64)
+    let (serial, _) = entered_text::date_and_time(&plain, context, context.locale())
+        .ok_or(FormulaEvalError::Value)?;
+    Ok(serial.floor())
 }
 
-pub(super) fn formula_timevalue_text(text: &str) -> Result<f64, FormulaEvalError> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return Err(FormulaEvalError::Value);
-    }
-    let upper = trimmed.to_ascii_uppercase();
-    let (body, pm_marker) = if upper.ends_with("AM") {
-        (trimmed[..trimmed.len() - 2].trim_end(), Some(false))
-    } else if upper.ends_with("PM") {
-        (trimmed[..trimmed.len() - 2].trim_end(), Some(true))
-    } else {
-        (trimmed, None)
-    };
-    let parts = body.split(':').collect::<Vec<_>>();
-    if !(2..=3).contains(&parts.len()) || parts.iter().any(|part| part.trim().is_empty()) {
-        return Err(FormulaEvalError::Value);
-    }
-    let parse_part = |part: &str| -> Result<i64, FormulaEvalError> {
-        part.trim()
-            .parse::<i64>()
-            .map_err(|_| FormulaEvalError::Value)
-    };
-    let mut hour = parse_part(parts[0])?;
-    let minute = parse_part(parts[1])?;
-    let second = if parts.len() == 3 {
-        parse_part(parts[2])?
-    } else {
-        0
-    };
-    if !(0..=59).contains(&minute) || !(0..=59).contains(&second) {
-        return Err(FormulaEvalError::Value);
-    }
-    if let Some(is_pm) = pm_marker {
-        if !(1..=12).contains(&hour) {
-            return Err(FormulaEvalError::Value);
-        }
-        if hour == 12 {
-            hour = 0;
-        }
-        if is_pm {
-            hour += 12;
-        }
-    } else if !(0..=23).contains(&hour) {
-        return Err(FormulaEvalError::Value);
-    }
-    Ok((hour * 3600 + minute * 60 + second) as f64 / 86_400.0)
+/// `TIMEVALUE`. Unlike a cell, it takes `2:24PM`.
+pub(super) fn formula_timevalue_text(
+    context: &CalcContext,
+    text: &str,
+) -> Result<f64, FormulaEvalError> {
+    let text = text.trim();
+    let halves = ["AM", "PM"].into_iter();
+    let text = halves
+        .filter_map(|half| {
+            let time = text.get(..text.len().checked_sub(2)?)?;
+            let ends_so = text[time.len()..].eq_ignore_ascii_case(half);
+            (ends_so && time.ends_with(|ch: char| ch.is_ascii_digit()))
+                .then(|| format!("{time} {half}"))
+        })
+        .next()
+        .map_or(std::borrow::Cow::Borrowed(text), std::borrow::Cow::Owned);
+    let (serial, _) = entered_text::date_and_time(&text, context, context.locale())
+        .ok_or(FormulaEvalError::Value)?;
+    Ok(serial.fract())
 }
 
 pub(crate) fn formula_date_serial_from_args(

@@ -38,6 +38,9 @@ The context captures:
   to a serial in the workbook date system (1900, or 1904 when `Workbook.Date1904` is true, which
   subtracts 1,462 days). `NOW()` returns that serial and `TODAY()` its floor, so every cell in one
   cycle observes the same instant. A clock reading before the Unix epoch yields `#NUM!`.
+- **Entered text:** a date without a year that a macro writes to a cell, or that `DATEVALUE` reads, is
+  in the year of `clock`. The `Local` members of `Range` read numbers and dates in `locale`
+  ([Text written into cells](entered_text.md)).
 - **Date system:** every calendar conversion (`DATE`, `DATEVALUE`, `VALUE` date text, `YEAR`/
   `MONTH`/`DAY`, `WEEKDAY`/`WEEKNUM`/`ISOWEEKNUM`, `EDATE`/`EOMONTH`, `WORKDAY`/`NETWORKDAYS` and
   their `.INTL` forms, `DATEDIF`, `YEARFRAC`, `DAYS360`, `TEXT` date formats, and the coupon and

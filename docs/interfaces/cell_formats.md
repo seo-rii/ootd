@@ -3,12 +3,14 @@
 How a program changes what cells look like, and what a save writes for it. What a number format
 shows is the contract of [Cell text and number formats](cell_text.md). Formats that depend on a
 condition, and `Range.DisplayFormat`, are in [Validation and conditional formats](cell_rules.md).
+The number formats that cells get when text is written to them are in
+[Text written into cells](entered_text.md).
 
 ## Members
 
 | Object | Reads and writes |
 |---|---|
-| `Range` | `NumberFormat`, `NumberFormatLocal`, `HorizontalAlignment`, `VerticalAlignment`, `WrapText`, `ShrinkToFit`, `IndentLevel`, `Orientation`, `ReadingOrder`, `Locked`, `FormulaHidden`, `RowHeight`, `ColumnWidth`, `Hidden`, `MergeCells`; `MergeArea` reads; `Merge`, `UnMerge`, and `AutoFit` |
+| `Range` | `NumberFormat`, `NumberFormatLocal`, `HorizontalAlignment`, `VerticalAlignment`, `WrapText`, `ShrinkToFit`, `IndentLevel`, `Orientation`, `ReadingOrder`, `Locked`, `FormulaHidden`, `RowHeight`, `ColumnWidth`, `Hidden`, `MergeCells`; `MergeArea` and `PrefixCharacter` read; `Merge`, `UnMerge`, and `AutoFit` |
 | `Range.Font` | `Name`, `Size`, `Bold`, `Italic`, `Underline`, `Strikethrough`, `Superscript`, `Subscript`, `FontStyle`, and the color members |
 | `Range.Interior` | `Pattern`, the color members, and those of the pattern: `PatternColor`, `PatternColorIndex`, `PatternThemeColor`, `PatternTintAndShade` |
 | `Range.Borders`, `Range.Borders(index)` | `LineStyle`, `Weight`, and the color members, for all lines or those at one `XlBordersIndex` |

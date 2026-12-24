@@ -554,10 +554,9 @@ Date/time notes:
 - `WEEKDAY` supports return types `1`, `2`, `3`, and `11` through `17`; `WEEKNUM` supports return types `1`, `2`, `11` through `17`, and ISO return type `21`.
 - `WORKDAY.INTL` and `NETWORKDAYS.INTL` support Excel weekend codes `1` through `7` and `11` through `17`, plus seven-character weekend masks.
 - `TIME` produces fractional-day serial values, with hour/minute/second rollover for non-negative arguments.
-- `DATEVALUE` supports ISO-like `yyyy-mm-dd`, `yyyy/m/d`, numeric `m/d/yyyy`, and invariant English month-name text such as `Feb 29, 2024`, `29-Feb-2024`, and `2024 February 29th`.
-- `TIMEVALUE` supports `h:mm`, `h:mm:ss`, and `AM`/`PM` suffixes.
+- `DATEVALUE` and `TIMEVALUE` read the dates and times of [Text written into cells](entered_text.md), so a date can lack its year or its day. `DATEVALUE` also takes `2024 February 29th`, and `TIMEVALUE` takes `2:24PM`. Each ignores the part that the other reads.
 - `TODAY` and `NOW` return volatile serial values from the host clock; `NOW` includes the fractional day.
-- Locale-sensitive date/time text parsing beyond that focused subset is not implemented.
+- Names of months in other languages than English are not read.
 
 Criteria notes:
 
@@ -690,7 +689,7 @@ Text notes:
 - `TEXTJOIN` supports scalar values and rectangular ranges, `TEXTBEFORE` / `TEXTAFTER` support scalar delimiters, instance numbers, case-sensitivity mode, match-end mode, and scalar `if_not_found` fallbacks, and `TEXTSPLIT` returns the first scalar split token.
 - `DETECTLANGUAGE` uses deterministic local script heuristics, and `TRANSLATE` uses a small local phrase table with identity fallback rather than a network translation service.
 - `FILTERXML` supports a focused scalar XML text extraction path for simple element and attribute XPath selectors. `IMAGE` returns alt text when provided, otherwise the source URL, because the scalar cell model does not store image values.
-- `VALUE` supports plain decimal numeric text, comma grouping, the invariant `$` currency symbol, accounting parentheses, trailing percent signs, and the same focused date/time text accepted by `DATEVALUE` and `TIMEVALUE`; `NUMBERVALUE` additionally supports configurable decimal and group separators. Locale-specific formatting beyond those focused paths is not implemented.
+- `VALUE` reads the numbers, dates, and times of [Text written into cells](entered_text.md); `NUMBERVALUE` additionally supports configurable decimal and group separators. Locale-specific formatting beyond those focused paths is not implemented.
 - `FIXED` uses period decimal text and optional comma grouping; `DOLLAR` uses the invariant `$` currency symbol and Excel-style parentheses for negative values.
 - `TEXT` supports a focused invariant numeric-format subset with `0` / `#` placeholders, decimal places, comma grouping, `%`, `$`, quoted literals, escapes, and positive/negative/zero sections. It also supports common invariant date/time format tokens such as `yyyy`, `yy`, `m` / `mm` / `mmm` / `mmmm`, `d` / `dd` / `ddd` / `dddd`, `h` / `hh`, `s` / `ss`, and `AM/PM`; broader locale-specific format codes still return `#VALUE!`.
 - `BAHTTEXT` rounds to satang precision and returns Thai Baht/Satang text with `บาทถ้วน` or `สตางค์` suffixes.
@@ -781,10 +780,10 @@ External data notes:
   digit placeholders, grouping and scaling, fractions, scientific notation, date and time codes,
   elapsed time, literals, and text sections. It works on the 15 significant digits Excel shows.
   Locale-specific format codes are read as their invariant meaning.
-- The evaluator is otherwise numeric-first. It includes focused scalar text and date/time text-parse subsets, but broader string semantics, locale-sensitive date/time parsing, and richer coercion rules are not implemented.
+- The evaluator is otherwise numeric-first. It includes focused scalar text subsets, but broader string semantics and richer coercion rules are not implemented.
 - Dynamic array support currently covers in-memory `Formula2`/`Formula2Local` spill materialization for the projection functions listed above, spill replacement, and obstruction errors. XLSX dynamic-array metadata round-trip, the functions that still return only their first value, and broader `Formula2` parity remain incomplete.
 - Lookup/reference support now includes workbook and worksheet scoped names, explicit multi-area references for supported functions, and 3D reference expansion for aggregate-style formulas. External workbook references (`[1]Sheet1!A1`) read the cached values in the workbook's `externalLink` parts without opening the linked file. It is still a focused subset and does not model broader lookup/reference families yet.
-- Runtime Range object support preserves explicit multi-area order for address, areas, count, scalar assignment, calculation, find/replace, clear, fill, offset/resize, first-area row/column projections, same-sheet `Range.Select`/`Application.Goto`/`Application.Selection`, and focused chart source binding. `Worksheet.Range`, `Worksheet.Cells`, and `Application.Range` return cells without selecting them. Active-cell fallbacks and cross-sheet selection fallbacks still use first-area boundaries; `Worksheet.Range` endpoint arguments and `Range.Sort` keys require single-area ranges. Which areas `Range.Copy`, `Range.Cut`, and pastes take is in [Changing cell formats](cell_formats.md#copies); clipboard payloads retain `RangeSet` metadata for chart source binding.
+- Runtime Range object support preserves explicit multi-area order for address, areas, count, assignment, calculation, find/replace, clear, fill, offset/resize, first-area row/column projections, same-sheet `Range.Select`/`Application.Goto`/`Application.Selection`, and focused chart source binding. `Worksheet.Range`, `Worksheet.Cells`, and `Application.Range` return cells without selecting them. Active-cell fallbacks and cross-sheet selection fallbacks still use first-area boundaries; `Worksheet.Range` endpoint arguments and `Range.Sort` keys require single-area ranges. Which areas `Range.Copy`, `Range.Cut`, and pastes take is in [Changing cell formats](cell_formats.md#copies); clipboard payloads retain `RangeSet` metadata for chart source binding.
 - Reference operators bind as in Excel: `:` before a space (intersection), and a space before a comma (union). `2:2 C1:C3` and `(B1):B9` are references too.
 - `#REF!$A$1` and `#REF!A1:B2`, which are cells of a deleted worksheet, are `#REF!`, also as arguments that take ranges: `COUNTIF(#REF!,1)`.
 - `AND`, `OR`, and `XOR` take an argument that is left empty as FALSE, and text only when it spells a logical. No result is a negative zero.

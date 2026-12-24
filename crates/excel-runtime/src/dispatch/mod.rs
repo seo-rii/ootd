@@ -1,6 +1,7 @@
 mod annotations;
 mod application;
 pub(crate) mod arguments;
+mod cell_entry;
 mod chart;
 mod conditional_formats;
 mod deletions;

@@ -44,12 +44,15 @@ pub(super) fn check(seeds: &[(&str, OmValue)], cases: &[(&str, &str, &str, OmVal
     };
     for (address, value) in seeds {
         let cell = range(&mut runtime, address);
-        let member = match value {
-            OmValue::Text(formula) if formula.starts_with('=') => "Formula",
-            _ => "Value2",
+        // Text stays text, even where Excel would read a number.
+        let value = match value {
+            OmValue::Text(text) if !text.starts_with('=') && !text.is_empty() => {
+                OmValue::Text(format!("'{text}"))
+            }
+            value => value.clone(),
         };
         runtime
-            .dispatch_set(cell, member, value.clone(), &[])
+            .dispatch_set(cell, "Value2", value, &[])
             .unwrap_or_else(|error| panic!("seed {address}: {error:?}"));
     }
     for (member, address, formula, _) in cases {

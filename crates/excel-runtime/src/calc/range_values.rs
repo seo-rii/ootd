@@ -88,7 +88,7 @@ pub(super) fn numeric_text(text: &str, context: &CalcContext) -> Option<f64> {
     if text.len() > 64 || !text.bytes().any(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    formula_value_text(context.date_system(), context.locale(), text).ok()
+    formula_value_text(context, text).ok()
 }
 
 /// The nonblank values of a range in row order, with their offsets from its first cell.

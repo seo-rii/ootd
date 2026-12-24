@@ -29944,28 +29944,36 @@
                 "broadcast"
             );
         }
-        assert_eq!(
-            runtime
-                .dispatch_set(
-                    range,
-                    "Value2",
-                    OmValue::Array(
-                        OmArray::new(
-                            1,
-                            2,
-                            vec![
-                                OmValue::Text("left".to_string()),
-                                OmValue::Text("right".to_string()),
-                            ],
-                        )
-                        .expect("value array"),
-                    ),
-                    &[],
-                )
-                .expect_err("multi-area Value2 rejects array setter")
-                .code,
-            OmErrorCode::Unsupported
-        );
+        // Every area takes the array from its first value.
+        runtime
+            .dispatch_set(
+                range,
+                "Value2",
+                OmValue::Array(
+                    OmArray::new(
+                        1,
+                        2,
+                        vec![
+                            OmValue::Text("left".to_string()),
+                            OmValue::Text("right".to_string()),
+                        ],
+                    )
+                    .expect("value array"),
+                ),
+                &[],
+            )
+            .expect("multi-area Value2 array setter");
+        for (address, value) in [("E2", "left"), ("F3", "left"), ("G3", "right")] {
+            let cell = expect_object_handle(
+                runtime
+                    .dispatch_invoke(active_sheet, "Range", &[OmValue::Text(address.to_string())])
+                    .expect("cell range after multi-area array"),
+            );
+            assert_eq!(
+                runtime.dispatch_get(cell, "Value2", &[]),
+                Ok(OmValue::Text(value.to_string()))
+            );
+        }
 
         runtime
             .dispatch_set(range, "Formula", OmValue::Text("=ROW()".to_string()), &[])
@@ -30009,27 +30017,32 @@
                 "=R[0]C[-1]"
             );
         }
-        assert_eq!(
+        runtime
+            .dispatch_set(
+                range,
+                "FormulaR1C1",
+                OmValue::Array(
+                    OmArray::new(
+                        1,
+                        2,
+                        vec![
+                            OmValue::Text("=R[0]C[-1]".to_string()),
+                            OmValue::Text("=R[0]C[-2]".to_string()),
+                        ],
+                    )
+                    .expect("formula array"),
+                ),
+                &[],
+            )
+            .expect("multi-area FormulaR1C1 array setter");
+        let last = expect_object_handle(
             runtime
-                .dispatch_set(
-                    range,
-                    "FormulaR1C1",
-                    OmValue::Array(
-                        OmArray::new(
-                            1,
-                            2,
-                            vec![
-                                OmValue::Text("=R[0]C[-1]".to_string()),
-                                OmValue::Text("=R[0]C[-2]".to_string()),
-                            ],
-                        )
-                        .expect("formula array"),
-                    ),
-                    &[],
-                )
-                .expect_err("multi-area FormulaR1C1 rejects array setter")
-                .code,
-            OmErrorCode::Unsupported
+                .dispatch_invoke(active_sheet, "Range", &[OmValue::Text("G3".to_string())])
+                .expect("last cell"),
+        );
+        assert_eq!(
+            runtime.dispatch_get(last, "FormulaR1C1", &[]),
+            Ok(OmValue::Text("=R[0]C[-2]".to_string()))
         );
         assert!(!expect_bool(
             runtime

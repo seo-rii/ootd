@@ -22,6 +22,7 @@ Some detailed implementation notes currently remain in Korean because they were 
 - [Workbooks.Open capability contract](interfaces/workbooks_open.md): read-only behavior, offline link policy, and fail-closed optional arguments.
 - [XLSX codec option contract](interfaces/xlsx_codec_options.md): supported profile/preservation modes and fail-closed alternatives.
 - [Cell text and number formats](interfaces/cell_text.md): what `Range.Text` and `NumberFormat` return, and the formats rows and columns give new cells.
+- [Text written into cells](interfaces/entered_text.md): the formulas, numbers, dates, and logicals that Excel makes of text which a macro writes, and the number formats that come with them.
 - [Changing cell formats](interfaces/cell_formats.md): number formats, fonts, fills, borders, alignment, sizes, and merges, what a save writes for them, and what copies bring along.
 - [Working with tables](interfaces/tables.md): `ListObjects`, how formulas and pivot caches follow a changed table, and what a save writes.
 - [Validation and conditional formats](interfaces/cell_rules.md): `Range.Validation`, `Range.FormatConditions`, and `Range.DisplayFormat`, how rules move and copy, and what a save writes.

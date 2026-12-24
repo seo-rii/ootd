@@ -119,6 +119,8 @@ pub struct CellFormat {
     pub borders: CellBorders,
     pub alignment: CellAlignment,
     pub protection: CellProtection,
+    /// Whether the content was typed with a `'` before it, which keeps it text.
+    pub quote_prefix: bool,
 }
 
 impl Default for CellFormat {
@@ -135,6 +137,7 @@ impl Default for CellFormat {
             borders: CellBorders::default(),
             alignment: CellAlignment::default(),
             protection: CellProtection::default(),
+            quote_prefix: false,
         }
     }
 }
@@ -307,6 +310,7 @@ impl StylesheetSummary {
                         .is_none_or(|locked| is_true(Some(locked))),
                     formula_hidden: is_true(attributes.get("hidden")),
                 }),
+            quote_prefix: is_true(xf.attr_map.get("quotePrefix")),
         }
     }
 }

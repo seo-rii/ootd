@@ -271,7 +271,7 @@ The contracts are [Tables](interfaces/tables.md),
 | Pivot tables and slicers of `.xlsb` files | M | 3 files next to the corpus |
 | `.xls` (BIFF8) reading: everything but the rows below (done) | XL | 738 files next to the corpus |
 | Results that Excel stored in `.xls` test workbooks and OOTD did not get (done) | M | about 20 files next to the corpus |
-| Text written with `Range.Value` is read as Excel reads it: formulas, numbers, dates, logicals | M | macros of any workbook |
+| Text written with `Range.Value` is read as Excel reads it: formulas, numbers, dates, logicals (done) | M | macros of any workbook |
 | Pictures, shapes, and controls of `.xls` files | L | 90 files next to the corpus |
 | Charts and chart sheets of `.xls` files | L | 34 files next to the corpus |
 | Pivot tables of `.xls` files | L | 19 files next to the corpus |
