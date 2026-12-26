@@ -721,3 +721,75 @@ Exit criteria:
 - Do not mix mechanical code movement with semantic changes.
 - Continue to preserve unknown package data or return an explicit unsupported error when safe
   mutation cannot be proved.
+
+## Performance and release work alongside M0–M5
+
+Linux work can progress independently of the external M1 capture. A local pass records
+synthetic or runtime evidence only. Do not infer Excel agreement or a release percentage from
+the number of completed tasks. Compare the same release build profile, input and machine.
+
+### M6 — Reproducible performance measurements
+
+- Generate deterministic dense and sparse XLSX workloads and run isolated processes.
+- Measure load, snapshot save, single-cell edit, calculation, save with baseline update,
+  reopen and peak resident memory. Reopen must preserve the edit and calculated cache.
+- Compare medians for the same workloads and report regressions over 10%. Reproduce timing
+  regressions on a quiet host before treating them as blockers.
+- Track 100,000 and 1,000,000 numeric cells separately. The proposed whole-second targets
+  for opening and saving are 1 s and 5 s respectively. Record the workload, sample count
+  and actual timings before adopting hard limits.
+
+### M7 — Large workbooks and package I/O
+
+- Index canonical part identities without changing ZIP order. Keep additions, removals
+  and case/percent aliases consistent with duplicate checks.
+- Share immutable snapshots until mutation, reuse owned save inputs and avoid duplicate
+  pivot comparisons. Compare peak memory with the original version, targeting a 50%
+  reduction for large files.
+- Provide a seekable ZIP output path. Preserve failed-save rollback, opaque parts and
+  reload validation. Keep atomic file replacement separate from direct writer output.
+- Measure the cost of decoding unchanged worksheet XML, repeated compression and
+  simultaneous package/model copies before changing the public byte representation.
+
+### M8 — Recalculation and sparse formulas
+
+- Persist dependencies across edits. Count evaluations and reuse, including changed,
+  deleted and newly populated precedents. Prove equality with full calculation and
+  conservative fallback for unsupported, dynamic, cyclic and volatile dependencies.
+- Reduce lookups for sparse criteria ranges. Preserve blank cells, errors and offset
+  mapping. Test the work performed independently of wall time.
+- Measure a single edit with a small set of dependents against a provisional 10 ms target.
+  Profile parsing separately from evaluation before caching parsed expressions.
+
+### M9 — Numeric throughput and concurrency
+
+- Separate independent numeric work from mutable calculation state. Compare serial and
+  optimized matrix results for non-square shapes, accumulation order and errors.
+- Measure scaling by worker count. Preserve deterministic clocks, random draws, spill
+  ownership, error precedence and committed results when parallelizing calculations.
+- Compare compiler vectorization and explicit SIMD on supported targets before selecting
+  any architecture-specific implementation.
+
+### M10 — Resource limits and lifecycle
+
+- Bound dense materializations, including cumulative multi-area writes. Keep geometry and
+  sparse operations independent of allocation budgets. Reject a limit violation before edits.
+- Exercise repeated open, calculate, save and close in one runtime. Include malformed
+  inputs, error recovery, stale handles and bounded diagnostics.
+- Support cancellation and progress for long batches. Make interruption leave all inputs intact.
+
+### M11 — Developer tools and integration
+
+- Provide a documented offline report for individual files and a Python batch interface
+  with per-file timeouts. Distinguish missing evidence from a successful result.
+- Cover external references, active content, signatures, pivot markers and unresolved
+  formulas. Include examples and document the constraints on C and WebAssembly embedding.
+
+### M12 — Release evidence
+
+- Exercise realistic local workflows with known expected results. Separate generated
+  workbooks from authorized real-world inputs and do not commit private files.
+- Check load, edit, calculate, save, reopen, diagnostic output and regression tests on Linux.
+  Record remaining limitations alongside measurements.
+- Retain independent desktop Excel capture and repair checks as external prerequisites for
+  compatibility claims. Release tagging, publishing and CI configuration are separate actions.
