@@ -89,6 +89,8 @@ pub(crate) struct FormulaEvaluator<'a> {
     pub(super) resolving_names: BTreeSet<DefinedNameId>,
     #[cfg(test)]
     pub(crate) range_reads: u64,
+    #[cfg(test)]
+    pub(crate) mmult_coefficient_reads: usize,
 }
 
 impl<'a> FormulaEvaluator<'a> {
@@ -100,6 +102,8 @@ impl<'a> FormulaEvaluator<'a> {
             resolving_names: BTreeSet::new(),
             #[cfg(test)]
             range_reads: 0,
+            #[cfg(test)]
+            mmult_coefficient_reads: 0,
         }
     }
 

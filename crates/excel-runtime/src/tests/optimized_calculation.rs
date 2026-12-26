@@ -197,3 +197,24 @@ fn text_transformations_keep_array_shapes_and_element_errors() {
         [text("abc"), text("c"), CellValue::Error(CellError::Value)]
     );
 }
+
+#[test]
+fn mmult_reuses_left_coefficients_without_reordering_dot_products() {
+    // Rounding makes (1e16 + 1) - 1e16 + 1 differ from (1e16 - 1e16) + (1 + 1).
+    let formula = "=MMULT({10000000000000000,1,-10000000000000000,1;0,2,0,3},SEQUENCE(4,129)^0)";
+    let state = array_state(formula);
+    let sheet = state.worksheets()[0].id;
+    let context = CalcContext::new(&RuntimeEnvironment::default(), false, 1);
+    let mut evaluator = FormulaEvaluator::new(&state, &context);
+    let product = evaluator
+        .evaluate_dynamic_array_formula_cell_result(sheet, 1, 16)
+        .unwrap();
+    assert_eq!((product.rows, product.cols), (2, 129));
+    assert_eq!(&product.values[..129], &vec![CellValue::Number(1.0); 129]);
+    assert_eq!(&product.values[129..], &vec![CellValue::Number(5.0); 129]);
+    assert!(
+        evaluator.mmult_coefficient_reads <= 32,
+        "left coefficient reads: {}",
+        evaluator.mmult_coefficient_reads
+    );
+}
