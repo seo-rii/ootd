@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod mmult;
+
 impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     pub(super) fn parse_base_text_function(&mut self) -> Result<String, FormulaEvalError> {
         let number = formula_integer_argument(self.parse_comparison()?)?;
@@ -275,33 +277,11 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
         let rows = left.len();
         let cols = right[0].len();
-        let mut values = Vec::with_capacity(checked_array_len(rows, cols)?);
-        // Accumulate independent output columns together. Each right-hand row
-        // is contiguous, so LLVM can vectorize across columns without reordering
-        // a single dot product. Bound scratch space even for very wide matrices.
-        const BLOCK: usize = 128;
-        for row in left {
-            for start in (0..cols).step_by(BLOCK) {
-                let width = BLOCK.min(cols - start);
-                let mut partial = [-0.0_f64; BLOCK];
-                let sums = &mut partial[..width];
-                for (&x, y) in row.iter().zip(&right) {
-                    #[cfg(test)]
-                    {
-                        self.evaluator.mmult_coefficient_reads += 1;
-                    }
-                    for (sum, &factor) in sums.iter_mut().zip(&y[start..start + width]) {
-                        *sum += x * factor;
-                    }
-                }
-                values.extend(sums.iter().map(|&dot| {
-                    if dot.is_finite() {
-                        CellValue::Number(dot)
-                    } else {
-                        CellValue::Error(CellError::Num)
-                    }
-                }));
-            }
+        let mut values = vec![CellValue::Blank; checked_array_len(rows, cols)?];
+        let _reads = mmult::multiply(&left, &right, &mut values);
+        #[cfg(test)]
+        {
+            self.evaluator.mmult_coefficient_reads += _reads;
         }
         Ok(FormulaArrayResult { rows, cols, values })
     }
