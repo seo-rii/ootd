@@ -46,9 +46,9 @@ pub(super) fn formula_matrix_determinant(
     formula_checked_numeric_result(determinant)
 }
 
-pub(super) fn formula_matrix_inverse_top_left(
+pub(super) fn formula_matrix_inverse(
     mut matrix: Vec<Vec<f64>>,
-) -> Result<f64, FormulaEvalError> {
+) -> Result<FormulaArrayResult, FormulaEvalError> {
     let size = matrix.len();
     if size == 0 || matrix.iter().any(|row| row.len() != size) {
         return Err(FormulaEvalError::Value);
@@ -94,7 +94,16 @@ pub(super) fn formula_matrix_inverse_top_left(
             }
         }
     }
-    formula_checked_numeric_result(inverse[0][0])
+    let values = inverse
+        .into_iter()
+        .flatten()
+        .map(|value| formula_checked_numeric_result(value).map(CellValue::Number))
+        .collect::<Result<_, _>>()?;
+    Ok(FormulaArrayResult {
+        rows: size,
+        cols: size,
+        values,
+    })
 }
 
 pub(super) fn formula_regression_default_x(count: usize) -> Vec<f64> {

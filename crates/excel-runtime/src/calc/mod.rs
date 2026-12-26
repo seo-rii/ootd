@@ -3055,15 +3055,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if name.eq_ignore_ascii_case("FREQUENCY") {
             return self.parse_frequency_function();
         }
-        if name.eq_ignore_ascii_case("MMULT") {
-            return self.parse_mmult_function();
-        }
-        if name.eq_ignore_ascii_case("MINVERSE") {
-            return self.parse_minverse_function();
-        }
-        if name.eq_ignore_ascii_case("MUNIT") {
-            return self.parse_munit_function();
-        }
         if name.eq_ignore_ascii_case("SEQUENCE") {
             return self.parse_sequence_function();
         }

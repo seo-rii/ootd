@@ -83,14 +83,29 @@ fn formula_error_value(
     }
 }
 
-/// The largest range a typed expression reads as an array.
+/// Limit typed ranges and matrices, including products of two short vectors.
 const MAX_TYPED_ARRAY_CELLS: usize = 1 << 22;
+
+pub(super) fn checked_array_len(rows: usize, cols: usize) -> Result<usize, FormulaEvalError> {
+    rows.checked_mul(cols)
+        .filter(|&count| count <= MAX_TYPED_ARRAY_CELLS)
+        .ok_or(FormulaEvalError::Num)
+}
 
 /// The rows and columns of a value: an array's shape, or one cell for a scalar.
 fn formula_value_shape(value: &FormulaValueProbe) -> (usize, usize) {
     match value {
         FormulaValueProbe::Array(array) => (array.rows, array.cols),
         _ => (1, 1),
+    }
+}
+
+/// A one-cell matrix has the same scalar behavior as a one-cell reference,
+/// including in numeric and type-checking arguments.
+fn formula_matrix_value(array: FormulaArrayResult) -> FormulaValueProbe {
+    match array.values.as_slice() {
+        [value] => formula_value_probe_from_cell_value(value.clone()),
+        _ => FormulaValueProbe::Array(array),
     }
 }
 
@@ -494,12 +509,11 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 rect.col_first,
             ));
         }
-        let count = rect
-            .checked_cell_count_usize()
-            .map_err(|_| FormulaEvalError::Num)?;
-        if count > MAX_TYPED_ARRAY_CELLS {
+        let width = rect.width() as usize;
+        let height = rect.height() as usize;
+        let Ok(count) = checked_array_len(height, width) else {
             return Ok(FormulaValueProbe::Error(FormulaEvalError::Num));
-        }
+        };
         let Some(worksheet) = self.evaluator.state.formula_sheet_data(sheet_id) else {
             return Ok(FormulaValueProbe::Error(FormulaEvalError::Ref));
         };
@@ -510,7 +524,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             .map(|(coordinates, _)| *coordinates)
             .filter(|(_, col)| (rect.col_first..=rect.col_last).contains(col))
             .collect::<Vec<_>>();
-        let width = rect.width() as usize;
         let mut values = vec![CellValue::Blank; count];
         for (row, col) in stored {
             let index = (row - rect.row_first) as usize * width + (col - rect.col_first) as usize;
@@ -525,7 +538,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             };
         }
         Ok(FormulaValueProbe::Array(FormulaArrayResult {
-            rows: rect.height() as usize,
+            rows: height,
             cols: width,
             values,
         }))
@@ -608,6 +621,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             "SWITCH" => Some(self.parse_switch_value_function()),
             "CHOOSE" => Some(self.parse_choose_value_function()),
             "INDEX" => Some(self.parse_index_value_function()),
+            "MMULT" => Some(self.parse_mmult_function().map(formula_matrix_value)),
+            "MINVERSE" => Some(self.parse_minverse_function().map(formula_matrix_value)),
+            "MUNIT" => Some(self.parse_munit_function().map(formula_matrix_value)),
             "LOOKUP" => Some(self.parse_lookup_value_function()),
             "VLOOKUP" => Some(self.parse_table_lookup_value_function(false)),
             "HLOOKUP" => Some(self.parse_table_lookup_value_function(true)),

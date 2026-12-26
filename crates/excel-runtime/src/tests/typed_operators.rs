@@ -320,3 +320,134 @@ fn index_keeps_formula_errors_at_their_own_coordinates() {
     ];
     check_array_formulas(&cases, &[("U1", "=INDEX(R1:R2,0,1)")], &[("U1", 3.0)]);
 }
+
+#[test]
+fn matrix_functions_consume_and_return_typed_arrays() {
+    let number = OmValue::Number;
+    let error = OmValue::Error;
+    let cases = [
+        ("=SUM(MMULT({1,2;3,4},{1,2;3,4}))", number(54.0)),
+        ("=INDEX(MMULT(P1:Q3*2,{1;2}),3)", number(126.0)),
+        ("=MMULT({2,3},SEQUENCE(2))", number(8.0)),
+        ("=MMULT(OFFSET(P1,0,0,1,2),{3;4})", number(43.0)),
+        ("=SUM(MMULT(P1:Q3,MUNIT(2)))", number(66.0)),
+        ("=ROWS(MMULT({1;2;3},{1,2}))", number(3.0)),
+        ("=COLUMNS(MMULT({1;2;3},{1,2}))", number(2.0)),
+        ("=SUM(MUNIT(3))", number(3.0)),
+        ("=SUM(MINVERSE({2,0;0,4}))", number(0.75)),
+        ("=MDETERM({1,2;0,4}*2)", number(16.0)),
+        ("=MDETERM(MUNIT(3))", number(1.0)),
+        ("=MDETERM({1,2;2,4})", number(0.0)),
+        ("=MINVERSE({1,2;2,4})", error(CellError::Num)),
+        ("=MDETERM({1,2;3,4;5,6})", error(CellError::Value)),
+        ("=MMULT({1,2},{3,4})", error(CellError::Value)),
+        ("=MMULT({1,\"2\"},{3;4})", error(CellError::Value)),
+        ("=MMULT({1,#N/A},{3;4})", error(CellError::NA)),
+        ("=MMULT(P3:P4,Q1)", error(CellError::Value)),
+        ("=MDETERM(P3:Q4)", error(CellError::Value)),
+        ("=MMULT({1,TRUE},{3;4})", error(CellError::Value)),
+        ("=MINVERSE({0})", error(CellError::Num)),
+        ("=IFERROR(MMULT({1,2},{3,4}),7)", number(7.0)),
+        ("=MUNIT(0)", error(CellError::Value)),
+        ("=MUNIT(65536)", error(CellError::Num)),
+        (
+            "=MMULT(SEQUENCE(4096),SEQUENCE(1,4096))",
+            error(CellError::Num),
+        ),
+    ];
+    check_array_formulas(
+        &cases,
+        &[
+            ("T1", "=MMULT(SEQUENCE(2,2),{1,0,1;0,1,2})"),
+            ("T4", "=MINVERSE({0,2;4,0})"),
+            ("T7", "=MUNIT(2)"),
+        ],
+        &[
+            ("T1", 1.0),
+            ("U1", 2.0),
+            ("V1", 5.0),
+            ("T2", 3.0),
+            ("U2", 4.0),
+            ("V2", 11.0),
+            ("T4", 0.0),
+            ("U4", 0.25),
+            ("T5", 0.5),
+            ("U5", 0.0),
+            ("T7", 1.0),
+            ("U7", 0.0),
+            ("T8", 0.0),
+            ("U8", 1.0),
+        ],
+    );
+}
+
+#[test]
+fn matrix_spill_replaces_a_smaller_extent_and_survives_save_reopen() {
+    let (mut runtime, workbook, sheet, _) = runtime_with_sequence_spill();
+    let anchor = expect_object_handle(
+        runtime
+            .dispatch_invoke(sheet, "Range", &[OmValue::Text("J10".into())])
+            .expect("spill anchor"),
+    );
+    runtime
+        .dispatch_set(
+            anchor,
+            "Formula2",
+            OmValue::Text("=MMULT(SEQUENCE(2,2),{1,0,1;0,1,2})".into()),
+            &[],
+        )
+        .expect("replace the 2x2 spill with a 2x3 matrix");
+    runtime
+        .calculate_workbook_with_report(workbook)
+        .expect("calculate matrix");
+    let bytes = runtime
+        .save_workbook(
+            workbook,
+            SaveWorkbookSpec {
+                format: FileFormat::Xlsx,
+                profile: ExcelProfile::Excel365,
+                lossless: true,
+            },
+        )
+        .expect("save matrix workbook");
+
+    let mut reopened = ExcelRuntime::new();
+    let workbook = reopened
+        .open_workbook(OpenWorkbookSpec {
+            bytes,
+            format_hint: Some(FileFormat::Xlsx),
+            profile: ExcelProfile::Excel365,
+            read_only: false,
+        })
+        .expect("reopen matrix workbook");
+    let sheet_id = reopened.worksheets(workbook).unwrap()[0].id;
+    let check_spill = |runtime: &ExcelRuntime| {
+        let sheet = runtime
+            .workbook_state(workbook)
+            .unwrap()
+            .worksheet_data_for_sheet(sheet_id)
+            .unwrap();
+        assert_eq!(sheet.spill_owners.get(&(11, 12)), Some(&(10, 10)));
+        assert_eq!(sheet.cells[&(11, 12)].value, CellValue::Number(11.0));
+    };
+    check_spill(&reopened);
+    reopened
+        .calculate_workbook_with_report(workbook)
+        .expect("recalculate matrix");
+    check_spill(&reopened);
+}
+
+#[test]
+fn single_cell_matrices_are_scalars_and_product_errors_stay_local() {
+    let cases = [
+        ("=ABS(MMULT(P1:Q1,P1:P2))", OmValue::Number(21.0)),
+        ("=ISNUMBER(MUNIT(1))", OmValue::Bool(true)),
+        ("=MINVERSE({2})+1", OmValue::Number(1.5)),
+        ("=INDEX(MMULT(10^200,{0,10}^200),1,1)", OmValue::Number(0.0)),
+        (
+            "=INDEX(MMULT(10^200,{0,10}^200),1,2)",
+            OmValue::Error(CellError::Num),
+        ),
+    ];
+    check_array_formulas(&cases, &[], &[]);
+}

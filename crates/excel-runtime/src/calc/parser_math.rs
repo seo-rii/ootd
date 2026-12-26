@@ -240,7 +240,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     }
 
     pub(super) fn parse_mdeterm_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let matrix = self.parse_numeric_matrix_reference_argument()?;
+        let matrix = self.parse_numeric_matrix_argument()?;
         self.skip_whitespace();
         if !self.consume_char(')') {
             return Err(FormulaEvalError::Unsupported);
@@ -248,66 +248,101 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         formula_matrix_determinant(matrix)
     }
 
-    pub(super) fn parse_minverse_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let matrix = self.parse_numeric_matrix_reference_argument()?;
+    pub(super) fn parse_minverse_function(
+        &mut self,
+    ) -> Result<FormulaArrayResult, FormulaEvalError> {
+        let matrix = self.parse_numeric_matrix_argument()?;
         self.skip_whitespace();
         if !self.consume_char(')') {
             return Err(FormulaEvalError::Unsupported);
         }
-        formula_matrix_inverse_top_left(matrix)
+        formula_matrix_inverse(matrix)
     }
 
-    pub(super) fn parse_mmult_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let left = self.parse_numeric_matrix_reference_argument()?;
+    pub(super) fn parse_mmult_function(&mut self) -> Result<FormulaArrayResult, FormulaEvalError> {
+        let left = self.parse_numeric_matrix_argument()?;
         self.skip_whitespace();
         if !self.consume_char(',') {
             return Err(FormulaEvalError::Unsupported);
         }
-        let right = self.parse_numeric_matrix_reference_argument()?;
+        let right = self.parse_numeric_matrix_argument()?;
         self.skip_whitespace();
         if !self.consume_char(')') {
             return Err(FormulaEvalError::Unsupported);
         }
-        let left_width = left.first().map(|row| row.len()).unwrap_or(0);
-        if left_width == 0
-            || right.is_empty()
-            || right.iter().any(|row| row.is_empty())
-            || left_width != right.len()
+        if left[0].len() != right.len() {
+            return Err(FormulaEvalError::Value);
+        }
+        let rows = left.len();
+        let cols = right[0].len();
+        let mut values = Vec::with_capacity(checked_array_len(rows, cols)?);
+        for row in left {
+            for col in 0..cols {
+                let dot: f64 = row.iter().zip(&right).map(|(x, y)| x * y[col]).sum();
+                values.push(if dot.is_finite() {
+                    CellValue::Number(dot)
+                } else {
+                    CellValue::Error(CellError::Num)
+                });
+            }
+        }
+        Ok(FormulaArrayResult { rows, cols, values })
+    }
+
+    pub(super) fn parse_munit_function(&mut self) -> Result<FormulaArrayResult, FormulaEvalError> {
+        let dimension = formula_positive_position_argument(self.parse_comparison()?)?;
+        self.skip_whitespace();
+        if !self.consume_char(')') {
+            return Err(FormulaEvalError::Unsupported);
+        }
+        let mut values = vec![CellValue::Number(0.0); checked_array_len(dimension, dimension)?];
+        for index in 0..dimension {
+            values[index * dimension + index] = CellValue::Number(1.0);
+        }
+        Ok(FormulaArrayResult {
+            rows: dimension,
+            cols: dimension,
+            values,
+        })
+    }
+
+    /// Matrix inputs must be nonempty rectangles of numbers. Reference functions
+    /// such as OFFSET contribute their whole range, including any blank cells.
+    fn parse_numeric_matrix_argument(&mut self) -> Result<Vec<Vec<f64>>, FormulaEvalError> {
+        let value =
+            if let Some(reference) = self.parse_reference_set_before_boundary(&[',', ')'])? {
+                let (sheet_id, rect) = reference.single_area()?;
+                self.typed_reference_value(sheet_id, rect)?
+            } else {
+                self.parse_typed_comparison()?
+            };
+        let array = match value {
+            FormulaValueProbe::Array(array) => array,
+            FormulaValueProbe::Number(number) => return Ok(vec![vec![number]]),
+            FormulaValueProbe::Error(error) => return Err(error),
+            _ => return Err(FormulaEvalError::Value),
+        };
+        if array.rows == 0
+            || array.cols == 0
+            || checked_array_len(array.rows, array.cols)? != array.values.len()
         {
             return Err(FormulaEvalError::Value);
         }
-        let mut total = 0.0_f64;
-        for index in 0..left_width {
-            total += left[0][index] * right[index][0];
-        }
-        formula_checked_numeric_result(total)
-    }
-
-    pub(super) fn parse_munit_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let dimension = formula_integer_argument(self.parse_comparison()?)?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        if dimension < 1 {
-            return Err(FormulaEvalError::Value);
-        }
-        Ok(1.0)
-    }
-
-    pub(super) fn parse_numeric_matrix_reference_argument(
-        &mut self,
-    ) -> Result<Vec<Vec<f64>>, FormulaEvalError> {
-        let (sheet_id, rect) = self.parse_reference_argument()?;
-        let mut matrix = Vec::with_capacity(rect.height() as usize);
-        for row in rect.row_first..=rect.row_last {
-            let mut values = Vec::with_capacity(rect.width() as usize);
-            for col in rect.col_first..=rect.col_last {
-                values.push(self.evaluator.numeric_cell_value(sheet_id, row, col)?);
-            }
-            matrix.push(values);
-        }
-        Ok(matrix)
+        array
+            .values
+            .chunks_exact(array.cols)
+            .map(|row| {
+                row.iter()
+                    .map(|cell| match cell {
+                        CellValue::Number(number) => Ok(*number),
+                        CellValue::Error(error) => {
+                            Err(formula_eval_error_from_cell_error(error.clone()))
+                        }
+                        _ => Err(FormulaEvalError::Value),
+                    })
+                    .collect()
+            })
+            .collect()
     }
 
     pub(super) fn parse_convert_unit_argument(&mut self) -> Result<String, FormulaEvalError> {

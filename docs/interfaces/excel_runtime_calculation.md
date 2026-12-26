@@ -232,7 +232,20 @@ Roman numeral notes:
 - `CHISQ.TEST` / `CHITEST` compare same-shaped observed and expected ranges and return the right-tailed chi-square probability.
 - `F.TEST` / `FTEST`, `T.TEST` / `TTEST`, and `Z.TEST` / `ZTEST` cover variance, mean, and z-test probability calculations over numeric arguments and ranges.
 - `BINOM.DIST`, `BINOM.DIST.RANGE`, `BINOM.INV`, `HYPGEOM.DIST`, and `NEGBINOM.DIST` cover scalar discrete statistical distribution calculations, including compatibility aliases where Excel exposes them.
-- `KURT`, `SKEW`, `SKEW.P`, `PROB`, `PERCENTOF`, `MODE.MULT`, `FREQUENCY`, `MDETERM`, `MINVERSE`, `MMULT`, and `MUNIT` cover focused scalar statistical and matrix calculations over numeric arguments and ranges.
+- `KURT`, `SKEW`, `SKEW.P`, `PROB`, `PERCENTOF`, `MODE.MULT`, and `FREQUENCY` cover focused scalar statistical calculations over numeric arguments and ranges.
+- [`MMULT`](https://support.microsoft.com/en-us/excel/functions/mmult-function),
+  [`MINVERSE`](https://support.microsoft.com/en-us/excel/functions/minverse-function), and
+  [`MDETERM`](https://support.microsoft.com/en-us/excel/functions/mdeterm-function) accept
+  rectangular ranges, array constants, and computed numeric arrays. Blank cells, text, logicals,
+  and incompatible dimensions produce `#VALUE!`. Input errors propagate. A singular matrix has
+  determinant zero and produces `#NUM!` in `MINVERSE`.
+- Matrix products, inverses, and [`MUNIT`](https://support.microsoft.com/en-us/excel/functions/munit-function)
+  identity matrices feed their entire results to operators, aggregates, and `Formula2`.
+  For example, `=MMULT(SEQUENCE(2,2),{1,0,1;0,1,2})` spills two rows of three values.
+  The last value is 11 and remains available after XLSX save, reopen, and recalculation.
+  Scalar cells display the upper-left value, and a one-cell matrix is a scalar in other functions.
+  An overflowing dot product produces `#NUM!` at its own position. The runtime limits each matrix
+  to 4,194,304 cells and returns `#NUM!` for larger results. Coverage uses synthetic workbooks.
 - `GAMMA`, `CONFIDENCE.NORM`, `CONFIDENCE.T`, `FORECAST` / `FORECAST.LINEAR`, `FORECAST.ETS*`, `LINEST`, `LOGEST`, `TREND`, `GROWTH`, and `STEYX` cover scalar gamma, confidence interval, forecast, and linear/exponential regression calculations. The ETS helpers validate Excel's argument shapes and options, sort and aggregate duplicate timeline points, complete missing timeline slots, detect or apply seasonality, and return deterministic forecast, confidence, seasonality, and statistic scalars.
 - `BETA.INV`, `CHISQ.INV`, `F.INV`, `GAMMA.INV`, `LOGNORM.INV`, `NORM.INV`, `NORM.S.INV`, and `T.INV` cover scalar inverse cumulative distribution calculations and include the legacy aliases currently listed above.
 - Continuous distribution helpers use iterative approximations for regularized beta/gamma and inverse CDF calculations, so they target practical worksheet compatibility rather than bit-for-bit Excel parity.
@@ -744,7 +757,7 @@ External data notes:
   `=SUMPRODUCT((A1:A3>1)*B1:B3)` and `=SUM(IF(A1:A3>1,B1:B3))` work. A dynamic-array formula
   spills the array its expression computes (`=A1:A3*2`); where one value is wanted, a computed
   array shows its top-left element. Scalar functions are not yet lifted over array arguments
-  (`=SUM(LEN(A1:A3))`), and matrix functions such as `MMULT` do not yet take computed arrays.
+  (`=SUM(LEN(A1:A3))`).
 - The evaluator is otherwise numeric-first. It includes focused scalar text and date/time text-parse subsets, but broader string semantics, locale-sensitive date/time parsing, and richer coercion rules are not implemented.
 - Dynamic array support currently covers in-memory `Formula2`/`Formula2Local` spill materialization for the projection functions listed above, spill replacement, and obstruction errors. XLSX dynamic-array metadata round-trip, spill-reference operators, remaining array-producing and higher-order functions, and broader `Formula2` parity remain incomplete.
 - Lookup/reference support now includes workbook and worksheet scoped names, explicit multi-area references for supported functions, and 3D reference expansion for aggregate-style formulas. External workbook references (`[1]Sheet1!A1`) read the cached values in the workbook's `externalLink` parts without opening the linked file. It is still a focused subset and does not model broader lookup/reference families yet.
