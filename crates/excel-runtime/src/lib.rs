@@ -1850,8 +1850,8 @@ impl ExcelRuntime {
         spec: SaveWorkbookSpec,
     ) -> OmResult<PreparedXlsxSave> {
         let loaded = self.materialized_workbook_for_save(workbook, &spec)?;
-        self.codec.prepare_save(
-            &loaded,
+        self.codec.prepare_save_owned(
+            loaded,
             SaveOptions {
                 profile: spec.profile,
                 lossless: spec.lossless,
