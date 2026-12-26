@@ -2,8 +2,8 @@ use office_common::{OmError, OmErrorCode, OmResult};
 use quick_xml::events::Event;
 use quick_xml::name::ResolveResult;
 use quick_xml::{NsReader, Reader};
-use std::collections::{BTreeMap, BTreeSet};
-use std::io::{Cursor, Read, Write};
+use std::collections::BTreeMap;
+use std::io::{Cursor, Read, Seek, Write};
 use std::sync::Arc;
 pub use zip::CompressionMethod;
 use zip::write::SimpleFileOptions;
@@ -223,20 +223,34 @@ impl OpcPackage {
     }
 
     pub fn to_bytes(&self) -> OmResult<Vec<u8>> {
-        let cursor = Cursor::new(Vec::new());
-        let mut writer = ZipWriter::new(cursor);
-        let canonical_names = canonical_part_names(&self.parts, OmErrorCode::InvalidArgument)?;
+        let mut cursor = Cursor::new(Vec::new());
+        self.write_to(&mut cursor)?;
+        Ok(cursor.into_inner())
+    }
 
-        for (part, canonical_name) in self.parts.iter().zip(canonical_names) {
+    /// Writes the same deterministic archive as `to_bytes` to a fresh seekable destination.
+    /// Use a temporary destination if a writer error must not leave partial output.
+    pub fn write_to<W: Write + Seek>(&self, output: &mut W) -> OmResult<()> {
+        // Recheck identities before touching the sink. The index proves uniqueness without
+        // retaining another set of normalized names alongside the ZIP writer's directory.
+        for (index, part) in self.parts.iter().enumerate() {
+            let name = canonical_part_name(&part.name, OmErrorCode::InvalidArgument)?;
+            if name.spelling != part.name || self.part_indices.get(&name.identity) != Some(&index) {
+                return Err(OmError::new(
+                    OmErrorCode::InvalidArgument,
+                    format!("inconsistent OPC part identity: {}", part.name),
+                ));
+            }
+        }
+        let mut writer = ZipWriter::new(output);
+        for part in self.parts() {
             let options = SimpleFileOptions::DEFAULT.compression_method(part.compression);
-            writer
-                .start_file(&canonical_name.spelling, options)
-                .map_err(zip_error)?;
+            writer.start_file(&part.name, options).map_err(zip_error)?;
             writer.write_all(&part.bytes).map_err(io_error)?;
         }
 
-        let cursor = writer.finish().map_err(zip_error)?;
-        Ok(cursor.into_inner())
+        writer.finish().map_err(zip_error)?;
+        Ok(())
     }
 
     pub fn contains(&self, name: &str) -> bool {
@@ -758,25 +772,6 @@ struct CanonicalPartName {
     identity: String,
 }
 
-fn canonical_part_names(
-    parts: &[OpcPart],
-    error_code: OmErrorCode,
-) -> OmResult<Vec<CanonicalPartName>> {
-    let mut identities = BTreeSet::new();
-    let mut canonical_names = Vec::with_capacity(parts.len());
-    for part in parts {
-        let canonical_name = canonical_part_name(&part.name, error_code)?;
-        if !identities.insert(canonical_name.identity.clone()) {
-            return Err(OmError::new(
-                error_code,
-                format!("duplicate OPC part identity: {}", canonical_name.spelling),
-            ));
-        }
-        canonical_names.push(canonical_name);
-    }
-    Ok(canonical_names)
-}
-
 fn index_part(
     part_indices: &mut BTreeMap<String, usize>,
     index: usize,
@@ -1113,6 +1108,46 @@ mod tests {
 
     fn test_package(parts: Vec<OpcPart>) -> OpcPackage {
         OpcPackage::try_new(parts).expect("test OPC package should have valid part identities")
+    }
+
+    #[test]
+    fn direct_zip_output_propagates_writer_errors() {
+        // Allow ZipWriter's drop-time cleanup to finish after the first failed write.
+        #[derive(Default)]
+        struct FailOnce {
+            output: Cursor<Vec<u8>>,
+            failed: bool,
+        }
+        impl std::io::Seek for FailOnce {
+            fn seek(&mut self, position: std::io::SeekFrom) -> std::io::Result<u64> {
+                self.output.seek(position)
+            }
+        }
+        impl Write for FailOnce {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                if !self.failed {
+                    self.failed = true;
+                    return Err(std::io::Error::other("sink failed"));
+                }
+                self.output.write(bytes)
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                self.output.flush()
+            }
+        }
+        let package = test_package(vec![OpcPart {
+            name: "sheet.xml".into(),
+            content_type: None,
+            compression: CompressionMethod::Deflated,
+            bytes: b"<worksheet/>".to_vec(),
+        }]);
+        let error = package
+            .write_to(&mut FailOnce::default())
+            .expect_err("writer failure");
+        assert_eq!(error.code, OmErrorCode::Io);
+        assert!(error.message.contains("sink failed"));
+        assert_eq!(package.part("sheet.xml").unwrap().bytes, b"<worksheet/>");
     }
 
     #[test]

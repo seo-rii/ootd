@@ -18385,6 +18385,65 @@
     }
 
     #[test]
+    fn save_to_writer_matches_buffered_output_and_rejects_drift_before_writing() {
+        let codec = XlsxCodec;
+        let input = workbook_with_pivot_package_graph_bytes();
+        let mut loaded = codec.load(&input, CommonLoadOptions::default()).unwrap();
+        for policy in [
+            ActiveContentPolicy::Preserve,
+            ActiveContentPolicy::Refuse,
+            ActiveContentPolicy::Strip,
+        ] {
+            let options = CommonSaveOptions {
+                active_content_policy: policy,
+                ..CommonSaveOptions::default()
+            };
+            let expected = codec.save_with_active_content_audit(&loaded, options.clone()).unwrap();
+            let mut output = std::io::Cursor::new(Vec::new());
+            let audit = codec.save_to_writer(&loaded, options, &mut output).unwrap();
+            assert_eq!(audit, expected.audit);
+            assert_eq!(output.into_inner(), expected.bytes);
+        }
+
+        loaded.package.replace_part_bytes(
+            "xl/pivotCache/pivotCacheRecords1.xml",
+            b"<pivotCacheRecords changed='1'/>".to_vec(),
+        ).unwrap();
+        let mut output = std::io::Cursor::new(Vec::new());
+        let error = codec.save_to_writer(&loaded, CommonSaveOptions::default(), &mut output)
+            .expect_err("validate the pivot cache before writing the ZIP");
+        assert_eq!(error.code, OmErrorCode::InvalidState);
+        assert!(output.into_inner().is_empty());
+    }
+
+    #[test]
+    fn prepare_save_owned_reuses_live_state_and_rebases_on_verified_bytes() {
+        let codec = XlsxCodec;
+        let mut loaded = codec.load(&synthetic_workbook_bytes(), CommonLoadOptions::default()).unwrap();
+        loaded.state.assign_workbook_id(WorkbookId(7)).unwrap();
+        loaded.state.set_display_name("Owned.xlsx");
+        let sheet = loaded.state.worksheets()[0].id;
+        loaded.state.set_range_values(
+            &office_common::RangeRef::single_cell(WorkbookId(7), sheet, 32, 5),
+            &office_common::OmArray::scalar(OmValue::Number(42.0)),
+        ).unwrap();
+        let name_ptr = loaded.state.model().display_name.as_ptr();
+        let expected = codec.save(&loaded, CommonSaveOptions::default()).unwrap();
+        let prepared = codec.prepare_save_owned(loaded, CommonSaveOptions::default()).unwrap();
+        assert_eq!(prepared.bytes, expected);
+        let state = &prepared.next_loaded.state;
+        assert_eq!(state.model().id, WorkbookId(7));
+        assert_eq!(state.model().display_name.as_ptr(), name_ptr);
+        let reopened = codec.load(&prepared.bytes, CommonLoadOptions::default()).unwrap();
+        assert_eq!(state.opaque_parts, reopened.state.opaque_parts);
+        let saved = state.worksheet_data_for_sheet(sheet).unwrap();
+        let actual = reopened.state.worksheet_data_for_sheet(sheet).unwrap();
+        assert_eq!(saved.source_xml, actual.source_xml);
+        assert_eq!(saved.structural_owners, actual.structural_owners);
+        assert_eq!(saved.cells[&(32, 5)].value, actual.cells[&(32, 5)].value);
+    }
+
+    #[test]
     fn load_inventories_pivot_package_graph() {
         let codec = XlsxCodec;
         let input = workbook_with_pivot_package_graph_bytes();

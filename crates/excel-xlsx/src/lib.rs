@@ -46,6 +46,7 @@ mod external_data;
 mod external_link_cache;
 mod pivot;
 mod relationships;
+mod save;
 mod shared_strings;
 mod structural_shift;
 mod support_snapshot;
@@ -61,7 +62,7 @@ use dialect::{
     workbook_format,
 };
 pub use active_content::ActiveContentInventory;
-use active_content::{collect_active_content_inventory, strip_active_content_from_package};
+use active_content::collect_active_content_inventory;
 pub use digital_signature::DigitalSignatureInventory;
 use digital_signature::collect_digital_signature_inventory;
 use relationships::{
@@ -1876,70 +1877,11 @@ impl XlsxCodec {
         Ok(loaded)
     }
 
-    pub fn save(&self, workbook: &LoadedXlsxWorkbook, options: SaveOptions) -> OmResult<Vec<u8>> {
-        Ok(self
-            .save_with_active_content_audit(workbook, options)?
-            .bytes)
-    }
-
-    pub fn save_with_active_content_audit(
-        &self,
-        workbook: &LoadedXlsxWorkbook,
-        options: SaveOptions,
-    ) -> OmResult<ActiveContentSaveOutput> {
-        workbook.package.validate_content_type_cache()?;
-        let current_inventory = collect_active_content_inventory(&workbook.package)?;
-        let detected_kinds = workbook
-            .active_content_inventory
-            .kinds()
-            .iter()
-            .chain(current_inventory.kinds())
-            .copied()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect::<Vec<_>>();
-        match options.active_content_policy {
-            ActiveContentPolicy::Preserve => Ok(ActiveContentSaveOutput {
-                bytes: self.save_preserving_active_content(workbook, options)?,
-                audit: ActiveContentAuditManifest::observed(
-                    ActiveContentPolicy::Preserve,
-                    detected_kinds,
-                ),
-            }),
-            ActiveContentPolicy::Refuse if !detected_kinds.is_empty() => {
-                Err(OmError::active_content_policy_refused(
-                    "active-content policy refused a workbook containing active-content artifacts",
-                ))
-            }
-            ActiveContentPolicy::Refuse => Ok(ActiveContentSaveOutput {
-                bytes: self.save_preserving_active_content(workbook, options)?,
-                audit: ActiveContentAuditManifest::observed(
-                    ActiveContentPolicy::Refuse,
-                    detected_kinds,
-                ),
-            }),
-            ActiveContentPolicy::Strip => {
-                let preserved_bytes = self.save_preserving_active_content(workbook, options)?;
-                let package = OpcPackage::from_bytes(&preserved_bytes)?;
-                let main_document = discover_workbook_main_document(&package)?;
-                let (package, mut audit) =
-                    strip_active_content_from_package(package, &main_document.part_uri)?;
-                audit.detected_kinds = detected_kinds;
-                package.validate_content_types_for_save()?;
-                ensure_package_relationship_closure(&package)?;
-                Ok(ActiveContentSaveOutput {
-                    bytes: package.to_bytes()?,
-                    audit,
-                })
-            }
-        }
-    }
-
     fn save_preserving_active_content(
         &self,
         workbook: &LoadedXlsxWorkbook,
         options: SaveOptions,
-    ) -> OmResult<Vec<u8>> {
+    ) -> OmResult<OpcPackage> {
         ensure_supported_codec_profile(options.profile, "XlsxCodec::save")?;
         if !options.lossless {
             return Err(OmError::unsupported(
@@ -2013,7 +1955,7 @@ impl XlsxCodec {
                 ),
             ));
         }
-        let workbook_xml = package
+        let workbook_xml = &package
             .part(&main_document.part_uri)
             .ok_or_else(|| {
                 OmError::new(
@@ -2024,8 +1966,7 @@ impl XlsxCodec {
                     ),
                 )
             })?
-            .bytes
-            .clone();
+            .bytes;
         let workbook_relationships = package
             .part(&main_document.relationships_part_uri)
             .map(|part| {
@@ -2782,7 +2723,7 @@ impl XlsxCodec {
             };
             let Some(rels_xml) = package
                 .part(relationships_part_uri)
-                .map(|part| part.bytes.clone())
+                .map(|part| &part.bytes)
             else {
                 continue;
             };
@@ -2804,7 +2745,7 @@ impl XlsxCodec {
             };
             let Some(rels_xml) = package
                 .part(relationships_part_uri)
-                .map(|part| part.bytes.clone())
+                .map(|part| &part.bytes)
             else {
                 continue;
             };
@@ -2836,7 +2777,7 @@ impl XlsxCodec {
             };
             let Some(rels_xml) = package
                 .part(relationships_part_uri)
-                .map(|part| part.bytes.clone())
+                .map(|part| &part.bytes)
             else {
                 continue;
             };
@@ -3299,7 +3240,7 @@ impl XlsxCodec {
             };
             let Some(source_bytes) = package
                 .part(drawing_part_uri)
-                .map(|part| part.bytes.clone())
+                .map(|part| &part.bytes)
             else {
                 continue;
             };
@@ -3873,7 +3814,7 @@ impl XlsxCodec {
                     "dirty state-only charts require package graph materialization before save",
                 )
             })?;
-            let source_xml = package
+            let source_xml = &package
                 .part(chart_part_uri)
                 .ok_or_else(|| {
                     OmError::new(
@@ -3881,8 +3822,7 @@ impl XlsxCodec {
                         format!("dirty chart part is missing: {chart_part_uri}"),
                     )
                 })?
-                .bytes
-                .clone();
+                .bytes;
             let encoded_xml = encode_chart_model_xml(Some(source_xml.as_slice()), chart)?;
             let encoded_summary = parse_chart_part_summary(encoded_xml.as_slice())?;
             let encoded_chart_type = chart_type_from_summary(Some(&encoded_summary));
@@ -3933,62 +3873,7 @@ impl XlsxCodec {
             package.validate_content_types_for_save()?;
             ensure_package_relationship_closure(&package)?;
         }
-        package.to_bytes()
-    }
-
-    pub fn prepare_save(
-        &self,
-        workbook: &LoadedXlsxWorkbook,
-        options: SaveOptions,
-    ) -> OmResult<PreparedXlsxSave> {
-        let materialized = materialize_state_only_chart_graphs(workbook.clone())?;
-        let profile = options.profile;
-        let active_content_policy = options.active_content_policy;
-        let ActiveContentSaveOutput {
-            bytes,
-            audit: active_content_audit,
-        } = self.save_with_active_content_audit(&materialized, options)?;
-        let mut next_loaded = self.load(
-            &bytes,
-            LoadOptions {
-                profile,
-                preserve_unknown_parts: true,
-                read_calc_chain: true,
-            },
-        )?;
-        if active_content_policy == ActiveContentPolicy::Strip {
-            next_loaded
-                .state
-                .assign_workbook_id(materialized.state.model().id)?;
-            next_loaded
-                .state
-                .set_display_name(materialized.state.model().display_name.clone());
-        } else {
-            let mut next_state = materialized.state;
-            let sheet_ids = next_state
-                .worksheets()
-                .iter()
-                .map(|worksheet| worksheet.id)
-                .collect::<Vec<_>>();
-            for sheet_id in sheet_ids {
-                let saved_worksheet_data = next_loaded
-                    .state
-                    .worksheet_data_for_sheet(sheet_id)?;
-                next_state.rebase_worksheet_source(
-                    sheet_id,
-                    saved_worksheet_data.source_xml.clone(),
-                    saved_worksheet_data.structural_owners.clone(),
-                )?;
-            }
-            next_state.opaque_parts = std::mem::take(&mut next_loaded.state.opaque_parts);
-            next_loaded.state = next_state;
-        }
-
-        Ok(PreparedXlsxSave {
-            bytes,
-            next_loaded,
-            active_content_audit,
-        })
+        Ok(package)
     }
 
     fn is_workbook_package(&self, package: &OpcPackage) -> bool {
