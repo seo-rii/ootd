@@ -9,21 +9,13 @@
 use super::*;
 
 /// Functions whose numeric implementations return a logical as 1 or 0.
-const LOGICAL_FUNCTIONS: [&str; 21] = [
+const LOGICAL_FUNCTIONS: [&str; 13] = [
     "AND",
     "OR",
     "XOR",
     "NOT",
     "TRUE",
     "FALSE",
-    "ISBLANK",
-    "ISERR",
-    "ISERROR",
-    "ISNA",
-    "ISNUMBER",
-    "ISLOGICAL",
-    "ISNONTEXT",
-    "ISTEXT",
     "ISREF",
     "ISFORMULA",
     "ISEVEN",
@@ -103,7 +95,11 @@ fn formula_matrix_value(array: FormulaArrayResult) -> FormulaValueProbe {
 
 /// The element of a value at `row`, `col` of a broadcast result. A scalar, a single row, or a
 /// single column repeats to fill the result; a position past a larger array's edge is `#N/A`.
-fn formula_value_element(value: &FormulaValueProbe, row: usize, col: usize) -> FormulaValueProbe {
+pub(super) fn formula_value_element(
+    value: &FormulaValueProbe,
+    row: usize,
+    col: usize,
+) -> FormulaValueProbe {
     let FormulaValueProbe::Array(array) = value else {
         return value.clone();
     };
@@ -135,7 +131,7 @@ fn formula_array_from_probes(
 
 /// Evaluate scalar arguments once. With arrays, compute the common shape before
 /// allocating and keep any evaluation error at its own output coordinate.
-fn formula_broadcast<'a>(
+pub(super) fn formula_broadcast<'a>(
     inputs: impl IntoIterator<Item = &'a FormulaValueProbe>,
     mut operation: impl FnMut(usize, usize) -> Result<FormulaValueProbe, FormulaEvalError>,
 ) -> Result<FormulaValueProbe, FormulaEvalError> {
@@ -631,6 +627,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             "IF" => Some(self.parse_if_value_function()),
             "IFERROR" => Some(self.parse_error_fallback_value_function(false)),
             "IFNA" => Some(self.parse_error_fallback_value_function(true)),
+            "ISERROR" | "ISERR" | "ISNA" | "ISBLANK" | "ISNUMBER" | "ISLOGICAL" | "ISTEXT"
+            | "ISNONTEXT" => Some(self.parse_value_test(&upper)),
+            "ERROR.TYPE" => Some(self.parse_error_type_function()),
             "IFS" => Some(self.parse_ifs_value_function()),
             "SWITCH" => Some(self.parse_switch_value_function()),
             "CHOOSE" => Some(self.parse_choose_value_function()),
@@ -639,6 +638,11 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             "MINVERSE" => Some(self.parse_minverse_function().map(formula_matrix_value)),
             "MUNIT" => Some(self.parse_munit_function().map(formula_matrix_value)),
             "LEN" | "LENB" => Some(self.parse_len_function(upper == "LENB")),
+            "ASC" | "DBCS" | "JIS" | "ENCODEURL" | "CLEAN" | "UPPER" | "LOWER" | "PROPER"
+            | "TRIM" => Some(self.parse_unary_text_function(&upper)),
+            "LEFT" | "RIGHT" | "MID" | "LEFTB" | "RIGHTB" | "MIDB" => {
+                Some(self.parse_text_slice(&upper))
+            }
             "LOOKUP" => Some(self.parse_lookup_value_function()),
             "VLOOKUP" => Some(self.parse_table_lookup_value_function(false)),
             "HLOOKUP" => Some(self.parse_table_lookup_value_function(true)),

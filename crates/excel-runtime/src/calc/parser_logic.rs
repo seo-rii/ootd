@@ -516,43 +516,46 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if !self.consume_char(')') {
             return Err(FormulaEvalError::Unsupported);
         }
-        Ok(match primary {
-            FormulaValueProbe::Error(FormulaEvalError::NA) => fallback,
-            FormulaValueProbe::Error(_) if !catch_only_na => fallback,
-            // A blank result reads as 0, as it does in a cell.
-            FormulaValueProbe::Blank => FormulaValueProbe::Number(0.0),
-            primary => primary,
-        })
-    }
-
-    pub(super) fn parse_error_test_function(
-        &mut self,
-        match_any_error: bool,
-        match_only_na: bool,
-    ) -> Result<f64, FormulaEvalError> {
-        let value = self.parse_value_probe_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let is_match = match value {
-            FormulaValueProbe::Error(FormulaEvalError::NA) => match_any_error || match_only_na,
-            FormulaValueProbe::Error(_) => match_any_error || !match_only_na,
-            _ => false,
+        let select = |primary, fallback| {
+            Ok(match primary {
+                FormulaValueProbe::Error(FormulaEvalError::NA) => fallback,
+                FormulaValueProbe::Error(_) if !catch_only_na => fallback,
+                // A blank result reads as 0, as it does in a cell.
+                FormulaValueProbe::Blank => FormulaValueProbe::Number(0.0),
+                primary => primary,
+            })
         };
-        Ok(if is_match { 1.0 } else { 0.0 })
+        if matches!(primary, FormulaValueProbe::Array(_)) {
+            formula_lift2(primary, fallback, select)
+        } else {
+            // A scalar selects the whole fallback only when the error matches.
+            select(primary, fallback)
+        }
     }
 
-    pub(super) fn parse_value_probe_test_function(
+    pub(super) fn parse_value_test(
         &mut self,
-        predicate: impl Fn(&FormulaValueProbe) -> bool,
-    ) -> Result<f64, FormulaEvalError> {
+        name: &str,
+    ) -> Result<FormulaValueProbe, FormulaEvalError> {
+        use FormulaValueProbe::*;
         let value = self.parse_value_probe_argument()?;
         self.skip_whitespace();
         if !self.consume_char(')') {
             return Err(FormulaEvalError::Unsupported);
         }
-        Ok(if predicate(&value) { 1.0 } else { 0.0 })
+        formula_lift1(value, |value| {
+            Ok(Bool(match name {
+                "ISERROR" => matches!(value, Error(_)),
+                "ISNA" => matches!(value, Error(FormulaEvalError::NA)),
+                "ISERR" => matches!(value, Error(error) if error != FormulaEvalError::NA),
+                "ISBLANK" => matches!(value, Blank),
+                "ISNUMBER" => matches!(value, Number(_)),
+                "ISLOGICAL" => matches!(value, Bool(_)),
+                "ISTEXT" => matches!(value, Text(_)),
+                "ISNONTEXT" => !matches!(value, Text(_)),
+                _ => return Err(FormulaEvalError::Unsupported),
+            }))
+        })
     }
 
     pub(super) fn parse_type_function(&mut self) -> Result<f64, FormulaEvalError> {
@@ -572,35 +575,40 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         })
     }
 
-    pub(super) fn parse_error_type_function(&mut self) -> Result<f64, FormulaEvalError> {
+    pub(super) fn parse_error_type_function(
+        &mut self,
+    ) -> Result<FormulaValueProbe, FormulaEvalError> {
         let value = self.parse_value_probe_argument()?;
         self.skip_whitespace();
         if !self.consume_char(')') {
             return Err(FormulaEvalError::Unsupported);
         }
-        let FormulaValueProbe::Error(error) = value else {
-            return Err(FormulaEvalError::NA);
-        };
-        match error {
-            FormulaEvalError::Null => Ok(1.0),
-            FormulaEvalError::Div0 => Ok(2.0),
-            FormulaEvalError::Value => Ok(3.0),
-            FormulaEvalError::Ref => Ok(4.0),
-            FormulaEvalError::Name => Ok(5.0),
-            FormulaEvalError::Num => Ok(6.0),
-            FormulaEvalError::NA => Ok(7.0),
-            FormulaEvalError::GettingData => Ok(8.0),
-            FormulaEvalError::Spill => Ok(9.0),
-            FormulaEvalError::Field => Ok(10.0),
-            FormulaEvalError::Blocked => Ok(11.0),
-            FormulaEvalError::Unknown => Ok(12.0),
-            FormulaEvalError::Calc | FormulaEvalError::Circular => Ok(14.0),
-            FormulaEvalError::Busy
-            | FormulaEvalError::Connect
-            | FormulaEvalError::Python
-            | FormulaEvalError::Timeout => Err(FormulaEvalError::NA),
-            FormulaEvalError::Unsupported => Err(FormulaEvalError::NA),
-        }
+        formula_lift1(value, |value| {
+            let FormulaValueProbe::Error(error) = value else {
+                return Err(FormulaEvalError::NA);
+            };
+            match error {
+                FormulaEvalError::Null => Ok(1.0),
+                FormulaEvalError::Div0 => Ok(2.0),
+                FormulaEvalError::Value => Ok(3.0),
+                FormulaEvalError::Ref => Ok(4.0),
+                FormulaEvalError::Name => Ok(5.0),
+                FormulaEvalError::Num => Ok(6.0),
+                FormulaEvalError::NA => Ok(7.0),
+                FormulaEvalError::GettingData => Ok(8.0),
+                FormulaEvalError::Spill => Ok(9.0),
+                FormulaEvalError::Field => Ok(10.0),
+                FormulaEvalError::Blocked => Ok(11.0),
+                FormulaEvalError::Unknown => Ok(12.0),
+                FormulaEvalError::Calc | FormulaEvalError::Circular => Ok(14.0),
+                FormulaEvalError::Busy
+                | FormulaEvalError::Connect
+                | FormulaEvalError::Python
+                | FormulaEvalError::Timeout => Err(FormulaEvalError::NA),
+                FormulaEvalError::Unsupported => Err(FormulaEvalError::NA),
+            }
+            .map(FormulaValueProbe::Number)
+        })
     }
 
     pub(super) fn parse_isformula_function(&mut self) -> Result<f64, FormulaEvalError> {

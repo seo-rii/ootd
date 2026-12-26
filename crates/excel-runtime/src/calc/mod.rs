@@ -1921,40 +1921,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if name.eq_ignore_ascii_case("IFNA") {
             return self.parse_ifna_function();
         }
-        if name.eq_ignore_ascii_case("ISERROR") {
-            return self.parse_error_test_function(true, false);
-        }
-        if name.eq_ignore_ascii_case("ISERR") {
-            return self.parse_error_test_function(false, false);
-        }
-        if name.eq_ignore_ascii_case("ISNA") {
-            return self.parse_error_test_function(false, true);
-        }
-        if name.eq_ignore_ascii_case("ISBLANK") {
-            return self.parse_value_probe_test_function(|value| {
-                matches!(value, FormulaValueProbe::Blank)
-            });
-        }
-        if name.eq_ignore_ascii_case("ISNUMBER") {
-            return self.parse_value_probe_test_function(|value| {
-                matches!(value, FormulaValueProbe::Number(_))
-            });
-        }
-        if name.eq_ignore_ascii_case("ISLOGICAL") {
-            return self.parse_value_probe_test_function(|value| {
-                matches!(value, FormulaValueProbe::Bool(_))
-            });
-        }
-        if name.eq_ignore_ascii_case("ISNONTEXT") {
-            return self.parse_value_probe_test_function(|value| {
-                !matches!(value, FormulaValueProbe::Text(_))
-            });
-        }
-        if name.eq_ignore_ascii_case("ISTEXT") {
-            return self.parse_value_probe_test_function(|value| {
-                matches!(value, FormulaValueProbe::Text(_))
-            });
-        }
         if name.eq_ignore_ascii_case("ISREF") {
             if let Ok(Some(_)) = self.parse_reference_set_before_boundary(&[')'])
                 && self.consume_char(')')
@@ -1973,9 +1939,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
         if name.eq_ignore_ascii_case("TYPE") {
             return self.parse_type_function();
-        }
-        if name.eq_ignore_ascii_case("ERROR.TYPE") {
-            return self.parse_error_type_function();
         }
         if name.eq_ignore_ascii_case("N") {
             let value = self.parse_value_probe_argument()?;

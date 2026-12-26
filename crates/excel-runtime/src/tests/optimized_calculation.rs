@@ -68,3 +68,132 @@ fn sparse_criteria_only_read_stored_offsets_and_preserve_blank_semantics() {
         );
     }
 }
+
+fn array_state(formula: &str) -> WorkbookState {
+    let mut state = calculation_state();
+    let sheet = state.worksheets()[0].id;
+    state
+        .worksheet_data_for_sheet_mut(sheet)
+        .unwrap()
+        .cells
+        .insert(
+            (1, 16),
+            CellData {
+                value: CellValue::Blank,
+                formula: Some(office_common::FormulaSource {
+                    text: formula.to_string(),
+                    is_r1c1: false,
+                }),
+                style_id: None,
+            },
+        );
+    state
+}
+
+fn calculate_array(formula: &str) -> crate::calc::FormulaArrayResult {
+    let state = array_state(formula);
+    let sheet = state.worksheets()[0].id;
+    let context = CalcContext::new(&RuntimeEnvironment::default(), false, 1);
+    FormulaEvaluator::new(&state, &context)
+        .evaluate_dynamic_array_formula_cell_result(sheet, 1, 16)
+        .unwrap_or_else(|error| panic!("{formula}: {error:?}"))
+}
+
+#[test]
+fn error_functions_recover_or_identify_each_array_element() {
+    let number = CellValue::Number;
+    let logical = CellValue::Bool;
+    let error = CellValue::Error;
+    let fallback = calculate_array("=IFERROR(1/{1,0},{2;3})");
+    assert_eq!((fallback.rows, fallback.cols), (2, 2));
+    assert_eq!(
+        fallback.values,
+        [number(1.0), number(2.0), number(1.0), number(3.0)]
+    );
+    let cases = [
+        (
+            "=IFNA({#N/A,1,#DIV/0!},{4,5,6})",
+            [number(4.0), number(1.0), error(CellError::Div0)],
+        ),
+        (
+            "=IFERROR({1,#N/A,#DIV/0!},{#REF!,2,#VALUE!})",
+            [number(1.0), number(2.0), error(CellError::Value)],
+        ),
+        (
+            "=ISERROR({1,#N/A,#DIV/0!})",
+            [logical(false), logical(true), logical(true)],
+        ),
+        (
+            "=ISNA({1,#N/A,#DIV/0!})",
+            [logical(false), logical(true), logical(false)],
+        ),
+        (
+            "=ISERR({1,#N/A,#DIV/0!})",
+            [logical(false), logical(false), logical(true)],
+        ),
+        (
+            r#"=ISNUMBER({1,#N/A,"text"})"#,
+            [logical(true), logical(false), logical(false)],
+        ),
+        (
+            r#"=ISTEXT({1,#N/A,"text"})"#,
+            [logical(false), logical(false), logical(true)],
+        ),
+        (
+            "=ERROR.TYPE({1,#N/A,#DIV/0!})",
+            [error(CellError::NA), number(7.0), number(2.0)],
+        ),
+    ];
+    for (formula, expected) in cases {
+        assert_eq!(calculate_array(formula).values, expected, "{formula}");
+    }
+}
+
+#[test]
+fn text_transformations_keep_array_shapes_and_element_errors() {
+    let text = |value: &str| CellValue::Text(value.to_string());
+    let result = calculate_array(r#"=UPPER(TRIM({"  one   two  ","ß";"a",#N/A}))"#);
+    assert_eq!((result.rows, result.cols), (2, 2));
+    assert_eq!(
+        result.values,
+        [
+            text("ONE TWO"),
+            text("SS"),
+            text("A"),
+            CellValue::Error(CellError::NA)
+        ]
+    );
+    assert_eq!(
+        calculate_array(r#"=LOWER(IFERROR({"HELLO",#N/A,123},"WORLD"))"#).values,
+        [text("hello"), text("world"), text("123")]
+    );
+    assert_eq!(
+        calculate_array(r#"=PROPER({"one TWO","three"})"#).values,
+        [text("One Two"), text("Three")]
+    );
+    assert_eq!(
+        calculate_array("=CLEAN({\"a\tb\",\"x\"})").values,
+        [text("ab"), text("x")]
+    );
+    let left = calculate_array(r#"=LEFT({"abc";"xy"},{1,2,-1})"#);
+    assert_eq!((left.rows, left.cols), (2, 3));
+    assert_eq!(
+        left.values,
+        [
+            text("a"),
+            text("ab"),
+            CellValue::Error(CellError::Value),
+            text("x"),
+            text("xy"),
+            CellValue::Error(CellError::Value)
+        ]
+    );
+    assert_eq!(
+        calculate_array(r#"=RIGHT({"abc","xy"})"#).values,
+        [text("c"), text("y")]
+    );
+    assert_eq!(
+        calculate_array(r#"=MID("abcdef",{1,3,0},{3,1,2})"#).values,
+        [text("abc"), text("c"), CellValue::Error(CellError::Value)]
+    );
+}

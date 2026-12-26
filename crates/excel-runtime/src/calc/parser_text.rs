@@ -10,12 +10,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if name.eq_ignore_ascii_case("ARRAYTOTEXT") {
             return self.parse_arraytotext_function();
         }
-        if name.eq_ignore_ascii_case("ASC")
-            || name.eq_ignore_ascii_case("DBCS")
-            || name.eq_ignore_ascii_case("JIS")
-        {
-            return self.parse_unary_text_function(|text| text);
-        }
         if name.eq_ignore_ascii_case("CONCAT") || name.eq_ignore_ascii_case("CONCATENATE") {
             return self.parse_concat_text_function(name.eq_ignore_ascii_case("CONCAT"));
         }
@@ -82,27 +76,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         }
         if name.eq_ignore_ascii_case("WEBSERVICE") {
             return self.parse_webservice_function();
-        }
-        if name.eq_ignore_ascii_case("ENCODEURL") {
-            return self.parse_unary_text_function(|text| formula_encode_url(text.as_str()));
-        }
-        if name.eq_ignore_ascii_case("LEFT") {
-            return self.parse_left_text_function(false);
-        }
-        if name.eq_ignore_ascii_case("LEFTB") {
-            return self.parse_left_text_function(true);
-        }
-        if name.eq_ignore_ascii_case("RIGHT") {
-            return self.parse_right_text_function(false);
-        }
-        if name.eq_ignore_ascii_case("RIGHTB") {
-            return self.parse_right_text_function(true);
-        }
-        if name.eq_ignore_ascii_case("MID") {
-            return self.parse_mid_text_function(false);
-        }
-        if name.eq_ignore_ascii_case("MIDB") {
-            return self.parse_mid_text_function(true);
         }
         if name.eq_ignore_ascii_case("BASE") {
             return self.parse_base_text_function();
@@ -425,13 +398,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if name.eq_ignore_ascii_case("UNICHAR") {
             return self.parse_character_text_function(true);
         }
-        if name.eq_ignore_ascii_case("CLEAN") {
-            return self.parse_unary_text_function(|text| {
-                text.chars()
-                    .filter(|ch| !matches!(*ch as u32, 0..=31))
-                    .collect()
-            });
-        }
         if name.eq_ignore_ascii_case("T") {
             let value = self.parse_value_probe_argument()?;
             self.skip_whitespace();
@@ -448,20 +414,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 | FormulaValueProbe::Lambda { .. }
                 | FormulaValueProbe::Array(_) => Ok(String::new()),
             };
-        }
-        if name.eq_ignore_ascii_case("UPPER") {
-            return self.parse_unary_text_function(|text| text.to_uppercase());
-        }
-        if name.eq_ignore_ascii_case("LOWER") {
-            return self.parse_unary_text_function(|text| text.to_lowercase());
-        }
-        if name.eq_ignore_ascii_case("PROPER") {
-            return self.parse_unary_text_function(|text| formula_proper_text(text.as_str()));
-        }
-        if name.eq_ignore_ascii_case("TRIM") {
-            return self.parse_unary_text_function(|text| {
-                text.split_whitespace().collect::<Vec<_>>().join(" ")
-            });
         }
         if name.eq_ignore_ascii_case("TEXTJOIN") {
             return self.parse_textjoin_function();
@@ -637,61 +589,62 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         Ok(address)
     }
 
-    pub(super) fn parse_left_text_function(
+    /// LEFT/RIGHT accept an optional count, MID requires a start and a count.
+    /// All three use the same element selection and byte variants.
+    pub(super) fn parse_text_slice(
         &mut self,
-        byte_mode: bool,
-    ) -> Result<String, FormulaEvalError> {
-        let text = self.parse_text_value_argument()?;
-        let count = self.parse_optional_text_count_argument(1)?;
-        if byte_mode {
-            Ok(formula_text_byte_slice(text.as_str(), 1, count))
+        name: &str,
+    ) -> Result<FormulaValueProbe, FormulaEvalError> {
+        let text = self.parse_value_probe_argument()?;
+        self.skip_whitespace();
+        let mid = name.starts_with("MID");
+        let start = if mid {
+            if !self.consume_char(',') {
+                return Err(FormulaEvalError::Unsupported);
+            }
+            let start = self.parse_value_probe_argument()?;
+            self.skip_whitespace();
+            start
         } else {
-            Ok(text.chars().take(count).collect())
-        }
-    }
-
-    pub(super) fn parse_right_text_function(
-        &mut self,
-        byte_mode: bool,
-    ) -> Result<String, FormulaEvalError> {
-        let text = self.parse_text_value_argument()?;
-        let count = self.parse_optional_text_count_argument(1)?;
-        if byte_mode {
-            let len = formula_text_byte_len(text.as_str());
-            let start = len.saturating_sub(count) + 1;
-            return Ok(formula_text_byte_slice(text.as_str(), start, count));
-        }
-        let chars = text.chars().collect::<Vec<_>>();
-        Ok(chars
-            .iter()
-            .skip(chars.len().saturating_sub(count))
-            .collect())
-    }
-
-    pub(super) fn parse_mid_text_function(
-        &mut self,
-        byte_mode: bool,
-    ) -> Result<String, FormulaEvalError> {
-        let text = self.parse_text_value_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let start = formula_positive_position_argument(self.parse_comparison()?)?;
-        self.skip_whitespace();
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let count = formula_non_negative_count_argument(self.parse_comparison()?)?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        if byte_mode {
-            Ok(formula_text_byte_slice(text.as_str(), start, count))
+            FormulaValueProbe::Number(1.0)
+        };
+        let count = if !mid && self.consume_char(')') {
+            FormulaValueProbe::Number(1.0)
         } else {
-            Ok(text.chars().skip(start - 1).take(count).collect())
-        }
+            if !self.consume_char(',') {
+                return Err(FormulaEvalError::Unsupported);
+            }
+            let count = self.parse_value_probe_argument()?;
+            self.skip_whitespace();
+            if !self.consume_char(')') {
+                return Err(FormulaEvalError::Unsupported);
+            }
+            count
+        };
+        let byte_mode = name.ends_with('B');
+        let right = name.starts_with("RIGHT");
+        formula_broadcast([&text, &start, &count], |row, col| {
+            let text = self.typed_text(formula_value_element(&text, row, col))?;
+            let mut start = formula_positive_position_argument(
+                self.typed_number(formula_value_element(&start, row, col))?,
+            )?;
+            let count = formula_non_negative_count_argument(
+                self.typed_number(formula_value_element(&count, row, col))?,
+            )?;
+            if right {
+                let length = if byte_mode {
+                    formula_text_byte_len(&text)
+                } else {
+                    text.chars().count()
+                };
+                start = length.saturating_sub(count) + 1;
+            }
+            Ok(FormulaValueProbe::Text(if byte_mode {
+                formula_text_byte_slice(&text, start, count)
+            } else {
+                text.chars().skip(start - 1).take(count).collect()
+            }))
+        })
     }
 
     pub(super) fn parse_character_text_function(
@@ -1393,33 +1346,29 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
 
     pub(super) fn parse_unary_text_function(
         &mut self,
-        transform: impl FnOnce(String) -> String,
-    ) -> Result<String, FormulaEvalError> {
-        let text = self.parse_text_value_argument()?;
+        name: &str,
+    ) -> Result<FormulaValueProbe, FormulaEvalError> {
+        let value = self.parse_typed_comparison()?;
         self.skip_whitespace();
         if !self.consume_char(')') {
             return Err(FormulaEvalError::Unsupported);
         }
-        Ok(transform(text))
-    }
-
-    pub(super) fn parse_optional_text_count_argument(
-        &mut self,
-        default: usize,
-    ) -> Result<usize, FormulaEvalError> {
-        self.skip_whitespace();
-        if self.consume_char(')') {
-            return Ok(default);
-        }
-        if !self.consume_char(',') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        let count = formula_non_negative_count_argument(self.parse_comparison()?)?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        Ok(count)
+        formula_lift1(value, |value| {
+            let text = self.typed_text(value)?;
+            Ok(FormulaValueProbe::Text(match name {
+                "ASC" | "DBCS" | "JIS" => text,
+                "ENCODEURL" => formula_encode_url(&text),
+                "CLEAN" => text
+                    .chars()
+                    .filter(|ch| !matches!(*ch as u32, 0..=31))
+                    .collect(),
+                "UPPER" => text.to_uppercase(),
+                "LOWER" => text.to_lowercase(),
+                "PROPER" => formula_proper_text(&text),
+                "TRIM" => text.split_whitespace().collect::<Vec<_>>().join(" "),
+                _ => return Err(FormulaEvalError::Unsupported),
+            }))
+        })
     }
 
     pub(super) fn parse_textjoin_function(&mut self) -> Result<String, FormulaEvalError> {
