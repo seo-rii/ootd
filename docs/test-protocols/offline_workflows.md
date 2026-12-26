@@ -26,3 +26,25 @@ Keep authorized real-world workbook results separate from these generated cases.
 run establishes the listed behaviors for the tested runtime. Peak memory, unbounded session
 growth and repair-free opening in desktop Excel need separate evidence. See the
 [workbook benchmark](workbook_bench.md) and [desktop Excel protocol](behavioral_excel_oracle.md).
+
+## Generated inspector cases
+
+Run from the repository root. Adjust the executable path if Cargo uses another target directory.
+
+```sh
+cargo build --locked -p excel-oracle --example inspect_workbook
+python3 -m scripts.check_workbook_cases --binary target/debug/examples/inspect_workbook --seed 17 --cases 64
+```
+
+The generator varies worksheet size, row spacing, ZIP entry order and compression using a
+recorded seed. Each group of four includes one ordinary formula, a duplicate coordinate,
+an invalid row and a division by zero. Both malformed cases require the expected parse
+diagnostic. Timeouts, crashes and unrelated errors fail the run. Successful inputs require
+the expected cell and calculation counts, no external access and a matching sheet layout
+after reopening. A formula error counts separately from an ordinary evaluated value.
+Every case also checks that the inspector left the input bytes unchanged.
+
+Use the reported seed with the same Python version and set `--cases` to the reported
+one-based case number to reproduce a failure. The limit is 10,000 cases. `--timeout`
+sets a positive per-process timeout in seconds. These generated cases supplement the
+public API checks above, which verify actual cell values and formatting.
