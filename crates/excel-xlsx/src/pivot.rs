@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use office_common::{OmError, OmErrorCode, OmResult};
-use office_opc::{CompressionMethod, OpcPackage};
+use office_opc::{CompressionMethod, OpcPackage, OpcPart};
 
 use super::relationships::{RelationshipEntry, parse_relationship_entries_with_options};
 
@@ -51,17 +51,71 @@ impl PivotPackageInventory {
 }
 
 #[derive(Debug)]
-struct PackageRelationshipOwner {
+struct PackageRelationshipOwner<'a> {
     source_part_uri: Option<String>,
     relationships_part_uri: String,
-    source_bytes: Vec<u8>,
-    compression: CompressionMethod,
+    source: &'a OpcPart,
     relationships: Vec<RelationshipEntry>,
+}
+
+struct PivotInventoryView<'a> {
+    parts: BTreeMap<String, PivotPartView<'a>>,
+    relationships: Vec<PivotPackageRelationship>,
+}
+
+struct PivotPartView<'a> {
+    kind: PivotPackagePartKind,
+    content_type: Option<String>,
+    source: &'a OpcPart,
+    relationships: Option<(String, &'a OpcPart)>,
+}
+
+impl PivotPartView<'_> {
+    fn into_snapshot(self) -> PreservedPivotPart {
+        let (uri, source) = self.relationships.unzip();
+        PreservedPivotPart {
+            kind: self.kind,
+            content_type: self.content_type,
+            compression: self.source.compression,
+            source_bytes: self.source.bytes.clone(),
+            relationships_part_uri: uri,
+            relationships_part_source_bytes: source.map(|part| part.bytes.clone()),
+            relationships_part_compression: source.map(|part| part.compression),
+        }
+    }
+
+    fn matches_snapshot(&self, expected: &PreservedPivotPart) -> bool {
+        let relationships = self.relationships.as_ref();
+        self.kind == expected.kind
+            && self.content_type == expected.content_type
+            && self.source.compression == expected.compression
+            && self.source.bytes == expected.source_bytes
+            && relationships.map(|(uri, _)| uri.as_str())
+                == expected.relationships_part_uri.as_deref()
+            && relationships.map(|(_, part)| part.bytes.as_slice())
+                == expected.relationships_part_source_bytes.as_deref()
+            && relationships.map(|(_, part)| part.compression)
+                == expected.relationships_part_compression
+    }
 }
 
 pub(crate) fn collect_pivot_package_inventory(
     package: &OpcPackage,
 ) -> OmResult<PivotPackageInventory> {
+    let view = inspect_pivot_package(package)?;
+    Ok(PivotPackageInventory {
+        parts: view
+            .parts
+            .into_iter()
+            .map(|(uri, part)| (uri, part.into_snapshot()))
+            .collect(),
+        relationships: view.relationships,
+    })
+}
+
+// Only the durable load snapshot owns copies. Both pre-save and post-rewrite validation
+// compare the current package's cache and relationship bytes directly with that snapshot.
+fn inspect_pivot_package(package: &OpcPackage) -> OmResult<PivotInventoryView<'_>> {
     let mut content_type_overrides = BTreeMap::new();
     let mut default_content_types = BTreeMap::new();
     if let Some(content_types_part) = package.part("[Content_Types].xml") {
@@ -113,8 +167,7 @@ pub(crate) fn collect_pivot_package_inventory(
         relationship_owners.push(PackageRelationshipOwner {
             source_part_uri: None,
             relationships_part_uri: "_rels/.rels".to_string(),
-            source_bytes: relationships_part.bytes.clone(),
-            compression: relationships_part.compression,
+            source: relationships_part,
             relationships: parse_relationship_entries_with_options(
                 relationships_part.bytes.as_slice(),
                 &[],
@@ -144,8 +197,7 @@ pub(crate) fn collect_pivot_package_inventory(
         relationship_owners.push(PackageRelationshipOwner {
             source_part_uri: Some(part.name.clone()),
             relationships_part_uri,
-            source_bytes: relationships_part.bytes.clone(),
-            compression: relationships_part.compression,
+            source: relationships_part,
             relationships: parse_relationship_entries_with_options(
                 relationships_part.bytes.as_slice(),
                 parent_segments.as_slice(),
@@ -283,19 +335,15 @@ pub(crate) fn collect_pivot_package_inventory(
             .find(|owner| owner.source_part_uri.as_deref() == Some(part_uri.as_str()));
         parts.insert(
             part_uri.clone(),
-            PreservedPivotPart {
+            PivotPartView {
                 kind: *kind,
                 content_type: current_content_types
                     .get(part_uri.as_str())
                     .cloned()
                     .flatten(),
-                compression: part.compression,
-                source_bytes: part.bytes.clone(),
-                relationships_part_uri: relationship_owner
-                    .map(|owner| owner.relationships_part_uri.clone()),
-                relationships_part_source_bytes: relationship_owner
-                    .map(|owner| owner.source_bytes.clone()),
-                relationships_part_compression: relationship_owner.map(|owner| owner.compression),
+                source: part,
+                relationships: relationship_owner
+                    .map(|owner| (owner.relationships_part_uri.clone(), owner.source)),
             },
         );
     }
@@ -343,7 +391,7 @@ pub(crate) fn collect_pivot_package_inventory(
             ))
     });
 
-    Ok(PivotPackageInventory {
+    Ok(PivotInventoryView {
         parts,
         relationships,
     })
@@ -356,7 +404,7 @@ pub(crate) fn ensure_pivot_package_inventory_preserved(
     if expected.is_empty() {
         return Ok(());
     }
-    let actual = collect_pivot_package_inventory(package)?;
+    let actual = inspect_pivot_package(package)?;
     for (part_uri, expected_part) in &expected.parts {
         let Some(actual_part) = actual.parts.get(part_uri) else {
             return Err(OmError::new(
@@ -364,7 +412,7 @@ pub(crate) fn ensure_pivot_package_inventory_preserved(
                 format!("preserved pivot part is missing: {part_uri}"),
             ));
         };
-        if actual_part != expected_part {
+        if !actual_part.matches_snapshot(expected_part) {
             return Err(OmError::new(
                 OmErrorCode::InvalidState,
                 format!("preserved pivot part changed: {part_uri}"),
@@ -384,4 +432,46 @@ pub(crate) fn ensure_pivot_package_inventory_preserved(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pivot_validation_borrows_cache_and_relationship_payloads() {
+        let cache = "xl/pivotCache/pivotCacheRecords1.xml";
+        let rels = "xl/pivotCache/_rels/pivotCacheRecords1.xml.rels";
+        let package = OpcPackage::try_new(vec![
+            OpcPart {
+                name: cache.into(),
+                content_type: Some(
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheRecords+xml".into(),
+                ),
+                compression: CompressionMethod::Stored,
+                bytes: b"<pivotCacheRecords/>".to_vec(),
+            },
+            OpcPart {
+                name: rels.into(),
+                content_type: None,
+                compression: CompressionMethod::Deflated,
+                bytes: br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec(),
+            },
+        ]).unwrap();
+        let inventory = inspect_pivot_package(&package).unwrap();
+        let part = &inventory.parts[cache];
+        assert!(std::ptr::eq(part.source, package.part(cache).unwrap()));
+        assert!(std::ptr::eq(
+            part.relationships.as_ref().unwrap().1,
+            package.part(rels).unwrap(),
+        ));
+        let mut expected = collect_pivot_package_inventory(&package).unwrap();
+        ensure_pivot_package_inventory_preserved(&package, &expected).unwrap();
+        expected
+            .parts
+            .get_mut(cache)
+            .unwrap()
+            .relationships_part_compression = Some(CompressionMethod::Stored);
+        assert!(ensure_pivot_package_inventory_preserved(&package, &expected).is_err());
+    }
 }
