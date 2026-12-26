@@ -1763,6 +1763,15 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     pub(super) fn try_parse_a1_reference(
         &self,
     ) -> Result<Option<(SheetId, Rect, usize)>, FormulaEvalError> {
+        self.parse_a1_reference_or_spill_anchor(false)
+    }
+
+    /// An anchor can be ordered before its spill extent exists. Ordinary reads still
+    /// require a materialized extent and fail with #REF! if it is absent.
+    pub(super) fn parse_a1_reference_or_spill_anchor(
+        &self,
+        only_spill_anchor: bool,
+    ) -> Result<Option<(SheetId, Rect, usize)>, FormulaEvalError> {
         let (sheet_id, start) = self.try_parse_sheet_qualifier()?;
         let mut cursor = start;
         let mut saw_reference_char = false;
@@ -1778,6 +1787,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             return Ok(None);
         }
         let has_spill_operator = self.input[cursor..].starts_with('#');
+        if only_spill_anchor && !has_spill_operator {
+            return Ok(None);
+        }
         let next_index = cursor + usize::from(has_spill_operator);
         let next_is_boundary = self.input[next_index..]
             .chars()
@@ -1793,6 +1805,9 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if has_spill_operator {
             if rect.row_first != rect.row_last || rect.col_first != rect.col_last {
                 return Err(FormulaEvalError::Ref);
+            }
+            if only_spill_anchor {
+                return Ok(Some((sheet_id, rect, next_index)));
             }
             rect = self
                 .evaluator

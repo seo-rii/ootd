@@ -161,6 +161,21 @@ impl<'a> FormulaEvaluator<'a> {
         &mut self,
         key: (SheetId, u32, u32),
     ) -> Vec<(SheetId, Rect)> {
+        self.scan_reference_areas(key, false)
+    }
+
+    pub(crate) fn lexical_spill_anchors(
+        &mut self,
+        key: (SheetId, u32, u32),
+    ) -> Vec<(SheetId, Rect)> {
+        self.scan_reference_areas(key, true)
+    }
+
+    fn scan_reference_areas(
+        &mut self,
+        key: (SheetId, u32, u32),
+        only_spill_anchors: bool,
+    ) -> Vec<(SheetId, Rect)> {
         let Some(formula_text) = self.cell_formula_a1_text(key) else {
             return Vec::new();
         };
@@ -188,8 +203,21 @@ impl<'a> FormulaEvaluator<'a> {
                 let at_boundary = previous.is_none_or(|previous| {
                     !previous.is_alphanumeric() && !matches!(previous, '_' | '.' | '$')
                 });
+                let parse = || {
+                    if only_spill_anchors {
+                        parser
+                            .parse_a1_reference_or_spill_anchor(true)
+                            .map(|candidate| {
+                                candidate.map(|(id, rect, next)| {
+                                    (FormulaReference::single(id, rect), next)
+                                })
+                            })
+                    } else {
+                        parser.try_parse_reference_set()
+                    }
+                };
                 if at_boundary
-                    && let Ok(Some((reference, next_index))) = parser.try_parse_reference_set()
+                    && let Ok(Some((reference, next_index))) = parse()
                     && next_index > parser.index
                     && !parser.input[next_index..].trim_start().starts_with('(')
                 {

@@ -1,4 +1,7 @@
 mod incremental;
+mod spill_order;
+
+use spill_order::{Batch, in_scope};
 
 pub use incremental::IncrementalCalculationReport;
 pub(super) use incremental::IncrementalIndex;
@@ -285,19 +288,9 @@ impl ExcelRuntime {
                 .enabled
                 .then(|| self.formula_cell_values(workbook, &sheet_ids))
                 .transpose()?;
-            report = CalculationReport::default();
-            for &sheet_id in &sheet_ids {
-                let sheet_report =
-                    self.calculate_sheet_formulas_in_context(workbook, sheet_id, None, context);
-                self.commit_calc_context(context);
-                let sheet_report = sheet_report?;
-                report.evaluated.extend(sheet_report.evaluated);
-                report.unsupported.extend(sheet_report.unsupported);
-                report.external.extend(sheet_report.external);
-                report.circular.extend(sheet_report.circular);
-                report.volatile.extend(sheet_report.volatile);
-                report.errors.extend(sheet_report.errors);
-            }
+            let pass = self.calculate_pass(workbook, &sheet_ids, None, context);
+            self.commit_calc_context(context);
+            report = pass?;
             context.forget_cell_results();
             let Some(before) = before else {
                 break;
@@ -325,7 +318,7 @@ impl ExcelRuntime {
         scope: Option<Rect>,
     ) -> OmResult<CalculationReport> {
         let context = self.calc_context(workbook)?;
-        let report = self.calculate_sheet_formulas_in_context(workbook, sheet_id, scope, &context);
+        let report = self.calculate_pass(workbook, &[sheet_id], scope, &context);
         self.commit_calc_context(&context);
         report
     }
@@ -385,36 +378,43 @@ impl ExcelRuntime {
         &mut self,
         workbook: WorkbookHandle,
         sheet_id: SheetId,
-        scope: Option<Rect>,
+        batch: Batch<'_>,
         context: &CalcContext,
     ) -> OmResult<CalculationReport> {
         let snapshot = &self.runtime_workbook(workbook)?.loaded.state;
         let worksheet = snapshot.worksheet_data_for_sheet(sheet_id)?;
-        let formula_cells = worksheet
-            .cells
-            .iter()
-            .filter_map(|(&(row, col), cell)| {
-                let formula = cell.formula.as_ref()?;
-                scope
-                    .is_none_or(|rect| {
-                        (rect.row_first..=rect.row_last).contains(&row)
-                            && (rect.col_first..=rect.col_last).contains(&col)
-                    })
-                    .then(|| {
-                        (
-                            row,
-                            col,
-                            formula.text.clone(),
-                            worksheet.dynamic_array_formulas.contains(&(row, col)),
-                            worksheet
-                                .formula_groups
-                                .get(&(row, col))
-                                .filter(|group| group.kind == FormulaGroupKind::LegacyArray)
-                                .map(|group| group.range),
-                        )
-                    })
-            })
-            .collect::<Vec<_>>();
+        let formula_at = |(row, col), cell: &excel_model::CellData| {
+            let formula = cell.formula.as_ref()?;
+            Some((
+                row,
+                col,
+                formula.text.clone(),
+                worksheet.dynamic_array_formulas.contains(&(row, col)),
+                worksheet
+                    .formula_groups
+                    .get(&(row, col))
+                    .filter(|group| group.kind == FormulaGroupKind::LegacyArray)
+                    .map(|group| group.range),
+            ))
+        };
+        let formula_cells: Vec<_> = match batch {
+            Batch::Spills(anchors) => anchors
+                .iter()
+                .filter_map(|key| formula_at(*key, worksheet.cells.get(key)?))
+                .collect(),
+            Batch::Ordinary { scope, skip_spills } => worksheet
+                .cells
+                .iter()
+                .filter_map(|(&(row, col), cell)| {
+                    if !in_scope(scope, row, col)
+                        || (skip_spills && worksheet.dynamic_array_formulas.contains(&(row, col)))
+                    {
+                        return None;
+                    }
+                    formula_at((row, col), cell)
+                })
+                .collect(),
+        };
         if formula_cells.is_empty() {
             return Ok(CalculationReport::default());
         }
@@ -515,6 +515,31 @@ impl ExcelRuntime {
             false
         };
 
+        let invalidate_reads = |state: &WorkbookState| {
+            let mut evaluator = FormulaEvaluator::new(state, context);
+            context.invalidate_spill_reads(|key @ (sheet_id, row, col)| {
+                let Some(sheet) = state.formula_sheet_data(sheet_id) else {
+                    return false;
+                };
+                let Some(source) = sheet
+                    .cells
+                    .get(&(row, col))
+                    .and_then(|cell| cell.formula.as_ref())
+                else {
+                    return false;
+                };
+                if sheet.dynamic_array_formulas.contains(&(row, col))
+                    || !formula_is_volatile(&source.text)
+                    || source.text.contains('#')
+                {
+                    return false;
+                }
+                let upper = source.text.to_ascii_uppercase();
+                !upper.contains("INDIRECT")
+                    && !upper.contains("OFFSET")
+                    && evaluator.lexical_reference_areas(key).is_empty()
+            });
+        };
         let mut report = CalculationReport::default();
         let mut formula_cache_changed = false;
         let mut dynamic_updates = Vec::<((u32, u32), FormulaArrayResult)>::new();
@@ -715,8 +740,14 @@ impl ExcelRuntime {
                 }
                 worksheet.spill_ranges.insert(anchor, spill_rect);
                 worksheet.dirty = true;
+                if matches!(batch, Batch::Spills(_)) {
+                    context.pin_cell_result(
+                        (sheet_id, row, col),
+                        Ok(worksheet.cells[&anchor].value.clone()),
+                    );
+                }
             }
-            context.forget_cell_results();
+            invalidate_reads(&self.runtime_workbook(workbook)?.loaded.state);
         }
 
         if !legacy_array_updates.is_empty() {
@@ -748,7 +779,7 @@ impl ExcelRuntime {
                     }
                 }
             }
-            context.forget_cell_results();
+            invalidate_reads(&self.runtime_workbook(workbook)?.loaded.state);
         }
 
         if !scalar_formula_cells.is_empty() {
@@ -816,12 +847,6 @@ impl ExcelRuntime {
         if formula_cache_changed {
             self.runtime_workbook_mut(workbook)?.formula_cache_dirty = true;
         }
-        report.evaluated.sort_unstable();
-        report.unsupported.sort_unstable();
-        report.external.sort_unstable();
-        report.circular.sort_unstable();
-        report.volatile.sort_unstable();
-        report.errors.sort_by_key(|outcome| outcome.cell);
         Ok(report)
     }
 }

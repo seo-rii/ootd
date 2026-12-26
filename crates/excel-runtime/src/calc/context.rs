@@ -20,6 +20,7 @@ pub(crate) struct CalcContext {
     date_system: DateSystem,
     random_state: std::cell::Cell<u64>,
     cell_results: std::cell::RefCell<CalcCellResults>,
+    stable_results: std::cell::RefCell<CalcCellResults>,
     iterative: bool,
     locale: RuntimeLocale,
 }
@@ -41,6 +42,7 @@ impl CalcContext {
             },
             random_state: std::cell::Cell::new(random_state),
             cell_results: std::cell::RefCell::new(CalcCellResults::new()),
+            stable_results: std::cell::RefCell::new(CalcCellResults::new()),
             iterative: false,
             locale: environment.locale,
         }
@@ -69,14 +71,36 @@ impl CalcContext {
         self.iterative
     }
 
-    /// Discards memoized formula results after the cycle changes cell values they may read, such
-    /// as newly committed spill ranges.
+    /// A new iterative pass can no longer use any previous formula results.
     pub(crate) fn forget_cell_results(&self) {
         self.cell_results.borrow_mut().clear();
+        self.stable_results.borrow_mut().clear();
+    }
+
+    /// A spill can replace cells read during evaluation. Already committed anchor values
+    /// remain authoritative for the rest of the pass, including random draws.
+    pub(crate) fn invalidate_spill_reads(&self, mut keep: impl FnMut((SheetId, u32, u32)) -> bool) {
+        let transient = std::mem::take(&mut *self.cell_results.borrow_mut());
+        for (key, result) in transient {
+            if keep(key) {
+                self.pin_cell_result(key, result);
+            }
+        }
+    }
+
+    pub(crate) fn pin_cell_result(&self, key: (SheetId, u32, u32), result: CalcCellResult) {
+        self.stable_results
+            .borrow_mut()
+            .entry(key)
+            .or_insert(result);
     }
 
     pub(super) fn cell_result(&self, key: (SheetId, u32, u32)) -> Option<CalcCellResult> {
-        self.cell_results.borrow().get(&key).cloned()
+        self.cell_results
+            .borrow()
+            .get(&key)
+            .cloned()
+            .or_else(|| self.stable_results.borrow().get(&key).cloned())
     }
 
     pub(crate) fn remember_cell_result(&self, key: (SheetId, u32, u32), result: &CalcCellResult) {

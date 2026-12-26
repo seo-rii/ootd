@@ -14,8 +14,9 @@ dependency graph, so deep or cyclic workbooks cannot exhaust the native stack.
 - Every reference to a cell observes the memoized result, so a volatile cell such as
   `=RAND()` has one value per cycle for all of its dependents. Shared precedents are evaluated
   once, so doubling chains grow linearly rather than exponentially.
-- The memo is discarded after the cycle commits new spill ranges, because formulas evaluated
-  before that may have read the old spill children.
+- Publishing a spill invalidates reads of old children. A materialized spill used by a
+  downstream `#` reference keeps its published anchor result for the pass. Volatile scalar
+  inputs with no cell dependencies also keep their draw until the pass ends.
 
 ## Dependency Order
 
@@ -27,6 +28,20 @@ inside a referenced area becomes a precedent.
 Precedents are evaluated in post-order with an explicit heap stack, and each result is memoized.
 When the cell itself is evaluated, its references hit the memo, so native recursion stays shallow
 however long the chain is.
+
+## Spill order
+
+For a workbook, worksheet or range calculation, the runtime scans in-scope dynamic formulas
+for direct spill references, including absolute A1 addresses and quoted sheet qualifiers.
+Ordering can resolve an anchor before its first extent exists. Ordinary value reads still
+require a materialized extent, so a blocked or missing source returns `#REF!` to the consumer.
+
+The graph is traversed iteratively. Strongly connected components identify circular spill
+anchors. The remaining anchors publish in dependency order, then scalar formulas read the
+updated spill ranges. Selecting a worksheet or range does not write anchors outside that
+scope. Outcomes retain worksheet collection order and row-major order within each sheet.
+`crates/excel-runtime/tests/spill_order.rs` covers the first pass, changes in size, cross-sheet
+chains, scope, obstructions, cycles, volatile inputs and save/reopen.
 
 ## Cycles
 
@@ -76,7 +91,10 @@ The regressions are in `crates/excel-runtime/src/tests/iterative_calculation.rs`
   differ from this runtime's.
 - References computed at run time (`INDIRECT`, `OFFSET`, `INDEX` returning a reference) are not
   in the lexical graph, so chains built only from them still evaluate recursively.
-- The graph is rebuilt per cycle. There is no persistent dependency index or dirty-set
-  propagation yet.
+- Full calculation rebuilds the graph per cycle. The explicit
+  [incremental workbook API](incremental_calculation.md) retains a reverse dependency index
+  for eligible scalar formulas. Dynamic arrays use full calculation.
+- Spill ordering covers direct `A1#` dependencies. Reference expressions assembled at runtime
+  and indirect spill chains through scalar intermediates are outside that ordering contract.
 - A full-column or full-row reference scans every materialized cell in the covered rows for each
   referencing formula.
