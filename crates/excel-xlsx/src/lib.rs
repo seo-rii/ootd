@@ -1602,18 +1602,37 @@ fn discover_workbook_main_document(package: &OpcPackage) -> OmResult<WorkbookMai
     })
 }
 
+/// A checked OPC package and its discovered workbook entry point. A successful probe
+/// establishes the container format. Worksheet decoding may still fail during load.
+#[derive(Debug)]
+pub struct XlsxProbe {
+    package: OpcPackage,
+    main_document: WorkbookMainDocument,
+}
+
+impl XlsxProbe {
+    pub fn format(&self) -> FileFormat {
+        self.main_document.format
+    }
+
+    /// Decode the workbook without decompressing the original archive a second time.
+    pub fn load(self) -> OmResult<LoadedXlsxWorkbook> {
+        XlsxCodec::decode(self.package, self.main_document)
+    }
+}
+
 impl XlsxCodec {
+    /// For detection followed by loading, keep the result of [Self::probe] instead.
     pub fn sniff(&self, input: &[u8]) -> bool {
-        if is_encrypted_ooxml_compound_file(input) {
-            return false;
-        }
-        let Ok(package) = OpcPackage::from_bytes(input) else {
-            return false;
-        };
-        self.is_workbook_package(&package)
+        self.probe(input, LoadOptions::default()).is_ok()
     }
 
     pub fn load(&self, input: &[u8], options: LoadOptions) -> OmResult<LoadedXlsxWorkbook> {
+        self.probe(input, options)?.load()
+    }
+
+    /// Validate load options, preflight the package and resolve its workbook part once.
+    pub fn probe(&self, input: &[u8], options: LoadOptions) -> OmResult<XlsxProbe> {
         ensure_supported_codec_profile(options.profile, "XlsxCodec::load")?;
         if !options.preserve_unknown_parts {
             return Err(OmError::unsupported(
@@ -1638,6 +1657,13 @@ impl XlsxCodec {
             ));
         }
         let main_document = discover_workbook_main_document(&package)?;
+        Ok(XlsxProbe { package, main_document })
+    }
+
+    fn decode(
+        package: OpcPackage,
+        main_document: WorkbookMainDocument,
+    ) -> OmResult<LoadedXlsxWorkbook> {
         let active_content_inventory = collect_active_content_inventory(&package)?;
         let digital_signature_inventory = collect_digital_signature_inventory(&package)?;
         let external_data_inventory = collect_external_data_inventory(&package)?;
@@ -3874,11 +3900,6 @@ impl XlsxCodec {
             ensure_package_relationship_closure(&package)?;
         }
         Ok(package)
-    }
-
-    fn is_workbook_package(&self, package: &OpcPackage) -> bool {
-        package.contains("[Content_Types].xml")
-            && discover_workbook_main_document(package).is_ok()
     }
 }
 

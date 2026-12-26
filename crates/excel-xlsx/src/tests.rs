@@ -1621,6 +1621,34 @@
     }
 
     #[test]
+    fn probe_reuses_the_validated_package_after_input_is_released() {
+        let codec = XlsxCodec;
+        let source = workbook_with_nonstandard_main_part_bytes();
+        let expected = codec.load(&source, CommonLoadOptions::default()).unwrap();
+        let probe = codec.probe(&source, CommonLoadOptions::default()).unwrap();
+        drop(source);
+        assert_eq!(probe.format(), expected.detected_format);
+        let address = probe.package.parts().as_ptr();
+        let actual = probe.load().unwrap();
+        assert_eq!(actual.package.parts().as_ptr(), address);
+        assert_eq!(actual.state, expected.state);
+        assert_eq!(actual.support_parts, expected.support_parts);
+    }
+
+    #[test]
+    fn probe_preserves_the_option_and_package_error_contract() {
+        let codec = XlsxCodec;
+        for options in [
+            CommonLoadOptions::default(),
+            CommonLoadOptions { preserve_unknown_parts: false, ..CommonLoadOptions::default() },
+            CommonLoadOptions { read_calc_chain: false, ..CommonLoadOptions::default() },
+        ] {
+            let expected = codec.load(b"invalid input", options.clone()).unwrap_err();
+            assert_eq!(codec.probe(b"invalid input", options).unwrap_err(), expected);
+        }
+    }
+
+    #[test]
     fn root_relationship_discovers_nonstandard_workbook_part() {
         let codec = XlsxCodec;
         let source_bytes = workbook_with_nonstandard_main_part_bytes();
