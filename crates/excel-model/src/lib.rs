@@ -7,7 +7,8 @@ use office_common::{
     OmValue, OpaquePart, RangeRef, RangeSet, Rect, ReferenceTarget, SheetId, SheetKind, SheetMatch,
     SheetScope, SheetVisibility, StructuralAxis, StructuralShift, StyleId, WorkbookId,
     WorkbookModel, WorksheetModel, formula_contains_a1_reference, new_table_column_names,
-    retarget_formula_references, retarget_unqualified_references,
+    retarget_formula_references, retarget_formula_references_with_spans,
+    retarget_unqualified_references,
 };
 
 mod charts;
@@ -2045,6 +2046,24 @@ impl WorkbookState {
                 None => SheetMatch::Unknown,
             },
         };
+        let classify_span = |first: &str, last: &str| {
+            let position = |name: &str| {
+                let id = *sheet_names.get(&name.to_lowercase())?;
+                self.worksheets.iter().position(|s| s.id == id)
+            };
+            let (Some(first), Some(last), Some(edited)) = (
+                position(first),
+                position(last),
+                self.worksheets.iter().position(|s| s.id == sheet_id),
+            ) else {
+                return SheetMatch::Unknown;
+            };
+            if (first.min(last)..=first.max(last)).contains(&edited) {
+                SheetMatch::Edited
+            } else {
+                SheetMatch::Other
+            }
+        };
         let mut formula_rewrites = Vec::<(SheetId, (u32, u32), String)>::new();
         // Shared-formula groups a whole-axis shift moves or rewrites become ordinary formulas.
         let mut unshared_groups = BTreeSet::<(SheetId, (u32, u32))>::new();
@@ -2070,9 +2089,13 @@ impl WorkbookState {
                     // R1C1 references are relative to their cell, so the formula is retargeted in
                     // A1 form at the cell's old position and rewritten relative to where it lands.
                     let a1 = convert_formula_r1c1_to_a1(&formula.text, row, col);
-                    let retargeted = retarget_formula_references(&a1, shift, false, |q| {
-                        classify(Some(owner_sheet_id), q)
-                    })
+                    let retargeted = retarget_formula_references_with_spans(
+                        &a1,
+                        shift,
+                        false,
+                        |q| classify(Some(owner_sheet_id), q),
+                        classify_span,
+                    )
                     .map_err(|_| blocked())?;
                     let (new_row, new_col) = if owner_sheet_id == sheet_id {
                         shift.shift_cell((row, col)).unwrap_or((row, col))
@@ -2086,9 +2109,13 @@ impl WorkbookState {
                         moved
                     }
                 } else {
-                    retarget_formula_references(&formula.text, shift, false, |q| {
-                        classify(Some(owner_sheet_id), q)
-                    })
+                    retarget_formula_references_with_spans(
+                        &formula.text,
+                        shift,
+                        false,
+                        |q| classify(Some(owner_sheet_id), q),
+                        classify_span,
+                    )
                     .map_err(|_| blocked())?
                 };
                 if rewritten != formula.text {
@@ -2251,15 +2278,25 @@ impl WorkbookState {
                 continue;
             };
             // Relative parts of a name resolve at each caller, so only absolute references are
-            // retargeted, and unqualified references have no sheet to classify. An R1C1 name is
-            // retargeted in A1 form relative to A1, where name text is anchored.
+            // retargeted. Local names can use their owner for unqualified references.
+            // R1C1 names are stored relative to A1.
+            let owner = match defined_name.scope {
+                NameScope::Worksheet(id) => Some(id),
+                NameScope::Workbook => None,
+            };
             let text = if refers_to.is_r1c1 {
                 convert_formula_r1c1_to_a1(&refers_to.text, 1, 1)
             } else {
                 refers_to.text.clone()
             };
-            let rewritten = retarget_formula_references(&text, shift, true, |q| classify(None, q))
-                .map_err(|_| blocked())?;
+            let rewritten = retarget_formula_references_with_spans(
+                &text,
+                shift,
+                true,
+                |q| classify(owner, q),
+                classify_span,
+            )
+            .map_err(|_| blocked())?;
             if rewritten != text {
                 let rewritten = if refers_to.is_r1c1 {
                     convert_formula_a1_to_r1c1(&rewritten, 1, 1)
@@ -4059,6 +4096,80 @@ mod tests {
             super::raw_anchor_cell_rect("<xdr:twoCellAnchor><xdr:sp/></xdr:twoCellAnchor>"),
             None
         );
+    }
+
+    #[test]
+    fn structural_shift_preserves_unaffected_spans_and_localizes_sheet_names() {
+        let mut state = sample_state();
+        for (id, name) in [(40, "First"), (8, "Last May")] {
+            let mut other = state.worksheets[0].clone();
+            other.id = SheetId(id);
+            other.name = name.into();
+            state.worksheets.push(other);
+            state
+                .worksheet_data
+                .insert(SheetId(id), WorksheetData::default());
+        }
+        state
+            .add_defined_name(
+                NameScope::Worksheet(SheetId(3)),
+                "LocalAmount",
+                FormulaSource {
+                    text: "$A$8".into(),
+                    is_r1c1: false,
+                },
+                NameValidationMode::StrictExcel,
+            )
+            .unwrap();
+        let formula = "SUM('Last May:First'!A9)+SUM('Sheet1:Last May'!A2)+A8";
+        state
+            .worksheet_data
+            .get_mut(&SheetId(3))
+            .unwrap()
+            .cells
+            .insert(
+                (2, 4),
+                CellData {
+                    value: CellValue::Blank,
+                    formula: Some(FormulaSource {
+                        text: formula.into(),
+                        is_r1c1: false,
+                    }),
+                    style_id: None,
+                },
+            );
+        let insert = Rect {
+            row_first: 5,
+            row_last: 5,
+            col_first: 1,
+            col_last: ExcelLimits::MAX_COLUMN_INDEX,
+        };
+        state
+            .shift_cells_with_change(SheetId(3), insert, CellShiftDirection::Down)
+            .unwrap();
+        let actual = &state.worksheet_data[&SheetId(3)].cells[&(2, 4)]
+            .formula
+            .as_ref()
+            .unwrap()
+            .text;
+        assert_eq!(
+            actual,
+            "SUM('Last May:First'!A9)+SUM('Sheet1:Last May'!A2)+A9"
+        );
+        assert_eq!(
+            state
+                .lookup_name(Some(SheetId(3)), "LocalAmount")
+                .unwrap()
+                .refers_to
+                .text,
+            "$A$9"
+        );
+
+        // Editing one sheet inside the span must never silently change all its endpoints.
+        let before = state.clone();
+        let result = state.shift_cells_with_change(SheetId(40), insert, CellShiftDirection::Down);
+        assert_eq!(result.unwrap_err().code, OmErrorCode::Unsupported);
+        assert_eq!(state, before);
     }
 
     #[test]

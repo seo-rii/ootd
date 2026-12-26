@@ -21,7 +21,8 @@ pub use reference::{
 };
 pub use retarget::{
     RetargetBlocker, SheetMatch, StructuralAxis, StructuralShift, new_table_column_names,
-    retarget_formula_references, retarget_unqualified_references,
+    retarget_formula_references, retarget_formula_references_with_spans,
+    retarget_unqualified_references,
 };
 
 pub type OmResult<T> = Result<T, OmError>;

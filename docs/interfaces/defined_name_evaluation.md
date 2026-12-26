@@ -142,9 +142,15 @@ children from their master at open), retargets like any other formula, and is sa
 `<f>`. Groups the shift neither moves nor rewrites stay shared. A child without expanded formula
 text, as in codec-only use, refuses the shift.
 
-The shift is refused atomically, as before, when it would need to rewrite any of:
-- a reference to an unknown sheet, or a 3D reference;
-- a name whose moving reference is relative or unqualified;
+Cells and names keep a 3D reference verbatim when the edited sheet is outside its span, or
+when the coordinates are unchanged. The endpoints are resolved in tab order, including reversed
+spans and quoted names. An unqualified absolute reference in a sheet-scoped name uses its
+owning worksheet. Workbook-scoped names do not supply an implicit sheet.
+
+The shift is refused before mutation for the following cases.
+
+- An unknown sheet or a 3D reference that would move on only one sheet.
+- A name with a moving relative endpoint or an unqualified workbook-scoped reference.
 - a validation or conditional-format formula on another sheet that would change, or a
   sheet-qualified reference in one to the edited sheet that would move;
 - table or chart formulas.
@@ -175,7 +181,7 @@ row (or column) onward, as Excel shifts cells.
 - Tables, chart frames, pictures, and shapes stay put; a band that reaches one, or a picture or
   shape whose anchor cannot be read, is refused.
 
-The rules live in `office_common::retarget_formula_references` and `StructuralShift`. The
+The rules live in `office_common::retarget_formula_references_with_spans` and `StructuralShift`. The
 regressions are their unit tests, `partial_corridor_shifts_retarget_formulas_inside_the_band`,
 `partial_corridor_shifts_move_worksheet_structure_inside_the_band`,
 `structural_shifts_retarget_r1c1_formulas`, `structural_shifts_retarget_r1c1_formulas_and_names`,

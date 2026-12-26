@@ -56,6 +56,21 @@ pub fn retarget_formula_references(
     require_absolute: bool,
     sheet_of: impl Fn(Option<&str>) -> SheetMatch,
 ) -> Result<String, RetargetBlocker> {
+    retarget_formula_references_with_spans(formula, shift, require_absolute, sheet_of, |_, _| {
+        SheetMatch::Unknown
+    })
+}
+
+/// Like `retarget_formula_references`, with a workbook-aware classifier for 3D spans.
+/// A span that excludes the edited sheet or whose range does not move can be preserved
+/// verbatim. A change to just one slice cannot be represented by a single 3D reference.
+pub fn retarget_formula_references_with_spans(
+    formula: &str,
+    shift: StructuralShift,
+    require_absolute: bool,
+    sheet_of: impl Fn(Option<&str>) -> SheetMatch,
+    span_of: impl Fn(&str, &str) -> SheetMatch,
+) -> Result<String, RetargetBlocker> {
     let bytes = formula.as_bytes();
     let mut output = String::with_capacity(formula.len());
     let mut index = 0usize;
@@ -116,7 +131,16 @@ pub fn retarget_formula_references(
             continue;
         }
         let sheet = match &qualifier {
-            Some(Qualifier::Span) => return Err(RetargetBlocker::ThreeDimensionalReference),
+            Some(Qualifier::Span(first, last)) => {
+                match span_of(first, last) {
+                    SheetMatch::Other => {}
+                    SheetMatch::Edited
+                        if matches!(reference.retarget(shift), Retargeted::Unchanged) => {}
+                    _ => return Err(RetargetBlocker::ThreeDimensionalReference),
+                }
+                output.push_str(original);
+                continue;
+            }
             Some(Qualifier::Sheet(name)) => sheet_of(Some(name)),
             None => sheet_of(None),
         };
@@ -188,7 +212,7 @@ pub fn new_table_column_names(existing: &[String], count: u32) -> Vec<String> {
 
 enum Qualifier {
     Sheet(String),
-    Span,
+    Span(String, String),
 }
 
 fn next_char(formula: &str, index: usize) -> char {
@@ -261,8 +285,8 @@ fn sheet_qualifier(formula: &str, start: usize) -> Option<(Qualifier, usize)> {
     if bytes.get(after_name) != Some(&b'!') {
         return None;
     }
-    let qualifier = if raw.contains(':') {
-        Qualifier::Span
+    let qualifier = if let Some((start, end)) = raw.split_once(':') {
+        Qualifier::Span(start.to_owned(), end.to_owned())
     } else {
         Qualifier::Sheet(raw)
     };
