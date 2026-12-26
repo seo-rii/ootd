@@ -41,3 +41,23 @@ python3 scripts/workbook_bench.py target/release/examples/workbook_profile --sha
 
 Record image-heavy, highly compressed and real-world multi-sheet cases separately. Performance data cannot establish
 desktop Excel compatibility.
+
+## Comparing two executables
+
+Build the probe in both source trees using separate Cargo targets. Use the same example
+source if the older revision predates the driver. Keep both binaries available.
+
+```sh
+python3 scripts/workbook_bench.py "$NEW" --reference-binary "$OLD" --cells 100000 --runs 3 --cpu
+```
+
+This starts the reference first and alternates the order for subsequent samples of each
+case. Both binaries read the same input. The JSON `cases` field contains current medians
+and `reference.cases` contains the matching reference medians. The driver writes the
+measurements before returning a nonzero status on a regression. An existing `--baseline`
+file must have the same run count, cases and metrics. Each probe must emit all six timing
+phases exactly once and every measurement must be finite and nonnegative.
+
+On Unix, `--cpu` uses the difference in child user and system time for the whole process
+in milliseconds, including startup, file read and result verification. Wall times for
+individual phases exclude those costs. See [Linux measurements](linux_measurements.md).

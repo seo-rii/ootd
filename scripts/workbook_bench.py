@@ -61,6 +61,49 @@ def fixture(path, cells, shape):
     return last_row
 
 
+def parse_sample(output):
+    required = {"open_ms", "clean_save_ms", "edit_ms", "calculate_ms", "dirty_save_ms", "reopen_ms"}
+    values = {}
+    for field in output.split():
+        key, raw = field.split("=", 1)
+        value = float(raw)
+        if key in values or not math.isfinite(value) or value < 0:
+            raise ValueError(f"invalid metric: {field}")
+        values[key] = value
+    if required - values.keys():
+        raise ValueError(f"missing metrics: {sorted(required - values.keys())}")
+    return values
+
+
+def child_cpu_ms():
+    import resource
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return (usage.ru_utime + usage.ru_stime) * 1000
+
+
+def sample(binary, path, last_row, count, cpu):
+    command = [binary.resolve(), path, str(last_row), str(count)]
+    if cpu:
+        start = child_cpu_ms()
+    output = subprocess.check_output(command, text=True)
+    values = parse_sample(output)
+    if cpu:
+        values["process_cpu_ms"] = child_cpu_ms() - start
+    return values
+
+
+def measure(binary, reference, path, last_row, count, runs, cpu):
+    current, previous = [], []
+    order = [(binary, current)]
+    if reference:
+        order.insert(0, (reference, previous))
+    for _ in range(runs):
+        for executable, samples in order:
+            samples.append(sample(executable, path, last_row, count, cpu))
+        order.reverse()
+    return summarize(current), summarize(previous) if previous else None
+
+
 def summarize(samples):
     if not samples or any(s.keys() != samples[0].keys() for s in samples):
         raise ValueError("inconsistent measurement samples")
@@ -76,6 +119,8 @@ def regressions(previous, current, percent):
 
 
 def compare(previous, current, percent):
+    if previous.get("runs") != current.get("runs"):
+        raise ValueError("compare identical sample counts")
     if previous["cases"].keys() != current["cases"].keys() or not current["cases"]:
         raise ValueError("compare identical workload sets")
     return [f"{case}/{metric}" for case, values in current["cases"].items()
@@ -88,27 +133,41 @@ def main():
     parser.add_argument("--cells", type=int, nargs="+", default=[10_000, 100_000])
     parser.add_argument("--shape", choices=["dense", "sparse"], nargs="+", default=["dense", "sparse"])
     parser.add_argument("--runs", type=int, default=3)
-    parser.add_argument("--baseline", type=Path)
+    comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--baseline", type=Path)
+    comparison.add_argument("--reference-binary", type=Path,
+                            help="alternate executable order on each generated fixture")
+    parser.add_argument("--cpu", action="store_true", help="include child CPU time on Unix")
     parser.add_argument("--tolerance", type=float, default=10.0)
     options = parser.parse_args()
     if options.runs < 1 or not math.isfinite(options.tolerance) or options.tolerance < 0:
         parser.error("expected positive runs and finite nonnegative tolerance")
+    if options.cpu:
+        try:
+            child_cpu_ms()
+        except ImportError:
+            parser.error("--cpu requires the Unix resource module")
     results = {"runs": options.runs, "cases": {}}
+    reference = {"runs": options.runs, "cases": {}}
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:
         path = Path(folder) / "input.xlsx"
         for shape in options.shape:
             for cells in options.cells:
                 last_row = fixture(path, cells, shape)
-                samples = []
-                for _ in range(options.runs):
-                    output = subprocess.check_output(
-                        [options.binary.resolve(), path, str(last_row), str(min(ROWS_PER_SHEET, cells // 10))], text=True)
-                    samples.append({k: float(v) for k, v in
-                                    (field.split("=") for field in output.split())})
-                results["cases"][f"{shape}-{cells}"] = summarize(samples)
+                current, previous = measure(
+                    options.binary, options.reference_binary, path, last_row,
+                    min(ROWS_PER_SHEET, cells // 10), options.runs, options.cpu)
+                case = f"{shape}-{cells}"
+                results["cases"][case] = current
+                if previous is not None:
+                    reference["cases"][case] = previous
+    if options.reference_binary:
+        results["reference"] = reference
     print(json.dumps(results, indent=2, allow_nan=False))
-    if options.baseline:
-        failures = compare(json.loads(options.baseline.read_text()), results, options.tolerance)
+    if options.baseline or options.reference_binary:
+        if options.baseline:
+            reference = json.loads(options.baseline.read_text())
+        failures = compare(reference, results, options.tolerance)
         if failures:
             raise SystemExit("Regression in " + ", ".join(failures))
 

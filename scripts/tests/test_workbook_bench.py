@@ -46,3 +46,30 @@ class BenchTests(unittest.TestCase):
         for cells in [0, 11, 1_000_010]:
             with self.assertRaises(ValueError):
                 bench.fixture(io.BytesIO(), cells, "dense")
+
+    def test_paired_measurement_alternates_and_keeps_two_medians(self):
+        order = []
+
+        def fake_sample(binary, *_):
+            order.append(binary)
+            return {"open_ms": len(order)}
+
+        with patch.object(bench, "sample", side_effect=fake_sample):
+            current, previous = bench.measure("new", "old", "file", 1, 1, 3, False)
+        self.assertEqual(order, ["old", "new", "new", "old", "old", "new"])
+        self.assertEqual(current["open_ms"], 3)
+        self.assertEqual(previous["open_ms"], 4)
+
+    def test_reject_different_sample_counts(self):
+        cases = {"dense-10": {"open_ms": 2}}
+        with self.assertRaises(ValueError):
+            bench.compare({"runs": 2, "cases": cases}, {"runs": 3, "cases": cases}, 10)
+
+    def test_probe_requires_one_finite_nonnegative_value_for_each_phase(self):
+        valid = ("open_ms=1 clean_save_ms=2 edit_ms=0 calculate_ms=3 "
+                 "dirty_save_ms=4 reopen_ms=5 peak_kib=6")
+        self.assertEqual(bench.parse_sample(valid)["open_ms"], 1)
+        for raw in ("", "open_ms=1", valid + " edit_ms=2", valid.replace("=4", "=nan"),
+                    valid.replace("=2", "=-1")):
+            with self.assertRaises(ValueError, msg=raw):
+                bench.parse_sample(raw)
