@@ -31,8 +31,12 @@ form returns `ResourceLimit` on platforms that cannot represent the count; range
 paths no longer multiply `u32` height and width before widening. Runtime `CountLarge` continues to
 represent the full grid as `17_179_869_184` without allocating it.
 
-These cardinality methods establish arithmetic safety, not a memory budget. A separate resource
-policy may reject a valid but impractically large materialization before allocation.
+Dense range reads, writes, clipboard buffers and search position buffers also apply
+`excel_model::checked_materialized_cell_count`. At most 4,194,304 slots are allowed per
+materialization, matching the typed-array limit. An excessive request returns `ResourceLimit`
+before allocation or mutation. Multi-area scalar assignments count all requested slots, including
+overlaps. This bounds the slot count only. Variable-size strings and other payloads use additional
+memory. Address validation, CountLarge and sparse clear operations remain independent of this limit.
 
 ## Remaining Invariant Work
 

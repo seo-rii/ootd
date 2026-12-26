@@ -51,7 +51,8 @@ impl ExcelRuntime {
                         .loaded
                         .state
                         .worksheet_data_for_sheet(sheet_id)?;
-                    let mut values = Vec::with_capacity(rect.checked_cell_count_usize()?);
+                    let mut values =
+                        Vec::with_capacity(excel_model::checked_materialized_cell_count(&[rect])?);
                     for row in rect.row_first..=rect.row_last {
                         for col in rect.col_first..=rect.col_last {
                             let value = match worksheet.cells.get(&(row, col)) {
@@ -775,7 +776,7 @@ impl ExcelRuntime {
                     scalar => OmArray::new(
                         rect.height() as usize,
                         rect.width() as usize,
-                        vec![scalar; rect.checked_cell_count_usize()?],
+                        vec![scalar; excel_model::checked_materialized_cell_count(&[rect])?],
                     )?,
                 };
                 if matches!(member, "Formula2" | "Formula2Local") {

@@ -13180,7 +13180,7 @@ impl ExcelRuntime {
                         let source_cells = {
                             let state = &self.runtime_workbook(workbook)?.loaded.state;
                             let source_worksheet = state.worksheet_data_for_sheet(sheet_id)?;
-                            let mut cells = Vec::with_capacity(rect.checked_cell_count_usize()?);
+                            let mut cells = Vec::with_capacity(excel_model::checked_materialized_cell_count(&[rect])?);
                             let mut source_keys = BTreeSet::new();
                             for row in rect.row_first..=rect.row_last {
                                 for col in rect.col_first..=rect.col_last {
@@ -13367,7 +13367,7 @@ impl ExcelRuntime {
                             let state = &self.runtime_workbook(workbook)?.loaded.state;
                             let source_worksheet = state.worksheet_data_for_sheet(sheet_id)?;
                             let mut cells =
-                                Vec::with_capacity(rect.checked_cell_count_usize()?);
+                                Vec::with_capacity(excel_model::checked_materialized_cell_count(&[rect])?);
                             let mut keys = BTreeSet::new();
                             let mut replacements = BTreeMap::new();
                             for row in rect.row_first..=rect.row_last {
@@ -13690,7 +13690,7 @@ impl ExcelRuntime {
                             let source_worksheet =
                                 state.worksheet_data_for_sheet(clipboard_sheet_id)?;
                             let mut cells = Vec::with_capacity(
-                                clipboard_rect.checked_cell_count_usize()?,
+                                excel_model::checked_materialized_cell_count(&[clipboard_rect])?,
                             );
                             let mut keys = BTreeSet::new();
                             let mut replacements = BTreeMap::new();
@@ -27973,13 +27973,7 @@ impl ExcelRuntime {
         search_direction: i32,
     ) -> OmResult<Option<(u32, u32)>> {
         let (sheet_id, rects) = Self::range_set_single_sheet_rects(range)?;
-        let position_count = rects.iter().try_fold(0usize, |acc, rect| {
-            let area_count = rect.checked_cell_count_usize().map_err(|_| {
-                OmError::resource_limit("Range.Find searched range is too large")
-            })?;
-            acc.checked_add(area_count)
-                .ok_or_else(|| OmError::resource_limit("Range.Find searched range is too large"))
-        })?;
+        let position_count = excel_model::checked_materialized_cell_count(&rects)?;
         let mut positions = Vec::with_capacity(position_count);
         match criteria.search_order {
             XL_SEARCH_BY_ROWS => {

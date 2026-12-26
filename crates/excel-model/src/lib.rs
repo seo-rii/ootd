@@ -1549,7 +1549,7 @@ impl WorkbookState {
     pub fn get_range_values(&self, range: &RangeRef) -> OmResult<OmArray> {
         let (sheet_id, rect) = self.single_sheet_rect(range)?;
         let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
-        let mut values = Vec::with_capacity(rect.checked_cell_count_usize()?);
+        let mut values = Vec::with_capacity(checked_materialized_cell_count(&[rect])?);
 
         for row in rect.row_first..=rect.row_last {
             for col in rect.col_first..=rect.col_last {
@@ -1568,7 +1568,7 @@ impl WorkbookState {
     pub fn get_range_formulas(&self, range: &RangeRef) -> OmResult<OmArray> {
         let (sheet_id, rect) = self.single_sheet_rect(range)?;
         let worksheet = self.worksheet_data_for_sheet(sheet_id)?;
-        let mut values = Vec::with_capacity(rect.checked_cell_count_usize()?);
+        let mut values = Vec::with_capacity(checked_materialized_cell_count(&[rect])?);
 
         for row in rect.row_first..=rect.row_last {
             for col in rect.col_first..=rect.col_last {
@@ -1610,6 +1610,7 @@ impl WorkbookState {
                 )));
             }
 
+            checked_materialized_cell_count(&rects)?;
             updates.reserve(values.values.len());
             for row_offset in 0..values.rows {
                 for col_offset in 0..values.cols {
@@ -1629,7 +1630,7 @@ impl WorkbookState {
             }
 
             let value = CellValue::try_from(values.values[0].clone())?;
-            updates.reserve(checked_rect_cell_count_sum(&rects)?);
+            updates.reserve(checked_materialized_cell_count(&rects)?);
             for rect in &rects {
                 for row in rect.row_first..=rect.row_last {
                     for col in rect.col_first..=rect.col_last {
@@ -1769,6 +1770,7 @@ impl WorkbookState {
                 )));
             }
 
+            checked_materialized_cell_count(&rects)?;
             updates.reserve(values.values.len());
             for row_offset in 0..values.rows {
                 for col_offset in 0..values.cols {
@@ -1817,7 +1819,7 @@ impl WorkbookState {
                 }
                 other => (CellValue::try_from(other)?, None),
             };
-            updates.reserve(checked_rect_cell_count_sum(&rects)?);
+            updates.reserve(checked_materialized_cell_count(&rects)?);
             for rect in &rects {
                 for row in rect.row_first..=rect.row_last {
                     for col in rect.col_first..=rect.col_last {
@@ -3472,11 +3474,19 @@ impl WorkbookState {
     }
 }
 
-fn checked_rect_cell_count_sum(rects: &[Rect]) -> OmResult<usize> {
+/// Bound the number of slots in a dense value, formula, search or clipboard buffer.
+/// Geometry-only operations such as CountLarge can still cover the entire grid.
+pub fn checked_materialized_cell_count(rects: &[Rect]) -> OmResult<usize> {
+    const MAX_SLOTS: usize = 1 << 22;
     rects.iter().try_fold(0usize, |total, rect| {
         total
             .checked_add(rect.checked_cell_count_usize()?)
-            .ok_or_else(|| OmError::resource_limit("worksheet range cell count exceeds usize"))
+            .filter(|&count| count <= MAX_SLOTS)
+            .ok_or_else(|| {
+                OmError::resource_limit(format!(
+                    "dense worksheet operation exceeds {MAX_SLOTS} cells"
+                ))
+            })
     })
 }
 
@@ -5476,6 +5486,65 @@ mod tests {
 
         assert_eq!(removed.display_name, "Total");
         assert!(state.lookup_name(None, "Total").is_none());
+    }
+
+    #[test]
+    fn dense_materialization_budget_is_aggregate_and_inclusive() {
+        let area = Rect {
+            row_first: 1,
+            row_last: ExcelLimits::MAX_ROW_INDEX,
+            col_first: 1,
+            col_last: 4,
+        };
+        assert_eq!(
+            super::checked_materialized_cell_count(&[area]).unwrap(),
+            1 << 22
+        );
+        let extra = Rect::single_cell(1, 5);
+        assert_eq!(
+            super::checked_materialized_cell_count(&[area, extra])
+                .unwrap_err()
+                .code,
+            OmErrorCode::ResourceLimit
+        );
+        assert_eq!(
+            super::checked_materialized_cell_count(&[Rect {
+                col_last: 5,
+                ..area
+            }])
+            .unwrap_err()
+            .code,
+            OmErrorCode::ResourceLimit
+        );
+    }
+
+    #[test]
+    fn dense_budget_rejects_reads_and_batch_writes_before_mutation() {
+        let mut state = sample_state();
+        let before = state.clone();
+        let mut range = RangeRef::single_rect(
+            WorkbookId(7),
+            SheetId(3),
+            Rect {
+                row_first: 1,
+                row_last: ExcelLimits::MAX_ROW_INDEX,
+                col_first: 1,
+                col_last: ExcelLimits::MAX_COLUMN_INDEX,
+            },
+        );
+        for result in [
+            state.get_range_values(&range),
+            state.get_range_formulas(&range),
+        ] {
+            assert_eq!(result.unwrap_err().code, OmErrorCode::ResourceLimit);
+        }
+        range.areas.insert(0, Rect::single_cell(1, 1));
+        let value = OmArray::scalar(OmValue::Number(2.));
+        assert_eq!(
+            state.set_range_values(&range, &value).unwrap_err().code,
+            OmErrorCode::ResourceLimit
+        );
+        assert_eq!(state, before);
     }
 
     #[test]
