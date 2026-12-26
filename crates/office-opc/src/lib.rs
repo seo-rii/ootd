@@ -4,6 +4,7 @@ use quick_xml::name::ResolveResult;
 use quick_xml::{NsReader, Reader};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Write};
+use std::sync::Arc;
 pub use zip::CompressionMethod;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
@@ -51,7 +52,10 @@ pub struct OpcPart {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OpcPackage {
-    parts: Vec<OpcPart>,
+    // Preserve archive order and the borrowed slice API. Cloned snapshots share both
+    // allocations until a write, and byte-only edits leave the index shared.
+    parts: Arc<Vec<OpcPart>>,
+    part_indices: Arc<BTreeMap<String, usize>>,
 }
 
 impl OpcPackage {
@@ -62,11 +66,19 @@ impl OpcPackage {
 
     /// Validates and normalizes every part name, then constructs a package with unique identities.
     pub fn try_new(mut parts: Vec<OpcPart>) -> OmResult<Self> {
-        let canonical_names = canonical_part_names(&parts, OmErrorCode::InvalidArgument)?;
-        for (part, canonical_name) in parts.iter_mut().zip(canonical_names) {
-            part.name = canonical_name.spelling;
+        let mut part_indices = BTreeMap::new();
+        for (index, part) in parts.iter_mut().enumerate() {
+            part.name = index_part(
+                &mut part_indices,
+                index,
+                &part.name,
+                OmErrorCode::InvalidArgument,
+            )?;
         }
-        Ok(Self { parts })
+        Ok(Self {
+            parts: Arc::new(parts),
+            part_indices: Arc::new(part_indices),
+        })
     }
 
     pub fn from_bytes(bytes: &[u8]) -> OmResult<Self> {
@@ -97,7 +109,8 @@ impl OpcPackage {
         )?;
 
         let mut declared_total = 0_u64;
-        let mut part_identities = BTreeSet::new();
+        let mut part_indices = BTreeMap::new();
+        let mut entries = Vec::with_capacity(archive.len());
         for index in 0..archive.len() {
             let file = archive.by_index(index).map_err(zip_error)?;
             ensure_within_limit(
@@ -108,13 +121,13 @@ impl OpcPackage {
             if file.is_dir() {
                 continue;
             }
-            let canonical_name = canonical_part_name(file.name(), OmErrorCode::Parse)?;
-            if !part_identities.insert(canonical_name.identity.clone()) {
-                return Err(OmError::parse(format!(
-                    "duplicate OPC part identity: {}",
-                    canonical_name.spelling
-                )));
-            }
+            let spelling = index_part(
+                &mut part_indices,
+                entries.len(),
+                file.name(),
+                OmErrorCode::Parse,
+            )?;
+            entries.push((index, spelling));
 
             let uncompressed_bytes = file.size();
             ensure_within_limit(
@@ -143,16 +156,11 @@ impl OpcPackage {
             )?;
         }
 
-        let mut parts = Vec::with_capacity(archive.len());
-        let mut content_types_xml = None;
+        let mut parts = Vec::with_capacity(entries.len());
         let mut actual_total = 0_u64;
 
-        for index in 0..archive.len() {
+        for (index, name) in entries {
             let mut file = archive.by_index(index).map_err(zip_error)?;
-            if file.is_dir() {
-                continue;
-            }
-            let name = normalize_part_name(file.name())?;
             let compression = file.compression();
             let mut part_bytes = Vec::new();
             let remaining_total = limits
@@ -185,9 +193,6 @@ impl OpcPackage {
                 actual_total,
                 limits.max_total_uncompressed_bytes,
             )?;
-            if part_identity_key(&name).as_deref() == Some("[content_types].xml") {
-                content_types_xml = Some(part_bytes.clone());
-            }
             parts.push(OpcPart {
                 name,
                 content_type: None,
@@ -196,9 +201,10 @@ impl OpcPackage {
             });
         }
 
-        if let Some(content_types_xml) = content_types_xml {
-            preflight_xml_part("[Content_Types].xml", &content_types_xml, &limits)?;
-            let manifest = parse_content_types(&content_types_xml)?;
+        if let Some(&index) = part_indices.get("[content_types].xml") {
+            let content_types_xml = &parts[index].bytes;
+            preflight_xml_part("[Content_Types].xml", content_types_xml, &limits)?;
+            let manifest = parse_content_types(content_types_xml)?;
             for part in &mut parts {
                 part.content_type = manifest.resolve(&part.name);
             }
@@ -210,7 +216,10 @@ impl OpcPackage {
             }
         }
 
-        Self::try_new(parts).map_err(|error| OmError::new(OmErrorCode::Parse, error.message))
+        Ok(Self {
+            parts: Arc::new(parts),
+            part_indices: Arc::new(part_indices),
+        })
     }
 
     pub fn to_bytes(&self) -> OmResult<Vec<u8>> {
@@ -231,19 +240,12 @@ impl OpcPackage {
     }
 
     pub fn contains(&self, name: &str) -> bool {
-        let Some(identity) = part_identity_key(name) else {
-            return false;
-        };
-        self.parts
-            .iter()
-            .any(|part| part_identity_key(&part.name).as_deref() == Some(identity.as_str()))
+        self.part(name).is_some()
     }
 
     pub fn part(&self, name: &str) -> Option<&OpcPart> {
         let identity = part_identity_key(name)?;
-        self.parts
-            .iter()
-            .find(|part| part_identity_key(&part.name).as_deref() == Some(identity.as_str()))
+        self.parts.get(*self.part_indices.get(&identity)?)
     }
 
     pub fn parts(&self) -> &[OpcPart] {
@@ -264,12 +266,6 @@ impl OpcPackage {
         self.validate_content_type_cache_against(&manifest)?;
         let content_types_identity = part_identity_key(CONTENT_TYPES_PART_NAME)
             .expect("the fixed content-types part name is canonical");
-        let package_part_identities = self
-            .parts
-            .iter()
-            .filter_map(|part| part_identity_key(&part.name))
-            .filter(|part_identity| part_identity != &content_types_identity)
-            .collect::<BTreeSet<_>>();
 
         for override_part_identity in manifest.overrides.keys() {
             if override_part_identity == &content_types_identity {
@@ -277,18 +273,18 @@ impl OpcPackage {
                     "OPC content type Override cannot target the manifest itself: {override_part_identity}"
                 )));
             }
-            if !package_part_identities.contains(override_part_identity) {
+            if !self.part_indices.contains_key(override_part_identity) {
                 return Err(OmError::invalid_state(format!(
                     "OPC content type Override targets a missing package part: {override_part_identity}"
                 )));
             }
         }
 
-        for part in &self.parts {
+        for part in self.parts() {
             if part_identity_key(&part.name).as_deref() == Some(content_types_identity.as_str()) {
                 continue;
             }
-            if manifest.resolve(&part.name).is_none() {
+            if part.content_type.is_none() {
                 return Err(OmError::invalid_state(format!(
                     "OPC package part has no content type in {CONTENT_TYPES_PART_NAME}: {}",
                     part.name
@@ -335,7 +331,7 @@ impl OpcPackage {
         let content_types_identity = part_identity_key(CONTENT_TYPES_PART_NAME)
             .expect("the fixed content-types part name is canonical");
 
-        for part in &self.parts {
+        for part in self.parts() {
             if part_identity_key(&part.name).as_deref() == Some(content_types_identity.as_str()) {
                 continue;
             }
@@ -353,34 +349,32 @@ impl OpcPackage {
 
     pub fn replace_part_bytes(&mut self, name: &str, bytes: Vec<u8>) -> OmResult<()> {
         let canonical_name = canonical_part_name(name, OmErrorCode::InvalidArgument)?;
-        let part = self
-            .parts
-            .iter_mut()
-            .find(|part| {
-                part_identity_key(&part.name).as_deref() == Some(canonical_name.identity.as_str())
-            })
+        let &index = self
+            .part_indices
+            .get(&canonical_name.identity)
             .ok_or_else(|| {
                 OmError::new(
                     OmErrorCode::NotFound,
                     format!("OPC part not found: {}", canonical_name.spelling),
                 )
             })?;
-        part.bytes = bytes;
+        if self.parts[index].bytes != bytes {
+            Arc::make_mut(&mut self.parts)[index].bytes = bytes;
+        }
         Ok(())
     }
 
     pub fn add_part(&mut self, mut part: OpcPart) -> OmResult<()> {
         let canonical_name = canonical_part_name(&part.name, OmErrorCode::InvalidArgument)?;
-        for existing_name in canonical_part_names(&self.parts, OmErrorCode::InvalidArgument)? {
-            if existing_name.identity == canonical_name.identity {
-                return Err(OmError::new(
-                    OmErrorCode::InvalidArgument,
-                    format!("OPC part already exists: {}", canonical_name.spelling),
-                ));
-            }
+        if self.part_indices.contains_key(&canonical_name.identity) {
+            return Err(OmError::new(
+                OmErrorCode::InvalidArgument,
+                format!("OPC part already exists: {}", canonical_name.spelling),
+            ));
         }
         part.name = canonical_name.spelling;
-        self.parts.push(part);
+        Arc::make_mut(&mut self.part_indices).insert(canonical_name.identity, self.parts.len());
+        Arc::make_mut(&mut self.parts).push(part);
         Ok(())
     }
 
@@ -388,10 +382,18 @@ impl OpcPackage {
         let Some(identity) = part_identity_key(name) else {
             return false;
         };
-        let original_len = self.parts.len();
-        self.parts
-            .retain(|part| part_identity_key(&part.name).as_deref() != Some(identity.as_str()));
-        self.parts.len() != original_len
+        let Some(&removed) = self.part_indices.get(&identity) else {
+            return false;
+        };
+        let part_indices = Arc::make_mut(&mut self.part_indices);
+        part_indices.remove(&identity);
+        for index in part_indices.values_mut() {
+            if *index > removed {
+                *index -= 1;
+            }
+        }
+        Arc::make_mut(&mut self.parts).remove(removed);
+        true
     }
 }
 
@@ -775,8 +777,23 @@ fn canonical_part_names(
     Ok(canonical_names)
 }
 
-fn normalize_part_name(name: &str) -> OmResult<String> {
-    Ok(canonical_part_name(name, OmErrorCode::Parse)?.spelling)
+fn index_part(
+    part_indices: &mut BTreeMap<String, usize>,
+    index: usize,
+    name: &str,
+    error_code: OmErrorCode,
+) -> OmResult<String> {
+    let canonical_name = canonical_part_name(name, error_code)?;
+    if part_indices
+        .insert(canonical_name.identity, index)
+        .is_some()
+    {
+        return Err(OmError::new(
+            error_code,
+            format!("duplicate OPC part identity: {}", canonical_name.spelling),
+        ));
+    }
+    Ok(canonical_name.spelling)
 }
 
 fn part_identity_key(name: &str) -> Option<String> {
@@ -2207,6 +2224,52 @@ mod tests {
     }
 
     #[test]
+    fn package_snapshot_shares_parts_until_a_real_change_and_preserves_identity_order() {
+        let part = |name: &str, value: u8| OpcPart {
+            name: name.into(),
+            content_type: None,
+            compression: CompressionMethod::Stored,
+            bytes: vec![value],
+        };
+        let original = test_package(vec![
+            part("/A.bin", 1),
+            part("Nested/%62.bin", 2),
+            part("C.bin", 3),
+            part("D.bin", 4),
+        ]);
+        let loaded = OpcPackage::from_bytes(&original.to_bytes().unwrap()).unwrap();
+        for baseline in [&original, &loaded] {
+            let mut edited = baseline.clone();
+            assert!(std::ptr::eq(edited.parts(), baseline.parts()));
+            assert!(!edited.remove_part("/missing.bin"));
+            assert!(edited.add_part(part("NESTED/B.BIN", 5)).is_err());
+            edited.replace_part_bytes("/C.BIN", vec![3]).unwrap();
+            assert!(std::ptr::eq(edited.parts(), baseline.parts()));
+            assert!(edited.remove_part("/NESTED/B.BIN"));
+            assert!(!edited.contains("Nested/%62.bin"));
+            edited.replace_part_bytes("%63.bin", vec![8]).unwrap();
+            edited.add_part(part("nested/b.bin", 9)).unwrap();
+            assert_eq!(edited.part("/C.BIN").unwrap().bytes, [8]);
+            assert_eq!(edited.part("/D.bin").unwrap().bytes, [4]);
+            assert_eq!(edited.part("Nested/%62.bin").unwrap().bytes, [9]);
+            assert_eq!(baseline.part("/NESTED/B.BIN").unwrap().bytes, [2]);
+            assert_eq!(baseline.part("C.bin").unwrap().bytes, [3]);
+            assert_eq!(
+                edited
+                    .parts()
+                    .iter()
+                    .map(|p| p.name.as_str())
+                    .collect::<Vec<_>>(),
+                ["A.bin", "C.bin", "D.bin", "nested/b.bin"]
+            );
+            assert_eq!(
+                OpcPackage::from_bytes(&edited.to_bytes().unwrap()).unwrap(),
+                edited
+            );
+        }
+    }
+
+    #[test]
     fn part_lookup_and_add_are_case_insensitive() {
         let mut package = test_package(vec![OpcPart {
             name: "xl/workbook.xml".to_string(),
@@ -2278,7 +2341,9 @@ mod tests {
                 content_type: None,
                 compression: CompressionMethod::Stored,
                 bytes: b"opaque".to_vec(),
-            }],
+            }]
+            .into(),
+            ..OpcPackage::default()
         };
 
         let error = package
