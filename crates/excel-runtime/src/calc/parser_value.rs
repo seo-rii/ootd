@@ -427,14 +427,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 return Ok(FormulaValueProbe::Error(FormulaEvalError::Value));
             }
             let (sheet_id, rect) = reference.single_area()?;
-            if rect.row_first != rect.row_last || rect.col_first != rect.col_last {
-                return self.typed_range_array(sheet_id, rect);
-            }
-            return formula_error_value(
-                self.evaluator
-                    .cell_value_or_blank(sheet_id, rect.row_first, rect.col_first)
-                    .map(formula_value_probe_from_cell_value),
-            );
+            return self.typed_reference_value(sheet_id, rect);
         }
         if let Some(identifier) = self.parse_identifier() {
             if identifier.eq_ignore_ascii_case("TRUE") {
@@ -475,12 +468,32 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         formula_error_value(result.map(FormulaValueProbe::Array))
     }
 
-    /// A multi-cell range as an array of its cells' values, row by row.
-    fn typed_range_array(
+    /// An expression in an array argument position, with a scalar treated as one cell.
+    pub(super) fn parse_array_value_argument(
+        &mut self,
+    ) -> Result<FormulaArrayResult, FormulaEvalError> {
+        match self.parse_typed_comparison()? {
+            FormulaValueProbe::Array(array) => Ok(array),
+            FormulaValueProbe::Error(error) => Err(error),
+            value => formula_cell_value_from_probe(value)
+                .map(FormulaArrayResult::single)
+                .ok_or(FormulaEvalError::Value),
+        }
+    }
+
+    /// A single cell as a scalar, or a multi-cell range in row order.
+    pub(super) fn typed_reference_value(
         &mut self,
         sheet_id: SheetId,
         rect: Rect,
     ) -> Result<FormulaValueProbe, FormulaEvalError> {
+        if rect.row_first == rect.row_last && rect.col_first == rect.col_last {
+            return formula_error_value(self.evaluator.lookup_result_at(
+                sheet_id,
+                rect.row_first,
+                rect.col_first,
+            ));
+        }
         let count = rect
             .checked_cell_count_usize()
             .map_err(|_| FormulaEvalError::Num)?;
@@ -503,8 +516,12 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             let index = (row - rect.row_first) as usize * width + (col - rect.col_first) as usize;
             values[index] = match self.evaluator.cell_value_or_blank(sheet_id, row, col) {
                 Ok(value) => value,
-                Err(FormulaEvalError::Unsupported) => return Err(FormulaEvalError::Unsupported),
-                Err(error) => return Ok(FormulaValueProbe::Error(error)),
+                // Keep a formula error at its coordinate just like a stored error.
+                // Circular dependencies still need the evaluator's cycle handling.
+                Err(FormulaEvalError::Circular) => {
+                    return Ok(FormulaValueProbe::Error(FormulaEvalError::Circular));
+                }
+                Err(error) => error.into_cell_value().ok_or(error)?,
             };
         }
         Ok(FormulaValueProbe::Array(FormulaArrayResult {

@@ -1912,7 +1912,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             return self.parse_column_function();
         }
         if name.eq_ignore_ascii_case("COLUMNS") || name.eq_ignore_ascii_case("COLS") {
-            return self.parse_columns_function();
+            let (_, cols) = self.parse_array_dimensions()?;
+            return Ok(cols as f64);
         }
         if name.eq_ignore_ascii_case("COUNTIF") {
             return self.parse_countif_function();
@@ -1958,16 +1959,11 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             });
         }
         if name.eq_ignore_ascii_case("ISREF") {
-            self.skip_whitespace();
-            let checkpoint = self.index;
-            if let Some((_, _, next_index)) = self.try_parse_reference()? {
-                self.index = next_index;
-                self.skip_whitespace();
-                if self.consume_char(')') {
-                    return Ok(1.0);
-                }
+            if let Ok(Some(_)) = self.parse_reference_set_before_boundary(&[')'])
+                && self.consume_char(')')
+            {
+                return Ok(1.0);
             }
-            self.index = checkpoint;
             let _ = self.parse_value_probe_argument()?;
             self.skip_whitespace();
             if !self.consume_char(')') {
@@ -2968,7 +2964,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             return self.parse_row_function();
         }
         if name.eq_ignore_ascii_case("ROWS") {
-            return self.parse_rows_function();
+            let (rows, _) = self.parse_array_dimensions()?;
+            return Ok(rows as f64);
         }
         if name.eq_ignore_ascii_case("AREAS") {
             return self.parse_areas_function();

@@ -128,10 +128,12 @@ fn operators_coerce_and_compare_typed_values() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// Arrays from ranges, constants, and array functions, with operators applied element by
-/// element. P1:P3 holds 1, 2, 3 and Q1:Q3 holds 10, 20, 30.
-#[test]
-fn operators_apply_element_by_element_to_arrays() {
+/// P1:P3 holds 1, 2, 3 and Q1:Q3 holds 10, 20, 30. Column R holds scalar formulas.
+fn check_array_formulas(
+    cases: &[(&str, OmValue)],
+    spills: &[(&str, &str)],
+    spill_cells: &[(&str, f64)],
+) {
     let mut runtime = ExcelRuntime::new();
     let workbook = runtime
         .open_workbook(OpenWorkbookSpec {
@@ -166,6 +168,44 @@ fn operators_apply_element_by_element_to_arrays() {
             .dispatch_set(cell, "Value2", OmValue::Number(value), &[])
             .expect("seed value");
     }
+    for (index, (formula, _)) in cases.iter().enumerate() {
+        let cell = range(&mut runtime, &format!("R{}", index + 1));
+        runtime
+            .dispatch_set(cell, "Formula", OmValue::Text(formula.to_string()), &[])
+            .unwrap_or_else(|error| panic!("set {formula}: {error:?}"));
+    }
+    // A dynamic-array formula spills the array an expression computes.
+    for &(address, formula) in spills {
+        let spill = range(&mut runtime, address);
+        runtime
+            .dispatch_set(spill, "Formula2", OmValue::Text(formula.to_string()), &[])
+            .expect("set spilling formula");
+    }
+    runtime
+        .calculate_workbook_with_report(workbook)
+        .expect("calculate arrays");
+    let mut failures = Vec::new();
+    for (index, (formula, expected)) in cases.iter().enumerate() {
+        let cell = range(&mut runtime, &format!("R{}", index + 1));
+        let actual = runtime.dispatch_get(cell, "Value2", &[]).expect("value");
+        if &actual != expected {
+            failures.push(format!("{formula}: expected {expected:?}, got {actual:?}"));
+        }
+    }
+    for &(address, expected) in spill_cells {
+        let cell = range(&mut runtime, address);
+        let actual = runtime.dispatch_get(cell, "Value2", &[]).expect("value");
+        if actual != OmValue::Number(expected) {
+            failures.push(format!(
+                "spill {address}: expected {expected}, got {actual:?}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn operators_apply_element_by_element_to_arrays() {
     let number = OmValue::Number;
     let logical = OmValue::Bool;
     let text = |value: &str| OmValue::Text(value.to_string());
@@ -197,41 +237,86 @@ fn operators_apply_element_by_element_to_arrays() {
         // Where one value is wanted, a computed array shows its top-left element.
         ("=SUM(P1:P3)*{2,3}", number(12.0)),
     ];
-    for (index, (formula, _)) in cases.iter().enumerate() {
-        let cell = range(&mut runtime, &format!("R{}", index + 1));
-        runtime
-            .dispatch_set(cell, "Formula", OmValue::Text(formula.to_string()), &[])
-            .unwrap_or_else(|error| panic!("set {formula}: {error:?}"));
-    }
-    // A dynamic-array formula spills the array an expression computes.
-    let spill = range(&mut runtime, "T1");
-    runtime
-        .dispatch_set(
-            spill,
-            "Formula2",
-            OmValue::Text("=P1:P3*2".to_string()),
-            &[],
-        )
-        .expect("set spilling formula");
-    runtime
-        .calculate_workbook_with_report(workbook)
-        .expect("calculate arrays");
-    let mut failures = Vec::new();
-    for (index, (formula, expected)) in cases.into_iter().enumerate() {
-        let cell = range(&mut runtime, &format!("R{}", index + 1));
-        let actual = runtime.dispatch_get(cell, "Value2", &[]).expect("value");
-        if actual != expected {
-            failures.push(format!("{formula}: expected {expected:?}, got {actual:?}"));
-        }
-    }
-    for (address, expected) in [("T1", 2.0), ("T2", 4.0), ("T3", 6.0)] {
-        let cell = range(&mut runtime, address);
-        let actual = runtime.dispatch_get(cell, "Value2", &[]).expect("value");
-        if actual != OmValue::Number(expected) {
-            failures.push(format!(
-                "spill {address}: expected {expected}, got {actual:?}"
-            ));
-        }
-    }
-    assert!(failures.is_empty(), "{failures:#?}");
+    check_array_formulas(
+        &cases,
+        &[("T1", "=P1:P3*2")],
+        &[("T1", 2.0), ("T2", 4.0), ("T3", 6.0)],
+    );
+}
+
+#[test]
+fn index_and_dimensions_distinguish_references_from_computed_arrays() {
+    let number = OmValue::Number;
+    let logical = OmValue::Bool;
+    let text = |value: &str| OmValue::Text(value.to_string());
+    let cases = [
+        // A bare reference needs no value reads. An expression starting with one still
+        // has to be evaluated to find its shape.
+        ("=ROWS(P1:Q3*2)", number(3.0)),
+        ("=COLUMNS(P1:P3*{1,2})", number(2.0)),
+        ("=COLS(SEQUENCE(2,3))", number(3.0)),
+        ("=ROWS({#N/A,2;3,4})", number(2.0)),
+        ("=ROWS(INDEX(SEQUENCE(3,2),0,2))", number(3.0)),
+        ("=COLUMNS(INDEX(P1:Q3,2,0))", number(2.0)),
+        ("=ROWS(R1:R100)", number(100.0)),
+        ("=IFERROR(ROWS(1/0),99)", number(99.0)),
+        ("=INDEX(P1:Q3*2,2,2)", number(40.0)),
+        ("=INDEX({#N/A,\"x\";TRUE,4},1,2)", text("x")),
+        ("=INDEX({#N/A,\"x\";TRUE,4},2,1)", logical(true)),
+        ("=INDEX({10,20,30},2)", number(20.0)),
+        ("=INDEX(SEQUENCE(3),2)", number(2.0)),
+        ("=SUM(INDEX(SEQUENCE(2,3),2))", number(15.0)),
+        ("=SUM(INDEX(SEQUENCE(2,3),,2))", number(7.0)),
+        ("=INDEX(INDEX(SEQUENCE(3,2),0,2),2)", number(4.0)),
+        ("=INDEX(P1:Q1,2)", number(10.0)),
+        ("=SUM(INDEX({1,2;3,4},0,2))", number(6.0)),
+        ("=SUM(INDEX(P1:Q3*2,2,0))", number(44.0)),
+        ("=SUM(INDEX(SEQUENCE(2,3),0,0))", number(21.0)),
+        ("=SUM(INDEX(P1:Q3,0,2)*2)", number(120.0)),
+        ("=ROW(INDEX(P1:Q3,2,2))", number(2.0)),
+        ("=ISREF(INDEX(P1:Q3,2,2))", logical(true)),
+        ("=ISREF(INDEX({1,2;3,4},2,2))", logical(false)),
+        (
+            "=INDEX({1,2;3,4},3,1)",
+            OmValue::from(CellValue::Error(CellError::Ref)),
+        ),
+        (
+            "=INDEX({1,2;3,4},-1,1)",
+            OmValue::from(CellValue::Error(CellError::Value)),
+        ),
+        (
+            "=INDEX({1,#N/A;3,4},1,2)",
+            OmValue::from(CellValue::Error(CellError::NA)),
+        ),
+    ];
+    check_array_formulas(
+        &cases,
+        &[
+            ("U1", "=INDEX(SEQUENCE(3,2),0,2)"),
+            ("V1", "=INDEX(P1:Q3,3,0)"),
+        ],
+        &[
+            ("U1", 2.0),
+            ("U2", 4.0),
+            ("U3", 6.0),
+            ("V1", 3.0),
+            ("W1", 30.0),
+        ],
+    );
+}
+
+#[test]
+fn index_keeps_formula_errors_at_their_own_coordinates() {
+    let cases = [
+        ("=3", OmValue::Number(3.0)),
+        ("=1/0", OmValue::Error(CellError::Div0)),
+        ("=INDEX(R1:R2,0,1)", OmValue::Number(3.0)),
+        ("=INDEX(R1:R2*2,1)", OmValue::Number(6.0)),
+        ("=INDEX(R1:R2*2,2)", OmValue::Error(CellError::Div0)),
+        ("=ROWS(R1:R2*2)", OmValue::Number(2.0)),
+        ("=ISREF(INDEX(P1:Q3,9,1))", OmValue::Bool(false)),
+        ("=ISREF(INDEX(P1:Q3,2,2)*2)", OmValue::Bool(false)),
+        ("=U2", OmValue::Error(CellError::Div0)),
+    ];
+    check_array_formulas(&cases, &[("U1", "=INDEX(R1:R2,0,1)")], &[("U1", 3.0)]);
 }

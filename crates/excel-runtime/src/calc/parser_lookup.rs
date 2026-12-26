@@ -1,6 +1,79 @@
 //! Formula parser methods for references and lookups: A1/3D/defined-name references, INDEX/MATCH/XLOOKUP/VLOOKUP, ROW/COLUMN/SHEET, and array projection and generation.
 
 use super::*;
+use std::ops::Range;
+
+/// INDEX uses one-based selectors. Zero selects the whole axis, while a single
+/// selector on a horizontal vector counts columns.
+struct IndexSelection {
+    row: usize,
+    col: Option<usize>,
+    area: Option<usize>,
+}
+
+impl IndexSelection {
+    fn bounds(
+        &self,
+        rows: usize,
+        cols: usize,
+    ) -> Result<(Range<usize>, Range<usize>), FormulaEvalError> {
+        fn axis(index: usize, len: usize) -> Result<Range<usize>, FormulaEvalError> {
+            match index {
+                0 => Ok(0..len),
+                n if n <= len => Ok(n - 1..n),
+                _ => Err(FormulaEvalError::Ref),
+            }
+        }
+        let (row, col) = match self.col {
+            None if rows == 1 => (0, self.row),
+            col => (self.row, col.unwrap_or(0)),
+        };
+        Ok((axis(row, rows)?, axis(col, cols)?))
+    }
+
+    fn reference(&self, reference: FormulaReference) -> Result<FormulaReference, FormulaEvalError> {
+        let &(sheet_id, rect) = reference
+            .areas()
+            .get(self.area.unwrap_or(1) - 1)
+            .ok_or(FormulaEvalError::Ref)?;
+        let (rows, cols) = self.bounds(rect.height() as usize, rect.width() as usize)?;
+        Ok(FormulaReference::single(
+            sheet_id,
+            Rect {
+                row_first: rect.row_first + rows.start as u32,
+                row_last: rect.row_first + rows.end as u32 - 1,
+                col_first: rect.col_first + cols.start as u32,
+                col_last: rect.col_first + cols.end as u32 - 1,
+            },
+        ))
+    }
+
+    fn value(&self, mut array: FormulaArrayResult) -> Result<FormulaValueProbe, FormulaEvalError> {
+        if self.area.is_some() {
+            return Err(FormulaEvalError::Value);
+        }
+        let (rows, cols) = self.bounds(array.rows, array.cols)?;
+        if rows.len() == 1 && cols.len() == 1 {
+            let index = rows.start * array.cols + cols.start;
+            return Ok(formula_value_probe_from_cell_value(
+                array.values.swap_remove(index),
+            ));
+        }
+        if rows.len() == array.rows && cols.len() == array.cols {
+            return Ok(FormulaValueProbe::Array(array));
+        }
+        let mut values = Vec::with_capacity(rows.len() * cols.len());
+        for row in rows.clone() {
+            let offset = row * array.cols;
+            values.extend_from_slice(&array.values[offset + cols.start..offset + cols.end]);
+        }
+        Ok(FormulaValueProbe::Array(FormulaArrayResult {
+            rows: rows.len(),
+            cols: cols.len(),
+            values,
+        }))
+    }
+}
 
 impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     pub(super) fn parse_cell_value_function(
@@ -107,13 +180,21 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         Ok(rect.col_first as f64)
     }
 
-    pub(super) fn parse_columns_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let (_, rect) = self.parse_reference_argument()?;
+    /// ROWS and COLUMNS can inspect a reference without reading its cells, including
+    /// when the formula itself belongs to that reference.
+    pub(super) fn parse_array_dimensions(&mut self) -> Result<(usize, usize), FormulaEvalError> {
+        let shape = if let Some(reference) = self.parse_reference_set_before_boundary(&[')'])? {
+            let (_, rect) = reference.single_area()?;
+            (rect.height() as usize, rect.width() as usize)
+        } else {
+            let array = self.parse_array_value_argument()?;
+            (array.rows, array.cols)
+        };
         self.skip_whitespace();
         if !self.consume_char(')') {
             return Err(FormulaEvalError::Unsupported);
         }
-        Ok(rect.width() as f64)
+        Ok(shape)
     }
 
     pub(super) fn parse_row_function(&mut self) -> Result<f64, FormulaEvalError> {
@@ -130,15 +211,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             return Err(FormulaEvalError::Unsupported);
         }
         Ok(rect.row_first as f64)
-    }
-
-    pub(super) fn parse_rows_function(&mut self) -> Result<f64, FormulaEvalError> {
-        let (_, rect) = self.parse_reference_argument()?;
-        self.skip_whitespace();
-        if !self.consume_char(')') {
-            return Err(FormulaEvalError::Unsupported);
-        }
-        Ok(rect.height() as f64)
     }
 
     pub(super) fn parse_areas_function(&mut self) -> Result<f64, FormulaEvalError> {
@@ -198,74 +270,50 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
     pub(super) fn parse_index_value_function(
         &mut self,
     ) -> Result<FormulaValueProbe, FormulaEvalError> {
-        let reference = self.parse_index_reference_function()?;
-        let (sheet_id, rect) = reference.single_area()?;
-        self.evaluator
-            .lookup_result_at(sheet_id, rect.row_first, rect.col_first)
+        // Project a bare reference before reading it. For an expression such as
+        // A1:B3*2 the entire first argument determines the array to select from.
+        if let Some(reference) = self.parse_reference_set_before_boundary(&[','])? {
+            let selected = self.parse_index_selection()?.reference(reference)?;
+            let (sheet_id, rect) = selected.single_area()?;
+            return self.typed_reference_value(sheet_id, rect);
+        }
+        let array = self.parse_array_value_argument()?;
+        self.parse_index_selection()?.value(array)
     }
 
-    pub(super) fn parse_index_reference_function(
-        &mut self,
-    ) -> Result<FormulaReference, FormulaEvalError> {
-        let reference = self.parse_reference_set_argument()?;
+    fn parse_index_selection(&mut self) -> Result<IndexSelection, FormulaEvalError> {
         self.skip_whitespace();
         if !self.consume_char(',') {
             return Err(FormulaEvalError::Unsupported);
         }
-        let row_index = formula_integer_argument(self.parse_comparison()?)?;
-        if row_index < 0 {
-            return Err(FormulaEvalError::Value);
-        }
-        let mut col_index = 1_i64;
+        let row = self.parse_index_axis()?;
+        let col = if self.consume_char(',') {
+            Some(self.parse_index_axis()?)
+        } else {
+            None
+        };
+        let area = if self.consume_char(',') {
+            Some(formula_positive_position_argument(
+                self.parse_comparison()?,
+            )?)
+        } else {
+            None
+        };
         self.skip_whitespace();
-        if self.consume_char(',') {
-            col_index = formula_integer_argument(self.parse_comparison()?)?;
-            if col_index < 0 {
-                return Err(FormulaEvalError::Value);
-            }
-            self.skip_whitespace();
-        }
-        let mut area_index = 1_i64;
-        if self.consume_char(',') {
-            area_index = formula_integer_argument(self.parse_comparison()?)?;
-            if area_index < 1 {
-                return Err(FormulaEvalError::Value);
-            }
-            self.skip_whitespace();
-        }
         if !self.consume_char(')') {
             return Err(FormulaEvalError::Unsupported);
         }
-        let area_offset = usize::try_from(area_index - 1).map_err(|_| FormulaEvalError::Ref)?;
-        let (sheet_id, rect) = reference
-            .areas()
-            .get(area_offset)
-            .copied()
-            .ok_or(FormulaEvalError::Ref)?;
-        if row_index > i64::from(rect.height()) || col_index > i64::from(rect.width()) {
-            return Err(FormulaEvalError::Ref);
+        Ok(IndexSelection { row, col, area })
+    }
+
+    fn parse_index_axis(&mut self) -> Result<usize, FormulaEvalError> {
+        self.skip_whitespace();
+        if matches!(self.peek_char(), Some(',' | ')')) {
+            return Ok(0);
         }
-        let (row_first, row_last) = if row_index == 0 {
-            (rect.row_first, rect.row_last)
-        } else {
-            let row = rect.row_first + row_index as u32 - 1;
-            (row, row)
-        };
-        let (col_first, col_last) = if col_index == 0 {
-            (rect.col_first, rect.col_last)
-        } else {
-            let col = rect.col_first + col_index as u32 - 1;
-            (col, col)
-        };
-        Ok(FormulaReference::single(
-            sheet_id,
-            Rect {
-                row_first,
-                row_last,
-                col_first,
-                col_last,
-            },
-        ))
+        let index = formula_integer_argument(self.parse_comparison()?)?;
+        self.skip_whitespace();
+        usize::try_from(index).map_err(|_| FormulaEvalError::Value)
     }
 
     pub(super) fn parse_match_function(&mut self) -> Result<f64, FormulaEvalError> {
@@ -565,7 +613,8 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         name: &str,
     ) -> Result<FormulaReference, FormulaEvalError> {
         if name.eq_ignore_ascii_case("INDEX") {
-            return self.parse_index_reference_function();
+            let reference = self.parse_reference_set_argument()?;
+            return self.parse_index_selection()?.reference(reference);
         }
 
         if name.eq_ignore_ascii_case("INDIRECT") {

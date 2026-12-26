@@ -488,7 +488,14 @@ Lookup notes:
 - `XMATCH` supports exact match, wildcard match, exact-or-next-smaller, exact-or-next-larger, forward or reverse linear search, and ascending or descending binary search over one-dimensional ranges.
 - `VLOOKUP` and `HLOOKUP` support exact and ascending approximate table lookup.
 - `XLOOKUP` supports scalar one-dimensional lookup and return arrays, `if_not_found`, exact match, wildcard match, exact-or-next-smaller, exact-or-next-larger, forward or reverse linear search, and ascending or descending binary search.
-- `INDEX` supports area selection and row or column `0` reference projection in supported scalar and reference-consuming contexts; scalar cells resolve the returned reference to its upper-left value.
+- `ROWS`, `COLUMNS`, and `COLS` read the dimensions of a reference without evaluating its cells.
+  They also accept computed arrays, including those with errors in individual elements.
+- [`INDEX`](https://support.microsoft.com/en-us/excel/functions/index-function) selects from ranges,
+  array constants, and computed arrays. A zero or omitted axis selects the entire row or column.
+  A single selector on a horizontal vector counts columns. For example,
+  `=INDEX(SEQUENCE(3,2),0,2)` spills 2, 4, 6 down a column in `Formula2`, returns 2 in a scalar
+  cell, and contributes 12 to `SUM`. With a reference source, `INDEX` retains area selection and
+  returns a reference to functions such as `ROW` and `ISREF`. A computed selection has no address.
 - `GETPIVOTDATA` parses field/item pairs and returns the scalar value at the pivot-table anchor reference when no pivot cache metadata is available.
 - `INDIRECT`, `OFFSET`, and `TRIMRANGE` resolve references to the scalar upper-left value of the resulting range. `INDIRECT` supports A1 text and focused R1C1 text conversion; `TRIMRANGE` supports leading/trailing row and column trim modes.
 - `ROW()` and `COLUMN()` without arguments resolve against the formula cell position during recalculation.
@@ -737,8 +744,7 @@ External data notes:
   `=SUMPRODUCT((A1:A3>1)*B1:B3)` and `=SUM(IF(A1:A3>1,B1:B3))` work. A dynamic-array formula
   spills the array its expression computes (`=A1:A3*2`); where one value is wanted, a computed
   array shows its top-left element. Scalar functions are not yet lifted over array arguments
-  (`=SUM(LEN(A1:A3))`), and functions such as `INDEX`, `ROWS`, and `MMULT` do not yet take
-  computed arrays.
+  (`=SUM(LEN(A1:A3))`), and matrix functions such as `MMULT` do not yet take computed arrays.
 - The evaluator is otherwise numeric-first. It includes focused scalar text and date/time text-parse subsets, but broader string semantics, locale-sensitive date/time parsing, and richer coercion rules are not implemented.
 - Dynamic array support currently covers in-memory `Formula2`/`Formula2Local` spill materialization for the projection functions listed above, spill replacement, and obstruction errors. XLSX dynamic-array metadata round-trip, spill-reference operators, remaining array-producing and higher-order functions, and broader `Formula2` parity remain incomplete.
 - Lookup/reference support now includes workbook and worksheet scoped names, explicit multi-area references for supported functions, and 3D reference expansion for aggregate-style formulas. External workbook references (`[1]Sheet1!A1`) read the cached values in the workbook's `externalLink` parts without opening the linked file. It is still a focused subset and does not model broader lookup/reference families yet.
