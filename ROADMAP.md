@@ -441,8 +441,10 @@ Active order:
    inverses, and `MUNIT` identity matrices retain their full shape through expressions and
    `Formula2` spills. Numeric scalar functions such as `ABS`, `POWER`, and `ROUND`, plus `LEN`
    and `LENB`, apply element by element with the same broadcasting rules as operators.
-   Further text and error-handling functions and a persistent dependency index with dirty
-   propagation remain open under the same IDs. See
+   Error handlers, predicates and selected text functions also broadcast. Static scalar
+   workbooks can use a persistent dependency index through the explicit
+   [incremental API](docs/interfaces/incremental_calculation.md). Dynamic inputs retain full
+   recalculation. Sparse conditional aggregates read materialized offsets. See
    `docs/interfaces/excel_runtime_calculation.md` and `docs/interfaces/calculation_order.md`.
 68. Dynamic-array cell metadata is complete (2026-09-30, synthetic, part of
    `OOTD-075`/`OOTD-076`/`OOTD-077`): load resolves the workbook `sheetMetadata` part, and a
@@ -495,7 +497,9 @@ Active order:
    their ranges, including their x14 forms. `Names.Add` and `Name.RefersTo` read and report
    relative text at the active cell, and formulas use built-in names such as `Print_Area`
    without their `_xlnm.` prefix. External workbook references in cell and name formulas read
-   the cached values and names in `externalLink` parts. 3D and relative-name owners, bands that reach tables,
+   the cached values and names in `externalLink` parts. Structural edits preserve unaffected
+   3D spans and retarget unqualified absolute references in sheet-scoped names. A shift
+   affecting only part of a 3D span, ambiguous relative owners, bands that reach tables,
    drawings, or part of a merge, deletions of table headers or of structurally referenced table
    columns, and deletions of threaded or last comments still fail closed. The
    contract is `docs/interfaces/defined_name_evaluation.md`.
@@ -552,7 +556,8 @@ Exit criteria:
 
 ### M2 — Stable Internal Boundaries
 
-Status: in progress after the synthetic M1 vertical slice; real Excel evidence remains pending.
+The public object routers now dispatch to separate implementation modules. Compatibility
+evidence remains tied to M1. The library and test roots still have different size profiles.
 
 Completed slices:
 
@@ -581,12 +586,11 @@ Completed slices:
   shared sheet copy/move/delete lifecycle helpers in the runtime core.
 - Grouped Names collection and Name object get/invoke dispatch with explicit model, formula, and
   metadata dependencies.
-- Grouped Range and Areas get/set/helper dispatch by object surface; the inline Range method arm in
-  the public invoke router remains a separately characterized follow-up.
+- Grouped Range and Areas get/set/helper dispatch by object surface.
 - Grouped the chart-family helper surface, including ChartObjects, chart children, axes, legends,
   groups, series, labels, and points, in one explicit-dependency module.
-
-- Characterize and extract the remaining inline object arms from the public get/set/invoke routers.
+- Extracted the remaining inline Range, Workbook and chart operations into seven dispatch
+  modules. The runtime library root is now below the per-file rustfmt threshold.
 
 Exit criteria:
 
@@ -616,8 +620,12 @@ Completed slices:
   malformed XML is rejected before specialized codecs expose partial state.
 - Split CI portability coverage into explicit Ubuntu Rust 1.94, Ubuntu MSRV Rust 1.88, and Windows
   Rust 1.94 test lanes; the general Windows lane has no desktop Excel dependency.
-- Added a bounded per-file rustfmt gate for 40 tracked Rust files, with four reviewed monolith
-  exceptions guarded by path, minimum size, and individual growth ceilings.
+- Added a per-file rustfmt gate. Three reviewed exceptions remain, guarded by path,
+  minimum size and individual growth ceilings.
+- Added a locked registry and declared license inventory check, deterministic generated
+  [workflow checks](docs/test-protocols/offline_workflows.md) and a benchmark comparison tool.
+  Run `python3 scripts/dependency_inventory.py` locally. Review changes from `--print`
+  before updating the TSV. The inventory checks metadata drift only.
 - Enabled strict `-D warnings` Clippy for `office-idl`, `office-common`, `office-codegen`,
   `office-capture`, `office-opc`, and `excel-model` after clearing their existing warnings.
 
@@ -625,7 +633,8 @@ Continuous hardening:
 
 - Ratchet strict Clippy across `excel-runtime` and `excel-xlsx`, and shrink the reviewed rustfmt
   exception set as M2 extraction continues.
-- Add dependency/license policy, property tests, scheduled fuzzing, and benchmark trends.
+- Track repeated performance results on a controlled machine. Scheduled fuzzing, CI changes
+  and a reviewed license allowlist remain separate work.
 
 Exit criteria:
 
@@ -655,7 +664,9 @@ Completed slices:
   and extent lookup after a materialized spill changes shape.
 - Split worksheet calculation into dynamic materialization followed by scalar evaluation, so a
   scalar `SUM(J10#)` dependent observes a changed spill shape in the same `Calculate` call without
-  relying on cell order. Dynamic-to-dynamic dependencies and a general graph remain outstanding.
+  relying on cell order. Direct `A1#` edges now order dynamic anchors across worksheets.
+  Strongly connected components mark cycles. Tests exercise obstruction, scoped calculation,
+  volatile inputs, resizes and reopening. See [calculation order](docs/interfaces/calculation_order.md).
 
 Next slices:
 
@@ -664,10 +675,10 @@ Next slices:
 - Introduce a common evaluation value model for scalar, array, reference, error, lambda, and
   omitted arguments.
 - Centralize scalar, aggregate, array, and reference coercion.
-- Complete `INDEX`, `INDIRECT`, `OFFSET`, `TRIMRANGE`, names, multi-area, 3D, `@`, and
-  dynamic-to-dynamic `#` dependency semantics.
-- Add dependency invalidation and cycle handling; validate dynamic-array extension metadata and
-  save/reopen behavior against the pinned Excel Oracle profile.
+- Extend reference semantics to runtime-computed dependencies and indirect spill chains
+  through scalar intermediates. Broader coercion and reference coverage remain open.
+- Validate dynamic-array extension metadata and save/reopen behavior against the pinned
+  Excel Oracle profile.
 - Revalidate the existing 17 array functions before adding higher-order functions.
 
 Exit criteria for every supported function:
@@ -695,11 +706,11 @@ Completed slices:
   copy are rejected when either involved workbook owns a preserved pivot graph; move to a new or
   different workbook is rejected before allocation or mutation, while same-workbook reorder is
   retained and passes save/reopen preservation.
+- Guarded chart-driven sheet add, copy, move, delete and location operations before mutation.
+  Save-time verification borrows current opaque payloads while comparing with the stored bytes.
 
 Next slices:
 
-- Extend the conservative preflight to chart-driven indirect sheet lifecycle paths before allowing
-  them on pivot workbooks.
 - Replace blanket rejection with owner-aware sheet rename/copy/delete behavior only after a real
   corpus proves shared-cache and relationship ownership semantics.
 - Replace duplicate raw cache-record snapshots with a bounded digest or shared backing after the
@@ -727,6 +738,20 @@ Exit criteria:
 Linux work can progress independently of the external M1 capture. A local pass records
 synthetic or runtime evidence only. Do not infer Excel agreement or a release percentage from
 the number of completed tasks. Compare the same release build profile, input and machine.
+
+### Linux evidence on 2026-12-27
+
+| Milestone | Available now | Remaining evidence or limit |
+| --- | --- | --- |
+| M6 | [Generated benchmark and regression comparison](docs/test-protocols/workbook_bench.md), including one million cells | [Measured results](docs/test-protocols/linux_measurements.md) vary with host contention. The proposed time budgets remain provisional. |
+| M7 | Indexed package lookup, copy-on-write snapshots, a reusable [format probe and writer](docs/interfaces/xlsx_codec_options.md), owned save preparation and borrowed pivot validation | Full decoding and save verification retain multiple copies. Peak RSS remains above the reduction target. |
+| M8 | [Incremental calculation](docs/interfaces/incremental_calculation.md) with dependency invalidation, sparse criteria evaluation and a one-edit benchmark | Materialized-cell scans, complete reports and cache snapshots still cost time. Dynamic and volatile inputs trigger a full pass. |
+| M9 | Blocked matrix multiplication and up to four native workers with fixed per-dot-product order. [The kernel probe](scripts/bench_mmult.rs) compares outputs and compiler vectorization. | Only independent numeric rows run in parallel. Formula evaluation and WebAssembly remain serial. |
+| M10 | [Dense operation budgets](docs/interfaces/excel_grid_limits.md), sparse clears, lifecycle and recovery tests, interruptible per-file batch inspection | Slot limits do not cap the size of arbitrary payloads. Cancellation is at the process boundary. |
+| M11 | [Inspection CLI and Python API](docs/interfaces/workbook_inspection.md) with diagnostics, timeouts and embedding notes | No C ABI or browser binding is published. |
+| M12 | [Local generated workflows](docs/test-protocols/offline_workflows.md), negative cases and measured save/reopen checks | Real-world inputs and independent repair checks remain prerequisites for stronger claims. |
+
+The following lists define the targets used to evaluate each milestone.
 
 ### M6 — Reproducible performance measurements
 

@@ -764,9 +764,20 @@ External data notes:
   so `=SUM(LEN(A1:A3))` adds three lengths. Operators, array `IF`, and numeric functions reject
   broadcast results larger than 4,194,304 cells with `#NUM!` before allocating the result.
   `AND` and `OR` still reduce their inputs to a single logical. `MULTINOMIAL` remains scalar-only.
-  Other text functions and error handlers such as `IFERROR` still lack general elementwise evaluation.
+  `IFERROR` and `IFNA` select per element. Error predicates, `ERROR.TYPE`, `ISTEXT` and
+  `ISNUMBER` retain typed results. `UPPER`, `LOWER`, `PROPER`, `CLEAN`, `TRIM`, `LEFT`,
+  `RIGHT` and `MID` also operate on arrays. Other text functions can remain scalar.
+- `MMULT` uses contiguous column blocks. On native hosts with enough available parallelism,
+  independent output rows can use up to four threads, including the caller. Each dot product
+  keeps its original summation order. Small products and WebAssembly use the calling thread.
+- [Incremental calculation](incremental_calculation.md) can reuse static scalar results.
+  `COUNTIF`, `SUMIF` and `AVERAGEIF` can evaluate sparse rectangles through stored
+  coordinates with implicit blank handling.
 - The evaluator is otherwise numeric-first. It includes focused scalar text and date/time text-parse subsets, but broader string semantics, locale-sensitive date/time parsing, and richer coercion rules are not implemented.
-- Dynamic array support currently covers in-memory `Formula2`/`Formula2Local` spill materialization for the projection functions listed above, spill replacement, and obstruction errors. XLSX dynamic-array metadata round-trip, spill-reference operators, remaining array-producing and higher-order functions, and broader `Formula2` parity remain incomplete.
+- Dynamic array support currently covers in-memory `Formula2`/`Formula2Local` spill materialization for the projection functions listed above, spill replacement, and obstruction errors. The [metadata contract](dynamic_array_metadata.md) covers synthetic XLSX round trips.
+  [Calculation order](calculation_order.md) covers direct `A1#` references across sheets and
+  circular spill components. Indirect spill chains, remaining array-producing and higher-order
+  functions and wider `Formula2` parity remain open.
 - Lookup/reference support now includes workbook and worksheet scoped names, explicit multi-area references for supported functions, and 3D reference expansion for aggregate-style formulas. External workbook references (`[1]Sheet1!A1`) read the cached values in the workbook's `externalLink` parts without opening the linked file. It is still a focused subset and does not model broader lookup/reference families yet.
 - Runtime Range object support preserves explicit multi-area order for address, areas, count, scalar assignment, calculation, find/replace, clear, fill, offset/resize, first-area row/column projections, same-sheet `Range.Select`/`Application.Goto`/`Application.Selection`, and focused chart source binding. Active-cell fallbacks and cross-sheet selection fallbacks still use first-area boundaries; `Worksheet.Range` endpoint arguments, `Range.Sort` keys, `Worksheet.Paste` destinations, and `Range.Copy`/`Range.Cut` with `Destination` require single-area ranges, copied/cut cell paste materialization requires an explicit single-area destination when the current selection is multi-area, and `Range.PasteSpecial` requires a single-area clipboard source, while clipboard payloads retain `RangeSet` metadata for chart source binding.
 - Unsupported formulas should fail predictably, but the runtime does not yet aim for 1:1 compatibility with Excel's full calculation engine.

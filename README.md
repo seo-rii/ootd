@@ -13,29 +13,30 @@ The current repository focuses on the Excel slice first. The near-term goal is n
 
 This project is pre-1.0 and implements a broad compatibility-oriented core, but it does not yet
 claim full Excel parity. See [STATUS.md](STATUS.md) for the supported, partial, preserve-only, and
-unsupported surfaces, and [ROADMAP.md](ROADMAP.md) for the active M0-M5 sequence.
+unsupported surfaces, and [ROADMAP.md](ROADMAP.md) for the compatibility, performance and release milestones.
 
-Implemented so far:
+### Implemented capabilities
 
 - pinned documentation and capture contracts for Excel object model source acquisition,
 - `office-idl` loading for canonical schema-backed metadata,
 - `office-codegen` paths for summary generation and capture bundle normalization,
-- `office-opc` package loading with raw entry preservation,
+- `office-opc` bounded ZIP/XML loading, indexed part lookup and raw entry preservation,
 - `excel-model` workbook, worksheet, and cell state,
-- `excel-xlsx` load/save support for a focused vertical slice,
+- `excel-xlsx` format probing, package reuse, seekable writer output and verified save preparation,
 - `excel-runtime` orchestration for workbook/session and range access,
 - `excel-runtime` formula evaluation for arithmetic, comparisons, logical/control helpers, aggregate/statistical helpers, criteria aggregates, lookup/reference and reference metadata helpers, date/time serial, week, and text-parse helpers, error/info helpers, focused text helpers, and `Application`/`Worksheet.Evaluate`,
 - `excel-runtime` Formula2 two-dimensional spill support for the current dynamic-array function slice,
+- direct cross-sheet spill ordering and optional incremental calculation for static scalar formulas,
+- offline workbook inspection with Python batch processing and reproducible performance probes,
 - chart and drawing mutation with lossless-first relationship graph preservation,
 - `office-capture` support for Windows capture bundle planning and materialization.
 
-Not implemented yet:
+### Remaining compatibility work
 
 - a complete Excel object model facade,
 - full Excel calculation parity beyond the current formula subset,
-- a behavioral runner that executes the same cases in desktop Excel and OOTD,
+- pinned desktop Excel observations for the behavioral runner and runtime adapter,
 - a fully pinned real-world Windows capture bundle checked into the repository,
-- bounded loading for untrusted XLSX/OPC input,
 - typed PivotTable, pivot cache, refresh, and PivotChart integration,
 - broader Office applications beyond the current Excel-first slice.
 
@@ -49,6 +50,7 @@ Not implemented yet:
 - `crates/excel-model`: canonical workbook, worksheet, and cell state.
 - `crates/excel-xlsx`: focused XLSX reader/writer support on top of the model and OPC layers.
 - `crates/excel-runtime`: runtime orchestration and workbook/session APIs.
+- `crates/excel-oracle` provides the runtime adapter, behavioral case contracts and offline inspection.
 - `docs/`: repository documentation and spec intake notes.
 - `specs/`: canonical schemas, pinned templates, and generated spec assets.
 - `fixtures/`: reserved location for the tracked corpus and golden inputs introduced by M1; current synthetic workbooks are generated inside tests.
@@ -72,6 +74,19 @@ Run a focused crate test pass while iterating:
 cargo test -p excel-xlsx
 cargo test -p office-capture
 ```
+
+### Offline checks
+
+```sh
+cargo build --locked -p excel-oracle --example inspect_workbook
+python3 -m scripts.check_workbook_cases --binary target/debug/examples/inspect_workbook
+python3 scripts/dependency_inventory.py
+```
+
+Use the executable path under your Cargo target directory. The [inspection guide](docs/interfaces/workbook_inspection.md)
+also covers individual files, batch timeouts and report fields. For performance work see
+[recalculation](docs/interfaces/incremental_calculation.md), the [benchmark protocol](docs/test-protocols/workbook_bench.md)
+and [Linux measurements](docs/test-protocols/linux_measurements.md).
 
 ## Continuous Integration
 

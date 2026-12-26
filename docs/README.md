@@ -27,6 +27,18 @@ Some detailed implementation notes currently remain in Korean because they were 
 - [Active-content inventory and save policy](interfaces/active_content.md): VBA/XLM/ActiveX/OLE/custom UI markers, lossless preservation, and fail-closed macro conversion.
 - [Behavioral Excel Oracle protocol](test-protocols/behavioral_excel_oracle.md): typed cases, run manifests, desktop Excel execution, and differential gates.
 
+## Offline checks and measurements
+
+- [Inspect files and interpret reports](interfaces/workbook_inspection.md)
+- [Reproduce generated workflows and check error recovery](test-protocols/offline_workflows.md)
+- [Incremental workbook calculation](interfaces/incremental_calculation.md)
+- [Calculation and spill ordering](interfaces/calculation_order.md)
+- [Grid and dense allocation limits](interfaces/excel_grid_limits.md)
+- [Measure workbook operations and peak memory](test-protocols/workbook_bench.md)
+- [Linux measurements and remaining performance targets](test-protocols/linux_measurements.md)
+- [Locked dependency metadata](test-protocols/dependency_inventory.tsv) checked by
+  `python3 scripts/dependency_inventory.py` from the repository root.
+
 ## Spec Intake And Contracts
 
 - [Spec roots](spec_roots.md): source-of-truth references for XLSX, OPC, and Excel object model intake.
