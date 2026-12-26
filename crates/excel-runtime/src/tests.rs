@@ -38,6 +38,7 @@
     mod incremental;
     mod iterative_calculation;
     mod legacy_array_calculation;
+    mod optimized_calculation;
     mod pivot_chart_lifecycle;
     mod range_copy_spill;
     mod range_cut_spill;

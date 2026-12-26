@@ -61,11 +61,34 @@ fn implicit_intersection_cell(rect: Rect, position: Option<(u32, u32)>) -> Optio
     None
 }
 
+/// Stored cells in row-major order, relative to the top-left corner of a range.
+/// The sheet is immutable for a calculation so evaluating formulas can use the
+/// iterator directly, without building a second collection of coordinates.
+fn stored_offsets(
+    state: &WorkbookState,
+    sheet_id: SheetId,
+    rect: Rect,
+) -> Result<impl Iterator<Item = (u32, u32)> + '_, FormulaEvalError> {
+    let sheet = state
+        .formula_sheet_data(sheet_id)
+        .ok_or(FormulaEvalError::Ref)?;
+    Ok(sheet
+        .cells
+        .range((rect.row_first, rect.col_first)..=(rect.row_last, rect.col_last))
+        .filter_map(move |(&(row, col), _)| {
+            (rect.col_first..=rect.col_last)
+                .contains(&col)
+                .then(|| (row - rect.row_first, col - rect.col_first))
+        }))
+}
+
 pub(crate) struct FormulaEvaluator<'a> {
     pub(super) state: &'a WorkbookState,
     pub(super) context: &'a CalcContext,
     pub(super) visiting: BTreeSet<(SheetId, u32, u32)>,
     pub(super) resolving_names: BTreeSet<DefinedNameId>,
+    #[cfg(test)]
+    pub(crate) range_reads: u64,
 }
 
 impl<'a> FormulaEvaluator<'a> {
@@ -75,6 +98,8 @@ impl<'a> FormulaEvaluator<'a> {
             context,
             visiting: BTreeSet::new(),
             resolving_names: BTreeSet::new(),
+            #[cfg(test)]
+            range_reads: 0,
         }
     }
 
@@ -787,6 +812,10 @@ impl<'a> FormulaEvaluator<'a> {
         row: u32,
         col: u32,
     ) -> Result<CellValue, FormulaEvalError> {
+        #[cfg(test)]
+        {
+            self.range_reads += 1;
+        }
         if self.state.formula_sheet_data(sheet_id).is_none() {
             return Err(FormulaEvalError::Ref);
         }
@@ -863,16 +892,20 @@ impl<'a> FormulaEvaluator<'a> {
         criteria: &FormulaCriteria,
     ) -> Result<u64, FormulaEvalError> {
         let mut count = 0_u64;
-        for row in rect.row_first..=rect.row_last {
-            for col in rect.col_first..=rect.col_last {
-                let value = self.cell_value_or_blank(sheet_id, row, col)?;
-                if let CellValue::Error(error) = value {
-                    return Err(formula_eval_error_from_cell_error(error));
-                }
-                if criteria.matches(&value) {
-                    count += 1;
-                }
+        let mut absent = rect
+            .checked_cell_count()
+            .map_err(|_| FormulaEvalError::Ref)?;
+        for (row, col) in stored_offsets(self.state, sheet_id, rect)? {
+            absent -= 1;
+            let value =
+                self.cell_value_or_blank(sheet_id, rect.row_first + row, rect.col_first + col)?;
+            if let CellValue::Error(error) = value {
+                return Err(formula_eval_error_from_cell_error(error));
             }
+            count += u64::from(criteria.matches(&value));
+        }
+        if criteria.matches(&CellValue::Blank) {
+            count += absent;
         }
         Ok(count)
     }
@@ -927,32 +960,61 @@ impl<'a> FormulaEvaluator<'a> {
     ) -> Result<(f64, u64), FormulaEvalError> {
         let mut total = 0.0;
         let mut count = 0_u64;
-        for row in criteria_rect.row_first..=criteria_rect.row_last {
-            for col in criteria_rect.col_first..=criteria_rect.col_last {
-                let criteria_value = self.cell_value_or_blank(criteria_sheet_id, row, col)?;
-                if let CellValue::Error(error) = criteria_value {
+        let mut tests = stored_offsets(self.state, criteria_sheet_id, criteria_rect)?.peekable();
+        // SUMIF and AVERAGEIF use the criteria shape, even if only the top-left
+        // cell of the value range was supplied. A missing criterion can match a
+        // blank, so merge in stored values at those offsets. A sorted union
+        // preserves the first error and floating-point addition order.
+        let mut values = criteria
+            .matches(&CellValue::Blank)
+            .then(|| {
+                let aligned = Rect {
+                    row_last: value_rect.row_first + criteria_rect.height() - 1,
+                    col_last: value_rect.col_first + criteria_rect.width() - 1,
+                    ..value_rect
+                };
+                stored_offsets(self.state, value_sheet_id, aligned)
+            })
+            .transpose()?
+            .into_iter()
+            .flatten()
+            .peekable();
+        loop {
+            let (row, col) = match (tests.peek(), values.peek()) {
+                (Some(&test), Some(&value)) => test.min(value),
+                (Some(&test), None) => test,
+                (None, Some(&value)) => value,
+                (None, None) => break,
+            };
+            tests.next_if_eq(&(row, col));
+            values.next_if_eq(&(row, col));
+            let criteria_value = self.cell_value_or_blank(
+                criteria_sheet_id,
+                criteria_rect.row_first + row,
+                criteria_rect.col_first + col,
+            )?;
+            if let CellValue::Error(error) = criteria_value {
+                return Err(formula_eval_error_from_cell_error(error));
+            }
+            if !criteria.matches(&criteria_value) {
+                continue;
+            }
+            let value_row = value_rect.row_first + row;
+            let value_col = value_rect.col_first + col;
+            let value = self.cell_value_or_blank(value_sheet_id, value_row, value_col)?;
+            match value {
+                CellValue::Number(number) => {
+                    total += number;
+                    count += 1;
+                }
+                CellValue::Error(error) => {
                     return Err(formula_eval_error_from_cell_error(error));
                 }
-                if !criteria.matches(&criteria_value) {
-                    continue;
-                }
-                let value_row = value_rect.row_first + (row - criteria_rect.row_first);
-                let value_col = value_rect.col_first + (col - criteria_rect.col_first);
-                let value = self.cell_value_or_blank(value_sheet_id, value_row, value_col)?;
-                match value {
-                    CellValue::Number(number) => {
-                        total += number;
-                        count += 1;
-                    }
-                    CellValue::Error(error) => {
-                        return Err(formula_eval_error_from_cell_error(error));
-                    }
-                    CellValue::Blank
-                    | CellValue::Bool(_)
-                    | CellValue::Text(_)
-                    | CellValue::IsoDateTime(_)
-                    | CellValue::RichText(_) => {}
-                }
+                CellValue::Blank
+                | CellValue::Bool(_)
+                | CellValue::Text(_)
+                | CellValue::IsoDateTime(_)
+                | CellValue::RichText(_) => {}
             }
         }
         Ok((total, count))
