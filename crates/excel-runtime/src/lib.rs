@@ -14467,6 +14467,18 @@ impl ExcelRuntime {
                         self.set_headless_copy_mode();
                         return Ok(OmValue::Empty);
                     };
+                    Self::ensure_pivot_sheet_lifecycle_supported(
+                        self.runtime_workbook(workbook)?,
+                        "Chart.Copy",
+                    )?;
+                    if let Some((target, _)) = self.worksheet_placement_target(
+                        workbook, args.first(), args.get(1), "Chart.Copy",
+                    )? {
+                        Self::ensure_pivot_sheet_lifecycle_supported(
+                            self.runtime_workbook(target)?,
+                            "Chart.Copy",
+                        )?;
+                    }
                     let sheet_handle = self.register_worksheet_handle(workbook, sheet_id);
                     self.dispatch_invoke(sheet_handle.0, "Copy", args)
                 }
@@ -14512,6 +14524,16 @@ impl ExcelRuntime {
                         args.get(1),
                         "Chart.Move",
                     )?;
+                    Self::ensure_pivot_sheet_lifecycle_supported(
+                        self.runtime_workbook(workbook)?,
+                        "Chart.Move",
+                    )?;
+                    if let Some((target, _)) = placement_target {
+                        Self::ensure_pivot_sheet_lifecycle_supported(
+                            self.runtime_workbook(target)?,
+                            "Chart.Move",
+                        )?;
+                    }
                     let (target_workbook, insertion_index, default_sheet_to_delete) =
                         if let Some((target_workbook, insertion_index)) = placement_target {
                             (target_workbook, insertion_index, None)
@@ -16548,6 +16570,10 @@ impl ExcelRuntime {
                             self.delete_chart_object(workbook, chart_object_id)?,
                         ));
                     };
+                    Self::ensure_pivot_sheet_lifecycle_supported(
+                        self.runtime_workbook(workbook)?,
+                        "Chart.Delete",
+                    )?;
                     Ok(OmValue::Bool(
                         self.delete_worksheet(workbook, sheet_id, true)?,
                     ))
@@ -16696,6 +16722,12 @@ impl ExcelRuntime {
                         }
                     };
 
+                    if matches!(where_value as i32, XL_LOCATION_AS_NEW_SHEET | XL_LOCATION_AS_OBJECT) {
+                        Self::ensure_pivot_sheet_lifecycle_supported(
+                            self.runtime_workbook(workbook)?,
+                            "Chart.Location",
+                        )?;
+                    }
                     match where_value as i32 {
                         XL_LOCATION_AS_NEW_SHEET => {
                             if self.runtime_workbook(workbook)?.read_only {
@@ -20339,6 +20371,12 @@ impl ExcelRuntime {
             }
         };
 
+        if sheet_template == RuntimeSheetTemplate::Chart {
+            Self::ensure_pivot_sheet_lifecycle_supported(
+                self.runtime_workbook(workbook)?,
+                "Charts.Add",
+            )?;
+        }
         let base_insertion_index = self
             .worksheet_placement_index(workbook, args.first(), args.get(1), "Worksheets.Add")?
             .unwrap_or_else(|| {
