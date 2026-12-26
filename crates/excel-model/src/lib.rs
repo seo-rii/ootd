@@ -301,6 +301,76 @@ impl WorksheetData {
         ))
     }
 
+    /// Select stored coordinates without expanding the rectangular grid. A spill or
+    /// fixed group can protect blank cells with no corresponding entry in `cells`.
+    fn clear_targets(&self, rects: &[Rect], formats_only: bool) -> OmResult<BTreeSet<(u32, u32)>> {
+        let mut keys = BTreeSet::new();
+        for rect in rects {
+            let contains = |&(row, col): &(u32, u32)| {
+                (rect.row_first..=rect.row_last).contains(&row)
+                    && (rect.col_first..=rect.col_last).contains(&col)
+            };
+            let bounds = (rect.row_first, rect.col_first)..=(rect.row_last, rect.col_last);
+            keys.extend(
+                self.cells
+                    .range(bounds.clone())
+                    .filter(|(key, _)| contains(key))
+                    .map(|(&key, _)| key),
+            );
+            if formats_only {
+                continue;
+            }
+            let first_overlap = |area: &Rect| {
+                let row = rect.row_first.max(area.row_first);
+                let col = rect.col_first.max(area.col_first);
+                (row <= rect.row_last.min(area.row_last) && col <= rect.col_last.min(area.col_last))
+                    .then_some((row, col))
+            };
+            keys.extend(
+                self.dynamic_array_formulas
+                    .range(bounds.clone())
+                    .copied()
+                    .filter(contains),
+            );
+            keys.extend(
+                self.spill_owners
+                    .range(bounds.clone())
+                    .map(|(&key, _)| key)
+                    .filter(contains),
+            );
+            for (&anchor, spill) in &self.spill_ranges {
+                if let Some(first) = first_overlap(spill) {
+                    keys.insert(first);
+                    if first == anchor {
+                        // One intersecting child is enough to reject the entire batch.
+                        if first.1 < spill.col_last.min(rect.col_last) {
+                            keys.insert((first.0, first.1 + 1));
+                        } else if first.0 < spill.row_last.min(rect.row_last) {
+                            keys.insert((first.0 + 1, first.1));
+                        }
+                    }
+                }
+            }
+            for (&anchor, group) in &self.formula_groups {
+                if group.kind == FormulaGroupKind::Shared {
+                    if contains(&anchor) {
+                        keys.insert(anchor);
+                    }
+                    if let Some(member) = group.members.range(bounds.clone()).find(|k| contains(k))
+                    {
+                        keys.insert(*member);
+                    }
+                } else if let Some(first) = first_overlap(&group.range) {
+                    keys.insert(first);
+                }
+            }
+        }
+        if !formats_only {
+            self.ensure_spill_children_are_not_edited(keys.iter().copied())?;
+        }
+        Ok(keys)
+    }
+
     fn ensure_spill_children_are_not_edited(
         &self,
         keys: impl IntoIterator<Item = (u32, u32)>,
@@ -3322,49 +3392,40 @@ impl WorkbookState {
     pub fn clear_range_contents_with_change(&mut self, range: &RangeRef) -> OmResult<bool> {
         let (sheet_id, rects) = self.same_sheet_rects(range)?;
         let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
-        worksheet.ensure_spill_children_are_not_edited(rects.iter().flat_map(|rect| {
-            (rect.row_first..=rect.row_last)
-                .flat_map(move |row| (rect.col_first..=rect.col_last).map(move |col| (row, col)))
-        }))?;
+        let keys = worksheet.clear_targets(&rects, false)?;
         let mut changed_any = false;
-        for rect in rects {
-            for row in rect.row_first..=rect.row_last {
-                for col in rect.col_first..=rect.col_last {
-                    let key = (row, col);
-                    let mut changed = false;
-                    let mut remove = false;
+        for key in keys {
+            let mut changed = false;
+            let mut remove = false;
 
-                    if worksheet.spill_owners.contains_key(&key)
-                        || worksheet.spill_ranges.contains_key(&key)
-                        || worksheet.dynamic_array_formulas.contains(&key)
-                    {
-                        worksheet.prepare_cell_for_edit(key);
-                        changed = true;
-                    }
+            if worksheet.spill_owners.contains_key(&key)
+                || worksheet.spill_ranges.contains_key(&key)
+                || worksheet.dynamic_array_formulas.contains(&key)
+            {
+                worksheet.prepare_cell_for_edit(key);
+                changed = true;
+            }
 
-                    if let Some(existing) = worksheet.cells.get_mut(&key) {
-                        if matches!(existing.value, CellValue::Blank) && existing.formula.is_none()
-                        {
-                            if !changed {
-                                continue;
-                            }
-                        } else {
-                            existing.value = CellValue::Blank;
-                            existing.formula = None;
-                            remove = existing.style_id.is_none();
-                            changed = true;
-                        }
+            if let Some(existing) = worksheet.cells.get_mut(&key) {
+                if matches!(existing.value, CellValue::Blank) && existing.formula.is_none() {
+                    if !changed {
+                        continue;
                     }
-
-                    if changed {
-                        changed_any = true;
-                        if remove {
-                            worksheet.cells.remove(&key);
-                        }
-                        worksheet.dirty = true;
-                        worksheet.dirty_cells.insert(key);
-                    }
+                } else {
+                    existing.value = CellValue::Blank;
+                    existing.formula = None;
+                    remove = existing.style_id.is_none();
+                    changed = true;
                 }
+            }
+
+            if changed {
+                changed_any = true;
+                if remove {
+                    worksheet.cells.remove(&key);
+                }
+                worksheet.dirty = true;
+                worksheet.dirty_cells.insert(key);
             }
         }
 
@@ -3374,23 +3435,15 @@ impl WorkbookState {
     pub fn clear_range_with_change(&mut self, range: &RangeRef) -> OmResult<bool> {
         let (sheet_id, rects) = self.same_sheet_rects(range)?;
         let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
-        worksheet.ensure_spill_children_are_not_edited(rects.iter().flat_map(|rect| {
-            (rect.row_first..=rect.row_last)
-                .flat_map(move |row| (rect.col_first..=rect.col_last).map(move |col| (row, col)))
-        }))?;
+        let keys = worksheet.clear_targets(&rects, false)?;
         let mut changed_any = false;
-        for rect in rects {
-            for row in rect.row_first..=rect.row_last {
-                for col in rect.col_first..=rect.col_last {
-                    let key = (row, col);
-                    let metadata_changed = worksheet.prepare_cell_for_edit_with_change(key);
-                    let cell_changed = worksheet.cells.remove(&key).is_some();
-                    if metadata_changed || cell_changed {
-                        worksheet.dirty = true;
-                        worksheet.dirty_cells.insert(key);
-                        changed_any = true;
-                    }
-                }
+        for key in keys {
+            let metadata_changed = worksheet.prepare_cell_for_edit_with_change(key);
+            let cell_changed = worksheet.cells.remove(&key).is_some();
+            if metadata_changed || cell_changed {
+                worksheet.dirty = true;
+                worksheet.dirty_cells.insert(key);
+                changed_any = true;
             }
         }
 
@@ -3400,30 +3453,26 @@ impl WorkbookState {
     pub fn clear_range_formats_with_change(&mut self, range: &RangeRef) -> OmResult<bool> {
         let (sheet_id, rects) = self.same_sheet_rects(range)?;
         let worksheet = self.worksheet_data_for_sheet_mut(sheet_id)?;
+        let keys = worksheet.clear_targets(&rects, true)?;
         let mut changed_any = false;
-        for rect in rects {
-            for row in rect.row_first..=rect.row_last {
-                for col in rect.col_first..=rect.col_last {
-                    let key = (row, col);
-                    let preserve_topology_cell = worksheet.spill_owner_for_key(key).is_some()
-                        || worksheet.spill_ranges.contains_key(&key)
-                        || worksheet.dynamic_array_formulas.contains(&key);
-                    let mut remove_cell = false;
-                    if let Some(existing) = worksheet.cells.get_mut(&key)
-                        && existing.style_id.is_some()
-                    {
-                        existing.style_id = None;
-                        remove_cell = !preserve_topology_cell
-                            && matches!(existing.value, CellValue::Blank)
-                            && existing.formula.is_none();
-                        worksheet.dirty = true;
-                        worksheet.dirty_cells.insert(key);
-                        changed_any = true;
-                    }
-                    if remove_cell {
-                        worksheet.cells.remove(&key);
-                    }
-                }
+        for key in keys {
+            let preserve_topology_cell = worksheet.spill_owner_for_key(key).is_some()
+                || worksheet.spill_ranges.contains_key(&key)
+                || worksheet.dynamic_array_formulas.contains(&key);
+            let mut remove_cell = false;
+            if let Some(existing) = worksheet.cells.get_mut(&key)
+                && existing.style_id.is_some()
+            {
+                existing.style_id = None;
+                remove_cell = !preserve_topology_cell
+                    && matches!(existing.value, CellValue::Blank)
+                    && existing.formula.is_none();
+                worksheet.dirty = true;
+                worksheet.dirty_cells.insert(key);
+                changed_any = true;
+            }
+            if remove_cell {
+                worksheet.cells.remove(&key);
             }
         }
 
@@ -5486,6 +5535,51 @@ mod tests {
 
         assert_eq!(removed.display_name, "Total");
         assert!(state.lookup_name(None, "Total").is_none());
+    }
+
+    #[test]
+    fn sparse_clear_visits_stored_cells_and_protects_unstored_spill_children() {
+        let mut state = sample_state();
+        let grid = Rect {
+            row_first: 1,
+            row_last: ExcelLimits::MAX_ROW_INDEX,
+            col_first: 1,
+            col_last: ExcelLimits::MAX_COLUMN_INDEX,
+        };
+        let data = state.worksheet_data_for_sheet_mut(SheetId(3)).unwrap();
+        let original = data.cells.len();
+        assert_eq!(data.clear_targets(&[grid], false).unwrap().len(), original);
+        data.spill_ranges.insert(
+            (900_000, 4),
+            Rect {
+                row_first: 900_000,
+                row_last: 900_000,
+                col_first: 4,
+                col_last: 6,
+            },
+        );
+        let range = RangeRef::single_rect(WorkbookId(7), SheetId(3), grid);
+        let snapshot = state.clone();
+        assert_eq!(
+            state.clear_range_with_change(&range).unwrap_err().code,
+            OmErrorCode::InvalidState
+        );
+        assert_eq!(state, snapshot);
+        state
+            .worksheet_data_for_sheet_mut(SheetId(3))
+            .unwrap()
+            .spill_ranges
+            .clear();
+        assert!(state.clear_range_contents_with_change(&range).unwrap());
+        assert!(!state.clear_range_contents_with_change(&range).unwrap());
+        state.clear_range_formats_with_change(&range).unwrap();
+        assert!(
+            state
+                .worksheet_data_for_sheet(SheetId(3))
+                .unwrap()
+                .cells
+                .is_empty()
+        );
     }
 
     #[test]
