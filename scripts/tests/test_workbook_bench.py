@@ -1,5 +1,6 @@
 import io
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 import zipfile
 from scripts import workbook_bench as bench
@@ -17,6 +18,17 @@ class BenchTests(unittest.TestCase):
                 self.assertEqual(cells[0].get("r"), "A1")
                 self.assertEqual(cells[-1].get("r"), "K2" if shape == "dense" else "K1000")
                 self.assertIsNotNone(cells[-1].find("{*}f"))
+
+    def test_large_workloads_split_under_the_xml_event_budget(self):
+        target = io.BytesIO()
+        with patch.object(bench, "ROWS_PER_SHEET", 3):
+            self.assertEqual(bench.fixture(target, 80, "dense"), 3)
+        with zipfile.ZipFile(target) as package:
+            self.assertEqual(len(ET.fromstring(package.read("xl/workbook.xml")).findall(".//{*}sheet")), 3)
+            sheets = [ET.fromstring(package.read(f"xl/worksheets/sheet{i}.xml")) for i in (1, 2, 3)]
+            self.assertEqual([len(s.findall(".//{*}c")) for s in sheets], [31, 30, 20])
+            self.assertEqual(sheets[0].find(".//{*}f").text, 'COUNTIF(A1:A3,">0")')
+            self.assertEqual(len(ET.fromstring(package.read("xl/_rels/workbook.xml.rels"))), 3)
 
     def test_median_and_regressions(self):
         current = bench.summarize([{"open_ms": n} for n in [1, 12, 120]])

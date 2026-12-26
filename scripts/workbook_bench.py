@@ -14,35 +14,51 @@ MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml"
 
 
+# Each numeric cell consumes five XML events, plus row/sheet wrappers. Keep
+# individual parts well below the default 5,000,000-event input limit.
+ROWS_PER_SHEET = 50_000
+
+
 def fixture(path, cells, shape):
     if shape not in ("dense", "sparse") or not 10 <= cells <= 1_000_000 or cells % 10:
         raise ValueError("expected 10 to 1000000 numeric cells in complete rows of ten")
     rows = cells // 10
-    stride = 1 if shape == "dense" else min(1000, 1048576 // max(rows - 1, 1))
+    chunks = [min(rows - start, ROWS_PER_SHEET) for start in range(0, rows, ROWS_PER_SHEET)]
     with zipfile.ZipFile(path, "w") as z:
         def part(name, xml):
             z.writestr(zipfile.ZipInfo(name), xml.encode())
 
+        overrides, links, sheets = [], [], []
+        for number in range(1, len(chunks) + 1):
+            target = f"worksheets/sheet{number}.xml"
+            name = "Sales" if number == 1 else f"Sales{number}"
+            overrides.append(f'<Override PartName="/xl/{target}" ContentType="{MIME}.worksheet+xml"/>')
+            links.append(f'<Relationship Id="rId{number}" Type="{REL}/worksheet" Target="{target}"/>')
+            sheets.append(f'<sheet name="{name}" sheetId="{number}" r:id="rId{number}"/>')
+
         part("[Content_Types].xml", f'<Types xmlns="{PKG}/content-types">'
              '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
              f'<Override PartName="/xl/workbook.xml" ContentType="{MIME}.sheet.main+xml"/>'
-             f'<Override PartName="/xl/worksheets/sheet1.xml" ContentType="{MIME}.worksheet+xml"/></Types>')
-        for rels, target, kind in [("_rels/.rels", "xl/workbook.xml", "officeDocument"),
-                                   ("xl/_rels/workbook.xml.rels", "worksheets/sheet1.xml", "worksheet")]:
-            part(rels, f'<Relationships xmlns="{PKG}/relationships">'
-                 f'<Relationship Id="rId1" Type="{REL}/{kind}" Target="{target}"/></Relationships>')
+             + "".join(overrides) + '</Types>')
+        part("_rels/.rels", f'<Relationships xmlns="{PKG}/relationships">'
+             f'<Relationship Id="rId1" Type="{REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        part("xl/_rels/workbook.xml.rels", f'<Relationships xmlns="{PKG}/relationships">'
+             + "".join(links) + '</Relationships>')
         part("xl/workbook.xml", f'<workbook xmlns="{MAIN}" xmlns:r="{REL}"><sheets>'
-             '<sheet name="Sales" sheetId="1" r:id="rId1"/></sheets></workbook>')
-        with z.open(zipfile.ZipInfo("xl/worksheets/sheet1.xml"), "w") as sheet:
-            sheet.write(f'<worksheet xmlns="{MAIN}"><sheetData>'.encode())
-            for i in range(rows):
-                row = i + 1 if stride == 1 else max(1, i * stride)
-                data = "".join(f'<c r="{c}{row}"><v>{i + 1}</v></c>' for c in "ABCDEFGHIJ")
-                if i == rows - 1:
-                    data += f'<c r="K{row}"><f>COUNTIF(A1:A{row},"&gt;0")</f><v>{rows}</v></c>'
-                sheet.write(f'<row r="{row}">{data}</row>'.encode())
-            sheet.write(b"</sheetData></worksheet>")
-    return row
+             + "".join(sheets) + '</sheets></workbook>')
+        for number, count in enumerate(chunks, start=1):
+            stride = 1 if shape == "dense" else min(1000, 1048576 // max(count - 1, 1))
+            with z.open(zipfile.ZipInfo(f"xl/worksheets/sheet{number}.xml"), "w") as sheet:
+                sheet.write(f'<worksheet xmlns="{MAIN}"><sheetData>'.encode())
+                for i in range(count):
+                    row = i + 1 if stride == 1 else max(1, i * stride)
+                    data = "".join(f'<c r="{c}{row}"><v>{i + 1}</v></c>' for c in "ABCDEFGHIJ")
+                    if i == count - 1 and number == 1:
+                        last_row = row
+                        data += f'<c r="K{row}"><f>COUNTIF(A1:A{row},"&gt;0")</f><v>{count}</v></c>'
+                    sheet.write(f'<row r="{row}">{data}</row>'.encode())
+                sheet.write(b"</sheetData></worksheet>")
+    return last_row
 
 
 def summarize(samples):
@@ -86,7 +102,7 @@ def main():
                 samples = []
                 for _ in range(options.runs):
                     output = subprocess.check_output(
-                        [options.binary.resolve(), path, str(last_row), str(cells // 10)], text=True)
+                        [options.binary.resolve(), path, str(last_row), str(min(ROWS_PER_SHEET, cells // 10))], text=True)
                     samples.append({k: float(v) for k, v in
                                     (field.split("=") for field in output.split())})
                 results["cases"][f"{shape}-{cells}"] = summarize(samples)
