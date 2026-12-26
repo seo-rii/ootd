@@ -1,7 +1,14 @@
 mod application;
 mod chart;
+mod chart_child_methods;
+mod chart_child_setters;
+mod chart_format_getters;
+mod chart_methods;
+mod chart_setters;
 mod names;
 mod range;
+mod range_methods;
 mod workbook;
+mod workbook_setters;
 mod worksheet;
 mod worksheet_function;

@@ -16,7 +16,6 @@ MAX_RUSTFMT_FILE_BYTES = 1_000_000
 # These files predate the bounded format gate. Their individual ceilings make
 # growth an explicit review event while module extraction continues.
 REVIEWED_OVERSIZED_RUST_FILES: dict[Path, int] = {
-    Path("crates/excel-runtime/src/lib.rs"): 1_650_000,
     Path("crates/excel-runtime/src/tests.rs"): 4_900_000,
     Path("crates/excel-xlsx/src/lib.rs"): 1_425_000,
     Path("crates/excel-xlsx/src/tests.rs"): 4_800_000,

@@ -10,36 +10,34 @@ pub use recalculation::{
 };
 
 use calc::{
-    FormulaArrayResult, FormulaEvaluator, convert_formula_a1_to_r1c1,
-    convert_formula_r1c1_to_a1, expand_shared_formula_children, format_external_address_qualifier,
-    format_formula_string_literal,
-    format_rect_address_with_flags, format_rect_r1c1_address_with_flags, formula_cell_error_text,
-    formula_sheet_address_qualifier, parse_rect_a1, render_range_text_value,
-    shift_formula_a1_references, shift_formula_a1_references_wrapping,
-    split_reference_union_text, worksheet_function_formula_name,
+    FormulaArrayResult, FormulaEvaluator, convert_formula_a1_to_r1c1, convert_formula_r1c1_to_a1,
+    expand_shared_formula_children, format_external_address_qualifier,
+    format_formula_string_literal, format_rect_address_with_flags,
+    format_rect_r1c1_address_with_flags, formula_cell_error_text, formula_sheet_address_qualifier,
+    parse_rect_a1, render_range_text_value, shift_formula_a1_references,
+    shift_formula_a1_references_wrapping, split_reference_union_text,
+    worksheet_function_formula_name,
 };
 #[cfg(test)]
 use calc::{
     formula_complex_from_text, formula_current_excel_serial, formula_date_serial_from_args,
 };
 use excel_model::{
-    AxisModel, ChartAxisCrosses, ChartAxisDisplayUnit, ChartAxisGroup, ChartAxisKind,
-    ChartAxisScaleType, ChartAxisTimeUnit, ChartBarShape, ChartBuiltInDisplayUnit,
+    AxisModel, CellShiftDirection, ChartAxisCrosses, ChartAxisDisplayUnit, ChartAxisGroup,
+    ChartAxisKind, ChartAxisScaleType, ChartAxisTimeUnit, ChartBarShape, ChartBuiltInDisplayUnit,
     ChartDataLabelPosition, ChartDataLabelsModel, ChartDataTableModel, ChartDisplayBlanksAs,
-    ChartLayoutMode, ChartLayoutTarget, ChartLegendPosition, ChartManualLayout,
-    ChartMarkerStyle, ChartModel, ChartObjectModel, ChartProtectionModel, ChartSheetBinding,
-    ChartSizeRepresents, ChartSourceExpr, ChartSplitType, ChartText, ChartTickLabelPosition,
-    ChartTickMark, ChartType, ChartView3DModel, DefinedNameTable, DrawingModel, DrawingObjectModel,
-    CellShiftDirection, LegendModel, SeriesModel, WorkbookState, WorksheetData,
-    resolve_chart_source_reference_with_names,
+    ChartLayoutMode, ChartLayoutTarget, ChartLegendPosition, ChartManualLayout, ChartMarkerStyle,
+    ChartModel, ChartObjectModel, ChartProtectionModel, ChartSheetBinding, ChartSizeRepresents,
+    ChartSourceExpr, ChartSplitType, ChartText, ChartTickLabelPosition, ChartTickMark, ChartType,
+    ChartView3DModel, DefinedNameTable, DrawingModel, DrawingObjectModel, LegendModel, SeriesModel,
+    WorkbookState, WorksheetData, resolve_chart_source_reference_with_names,
 };
 use excel_xlsx::{
     ActiveContentSaveOutput, ChartSupportRelationshipBinding, LoadedXlsxWorkbook,
-    PendingChartRelationshipGraph,
-    PendingDrawingRelationshipGraph, PendingPackagePart, PendingPackageRelationship,
-    PreparedXlsxSave, SheetDrawingSupportParts, WorksheetSupportParts, XlsxCodec,
-    WorkbookCalculationMode, WorkbookCalculationState, WorkbookIteration, encode_chart_model_xml,
-    materialize_state_only_chart_graphs,
+    PendingChartRelationshipGraph, PendingDrawingRelationshipGraph, PendingPackagePart,
+    PendingPackageRelationship, PreparedXlsxSave, SheetDrawingSupportParts,
+    WorkbookCalculationMode, WorkbookCalculationState, WorkbookIteration, WorksheetSupportParts,
+    XlsxCodec, encode_chart_model_xml, materialize_state_only_chart_graphs,
 };
 use office_codegen::{OmFocusSurfaceRegistry, build_focus_surface_registry_from_json};
 use office_common::{
@@ -47,11 +45,10 @@ use office_common::{
     DefinedNameId, DrawingAnchor, DrawingId, DrawingObjectId, ExcelLimits, ExcelProfile,
     ExternalDataAccessReport, ExternalDataPolicy, FileFormat, FormulaSource, GetRangeValuesSpec,
     LoadOptions, NameScope, NameValidationMode, ObjectHandle, ObjectPlacement, OmArray, OmError,
-    OmErrorCode, OmResult, OmValue, OpaquePart,
-    OpenWorkbookSpec, PointEmu, RangeArea, RangeHandle, RangeRef, RangeSet, Rect, ReferenceTarget,
-    SaveOptions, SaveWorkbookSpec, SetRangeValuesSpec, SheetId, SheetKind, SheetScope,
-    SheetVisibility, SizeEmu, WorkbookHandle, WorkbookId, WorkbookModel, WorksheetHandle,
-    WorksheetModel,
+    OmErrorCode, OmResult, OmValue, OpaquePart, OpenWorkbookSpec, PointEmu, RangeArea, RangeHandle,
+    RangeRef, RangeSet, Rect, ReferenceTarget, SaveOptions, SaveWorkbookSpec, SetRangeValuesSpec,
+    SheetId, SheetKind, SheetScope, SheetVisibility, SizeEmu, WorkbookHandle, WorkbookId,
+    WorkbookModel, WorksheetHandle, WorksheetModel,
 };
 use office_idl::{AccessMode, SupportState};
 use office_opc::{CompressionMethod, OpcPackage, OpcPart};
@@ -2378,10 +2375,7 @@ impl ExcelRuntime {
             .loaded
             .pending_drawing_relationship_graphs
             .is_empty()
-            || !runtime
-                .loaded
-                .pending_chart_relationship_graphs
-                .is_empty()
+            || !runtime.loaded.pending_chart_relationship_graphs.is_empty()
             || !runtime.chart_support_part_sources.is_empty();
         let source_has_calc_chain = runtime
             .loaded
@@ -2450,9 +2444,7 @@ impl ExcelRuntime {
         let runtime = self.runtime_workbook(workbook)?;
         Ok(ExternalDataAccessReport::offline(
             runtime.external_data_policy,
-            runtime
-                .loaded
-                .source_or_current_external_data_inventory()?,
+            runtime.loaded.source_or_current_external_data_inventory()?,
         ))
     }
 
@@ -2512,10 +2504,7 @@ impl ExcelRuntime {
         Ok(())
     }
 
-    pub fn set_range_dynamic_array_formulas(
-        &mut self,
-        spec: SetRangeValuesSpec,
-    ) -> OmResult<()> {
+    pub fn set_range_dynamic_array_formulas(&mut self, spec: SetRangeValuesSpec) -> OmResult<()> {
         let runtime = self.runtime_workbook_mut(spec.workbook)?;
         if runtime.read_only {
             return Err(OmError::new(
@@ -2725,295 +2714,21 @@ impl ExcelRuntime {
                 self.dispatch_get_data_table(workbook, chart_id, chart_object_parent, member, args)
             }
             RuntimeObjectKind::ChartFormat { workbook, parent } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "ChartFormat.{member} does not accept arguments"
-                    )));
-                }
-                let parent_object = self.chart_format_parent_object_kind(workbook, parent)?;
-                match member {
-                    "Creator" => Ok(OmValue::Number(f64::from(XL_CREATOR_CODE))),
-                    "Application" => Ok(OmValue::Object(self.root_application())),
-                    "AutoShapeType" => Ok(OmValue::Number(f64::from(MSO_SHAPE_MIXED))),
-                    "Parent" => Ok(OmValue::Object(self.register_object(parent_object))),
-                    "Adjustments" => Ok(OmValue::Object(
-                        self.register_object(RuntimeObjectKind::Adjustments { workbook, parent }),
-                    )),
-                    _ => {
-                        if let Some(kind) = ChartFormatChildKind::from_chart_format_member(member) {
-                            Ok(OmValue::Object(self.register_object(
-                                RuntimeObjectKind::ChartFormatChild {
-                                    workbook,
-                                    parent,
-                                    kind,
-                                },
-                            )))
-                        } else {
-                            Err(OmError::unsupported(format!(
-                                "ChartFormat.{member} is not implemented"
-                            )))
-                        }
-                    }
-                }
+                self.dispatch_get_chart_format(workbook, parent, member, args)
             }
             RuntimeObjectKind::Adjustments { workbook, parent } => {
-                if !args.is_empty() && member != "Item" {
-                    return Err(OmError::invalid_argument(format!(
-                        "Adjustments.{member} does not accept arguments"
-                    )));
-                }
-                self.chart_format_parent_object_kind(workbook, parent)?;
-                match member {
-                    "Count" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "Adjustments.Count does not accept arguments",
-                            ));
-                        }
-                        Ok(OmValue::Number(0.0))
-                    }
-                    "Item" => self.dispatch_invoke_adjustments(workbook, parent, member, args),
-                    "Creator" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "Adjustments.Creator does not accept arguments",
-                            ));
-                        }
-                        Ok(OmValue::Number(f64::from(XL_CREATOR_CODE)))
-                    }
-                    "Application" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "Adjustments.Application does not accept arguments",
-                            ));
-                        }
-                        Ok(OmValue::Object(self.root_application()))
-                    }
-                    "Parent" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "Adjustments.Parent does not accept arguments",
-                            ));
-                        }
-                        Ok(OmValue::Object(self.register_object(
-                            RuntimeObjectKind::ChartFormat { workbook, parent },
-                        )))
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "Adjustments.{member} is not implemented"
-                    ))),
-                }
+                self.dispatch_get_adjustments(workbook, parent, member, args)
             }
             RuntimeObjectKind::ChartFormatChild {
                 workbook,
                 parent,
                 kind,
-            } => {
-                let surface = kind.surface_name();
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "{surface}.{member} does not accept arguments"
-                    )));
-                }
-                self.chart_format_parent_object_kind(workbook, parent)?;
-                match member {
-                    "Creator" => Ok(OmValue::Number(f64::from(XL_CREATOR_CODE))),
-                    "Application" => Ok(OmValue::Object(self.root_application())),
-                    "Parent" => Ok(OmValue::Object(
-                        self.register_object(RuntimeObjectKind::ChartFormat { workbook, parent }),
-                    )),
-                    "Visible"
-                        if matches!(
-                            kind,
-                            ChartFormatChildKind::Fill | ChartFormatChildKind::Line
-                        ) =>
-                    {
-                        Ok(OmValue::Number(f64::from(MSO_TRUE)))
-                    }
-                    "Transparency"
-                        if matches!(
-                            kind,
-                            ChartFormatChildKind::Fill | ChartFormatChildKind::Line
-                        ) =>
-                    {
-                        Ok(OmValue::Number(0.0))
-                    }
-                    "BeginArrowheadLength" | "EndArrowheadLength"
-                        if matches!(kind, ChartFormatChildKind::Line) =>
-                    {
-                        Ok(OmValue::Number(f64::from(MSO_ARROWHEAD_LENGTH_MEDIUM)))
-                    }
-                    "BeginArrowheadStyle" | "EndArrowheadStyle"
-                        if matches!(kind, ChartFormatChildKind::Line) =>
-                    {
-                        Ok(OmValue::Number(f64::from(MSO_ARROWHEAD_NONE)))
-                    }
-                    "BeginArrowheadWidth" | "EndArrowheadWidth"
-                        if matches!(kind, ChartFormatChildKind::Line) =>
-                    {
-                        Ok(OmValue::Number(f64::from(MSO_ARROWHEAD_WIDTH_MEDIUM)))
-                    }
-                    "DashStyle" if matches!(kind, ChartFormatChildKind::Line) => {
-                        Ok(OmValue::Number(f64::from(MSO_LINE_SOLID)))
-                    }
-                    "InsetPen" if matches!(kind, ChartFormatChildKind::Line) => {
-                        Ok(OmValue::Number(f64::from(MSO_FALSE)))
-                    }
-                    "Style" if matches!(kind, ChartFormatChildKind::Line) => {
-                        Ok(OmValue::Number(f64::from(MSO_LINE_SINGLE)))
-                    }
-                    "Weight" if matches!(kind, ChartFormatChildKind::Line) => {
-                        Ok(OmValue::Number(0.0))
-                    }
-                    "HasText" if matches!(kind, ChartFormatChildKind::TextFrame2) => {
-                        Ok(OmValue::Number(f64::from(MSO_FALSE)))
-                    }
-                    "AutoSize" if matches!(kind, ChartFormatChildKind::TextFrame2) => {
-                        Ok(OmValue::Number(f64::from(MSO_AUTO_SIZE_NONE)))
-                    }
-                    "HorizontalAnchor" if matches!(kind, ChartFormatChildKind::TextFrame2) => {
-                        Ok(OmValue::Number(f64::from(MSO_ANCHOR_NONE)))
-                    }
-                    "MarginBottom" | "MarginLeft" | "MarginRight" | "MarginTop"
-                        if matches!(kind, ChartFormatChildKind::TextFrame2) =>
-                    {
-                        Ok(OmValue::Number(0.0))
-                    }
-                    "NoTextRotation" | "WordWrap"
-                        if matches!(kind, ChartFormatChildKind::TextFrame2) =>
-                    {
-                        Ok(OmValue::Number(f64::from(MSO_FALSE)))
-                    }
-                    "Orientation" if matches!(kind, ChartFormatChildKind::TextFrame2) => {
-                        Ok(OmValue::Number(f64::from(MSO_TEXT_ORIENTATION_HORIZONTAL)))
-                    }
-                    "VerticalAnchor" if matches!(kind, ChartFormatChildKind::TextFrame2) => {
-                        Ok(OmValue::Number(f64::from(MSO_ANCHOR_TOP)))
-                    }
-                    "Blur" | "OffsetX" | "OffsetY" | "Size"
-                        if matches!(kind, ChartFormatChildKind::Shadow) =>
-                    {
-                        Ok(OmValue::Number(0.0))
-                    }
-                    "Obscured" if matches!(kind, ChartFormatChildKind::Shadow) => {
-                        Ok(OmValue::Number(f64::from(MSO_FALSE)))
-                    }
-                    "Radius"
-                        if matches!(
-                            kind,
-                            ChartFormatChildKind::Glow | ChartFormatChildKind::SoftEdge
-                        ) =>
-                    {
-                        Ok(OmValue::Number(0.0))
-                    }
-                    "Transparency" if matches!(kind, ChartFormatChildKind::Glow) => {
-                        Ok(OmValue::Number(0.0))
-                    }
-                    "Visible" if matches!(kind, ChartFormatChildKind::Glow) => {
-                        Ok(OmValue::Number(f64::from(MSO_FALSE)))
-                    }
-                    "Type" if matches!(kind, ChartFormatChildKind::SoftEdge) => {
-                        Ok(OmValue::Number(f64::from(MSO_SOFT_EDGE_TYPE_NONE)))
-                    }
-                    "Visible" if matches!(kind, ChartFormatChildKind::Shadow) => {
-                        Ok(OmValue::Number(f64::from(MSO_FALSE)))
-                    }
-                    "Transparency" if matches!(kind, ChartFormatChildKind::Shadow) => {
-                        Ok(OmValue::Number(0.0))
-                    }
-                    "Visible" if matches!(kind, ChartFormatChildKind::ThreeD) => {
-                        Ok(OmValue::Number(f64::from(MSO_FALSE)))
-                    }
-                    "BevelBottomDepth" | "BevelBottomInset" | "BevelTopDepth" | "BevelTopInset"
-                    | "ContourWidth" | "Depth" | "FieldOfView" | "LightAngle" | "RotationX"
-                    | "RotationY" | "RotationZ" | "Z"
-                        if matches!(kind, ChartFormatChildKind::ThreeD) =>
-                    {
-                        Ok(OmValue::Number(0.0))
-                    }
-                    "Perspective" | "ProjectText"
-                        if matches!(kind, ChartFormatChildKind::ThreeD) =>
-                    {
-                        Ok(OmValue::Number(f64::from(MSO_FALSE)))
-                    }
-                    "Brightness" | "Contrast"
-                        if matches!(kind, ChartFormatChildKind::PictureFormat) =>
-                    {
-                        Ok(OmValue::Number(0.5))
-                    }
-                    "ColorType" if matches!(kind, ChartFormatChildKind::PictureFormat) => {
-                        Ok(OmValue::Number(f64::from(MSO_PICTURE_AUTOMATIC)))
-                    }
-                    "Crop" if matches!(kind, ChartFormatChildKind::PictureFormat) => {
-                        Ok(OmValue::Object(self.register_object(
-                            RuntimeObjectKind::PictureCrop { workbook, parent },
-                        )))
-                    }
-                    "CropLeft" | "CropTop" | "CropRight" | "CropBottom"
-                        if matches!(kind, ChartFormatChildKind::PictureFormat) =>
-                    {
-                        Ok(OmValue::Number(0.0))
-                    }
-                    "TransparentBackground"
-                        if matches!(kind, ChartFormatChildKind::PictureFormat) =>
-                    {
-                        Ok(OmValue::Number(f64::from(MSO_FALSE)))
-                    }
-                    "TransparencyColor" if matches!(kind, ChartFormatChildKind::PictureFormat) => {
-                        Ok(OmValue::Number(0.0))
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "{surface}.{member} is not implemented"
-                    ))),
-                }
-            }
+            } => self.dispatch_get_chart_format_child(workbook, parent, kind, member, args),
             RuntimeObjectKind::PictureCrop { workbook, parent } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "Crop.{member} does not accept arguments"
-                    )));
-                }
-                self.chart_format_parent_object_kind(workbook, parent)?;
-                match member {
-                    "Creator" => Ok(OmValue::Number(f64::from(XL_CREATOR_CODE))),
-                    "Application" => Ok(OmValue::Object(self.root_application())),
-                    "Parent" => Ok(OmValue::Object(self.register_object(
-                        RuntimeObjectKind::ChartFormatChild {
-                            workbook,
-                            parent,
-                            kind: ChartFormatChildKind::PictureFormat,
-                        },
-                    ))),
-                    "PictureHeight" | "PictureOffsetX" | "PictureOffsetY" | "PictureWidth"
-                    | "ShapeHeight" | "ShapeLeft" | "ShapeTop" | "ShapeWidth" => {
-                        Ok(OmValue::Number(0.0))
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "Crop.{member} is not implemented"
-                    ))),
-                }
+                self.dispatch_get_picture_crop(workbook, parent, member, args)
             }
             RuntimeObjectKind::Border { workbook, parent } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "Border.{member} does not accept arguments"
-                    )));
-                }
-                let parent_object = self.border_parent_object_kind(workbook, parent)?;
-                match member {
-                    "Application" => Ok(OmValue::Object(self.root_application())),
-                    "Color" => Ok(OmValue::Number(0.0)),
-                    "ColorIndex" => Ok(OmValue::Number(f64::from(XL_COLOR_INDEX_AUTOMATIC))),
-                    "Creator" => Ok(OmValue::Number(f64::from(XL_CREATOR_CODE))),
-                    "LineStyle" => Ok(OmValue::Number(f64::from(XL_CONTINUOUS))),
-                    "Parent" => Ok(OmValue::Object(self.register_object(parent_object))),
-                    "ThemeColor" => Ok(OmValue::Empty),
-                    "TintAndShade" => Ok(OmValue::Number(0.0)),
-                    "Weight" => Ok(OmValue::Number(f64::from(XL_THIN))),
-                    _ => Err(OmError::unsupported(format!(
-                        "Border.{member} is not implemented"
-                    ))),
-                }
+                self.dispatch_get_border(workbook, parent, member, args)
             }
             RuntimeObjectKind::DataLabels {
                 workbook,
@@ -3278,3626 +2993,70 @@ impl ExcelRuntime {
         }
 
         match object {
-            RuntimeObjectKind::Application => {
-                self.focus_member_supported("Application", member, true)?;
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "Application.{member} does not accept index arguments"
-                    )));
-                }
-                match member {
-                    "DisplayAlerts" => {
-                        let OmValue::Bool(display_alerts) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Application.DisplayAlerts expects a boolean value",
-                            ));
-                        };
-                        self.display_alerts = display_alerts;
-                        Ok(())
-                    }
-                    "Calculation" => {
-                        let OmValue::Number(calculation) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Application.Calculation expects an XlCalculation numeric value",
-                            ));
-                        };
-                        if !calculation.is_finite()
-                            || calculation.fract() != 0.0
-                            || calculation < i32::MIN as f64
-                            || calculation > i32::MAX as f64
-                        {
-                            return Err(OmError::invalid_argument(
-                                "Application.Calculation expects an integral XlCalculation value",
-                            ));
-                        }
-                        let calculation = calculation as i32;
-                        if !matches!(
-                            calculation,
-                            XL_CALCULATION_AUTOMATIC
-                                | XL_CALCULATION_MANUAL
-                                | XL_CALCULATION_SEMIAUTOMATIC
-                        ) {
-                            return Err(OmError::invalid_argument(
-                                "Application.Calculation supports xlCalculationAutomatic, xlCalculationManual, and xlCalculationSemiautomatic",
-                            ));
-                        }
-                        self.calculation = calculation;
-                        self.calculation_mode_overridden = true;
-                        let mode = workbook_calculation_mode_from_xl(calculation);
-                        for runtime in self.workbooks.values_mut() {
-                            runtime.loaded.calculation_properties.set_mode(mode);
-                        }
-                        Ok(())
-                    }
-                    "ScreenUpdating" => {
-                        let OmValue::Bool(screen_updating) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Application.ScreenUpdating expects a boolean value",
-                            ));
-                        };
-                        self.screen_updating = screen_updating;
-                        Ok(())
-                    }
-                    "EnableEvents" => {
-                        let OmValue::Bool(enable_events) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Application.EnableEvents expects a boolean value",
-                            ));
-                        };
-                        self.enable_events = enable_events;
-                        Ok(())
-                    }
-                    "UserName" => {
-                        let OmValue::Text(user_name) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Application.UserName expects a text value",
-                            ));
-                        };
-                        self.user_name = user_name;
-                        Ok(())
-                    }
-                    "DefaultFilePath" => {
-                        let OmValue::Text(default_file_path) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Application.DefaultFilePath expects a text value",
-                            ));
-                        };
-                        self.default_file_path = default_file_path;
-                        Ok(())
-                    }
-                    "Caption" => {
-                        let OmValue::Text(caption) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Application.Caption expects a text value",
-                            ));
-                        };
-                        self.caption = caption;
-                        Ok(())
-                    }
-                    "StatusBar" => match value {
-                        OmValue::Text(text) => {
-                            self.status_bar = Some(text);
-                            Ok(())
-                        }
-                        OmValue::Bool(false) => {
-                            self.status_bar = None;
-                            Ok(())
-                        }
-                        OmValue::Bool(true) => Err(OmError::invalid_argument(
-                            "Application.StatusBar expects text or false",
-                        )),
-                        _ => Err(OmError::type_mismatch(
-                            "Application.StatusBar expects text or false",
-                        )),
-                    },
-                    "DisplayStatusBar" => {
-                        let OmValue::Bool(display_status_bar) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Application.DisplayStatusBar expects a boolean value",
-                            ));
-                        };
-                        self.display_status_bar = display_status_bar;
-                        Ok(())
-                    }
-                    "DisplayFormulaBar" => {
-                        let OmValue::Bool(display_formula_bar) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Application.DisplayFormulaBar expects a boolean value",
-                            ));
-                        };
-                        self.display_formula_bar = display_formula_bar;
-                        Ok(())
-                    }
-                    "DisplayScrollBars" => {
-                        let OmValue::Bool(display_scroll_bars) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Application.DisplayScrollBars expects a boolean value",
-                            ));
-                        };
-                        self.display_scroll_bars = display_scroll_bars;
-                        Ok(())
-                    }
-                    "DisplayFullScreen" => {
-                        let OmValue::Bool(display_full_screen) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Application.DisplayFullScreen expects a boolean value",
-                            ));
-                        };
-                        self.display_full_screen = display_full_screen;
-                        Ok(())
-                    }
-                    "UseSystemSeparators" => {
-                        let OmValue::Bool(use_system_separators) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Application.UseSystemSeparators expects a boolean value",
-                            ));
-                        };
-                        self.use_system_separators = use_system_separators;
-                        Ok(())
-                    }
-                    "DecimalSeparator" => {
-                        let OmValue::Text(decimal_separator) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Application.DecimalSeparator expects a text value",
-                            ));
-                        };
-                        self.decimal_separator = decimal_separator;
-                        Ok(())
-                    }
-                    "ThousandsSeparator" => {
-                        let OmValue::Text(thousands_separator) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Application.ThousandsSeparator expects a text value",
-                            ));
-                        };
-                        self.thousands_separator = thousands_separator;
-                        Ok(())
-                    }
-                    "ShowWindowsInTaskbar" => {
-                        let OmValue::Bool(show_windows_in_taskbar) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Application.ShowWindowsInTaskbar expects a boolean value",
-                            ));
-                        };
-                        self.show_windows_in_taskbar = show_windows_in_taskbar;
-                        Ok(())
-                    }
-                    "Interactive" => {
-                        let OmValue::Bool(interactive) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Application.Interactive expects a boolean value",
-                            ));
-                        };
-                        self.interactive = interactive;
-                        Ok(())
-                    }
-                    "CutCopyMode" => {
-                        self.cut_copy_mode = coerce_cut_copy_mode(value)?;
-                        self.clipboard = None;
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "Application.{member} is not writable"
-                    ))),
-                }
-            }
+            RuntimeObjectKind::Application => self.dispatch_set_application(member, value, args),
             RuntimeObjectKind::WorksheetFunction => Err(OmError::unsupported(format!(
                 "WorksheetFunction.{member} is not writable"
             ))),
             RuntimeObjectKind::Workbook { workbook } => {
-                self.focus_member_supported("Workbook", member, true)?;
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "Workbook.{member} does not accept index arguments"
-                    )));
-                }
-                match member {
-                    "Date1904" => {
-                        let OmValue::Bool(date1904) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Workbook.Date1904 expects a boolean value",
-                            ));
-                        };
-                        let mut changed = false;
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            if runtime.loaded.state.set_date1904(date1904) {
-                                runtime.mark_semantic_dirty();
-                                changed = true;
-                            }
-                        }
-                        if changed {
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "IsAddin" => {
-                        let OmValue::Bool(is_addin) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Workbook.IsAddin expects a boolean value",
-                            ));
-                        };
-                        let mut changed = false;
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            if runtime.loaded.state.set_is_addin(is_addin) {
-                                runtime.mark_semantic_dirty();
-                                changed = true;
-                            }
-                        }
-                        if changed {
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "Saved" => {
-                        let OmValue::Bool(saved) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Workbook.Saved expects a boolean value",
-                            ));
-                        };
-                        self.runtime_workbook_mut(workbook)?
-                            .set_saved_for_prompt(saved);
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "Workbook.{member} is not writable"
-                    ))),
-                }
+                self.dispatch_set_workbook(workbook, member, value, args)
             }
             RuntimeObjectKind::Worksheet { workbook, sheet_id } => {
-                self.focus_member_supported("Worksheet", member, true)?;
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "Worksheet.{member} does not accept index arguments"
-                    )));
-                }
-                match member {
-                    "Name" => {
-                        let OmValue::Text(new_name) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Worksheet.Name expects a string value",
-                            ));
-                        };
-                        let mut changed = false;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        if new_name.trim().is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "Worksheet.Name cannot be empty",
-                            ));
-                        }
-                        if new_name.chars().count() > 31 {
-                            return Err(OmError::invalid_argument(
-                                "Worksheet.Name cannot exceed 31 characters",
-                            ));
-                        }
-                        if new_name.chars().any(|ch| {
-                            matches!(ch, ':' | '\\' | '/' | '?' | '*' | '[' | ']')
-                                || ch.is_control()
-                        }) {
-                            return Err(OmError::invalid_argument(
-                                "Worksheet.Name contains invalid characters",
-                            ));
-                        }
-                        if runtime.loaded.state.worksheets().iter().any(|worksheet| {
-                            worksheet.id != sheet_id
-                                && worksheet.name.eq_ignore_ascii_case(new_name.as_str())
-                        }) {
-                            return Err(OmError::invalid_argument(format!(
-                                "worksheet name {new_name:?} is already in use"
-                            )));
-                        }
-                        let worksheet_index = runtime
-                            .loaded
-                            .state
-                            .worksheets()
-                            .iter()
-                            .position(|worksheet| worksheet.id == sheet_id)
-                            .ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "unknown worksheet")
-                            })?;
-                        if runtime.loaded.state.worksheets()[worksheet_index].name != new_name {
-                            Self::ensure_pivot_sheet_lifecycle_supported(
-                                runtime,
-                                "Worksheet.Name",
-                            )?;
-                            let old_worksheets = runtime.loaded.state.worksheets().to_vec();
-                            let mut current_worksheets = old_worksheets.clone();
-                            current_worksheets[worksheet_index].name = new_name.clone();
-                            let workbook_id = runtime.loaded.state.model().id;
-                            let workbook_display_name =
-                                runtime.loaded.state.model().display_name.clone();
-                            let sheet_names = current_worksheets
-                                .iter()
-                                .map(|worksheet| (worksheet.id, worksheet.name.clone()))
-                                .collect::<BTreeMap<_, _>>();
-                            let empty_defined_names = DefinedNameTable::default();
-                            let mut next_defined_names =
-                                runtime.loaded.state.defined_names.clone();
-                            let mut defined_name_updates = Vec::new();
-                            for defined_name in next_defined_names.iter() {
-                                let current_sheet = match defined_name.scope {
-                                    NameScope::Workbook => None,
-                                    NameScope::Worksheet(sheet_id) => Some(sheet_id),
-                                };
-                                let refers_to_text = if defined_name.refers_to.is_r1c1 {
-                                    convert_formula_r1c1_to_a1(
-                                        defined_name.refers_to.text.as_str(),
-                                        1,
-                                        1,
-                                    )
-                                } else {
-                                    defined_name.refers_to.text.clone()
-                                };
-                                let Some(ReferenceTarget::Range(range)) =
-                                    resolve_chart_source_reference_with_names(
-                                        refers_to_text.as_str(),
-                                        workbook_id,
-                                        Some(workbook_display_name.as_str()),
-                                        &old_worksheets,
-                                        &empty_defined_names,
-                                        current_sheet,
-                                    )
-                                else {
-                                    continue;
-                                };
-                                if range.workbook_id() != workbook_id {
-                                    continue;
-                                }
-                                let mut references_renamed_sheet = false;
-                                let mut parts = Vec::with_capacity(range.areas().len());
-                                for area in range.areas() {
-                                    let SheetScope::Single(area_sheet_id) = area.scope else {
-                                        parts.clear();
-                                        break;
-                                    };
-                                    if area_sheet_id == sheet_id {
-                                        references_renamed_sheet = true;
-                                    }
-                                    let sheet_name =
-                                        sheet_names.get(&area_sheet_id).ok_or_else(|| {
-                                            OmError::new(
-                                                OmErrorCode::InvalidState,
-                                                "defined name references an unknown sheet",
-                                            )
-                                        })?;
-                                    let area_address = if defined_name.refers_to.is_r1c1 {
-                                        format_rect_r1c1_address_with_flags(
-                                            area.rect, true, true, 1, 1,
-                                        )
-                                    } else {
-                                        format_rect_address_with_flags(area.rect, true, true)
-                                    };
-                                    parts.push(format!(
-                                        "{}{}",
-                                        formula_sheet_address_qualifier(sheet_name),
-                                        area_address
-                                    ));
-                                }
-                                if !references_renamed_sheet || parts.is_empty() {
-                                    continue;
-                                }
-                                let rewritten = parts.join(",");
-                                if defined_name.refers_to.text != rewritten {
-                                    defined_name_updates.push((
-                                        defined_name.id,
-                                        FormulaSource {
-                                            text: rewritten,
-                                            is_r1c1: defined_name.refers_to.is_r1c1,
-                                        },
-                                    ));
-                                }
-                            }
-                            for (name_id, refers_to) in defined_name_updates {
-                                next_defined_names.set_refers_to_by_id(name_id, refers_to)?;
-                            }
-                            let defined_names_for_chart_sources = next_defined_names.clone();
-                            let mut chart_source_current_sheets = BTreeMap::new();
-                            for (chart_sheet_id, binding) in &runtime.loaded.state.chart_sheets {
-                                chart_source_current_sheets
-                                    .insert(binding.chart_id, *chart_sheet_id);
-                            }
-                            for drawing in runtime.loaded.state.drawings.values() {
-                                for object in &drawing.objects {
-                                    let DrawingObjectModel::ChartFrame(chart_object) = object
-                                    else {
-                                        continue;
-                                    };
-                                    chart_source_current_sheets
-                                        .insert(chart_object.chart_id, drawing.host_sheet_id);
-                                }
-                            }
-                            let chart_source_defined_name_raw =
-                                |source: &ChartSourceExpr,
-                                 current_sheet: Option<SheetId>|
-                                 -> Option<String> {
-                                    let reference = source
-                                        .raw
-                                        .text
-                                        .trim()
-                                        .strip_prefix('=')
-                                        .unwrap_or(source.raw.text.trim())
-                                        .trim();
-                                    if reference.is_empty() {
-                                        return None;
-                                    }
-                                    if let Some(qualified) = reference.strip_prefix('[') {
-                                        let Some(close_index) = qualified.find(']') else {
-                                            return None;
-                                        };
-                                        let source_workbook_name = &qualified[..close_index];
-                                        let unqualified_name = qualified[close_index + 1..].trim();
-                                        let is_current_workbook = workbook_display_name
-                                            .eq_ignore_ascii_case(source_workbook_name);
-                                        let name_exists = defined_names_for_chart_sources
-                                            .lookup_in_scope(NameScope::Workbook, unqualified_name)
-                                            .is_some();
-                                        return (is_current_workbook && name_exists)
-                                            .then(|| reference.to_string());
-                                    }
-                                    let whole_quoted_reference =
-                                        reference.strip_prefix('\'').and_then(|quoted| {
-                                            let mut chars = quoted.char_indices().peekable();
-                                            while let Some((index, ch)) = chars.next() {
-                                                if ch != '\'' {
-                                                    continue;
-                                                }
-                                                let escaped_quote = chars
-                                                    .peek()
-                                                    .is_some_and(|(_, next)| *next == '\'');
-                                                if escaped_quote {
-                                                    chars.next();
-                                                } else if quoted[index + ch.len_utf8()..]
-                                                    .trim()
-                                                    .is_empty()
-                                                {
-                                                    return Some(&quoted[..index]);
-                                                } else {
-                                                    return None;
-                                                }
-                                            }
-                                            None
-                                        });
-                                    if let Some(quoted_reference) = whole_quoted_reference {
-                                        let open_index = quoted_reference.rfind('[')?;
-                                        let close_index = quoted_reference[open_index + 1..]
-                                            .find(']')
-                                            .map(|index| open_index + 1 + index)?;
-                                        let source_workbook_name =
-                                            &quoted_reference[open_index + 1..close_index];
-                                        let unqualified_name =
-                                            quoted_reference[close_index + 1..].trim();
-                                        let is_current_workbook = !source_workbook_name.is_empty()
-                                            && workbook_display_name
-                                                .eq_ignore_ascii_case(source_workbook_name);
-                                        let name_exists = !unqualified_name.is_empty()
-                                            && !unqualified_name
-                                                .contains(['[', ']', '!', ',', ':'])
-                                            && defined_names_for_chart_sources
-                                                .lookup_in_scope(
-                                                    NameScope::Workbook,
-                                                    unqualified_name,
-                                                )
-                                                .is_some();
-                                        return (is_current_workbook && name_exists)
-                                            .then(|| reference.to_string());
-                                    }
-
-                                    let mut in_quote = false;
-                                    let mut separator = None;
-                                    let mut chars = reference.char_indices().peekable();
-                                    while let Some((index, ch)) = chars.next() {
-                                        match ch {
-                                            '\'' => {
-                                                let escaped_quote = chars
-                                                    .peek()
-                                                    .is_some_and(|(_, next)| *next == '\'');
-                                                if in_quote && escaped_quote {
-                                                    chars.next();
-                                                } else {
-                                                    in_quote = !in_quote;
-                                                }
-                                            }
-                                            '!' if !in_quote => separator = Some(index),
-                                            _ => {}
-                                        }
-                                    }
-                                    if in_quote {
-                                        return None;
-                                    }
-                                    if let Some(separator) = separator {
-                                        let sheet = reference[..separator].trim();
-                                        let name = reference[separator + 1..].trim();
-                                        if sheet.is_empty()
-                                            || name.is_empty()
-                                            || name.contains(',')
-                                            || name.contains(':')
-                                        {
-                                            return None;
-                                        }
-                                        let sheet_was_quoted = sheet.starts_with('\'');
-                                        let mut sheet_name = if sheet_was_quoted {
-                                            let mut output = String::new();
-                                            let mut chars = sheet.char_indices().peekable();
-                                            let (_, first) = chars.next()?;
-                                            if first != '\'' {
-                                                return None;
-                                            }
-                                            let mut parsed = None;
-                                            while let Some((index, ch)) = chars.next() {
-                                                if ch == '\'' {
-                                                    let escaped_quote = chars
-                                                        .peek()
-                                                        .is_some_and(|(_, next)| *next == '\'');
-                                                    if escaped_quote {
-                                                        chars.next();
-                                                        output.push('\'');
-                                                    } else if sheet[index + ch.len_utf8()..]
-                                                        .trim()
-                                                        .is_empty()
-                                                    {
-                                                        parsed = Some(output);
-                                                        break;
-                                                    } else {
-                                                        return None;
-                                                    }
-                                                } else {
-                                                    output.push(ch);
-                                                }
-                                            }
-                                            parsed?
-                                        } else {
-                                            if sheet.contains('\'') {
-                                                return None;
-                                            }
-                                            sheet.to_string()
-                                        };
-                                        if let Some(qualified) = sheet_name.strip_prefix('[') {
-                                            let close_index = qualified.find(']')?;
-                                            let source_workbook_name = &qualified[..close_index];
-                                            if source_workbook_name.is_empty()
-                                                || !workbook_display_name
-                                                    .eq_ignore_ascii_case(source_workbook_name)
-                                            {
-                                                return None;
-                                            }
-                                            sheet_name = qualified[close_index + 1..].to_string();
-                                        } else if sheet_was_quoted
-                                            && let Some(open_index) = sheet_name.rfind('[')
-                                        {
-                                            let close_index = sheet_name[open_index + 1..]
-                                                .find(']')
-                                                .map(|index| open_index + 1 + index)?;
-                                            let source_workbook_name =
-                                                &sheet_name[open_index + 1..close_index];
-                                            if source_workbook_name.is_empty()
-                                                || !workbook_display_name
-                                                    .eq_ignore_ascii_case(source_workbook_name)
-                                            {
-                                                return None;
-                                            }
-                                            sheet_name = sheet_name[close_index + 1..].to_string();
-                                        }
-                                        if sheet_name.is_empty()
-                                            || sheet_name.contains('[')
-                                            || sheet_name.contains(']')
-                                            || sheet_name.contains(':')
-                                        {
-                                            return None;
-                                        }
-                                        let qualified_sheet_id = old_worksheets
-                                            .iter()
-                                            .chain(current_worksheets.iter())
-                                            .find(|worksheet| {
-                                                worksheet.name.eq_ignore_ascii_case(&sheet_name)
-                                            })
-                                            .map(|worksheet| worksheet.id)?;
-                                        defined_names_for_chart_sources.lookup_in_scope(
-                                            NameScope::Worksheet(qualified_sheet_id),
-                                            name,
-                                        )?;
-                                        if qualified_sheet_id == sheet_id {
-                                            let renamed_sheet = sheet_names.get(&sheet_id)?;
-                                            return Some(format!(
-                                                "{}{}",
-                                                formula_sheet_address_qualifier(renamed_sheet),
-                                                name
-                                            ));
-                                        }
-                                        return Some(reference.to_string());
-                                    }
-
-                                    if reference.contains(',') || reference.contains(':') {
-                                        return None;
-                                    }
-                                    defined_names_for_chart_sources
-                                        .lookup(current_sheet, reference)
-                                        .is_some()
-                                        .then(|| reference.to_string())
-                                };
-                            let update_chart_source =
-                                |source: &mut Option<ChartSourceExpr>,
-                                 current_sheet: Option<SheetId>|
-                                 -> OmResult<bool> {
-                                    let Some(source) = source.as_mut() else {
-                                        return Ok(false);
-                                    };
-                                    let rewrite_range_raw =
-                                        |raw: &mut FormulaSource,
-                                         resolved: Option<&ReferenceTarget>|
-                                         -> OmResult<bool> {
-                                            let Some(ReferenceTarget::Range(range)) = resolved
-                                            else {
-                                                return Ok(false);
-                                            };
-                                            if range.workbook_id() != workbook_id {
-                                                return Ok(false);
-                                            }
-                                            let mut references_renamed_sheet = false;
-                                            let mut parts = Vec::with_capacity(range.areas().len());
-                                            for area in range.areas() {
-                                                let SheetScope::Single(area_sheet_id) = area.scope
-                                                else {
-                                                    return Ok(false);
-                                                };
-                                                if area_sheet_id == sheet_id {
-                                                    references_renamed_sheet = true;
-                                                }
-                                                let sheet_name = sheet_names
-                                                    .get(&area_sheet_id)
-                                                    .ok_or_else(|| {
-                                                        OmError::new(
-                                                            OmErrorCode::InvalidState,
-                                                            "chart source references an unknown sheet",
-                                                        )
-                                                    })?;
-                                                parts.push(format!(
-                                                    "{}{}",
-                                                    formula_sheet_address_qualifier(sheet_name),
-                                                    format_rect_address_with_flags(
-                                                        area.rect, true, true,
-                                                    )
-                                                ));
-                                            }
-                                            if !references_renamed_sheet {
-                                                return Ok(false);
-                                            }
-                                            let rewritten = parts.join(",");
-                                            if raw.text == rewritten {
-                                                return Ok(false);
-                                            }
-                                            raw.text = rewritten;
-                                            Ok(true)
-                                        };
-                                    let mut changed = false;
-                                    if let Some(raw_text) =
-                                        chart_source_defined_name_raw(source, current_sheet)
-                                    {
-                                        if source.raw.text != raw_text {
-                                            source.raw.text = raw_text;
-                                            changed = true;
-                                        }
-                                    } else {
-                                        changed |= rewrite_range_raw(
-                                            &mut source.raw,
-                                            source.resolved.as_ref(),
-                                        )?;
-                                    }
-                                    if let Some(full_reference) = source.full_reference.as_mut() {
-                                        changed |= rewrite_range_raw(
-                                            &mut full_reference.raw,
-                                            full_reference.resolved.as_ref(),
-                                        )?;
-                                    }
-                                    if changed {
-                                        source.dirty = true;
-                                    }
-                                    Ok(changed)
-                                };
-                            let mut next_charts = runtime.loaded.state.charts.clone();
-                            for chart in next_charts.values_mut() {
-                                let mut chart_changed = false;
-                                let chart_current_sheet =
-                                    chart_source_current_sheets.get(&chart.id).copied();
-                                for series in &mut chart.series {
-                                    chart_changed |=
-                                        update_chart_source(&mut series.name, chart_current_sheet)?;
-                                    chart_changed |= update_chart_source(
-                                        &mut series.x_values,
-                                        chart_current_sheet,
-                                    )?;
-                                    chart_changed |= update_chart_source(
-                                        &mut series.values,
-                                        chart_current_sheet,
-                                    )?;
-                                    chart_changed |= update_chart_source(
-                                        &mut series.bubble_size,
-                                        chart_current_sheet,
-                                    )?;
-                                }
-                                if chart_changed {
-                                    chart.content_dirty = true;
-                                    chart.dirty = true;
-                                }
-                            }
-                            runtime
-                                .loaded
-                                .state
-                                .rename_worksheet(sheet_id, new_name.clone())?;
-                            runtime.loaded.state.defined_names = next_defined_names;
-                            runtime.loaded.state.charts = next_charts;
-                            runtime.mark_semantic_dirty();
-                            changed = true;
-                        }
-                        if changed {
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "Visible" => {
-                        let new_visibility = coerce_sheet_visibility(value)?;
-                        let active_sheet_is_target = self.active_workbook == Some(workbook)
-                            && self.active_sheet_id(workbook).ok() == Some(sheet_id);
-                        let mut replacement_selection = None;
-                        let mut changed = false;
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let current_visibility = runtime
-                                .loaded
-                                .state
-                                .worksheets()
-                                .iter()
-                                .find(|worksheet| worksheet.id == sheet_id)
-                                .map(|worksheet| worksheet.visibility)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "unknown worksheet")
-                                })?;
-                            if current_visibility == SheetVisibility::Visible
-                                && new_visibility != SheetVisibility::Visible
-                            {
-                                let visible_count = runtime
-                                    .loaded
-                                    .state
-                                    .worksheets()
-                                    .iter()
-                                    .filter(|worksheet| {
-                                        worksheet.visibility == SheetVisibility::Visible
-                                    })
-                                    .count();
-                                if visible_count <= 1 {
-                                    return Err(OmError::new(
-                                        OmErrorCode::InvalidState,
-                                        "cannot hide the last visible worksheet in a workbook",
-                                    ));
-                                }
-                                if active_sheet_is_target {
-                                    replacement_selection = runtime
-                                        .loaded
-                                        .state
-                                        .worksheets()
-                                        .iter()
-                                        .find(|worksheet| {
-                                            worksheet.id != sheet_id
-                                                && worksheet.visibility == SheetVisibility::Visible
-                                        })
-                                        .map(|worksheet| worksheet.id);
-                                }
-                            }
-                            if runtime
-                                .loaded
-                                .state
-                                .set_worksheet_visibility(sheet_id, new_visibility)?
-                            {
-                                runtime.mark_semantic_dirty();
-                                changed = true;
-                            }
-                        }
-                        if let Some(replacement_sheet_id) = replacement_selection {
-                            self.set_selection(
-                                workbook,
-                                replacement_sheet_id,
-                                Rect::single_cell(1, 1),
-                            );
-                        }
-                        if changed {
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "Worksheet.{member} is not writable"
-                    ))),
-                }
+                self.dispatch_set_worksheet(workbook, sheet_id, member, value, args)
             }
             RuntimeObjectKind::Range {
                 workbook,
                 range,
                 projection,
-            } => {
-                if range.areas().len() == 1 {
-                    let (sheet_id, rect) = Self::range_set_single_area(&range)?;
-                    self.dispatch_set_range(
-                        workbook, sheet_id, rect, projection, member, value, args,
-                    )
-                } else {
-                    self.focus_member_supported("Range", member, true)?;
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(format!(
-                            "Range.{member} does not accept index arguments"
-                        )));
-                    }
-
-                    match member {
-                        "Value" | "Value2" | "Formula" | "FormulaR1C1" | "Formula2"
-                        | "Formula2R1C1" | "FormulaLocal" | "FormulaR1C1Local"
-                        | "Formula2Local" | "Formula2R1C1Local" => {
-                            let values = match value {
-                                OmValue::Array(array) => array,
-                                scalar => OmArray::new(1, 1, vec![scalar])?,
-                            };
-                            if matches!(member, "Formula2" | "Formula2Local") {
-                                self.set_range_dynamic_array_formulas(SetRangeValuesSpec {
-                                    workbook,
-                                    range: RangeRef::try_from(&range)?,
-                                    values,
-                                })?;
-                            } else if matches!(member, "Formula" | "FormulaLocal") {
-                                self.set_range_formulas(SetRangeValuesSpec {
-                                    workbook,
-                                    range: RangeRef::try_from(&range)?,
-                                    values,
-                                })?;
-                            } else if matches!(
-                                member,
-                                "FormulaR1C1"
-                                    | "Formula2R1C1"
-                                    | "FormulaR1C1Local"
-                                    | "Formula2R1C1Local"
-                            ) {
-                                let spec = SetRangeValuesSpec {
-                                    workbook,
-                                    range: RangeRef::try_from(&range)?,
-                                    values,
-                                };
-                                if matches!(member, "Formula2R1C1" | "Formula2R1C1Local") {
-                                    self.set_range_dynamic_array_r1c1_formulas(spec)?;
-                                } else {
-                                    self.set_range_r1c1_formulas(spec)?;
-                                }
-                            } else {
-                                self.set_range_values(SetRangeValuesSpec {
-                                    workbook,
-                                    range: RangeRef::try_from(&range)?,
-                                    values,
-                                })?;
-                            }
-                            Ok(())
-                        }
-                        _ => Err(OmError::unsupported(format!(
-                            "Range.{member} is not writable"
-                        ))),
-                    }
-                }
-            }
+            } => self.dispatch_set_range_set(workbook, range, projection, member, value, args),
             RuntimeObjectKind::Areas { .. } | RuntimeObjectKind::Names { .. } => {
                 Err(OmError::unsupported(format!(
                     "member {member} is not writable for this object handle"
                 )))
             }
             RuntimeObjectKind::Name { workbook, name_id } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "Name.{member} does not accept index arguments"
-                    )));
-                }
-                match member {
-                    "Name" => {
-                        let OmValue::Text(name) = value else {
-                            return Err(OmError::type_mismatch("Name.Name expects a string value"));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let old_defined_name = runtime
-                            .loaded
-                            .state
-                            .defined_names
-                            .get(name_id)
-                            .ok_or_else(|| {
-                                OmError::new(
-                                    OmErrorCode::NotFound,
-                                    format!("defined name id {} was not found", name_id.0),
-                                )
-                            })?
-                            .clone();
-                        let old_defined_names = runtime.loaded.state.defined_names.clone();
-                        let worksheets = runtime.loaded.state.worksheets().to_vec();
-                        let workbook_display_name = runtime.loaded.state.model().display_name.clone();
-                        let mut chart_source_current_sheets = BTreeMap::new();
-                        for (chart_sheet_id, binding) in &runtime.loaded.state.chart_sheets {
-                            chart_source_current_sheets.insert(binding.chart_id, *chart_sheet_id);
-                        }
-                        for drawing in runtime.loaded.state.drawings.values() {
-                            for object in &drawing.objects {
-                                let DrawingObjectModel::ChartFrame(chart_object) = object else {
-                                    continue;
-                                };
-                                chart_source_current_sheets
-                                    .insert(chart_object.chart_id, drawing.host_sheet_id);
-                            }
-                        }
-                        let new_name = name.clone();
-                        if runtime.loaded.state.defined_names.rename_by_id(
-                            name_id,
-                            name,
-                            NameValidationMode::StrictExcel,
-                        )? {
-                            let rewrite_chart_source = |source: &mut Option<ChartSourceExpr>,
-                                                        current_sheet: Option<SheetId>|
-                             -> bool {
-                                let Some(source) = source.as_mut() else {
-                                    return false;
-                                };
-                                let reference = source
-                                    .raw
-                                    .text
-                                    .trim()
-                                    .strip_prefix('=')
-                                    .unwrap_or(source.raw.text.trim())
-                                    .trim();
-                                if reference.is_empty() || reference.contains(',') {
-                                    return false;
-                                }
-                                let whole_quoted_reference =
-                                    reference.strip_prefix('\'').and_then(|quoted| {
-                                        let mut chars = quoted.char_indices().peekable();
-                                        while let Some((index, ch)) = chars.next() {
-                                            if ch != '\'' {
-                                                continue;
-                                            }
-                                            let escaped_quote =
-                                                chars.peek().is_some_and(|(_, next)| *next == '\'');
-                                            if escaped_quote {
-                                                chars.next();
-                                            } else if quoted[index + ch.len_utf8()..]
-                                                .trim()
-                                                .is_empty()
-                                            {
-                                                return Some(&quoted[..index]);
-                                            } else {
-                                                return None;
-                                            }
-                                        }
-                                        None
-                                    });
-
-                                let mut in_quote = false;
-                                let mut separator = None;
-                                let mut chars = reference.char_indices().peekable();
-                                while let Some((index, ch)) = chars.next() {
-                                    match ch {
-                                        '\'' => {
-                                            let escaped_quote =
-                                                chars.peek().is_some_and(|(_, next)| *next == '\'');
-                                            if in_quote && escaped_quote {
-                                                chars.next();
-                                            } else {
-                                                in_quote = !in_quote;
-                                            }
-                                        }
-                                        '!' if !in_quote => separator = Some(index),
-                                        _ => {}
-                                    }
-                                }
-                                if in_quote {
-                                    return false;
-                                }
-
-                                let rewritten = if let Some(qualified) = reference.strip_prefix('[')
-                                {
-                                    let Some(close_index) = qualified.find(']') else {
-                                        return false;
-                                    };
-                                    let source_workbook_name = &qualified[..close_index];
-                                    let unqualified_name = qualified[close_index + 1..].trim();
-                                    if old_defined_name.scope != NameScope::Workbook
-                                        || !workbook_display_name
-                                            .eq_ignore_ascii_case(source_workbook_name)
-                                        || !unqualified_name
-                                            .eq_ignore_ascii_case(&old_defined_name.display_name)
-                                        || !old_defined_names
-                                            .lookup_in_scope(NameScope::Workbook, unqualified_name)
-                                            .is_some_and(|defined_name| defined_name.id == name_id)
-                                    {
-                                        return false;
-                                    }
-                                    format!("[{}]{}", source_workbook_name, new_name)
-                                } else if let Some(quoted_reference) = whole_quoted_reference {
-                                    let Some(open_index) = quoted_reference.rfind('[') else {
-                                        return false;
-                                    };
-                                    let Some(close_index) = quoted_reference[open_index + 1..]
-                                        .find(']')
-                                        .map(|index| open_index + 1 + index)
-                                    else {
-                                        return false;
-                                    };
-                                    let source_workbook_name =
-                                        &quoted_reference[open_index + 1..close_index];
-                                    let unqualified_name =
-                                        quoted_reference[close_index + 1..].trim();
-                                    if old_defined_name.scope != NameScope::Workbook
-                                        || source_workbook_name.is_empty()
-                                        || unqualified_name.is_empty()
-                                        || unqualified_name.contains(['[', ']', '!', ',', ':'])
-                                        || !workbook_display_name
-                                            .eq_ignore_ascii_case(source_workbook_name)
-                                        || !unqualified_name
-                                            .eq_ignore_ascii_case(&old_defined_name.display_name)
-                                        || !old_defined_names
-                                            .lookup_in_scope(NameScope::Workbook, unqualified_name)
-                                            .is_some_and(|defined_name| defined_name.id == name_id)
-                                    {
-                                        return false;
-                                    }
-                                    format!("'{}{}'", &quoted_reference[..=close_index], new_name)
-                                } else if let Some(separator) = separator {
-                                    let sheet = reference[..separator].trim();
-                                    let source_name = reference[separator + 1..].trim();
-                                    if source_name.is_empty()
-                                        || !source_name
-                                            .eq_ignore_ascii_case(&old_defined_name.display_name)
-                                    {
-                                        return false;
-                                    }
-                                    let sheet_was_quoted = sheet.starts_with('\'');
-                                    let mut sheet_name = if sheet_was_quoted {
-                                        let mut output = String::new();
-                                        let mut chars = sheet.char_indices().peekable();
-                                        let Some((_, first)) = chars.next() else {
-                                            return false;
-                                        };
-                                        if first != '\'' {
-                                            return false;
-                                        }
-                                        let mut parsed = None;
-                                        while let Some((index, ch)) = chars.next() {
-                                            if ch == '\'' {
-                                                let escaped_quote = chars
-                                                    .peek()
-                                                    .is_some_and(|(_, next)| *next == '\'');
-                                                if escaped_quote {
-                                                    chars.next();
-                                                    output.push('\'');
-                                                } else if sheet[index + ch.len_utf8()..]
-                                                    .trim()
-                                                    .is_empty()
-                                                {
-                                                    parsed = Some(output);
-                                                    break;
-                                                } else {
-                                                    return false;
-                                                }
-                                            } else {
-                                                output.push(ch);
-                                            }
-                                        }
-                                        let Some(parsed) = parsed else {
-                                            return false;
-                                        };
-                                        parsed
-                                    } else {
-                                        if sheet.contains('\'') {
-                                            return false;
-                                        }
-                                        sheet.to_string()
-                                    };
-                                    if let Some(qualified) = sheet_name.strip_prefix('[') {
-                                        let Some(close_index) = qualified.find(']') else {
-                                            return false;
-                                        };
-                                        let source_workbook_name = &qualified[..close_index];
-                                        if source_workbook_name.is_empty()
-                                            || !workbook_display_name
-                                                .eq_ignore_ascii_case(source_workbook_name)
-                                        {
-                                            return false;
-                                        }
-                                        sheet_name = qualified[close_index + 1..].to_string();
-                                    } else if sheet_was_quoted
-                                        && let Some(open_index) = sheet_name.rfind('[')
-                                    {
-                                        let Some(close_index) = sheet_name[open_index + 1..]
-                                            .find(']')
-                                            .map(|index| open_index + 1 + index)
-                                        else {
-                                            return false;
-                                        };
-                                        let source_workbook_name =
-                                            &sheet_name[open_index + 1..close_index];
-                                        if source_workbook_name.is_empty()
-                                            || !workbook_display_name
-                                                .eq_ignore_ascii_case(source_workbook_name)
-                                        {
-                                            return false;
-                                        }
-                                        sheet_name = sheet_name[close_index + 1..].to_string();
-                                    }
-                                    let Some(qualified_sheet_id) = worksheets
-                                        .iter()
-                                        .find(|worksheet| {
-                                            worksheet.name.eq_ignore_ascii_case(&sheet_name)
-                                        })
-                                        .map(|worksheet| worksheet.id)
-                                    else {
-                                        return false;
-                                    };
-                                    if old_defined_name.scope
-                                        != NameScope::Worksheet(qualified_sheet_id)
-                                        || !old_defined_names
-                                            .lookup_in_scope(
-                                                NameScope::Worksheet(qualified_sheet_id),
-                                                source_name,
-                                            )
-                                            .is_some_and(|defined_name| defined_name.id == name_id)
-                                    {
-                                        return false;
-                                    }
-                                    format!("{}{}", &reference[..=separator], new_name)
-                                } else {
-                                    if !reference
-                                        .eq_ignore_ascii_case(&old_defined_name.display_name)
-                                        || !old_defined_names
-                                            .lookup(current_sheet, reference)
-                                            .is_some_and(|defined_name| defined_name.id == name_id)
-                                    {
-                                        return false;
-                                    }
-                                    new_name.clone()
-                                };
-
-                                if source.raw.text == rewritten {
-                                    return false;
-                                }
-                                source.raw.text = rewritten;
-                                source.dirty = true;
-                                true
-                            };
-                            for chart in runtime.loaded.state.charts.values_mut() {
-                                let chart_current_sheet =
-                                    chart_source_current_sheets.get(&chart.id).copied();
-                                let mut chart_changed = false;
-                                for series in &mut chart.series {
-                                    chart_changed |=
-                                        rewrite_chart_source(&mut series.name, chart_current_sheet);
-                                    chart_changed |= rewrite_chart_source(
-                                        &mut series.x_values,
-                                        chart_current_sheet,
-                                    );
-                                    chart_changed |= rewrite_chart_source(
-                                        &mut series.values,
-                                        chart_current_sheet,
-                                    );
-                                    chart_changed |= rewrite_chart_source(
-                                        &mut series.bubble_size,
-                                        chart_current_sheet,
-                                    );
-                                }
-                                if chart_changed {
-                                    chart.content_dirty = true;
-                                    chart.dirty = true;
-                                }
-                            }
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "Visible" => {
-                        let OmValue::Bool(visible) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Name.Visible expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        if runtime
-                            .loaded
-                            .state
-                            .defined_names
-                            .set_hidden_by_id(name_id, !visible)?
-                        {
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "RefersTo" | "RefersToLocal" | "RefersToR1C1" | "RefersToR1C1Local" => {
-                        let OmValue::Text(refers_to) = value else {
-                            return Err(OmError::type_mismatch(format!(
-                                "Name.{member} expects a string value"
-                            )));
-                        };
-                        let is_r1c1 = matches!(member, "RefersToR1C1" | "RefersToR1C1Local");
-                        let refers_to = refers_to.trim_start_matches('=');
-                        let refers_to = if is_r1c1 {
-                            refers_to.to_string()
-                        } else {
-                            self.name_text_from_active_cell(workbook, refers_to)
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        if runtime.loaded.state.defined_names.set_refers_to_by_id(
-                            name_id,
-                            FormulaSource {
-                                text: refers_to,
-                                is_r1c1,
-                            },
-                        )? {
-                            let workbook_id = runtime.loaded.state.model().id;
-                            let workbook_display_name =
-                                runtime.loaded.state.model().display_name.clone();
-                            let worksheets = runtime.loaded.state.worksheets().to_vec();
-                            let defined_names = runtime.loaded.state.defined_names.clone();
-                            let mut chart_source_current_sheets = BTreeMap::new();
-                            for (chart_sheet_id, binding) in &runtime.loaded.state.chart_sheets {
-                                chart_source_current_sheets
-                                    .insert(binding.chart_id, *chart_sheet_id);
-                            }
-                            for drawing in runtime.loaded.state.drawings.values() {
-                                for object in &drawing.objects {
-                                    let DrawingObjectModel::ChartFrame(chart_object) = object
-                                    else {
-                                        continue;
-                                    };
-                                    chart_source_current_sheets
-                                        .insert(chart_object.chart_id, drawing.host_sheet_id);
-                                }
-                            }
-                            let refresh_chart_source =
-                                |source: &mut Option<ChartSourceExpr>,
-                                 current_sheet: Option<SheetId>| {
-                                    let Some(source) = source.as_mut() else {
-                                        return;
-                                    };
-                                    source.resolved = resolve_chart_source_reference_with_names(
-                                        source.raw.text.as_str(),
-                                        workbook_id,
-                                        Some(&workbook_display_name),
-                                        &worksheets,
-                                        &defined_names,
-                                        current_sheet,
-                                    );
-                                };
-                            for chart in runtime.loaded.state.charts.values_mut() {
-                                let chart_current_sheet =
-                                    chart_source_current_sheets.get(&chart.id).copied();
-                                for series in &mut chart.series {
-                                    refresh_chart_source(&mut series.name, chart_current_sheet);
-                                    refresh_chart_source(&mut series.x_values, chart_current_sheet);
-                                    refresh_chart_source(&mut series.values, chart_current_sheet);
-                                    refresh_chart_source(
-                                        &mut series.bubble_size,
-                                        chart_current_sheet,
-                                    );
-                                }
-                            }
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "Name.{member} is not writable"
-                    ))),
-                }
+                self.dispatch_set_name(workbook, name_id, member, value, args)
             }
             RuntimeObjectKind::ChartObject {
                 workbook,
                 chart_object_id,
                 ..
-            } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "ChartObject.{member} does not accept index arguments"
-                    )));
-                }
-
-                match member {
-                    "Placement" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "ChartObject.Placement expects an XlPlacement numeric value",
-                            ));
-                        };
-                        if !number.is_finite()
-                            || number.fract() != 0.0
-                            || number < i32::MIN as f64
-                            || number > i32::MAX as f64
-                        {
-                            return Err(OmError::invalid_argument(
-                                "ChartObject.Placement expects an integral XlPlacement value",
-                            ));
-                        }
-                        let new_placement = match number as i32 {
-                            XL_MOVE_AND_SIZE => ObjectPlacement::MoveAndSize,
-                            XL_MOVE => ObjectPlacement::MoveOnly,
-                            XL_FREE_FLOATING => ObjectPlacement::FreeFloating,
-                            _ => {
-                                return Err(OmError::invalid_argument(
-                                    "ChartObject.Placement supports xlMoveAndSize, xlMove, and xlFreeFloating",
-                                ));
-                            }
-                        };
-
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let mut found = false;
-                        let mut workbook_dirty = false;
-                        for drawing in runtime.loaded.state.drawings.values_mut() {
-                            for object in &mut drawing.objects {
-                                let DrawingObjectModel::ChartFrame(chart_object) = object else {
-                                    continue;
-                                };
-                                if chart_object.id != chart_object_id {
-                                    continue;
-                                }
-                                found = true;
-                                if chart_object.placement != new_placement {
-                                    chart_object.placement = new_placement;
-                                    chart_object.dirty = true;
-                                    drawing.dirty = true;
-                                    workbook_dirty = true;
-                                }
-                                break;
-                            }
-                            if found {
-                                break;
-                            }
-                        }
-                        if workbook_dirty {
-                            runtime.mark_semantic_dirty();
-                        }
-                        if workbook_dirty {
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        if found {
-                            Ok(())
-                        } else {
-                            Err(OmError::new(
-                                OmErrorCode::NotFound,
-                                "chart object not found",
-                            ))
-                        }
-                    }
-                    "Left" | "Top" | "Width" | "Height" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(format!(
-                                "ChartObject.{member} expects a numeric points value"
-                            )));
-                        };
-                        if !number.is_finite()
-                            || number < i64::MIN as f64 / 12_700.0
-                            || number > i64::MAX as f64 / 12_700.0
-                            || matches!(member, "Width" | "Height") && number < 0.0
-                        {
-                            return Err(OmError::invalid_argument(format!(
-                                "ChartObject.{member} expects a finite points value{}",
-                                if matches!(member, "Width" | "Height") {
-                                    " greater than or equal to zero"
-                                } else {
-                                    ""
-                                }
-                            )));
-                        }
-                        let new_emu = office_common::Points(number).to_emu();
-
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let mut found = false;
-                        let mut workbook_dirty = false;
-                        for drawing in runtime.loaded.state.drawings.values_mut() {
-                            for object in &mut drawing.objects {
-                                let DrawingObjectModel::ChartFrame(chart_object) = object else {
-                                    continue;
-                                };
-                                if chart_object.id != chart_object_id {
-                                    continue;
-                                }
-                                found = true;
-                                let Some(anchor) = chart_object.anchor.as_mut() else {
-                                    return Err(OmError::unsupported(
-                                        "ChartObject geometry is unavailable for unsupported drawing anchors",
-                                    ));
-                                };
-                                let changed = match (anchor, member) {
-                                    (DrawingAnchor::Absolute(anchor), "Left") => {
-                                        let changed = anchor.position.x != new_emu;
-                                        anchor.position.x = new_emu;
-                                        changed
-                                    }
-                                    (DrawingAnchor::Absolute(anchor), "Top") => {
-                                        let changed = anchor.position.y != new_emu;
-                                        anchor.position.y = new_emu;
-                                        changed
-                                    }
-                                    (DrawingAnchor::Absolute(anchor), "Width") => {
-                                        let changed = anchor.extents.cx != new_emu;
-                                        anchor.extents.cx = new_emu;
-                                        changed
-                                    }
-                                    (DrawingAnchor::Absolute(anchor), "Height") => {
-                                        let changed = anchor.extents.cy != new_emu;
-                                        anchor.extents.cy = new_emu;
-                                        changed
-                                    }
-                                    (DrawingAnchor::OneCell(anchor), "Left") => {
-                                        let changed = anchor.from.col_offset != new_emu;
-                                        anchor.from.col_offset = new_emu;
-                                        changed
-                                    }
-                                    (DrawingAnchor::OneCell(anchor), "Top") => {
-                                        let changed = anchor.from.row_offset != new_emu;
-                                        anchor.from.row_offset = new_emu;
-                                        changed
-                                    }
-                                    (DrawingAnchor::OneCell(anchor), "Width") => {
-                                        let changed = anchor.extents.cx != new_emu;
-                                        anchor.extents.cx = new_emu;
-                                        changed
-                                    }
-                                    (DrawingAnchor::OneCell(anchor), "Height") => {
-                                        let changed = anchor.extents.cy != new_emu;
-                                        anchor.extents.cy = new_emu;
-                                        changed
-                                    }
-                                    (DrawingAnchor::TwoCell(anchor), "Left") => {
-                                        let width = (anchor.to.col_offset.0
-                                            - anchor.from.col_offset.0)
-                                            .max(0);
-                                        let to_col_offset = office_common::Emu(
-                                            new_emu.0.checked_add(width).ok_or_else(|| {
-                                                OmError::invalid_argument(
-                                                    "ChartObject.Left plus current width exceeds EMU bounds",
-                                                )
-                                            })?,
-                                        );
-                                        let changed = anchor.from.col_offset != new_emu
-                                            || anchor.to.col_offset != to_col_offset;
-                                        anchor.from.col_offset = new_emu;
-                                        anchor.to.col_offset = to_col_offset;
-                                        changed
-                                    }
-                                    (DrawingAnchor::TwoCell(anchor), "Top") => {
-                                        let height = (anchor.to.row_offset.0
-                                            - anchor.from.row_offset.0)
-                                            .max(0);
-                                        let to_row_offset = office_common::Emu(
-                                            new_emu.0.checked_add(height).ok_or_else(|| {
-                                                OmError::invalid_argument(
-                                                    "ChartObject.Top plus current height exceeds EMU bounds",
-                                                )
-                                            })?,
-                                        );
-                                        let changed = anchor.from.row_offset != new_emu
-                                            || anchor.to.row_offset != to_row_offset;
-                                        anchor.from.row_offset = new_emu;
-                                        anchor.to.row_offset = to_row_offset;
-                                        changed
-                                    }
-                                    (DrawingAnchor::TwoCell(anchor), "Width") => {
-                                        let to_col_offset = office_common::Emu(
-                                            anchor
-                                                .from
-                                                .col_offset
-                                                .0
-                                                .checked_add(new_emu.0)
-                                                .ok_or_else(|| {
-                                                    OmError::invalid_argument(
-                                                        "ChartObject.Width exceeds EMU bounds",
-                                                    )
-                                                })?,
-                                        );
-                                        let changed = anchor.to.col_offset != to_col_offset;
-                                        anchor.to.col_offset = to_col_offset;
-                                        changed
-                                    }
-                                    (DrawingAnchor::TwoCell(anchor), "Height") => {
-                                        let to_row_offset = office_common::Emu(
-                                            anchor
-                                                .from
-                                                .row_offset
-                                                .0
-                                                .checked_add(new_emu.0)
-                                                .ok_or_else(|| {
-                                                    OmError::invalid_argument(
-                                                        "ChartObject.Height exceeds EMU bounds",
-                                                    )
-                                                })?,
-                                        );
-                                        let changed = anchor.to.row_offset != to_row_offset;
-                                        anchor.to.row_offset = to_row_offset;
-                                        changed
-                                    }
-                                    (DrawingAnchor::UnsupportedRaw, _) => {
-                                        return Err(OmError::unsupported(
-                                            "ChartObject geometry is unavailable for unsupported drawing anchors",
-                                        ));
-                                    }
-                                    (_, _) => {
-                                        return Err(OmError::unsupported(format!(
-                                            "ChartObject.{member} geometry is not supported"
-                                        )));
-                                    }
-                                };
-                                if changed {
-                                    chart_object.dirty = true;
-                                    drawing.dirty = true;
-                                    workbook_dirty = true;
-                                }
-                                break;
-                            }
-                            if found {
-                                break;
-                            }
-                        }
-                        if workbook_dirty {
-                            runtime.mark_semantic_dirty();
-                        }
-                        if workbook_dirty {
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        if found {
-                            Ok(())
-                        } else {
-                            Err(OmError::new(
-                                OmErrorCode::NotFound,
-                                "chart object not found",
-                            ))
-                        }
-                    }
-                    "Visible" => {
-                        let OmValue::Bool(visible) = value else {
-                            return Err(OmError::type_mismatch(
-                                "ChartObject.Visible expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let mut found = false;
-                        let mut workbook_dirty = false;
-                        for drawing in runtime.loaded.state.drawings.values_mut() {
-                            for object in &mut drawing.objects {
-                                let DrawingObjectModel::ChartFrame(chart_object) = object else {
-                                    continue;
-                                };
-                                if chart_object.id != chart_object_id {
-                                    continue;
-                                }
-                                found = true;
-                                let changed = if visible {
-                                    chart_object.non_visual_attrs.remove("hidden").is_some()
-                                } else if chart_object
-                                    .non_visual_attrs
-                                    .get("hidden")
-                                    .is_some_and(|value| value == "1")
-                                {
-                                    false
-                                } else {
-                                    chart_object
-                                        .non_visual_attrs
-                                        .insert("hidden".to_string(), "1".to_string());
-                                    true
-                                };
-                                if changed {
-                                    chart_object.dirty = true;
-                                    drawing.dirty = true;
-                                    workbook_dirty = true;
-                                }
-                                break;
-                            }
-                            if found {
-                                break;
-                            }
-                        }
-                        if workbook_dirty {
-                            runtime.mark_semantic_dirty();
-                        }
-                        if workbook_dirty {
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        if found {
-                            Ok(())
-                        } else {
-                            Err(OmError::new(
-                                OmErrorCode::NotFound,
-                                "chart object not found",
-                            ))
-                        }
-                    }
-                    "OnAction" => {
-                        let OmValue::Text(on_action) = value else {
-                            return Err(OmError::type_mismatch(
-                                "ChartObject.OnAction expects a string value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let mut found = false;
-                        let mut workbook_dirty = false;
-                        for drawing in runtime.loaded.state.drawings.values_mut() {
-                            for object in &mut drawing.objects {
-                                let DrawingObjectModel::ChartFrame(chart_object) = object else {
-                                    continue;
-                                };
-                                if chart_object.id != chart_object_id {
-                                    continue;
-                                }
-                                found = true;
-                                if chart_object.graphic_frame_attrs.get("macro") != Some(&on_action)
-                                {
-                                    chart_object
-                                        .graphic_frame_attrs
-                                        .insert("macro".to_string(), on_action.clone());
-                                    chart_object.dirty = true;
-                                    drawing.dirty = true;
-                                    workbook_dirty = true;
-                                }
-                                break;
-                            }
-                            if found {
-                                break;
-                            }
-                        }
-                        if workbook_dirty {
-                            runtime.mark_semantic_dirty();
-                        }
-                        if workbook_dirty {
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        if found {
-                            Ok(())
-                        } else {
-                            Err(OmError::new(
-                                OmErrorCode::NotFound,
-                                "chart object not found",
-                            ))
-                        }
-                    }
-                    "RoundedCorners" => {
-                        let OmValue::Bool(rounded_corners) = value else {
-                            return Err(OmError::type_mismatch(
-                                "ChartObject.RoundedCorners expects a boolean value",
-                            ));
-                        };
-                        let chart_id = self.chart_object_model(workbook, chart_object_id)?.chart_id;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let changed = chart.rounded_corners != Some(rounded_corners);
-                        if changed {
-                            chart.rounded_corners = Some(rounded_corners);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                        }
-                        if changed {
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "PrintObject" | "Locked" | "ProtectChartObject" => {
-                        let OmValue::Bool(enabled) = value else {
-                            return Err(OmError::type_mismatch(format!(
-                                "ChartObject.{member} expects a boolean value"
-                            )));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let attr_name = match member {
-                            "PrintObject" => "fPrintsWithSheet",
-                            "Locked" | "ProtectChartObject" => "fLocksWithSheet",
-                            _ => unreachable!("ChartObject clientData boolean was matched"),
-                        };
-                        let new_value = if enabled { "1" } else { "0" };
-                        let mut found = false;
-                        let mut workbook_dirty = false;
-                        for drawing in runtime.loaded.state.drawings.values_mut() {
-                            for object in &mut drawing.objects {
-                                let DrawingObjectModel::ChartFrame(chart_object) = object else {
-                                    continue;
-                                };
-                                if chart_object.id != chart_object_id {
-                                    continue;
-                                }
-                                found = true;
-                                if chart_object
-                                    .client_data_attrs
-                                    .get(attr_name)
-                                    .map_or(true, |value| value != new_value)
-                                {
-                                    chart_object
-                                        .client_data_attrs
-                                        .insert(attr_name.to_string(), new_value.to_string());
-                                    chart_object.dirty = true;
-                                    drawing.dirty = true;
-                                    workbook_dirty = true;
-                                }
-                                break;
-                            }
-                            if found {
-                                break;
-                            }
-                        }
-                        if workbook_dirty {
-                            runtime.mark_semantic_dirty();
-                        }
-                        if workbook_dirty {
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        if found {
-                            Ok(())
-                        } else {
-                            Err(OmError::new(
-                                OmErrorCode::NotFound,
-                                "chart object not found",
-                            ))
-                        }
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "ChartObject.{member} is not writable"
-                    ))),
-                }
-            }
+            } => self.dispatch_set_chart_object(workbook, chart_object_id, member, value, args),
             RuntimeObjectKind::ShapeRange { workbook, source } => {
-                if matches!(member, "AlternativeText" | "Title" | "OnAction") {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(format!(
-                            "ShapeRange.{member} does not accept index arguments"
-                        )));
-                    }
-                    let OmValue::Text(text) = value else {
-                        return Err(OmError::type_mismatch(format!(
-                            "ShapeRange.{member} expects a text value"
-                        )));
-                    };
-                    let chart_object_ids = self
-                        .shape_range_chart_object_entries(workbook, &source)?
-                        .into_iter()
-                        .map(|(chart_object_id, _)| chart_object_id)
-                        .collect::<Vec<_>>();
-                    if chart_object_ids.is_empty() {
-                        return Err(OmError::new(
-                            OmErrorCode::NotFound,
-                            "chart object not found",
-                        ));
-                    }
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let mut workbook_dirty = false;
-                    for drawing in runtime.loaded.state.drawings.values_mut() {
-                        for object in &mut drawing.objects {
-                            let DrawingObjectModel::ChartFrame(chart_object) = object else {
-                                continue;
-                            };
-                            if !chart_object_ids.contains(&chart_object.id) {
-                                continue;
-                            }
-                            let changed = match member {
-                                "AlternativeText" => {
-                                    if chart_object.non_visual_attrs.get("descr") == Some(&text) {
-                                        false
-                                    } else {
-                                        chart_object
-                                            .non_visual_attrs
-                                            .insert("descr".to_string(), text.clone());
-                                        true
-                                    }
-                                }
-                                "Title" => {
-                                    if chart_object.non_visual_attrs.get("title") == Some(&text) {
-                                        false
-                                    } else {
-                                        chart_object
-                                            .non_visual_attrs
-                                            .insert("title".to_string(), text.clone());
-                                        true
-                                    }
-                                }
-                                "OnAction" => {
-                                    if chart_object.graphic_frame_attrs.get("macro") == Some(&text)
-                                    {
-                                        false
-                                    } else {
-                                        chart_object
-                                            .graphic_frame_attrs
-                                            .insert("macro".to_string(), text.clone());
-                                        true
-                                    }
-                                }
-                                _ => unreachable!("ShapeRange metadata member was matched"),
-                            };
-                            if changed {
-                                chart_object.dirty = true;
-                                drawing.dirty = true;
-                                workbook_dirty = true;
-                            }
-                        }
-                    }
-                    if workbook_dirty {
-                        runtime.mark_semantic_dirty();
-                    }
-                    if workbook_dirty {
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    return Ok(());
-                }
-                if member == "LockAspectRatio" {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "ShapeRange.LockAspectRatio does not accept index arguments",
-                        ));
-                    }
-                    let enabled = match value {
-                        OmValue::Bool(enabled) => enabled,
-                        OmValue::Number(number)
-                            if number.is_finite()
-                                && number.fract() == 0.0
-                                && (number as i32 == MSO_TRUE || number as i32 == MSO_FALSE) =>
-                        {
-                            number as i32 == MSO_TRUE
-                        }
-                        OmValue::Number(_) => {
-                            return Err(OmError::invalid_argument(
-                                "ShapeRange.LockAspectRatio expects msoTrue or msoFalse",
-                            ));
-                        }
-                        _ => {
-                            return Err(OmError::type_mismatch(
-                                "ShapeRange.LockAspectRatio expects a boolean or MsoTriState value",
-                            ));
-                        }
-                    };
-                    let chart_object_ids = self
-                        .shape_range_chart_object_entries(workbook, &source)?
-                        .into_iter()
-                        .map(|(chart_object_id, _)| chart_object_id)
-                        .collect::<Vec<_>>();
-                    if chart_object_ids.is_empty() {
-                        return Err(OmError::new(
-                            OmErrorCode::NotFound,
-                            "chart object not found",
-                        ));
-                    }
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let mut workbook_dirty = false;
-                    for drawing in runtime.loaded.state.drawings.values_mut() {
-                        for object in &mut drawing.objects {
-                            let DrawingObjectModel::ChartFrame(chart_object) = object else {
-                                continue;
-                            };
-                            if !chart_object_ids.contains(&chart_object.id) {
-                                continue;
-                            }
-                            let updated_frame_properties = set_graphic_frame_lock_aspect_ratio_xml(
-                                chart_object.non_visual_frame_properties_xml.as_deref(),
-                                enabled,
-                            )?;
-                            if chart_object.non_visual_frame_properties_xml
-                                != updated_frame_properties
-                            {
-                                chart_object.non_visual_frame_properties_xml =
-                                    updated_frame_properties;
-                                chart_object.dirty = true;
-                                drawing.dirty = true;
-                                workbook_dirty = true;
-                            }
-                        }
-                    }
-                    if workbook_dirty {
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    return Ok(());
-                }
-                if member == "Rotation" {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "ShapeRange.Rotation does not accept index arguments",
-                        ));
-                    }
-                    let rotation_units = match value {
-                        OmValue::Number(number) => {
-                            rotation_units_from_degrees(number, "ShapeRange.Rotation")?
-                        }
-                        _ => {
-                            return Err(OmError::type_mismatch(
-                                "ShapeRange.Rotation expects a numeric degrees value",
-                            ));
-                        }
-                    };
-                    let chart_object_ids = self
-                        .shape_range_chart_object_entries(workbook, &source)?
-                        .into_iter()
-                        .map(|(chart_object_id, _)| chart_object_id)
-                        .collect::<Vec<_>>();
-                    if chart_object_ids.is_empty() {
-                        return Err(OmError::new(
-                            OmErrorCode::NotFound,
-                            "chart object not found",
-                        ));
-                    }
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let mut workbook_dirty = false;
-                    for drawing in runtime.loaded.state.drawings.values_mut() {
-                        for object in &mut drawing.objects {
-                            let DrawingObjectModel::ChartFrame(chart_object) = object else {
-                                continue;
-                            };
-                            if !chart_object_ids.contains(&chart_object.id) {
-                                continue;
-                            }
-                            let updated_transform = set_graphic_frame_rotation_xml(
-                                chart_object.graphic_frame_transform_xml.as_deref(),
-                                rotation_units,
-                            )?;
-                            if chart_object.graphic_frame_transform_xml != updated_transform {
-                                chart_object.graphic_frame_transform_xml = updated_transform;
-                                chart_object.dirty = true;
-                                drawing.dirty = true;
-                                workbook_dirty = true;
-                            }
-                        }
-                    }
-                    if workbook_dirty {
-                        runtime.mark_semantic_dirty();
-                    }
-                    if workbook_dirty {
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    return Ok(());
-                }
-                let delegated = self.shape_range_delegate_handle(workbook, &source, member)?;
-                self.dispatch_set(delegated, member, value, args)
+                self.dispatch_set_shape_range(workbook, source, member, value, args)
             }
             RuntimeObjectKind::Series {
                 workbook,
                 chart_id,
                 series_index,
                 chart_object_parent,
-            } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "Series.{member} does not accept index arguments"
-                    )));
-                }
-                let chart_source_workbook = self.workbook_model(workbook)?;
-                let chart_source_workbook_id = chart_source_workbook.id;
-                let chart_source_workbook_display_name = chart_source_workbook.display_name.clone();
-                let (
-                    chart_source_worksheets,
-                    chart_source_defined_names,
-                    chart_source_current_sheet,
-                ) = {
-                    let state = &self.runtime_workbook(workbook)?.loaded.state;
-                    let current_sheet = state
-                        .chart_sheets
-                        .iter()
-                        .find_map(|(sheet_id, binding)| {
-                            (binding.chart_id == chart_id).then_some(*sheet_id)
-                        })
-                        .or_else(|| {
-                            state.drawings.values().find_map(|drawing| {
-                                drawing
-                                    .objects
-                                    .iter()
-                                    .any(|object| match object {
-                                        DrawingObjectModel::ChartFrame(chart_object) => {
-                                            chart_object.chart_id == chart_id
-                                        }
-                                        DrawingObjectModel::UnsupportedRaw { .. } => false,
-                                    })
-                                    .then_some(drawing.host_sheet_id)
-                            })
-                        });
-                    (
-                        state.worksheets().to_vec(),
-                        state.defined_names.clone(),
-                        current_sheet,
-                    )
-                };
-                match member {
-                    "IsFiltered" => {
-                        let OmValue::Bool(is_filtered) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Series.IsFiltered expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart = runtime
-                            .loaded
-                            .state
-                            .charts
-                            .get_mut(&chart_id)
-                            .ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "chart not found")
-                            })?;
-                        let series_chart_type = chart
-                            .series
-                            .get(series_index)
-                            .map(|series| chart_type_for_series(chart, series))
-                            .ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "series not found")
-                            })?;
-                        if chart_filtered_series_wrapper_name(&series_chart_type).is_none() {
-                            return Err(OmError::unsupported(
-                                "Series.IsFiltered is unavailable for this chart type",
-                            ));
-                        }
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        if series.is_filtered != is_filtered {
-                            series.is_filtered = is_filtered;
-                            series.filter_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "ChartType" => {
-                        self.series_model(workbook, chart_id, series_index)?;
-                        let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                            workbook,
-                            chart_id,
-                            chart_object_parent,
-                        );
-                        self.dispatch_set(chart, "ChartType", value, &[])
-                    }
-                    "AxisGroup" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Series.AxisGroup expects an XlAxisGroup numeric value",
-                            ));
-                        };
-                        if !number.is_finite()
-                            || number.fract() != 0.0
-                            || number < u32::MIN as f64
-                            || number > u32::MAX as f64
-                        {
-                            return Err(OmError::invalid_argument(
-                                "Series.AxisGroup expects an integral XlAxisGroup value",
-                            ));
-                        }
-                        self.series_model(workbook, chart_id, series_index)?;
-                        let axis_group =
-                            chart_axis_group_from_excel_value(number as u32, "Series.AxisGroup")?;
-                        let uses_loaded_group_topology = {
-                            let chart = self.chart_model(workbook, chart_id)?;
-                            let series = chart.series.get(series_index).ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "series not found")
-                            })?;
-                            series
-                                .raw_index
-                                .and_then(|raw_index| {
-                                    chart.groups.iter().find(|group| {
-                                        group.series_raw_indices.contains(&raw_index)
-                                    })
-                                })
-                                .is_some_and(|group| !group.axis_ids.is_empty())
-                        };
-                        if uses_loaded_group_topology {
-                            if self.runtime_workbook(workbook)?.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let (
-                                candidate,
-                                axis_topology_changed,
-                                group_topology_changed,
-                            ) = {
-                                let chart = self.chart_model(workbook, chart_id)?;
-                                let series = chart.series.get(series_index).ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "series not found")
-                                })?;
-                                if series.axis_group == axis_group {
-                                    return Ok(());
-                                }
-                                let raw_index = series.raw_index.ok_or_else(|| {
-                                    OmError::new(
-                                        OmErrorCode::InvalidState,
-                                        "loaded chart series has no stable c:idx identity",
-                                    )
-                                })?;
-                                let mut candidate = chart.clone();
-                                let (axis_topology_changed, group_topology_changed) =
-                                    move_series_to_chart_group(
-                                        &mut candidate,
-                                        raw_index,
-                                        axis_group,
-                                    )?;
-                                candidate.series[series_index].axis_group = axis_group;
-                                candidate.content_dirty = true;
-                                candidate.dirty = true;
-                                (
-                                    candidate,
-                                    axis_topology_changed,
-                                    group_topology_changed,
-                                )
-                            };
-                            {
-                                let runtime = self.runtime_workbook_mut(workbook)?;
-                                let chart = runtime
-                                    .loaded
-                                    .state
-                                    .charts
-                                    .get_mut(&chart_id)
-                                    .ok_or_else(|| {
-                                        OmError::new(OmErrorCode::NotFound, "chart not found")
-                                    })?;
-                                *chart = candidate;
-                                runtime.mark_semantic_dirty();
-                            }
-                            if axis_topology_changed {
-                                self.stale_axis_handles_for_chart(workbook, chart_id);
-                            }
-                            if group_topology_changed {
-                                self.stale_chart_group_handles_for_chart(workbook, chart_id);
-                            }
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                            return Ok(());
-                        }
-                        if axis_group == ChartAxisGroup::Secondary {
-                            self.set_chart_axis_presence(
-                                workbook,
-                                chart_id,
-                                XL_VALUE,
-                                ChartAxisGroup::Secondary,
-                                true,
-                            )?;
-                        }
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        if series.axis_group != axis_group {
-                            series.axis_group = axis_group;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "HasDataLabels" => {
-                        let OmValue::Bool(has_data_labels) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Series.HasDataLabels expects a boolean value",
-                            ));
-                        };
-                        let replacement = if has_data_labels {
-                            chart_data_labels_default_visible_model()
-                        } else {
-                            chart_data_labels_disabled_model()
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        let mut changed = false;
-                        if series.data_labels.as_ref() != Some(&replacement) {
-                            series.data_labels = Some(replacement);
-                            changed = true;
-                        }
-                        if !has_data_labels && !series.point_data_labels.is_empty() {
-                            series.point_data_labels.clear();
-                            changed = true;
-                        }
-                        if changed {
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "HasLeaderLines" => {
-                        let OmValue::Bool(has_leader_lines) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Series.HasLeaderLines expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let inherited = chart
-                            .data_labels
-                            .clone()
-                            .unwrap_or_else(chart_data_labels_disabled_model);
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        let data_labels = series.data_labels.get_or_insert(inherited);
-                        if data_labels.has_leader_lines != Some(has_leader_lines) {
-                            data_labels.has_leader_lines = Some(has_leader_lines);
-                            chart_data_labels_refresh_type_after_flag_change(
-                                data_labels,
-                                "HasLeaderLines",
-                            );
-                            data_labels.dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "BarShape" => {
-                        let bar_shape = chart_bar_shape_from_excel_value(coerce_i32_arg(
-                            &value,
-                            "Series.BarShape",
-                        )?)?;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        ensure_chart_supports_bar_shape(&chart.chart_type)?;
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        if series.bar_shape != Some(bar_shape) {
-                            series.bar_shape = Some(bar_shape);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "Smooth" => {
-                        let OmValue::Bool(smooth) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Series.Smooth expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        if !chart_type_supports_series_smooth(&chart.chart_type) {
-                            return Err(OmError::unsupported(
-                                "Series.Smooth is only supported for line and scatter chart types",
-                            ));
-                        }
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        if series.smooth != Some(smooth) {
-                            series.smooth = Some(smooth);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "MarkerStyle" => {
-                        let marker_style = chart_marker_style_from_excel_value(coerce_i32_arg(
-                            &value,
-                            "Series.MarkerStyle",
-                        )?)?;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        if !chart_type_supports_series_marker(&chart.chart_type) {
-                            return Err(OmError::unsupported(
-                                "Series.MarkerStyle is only supported for line, scatter, and radar chart types",
-                            ));
-                        }
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        if series.marker_style != Some(marker_style) {
-                            series.marker_style = Some(marker_style);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "MarkerSize" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Series.MarkerSize expects a numeric marker size",
-                            ));
-                        };
-                        if !number.is_finite()
-                            || number.fract() != 0.0
-                            || !(2.0..=72.0).contains(&number)
-                        {
-                            return Err(OmError::invalid_argument(
-                                "Series.MarkerSize expects an integer between 2 and 72",
-                            ));
-                        }
-                        let marker_size = number as u8;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        if !chart_type_supports_series_marker(&chart.chart_type) {
-                            return Err(OmError::unsupported(
-                                "Series.MarkerSize is only supported for line, scatter, and radar chart types",
-                            ));
-                        }
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        if series.marker_size != Some(marker_size) {
-                            series.marker_size = Some(marker_size);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "InvertIfNegative" => {
-                        let OmValue::Bool(invert_if_negative) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Series.InvertIfNegative expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        if series.invert_if_negative != Some(invert_if_negative) {
-                            series.invert_if_negative = Some(invert_if_negative);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "Name" | "Values" | "XValues" | "BubbleSizes" => {
-                        let source = match value {
-                            OmValue::Text(text) => {
-                                if member == "Name" && !text.trim_start().starts_with('=') {
-                                    Some(ChartSourceExpr {
-                                        raw: FormulaSource {
-                                            text: format!("\"{}\"", text.replace('"', "\"\"")),
-                                            is_r1c1: false,
-                                        },
-                                        resolved: Some(ReferenceTarget::Value(CellValue::Text(
-                                            text,
-                                        ))),
-                                        full_reference: None,
-                                        cache: None,
-                                        dirty: true,
-                                    })
-                                } else {
-                                    let raw_text = text.trim_start_matches('=').to_string();
-                                    let resolved = resolve_chart_source_reference_with_names(
-                                        &raw_text,
-                                        chart_source_workbook_id,
-                                        Some(&chart_source_workbook_display_name),
-                                        &chart_source_worksheets,
-                                        &chart_source_defined_names,
-                                        chart_source_current_sheet,
-                                    );
-                                    Some(ChartSourceExpr {
-                                        raw: FormulaSource {
-                                            text: raw_text,
-                                            is_r1c1: false,
-                                        },
-                                        resolved,
-                                        full_reference: None,
-                                        cache: None,
-                                        dirty: true,
-                                    })
-                                }
-                            }
-                            OmValue::Array(array) => {
-                                if member == "Name" {
-                                    return Err(OmError::type_mismatch(
-                                        "Series.Name expects a string source formula or Range object",
-                                    ));
-                                }
-                                let array_value_literal = |value: &OmValue| -> OmResult<String> {
-                                    match value {
-                                        OmValue::Missing | OmValue::Empty | OmValue::Null => {
-                                            Ok("\"\"".to_string())
-                                        }
-                                        OmValue::Bool(true) => Ok("TRUE".to_string()),
-                                        OmValue::Bool(false) => Ok("FALSE".to_string()),
-                                        OmValue::Number(number) => {
-                                            if !number.is_finite() {
-                                                return Err(OmError::invalid_argument(format!(
-                                                    "Series.{member} array values must be finite numbers"
-                                                )));
-                                            }
-                                            Ok(format_find_number(*number))
-                                        }
-                                        OmValue::Text(text) => {
-                                            Ok(format!("\"{}\"", text.replace('"', "\"\"")))
-                                        }
-                                        OmValue::Error(error) => {
-                                            Ok(formula_cell_error_text(error).to_string())
-                                        }
-                                        OmValue::Object(_) | OmValue::Array(_) => {
-                                            Err(OmError::type_mismatch(format!(
-                                                "Series.{member} array values cannot contain objects or nested arrays"
-                                            )))
-                                        }
-                                    }
-                                };
-                                let mut row_literals = Vec::with_capacity(array.rows);
-                                for row in 0..array.rows {
-                                    let mut col_literals = Vec::with_capacity(array.cols);
-                                    for col in 0..array.cols {
-                                        let value = array.get(row, col).ok_or_else(|| {
-                                            OmError::invalid_argument(format!(
-                                                "Series.{member} array dimensions do not match values"
-                                            ))
-                                        })?;
-                                        col_literals.push(array_value_literal(value)?);
-                                    }
-                                    row_literals.push(col_literals.join(","));
-                                }
-                                let raw_text = format!("{{{}}}", row_literals.join(";"));
-                                Some(ChartSourceExpr {
-                                    raw: FormulaSource {
-                                        text: raw_text,
-                                        is_r1c1: false,
-                                    },
-                                    resolved: Some(ReferenceTarget::Array(array)),
-                                    full_reference: None,
-                                    cache: None,
-                                    dirty: true,
-                                })
-                            }
-                            OmValue::Object(handle) => match self.runtime_object(handle)? {
-                                RuntimeObjectKind::Range {
-                                    workbook: range_workbook,
-                                    range,
-                                    ..
-                                } => {
-                                    if range_workbook != workbook {
-                                        return Err(OmError::unsupported(format!(
-                                            "Series.{member} cross-workbook ranges are not supported"
-                                        )));
-                                    }
-                                    let mut areas = Vec::with_capacity(range.len());
-                                    for area in range.areas() {
-                                        let SheetScope::Single(sheet_id) = area.scope else {
-                                            return Err(OmError::unsupported(format!(
-                                                "Series.{member} 3D ranges are not supported"
-                                            )));
-                                        };
-                                        let worksheet_name =
-                                            self.worksheet_model(workbook, sheet_id)?.name.clone();
-                                        areas.push((sheet_id, area.rect, worksheet_name));
-                                    }
-                                    Some(chart_source_expr_for_range_areas(
-                                        range.workbook_id(),
-                                        areas,
-                                    )?)
-                                }
-                                _ => {
-                                    return Err(OmError::type_mismatch(format!(
-                                        "Series.{member} expects a string source formula or Range object"
-                                    )));
-                                }
-                            },
-                            OmValue::Empty | OmValue::Missing | OmValue::Null => None,
-                            _ => {
-                                return Err(OmError::type_mismatch(format!(
-                                    "Series.{member} expects a string source formula, Range object, or array"
-                                )));
-                            }
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        if member == "BubbleSizes"
-                            && !chart_type_uses_bubble_size(&chart.chart_type)
-                        {
-                            return Err(OmError::unsupported(
-                                "Series.BubbleSizes is only supported for bubble charts",
-                            ));
-                        }
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        match member {
-                            "Name" => series.name = source,
-                            "Values" => series.values = source,
-                            "XValues" => series.x_values = source,
-                            "BubbleSizes" => series.bubble_size = source,
-                            _ => unreachable!("handled series member"),
-                        }
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        Ok(())
-                    }
-                    "Formula" => {
-                        let OmValue::Text(formula_text) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Series.Formula expects a SERIES formula string",
-                            ));
-                        };
-                        let formula_body = formula_text.trim();
-                        let formula_body = formula_body
-                            .strip_prefix('=')
-                            .unwrap_or(formula_body)
-                            .trim();
-                        if formula_body.len() < "SERIES()".len()
-                            || !formula_body
-                                .get(..6)
-                                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("SERIES"))
-                            || !formula_body
-                                .get(6..)
-                                .is_some_and(|suffix| suffix.starts_with('('))
-                            || !formula_body.ends_with(')')
-                        {
-                            return Err(OmError::invalid_argument(
-                                "Series.Formula expects a SERIES(...) formula",
-                            ));
-                        }
-                        let inner = &formula_body[7..formula_body.len() - 1];
-                        let mut parts = Vec::new();
-                        let mut current = String::new();
-                        let mut depth = 0usize;
-                        let mut in_string = false;
-                        let mut in_reference_quote = false;
-                        let mut chars = inner.chars().peekable();
-                        while let Some(ch) = chars.next() {
-                            if ch == '"' {
-                                current.push(ch);
-                                if in_string && chars.peek() == Some(&'"') {
-                                    current.push(chars.next().expect("peeked quote"));
-                                } else {
-                                    in_string = !in_string;
-                                }
-                                continue;
-                            }
-                            if ch == '\'' && !in_string {
-                                current.push(ch);
-                                if in_reference_quote && chars.peek() == Some(&'\'') {
-                                    current.push(chars.next().expect("peeked quote"));
-                                } else {
-                                    in_reference_quote = !in_reference_quote;
-                                }
-                                continue;
-                            }
-                            if !in_string && !in_reference_quote {
-                                match ch {
-                                    '(' | '{' => depth += 1,
-                                    ')' | '}' => {
-                                        depth = depth.checked_sub(1).ok_or_else(|| {
-                                            OmError::invalid_argument(
-                                                "Series.Formula has unbalanced delimiters",
-                                            )
-                                        })?;
-                                    }
-                                    ',' if depth == 0 => {
-                                        parts.push(current.trim().to_string());
-                                        current.clear();
-                                        continue;
-                                    }
-                                    _ => {}
-                                }
-                            }
-                            current.push(ch);
-                        }
-                        if in_string || in_reference_quote || depth != 0 {
-                            return Err(OmError::invalid_argument(
-                                "Series.Formula has unbalanced delimiters",
-                            ));
-                        }
-                        parts.push(current.trim().to_string());
-                        if !(4..=5).contains(&parts.len()) {
-                            return Err(OmError::invalid_argument(
-                                "Series.Formula expects name, x-values, values, and plot order",
-                            ));
-                        }
-                        let plot_order = parts[3].trim().parse::<u32>().map_err(|_| {
-                            OmError::invalid_argument(
-                                "Series.Formula plot order must be a positive integer",
-                            )
-                        })?;
-                        if plot_order == 0 {
-                            return Err(OmError::invalid_argument(
-                                "Series.Formula plot order must be a positive integer",
-                            ));
-                        }
-                        let (name_source, x_values_source, values_source, bubble_size_source) = {
-                            let source_arg = |text: &str| {
-                                let text = text.trim();
-                                if text.is_empty() {
-                                    None
-                                } else {
-                                    let unwrapped = if let Some(inner) = text
-                                        .strip_prefix('(')
-                                        .and_then(|text| text.strip_suffix(')'))
-                                    {
-                                        inner.trim()
-                                    } else {
-                                        text
-                                    };
-                                    let raw_text = unwrapped.trim_start_matches('=').to_string();
-                                    let resolved = resolve_chart_source_reference_with_names(
-                                        &raw_text,
-                                        chart_source_workbook_id,
-                                        Some(&chart_source_workbook_display_name),
-                                        &chart_source_worksheets,
-                                        &chart_source_defined_names,
-                                        chart_source_current_sheet,
-                                    );
-                                    Some(ChartSourceExpr {
-                                        raw: FormulaSource {
-                                            text: raw_text,
-                                            is_r1c1: false,
-                                        },
-                                        resolved,
-                                        full_reference: None,
-                                        cache: None,
-                                        dirty: true,
-                                    })
-                                }
-                            };
-                            (
-                                source_arg(&parts[0]),
-                                source_arg(&parts[1]),
-                                source_arg(&parts[2]),
-                                parts.get(4).and_then(|part| source_arg(part)),
-                            )
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let plot_order_index = usize::try_from(plot_order).map_err(|_| {
-                            OmError::invalid_argument(
-                                "Series.Formula plot order index is out of bounds",
-                            )
-                        })?;
-                        if plot_order_index > chart.series.len() {
-                            return Err(OmError::invalid_argument(
-                                "Series.Formula plot order index is out of bounds",
-                            ));
-                        }
-                        if series_index >= chart.series.len() {
-                            return Err(OmError::new(OmErrorCode::NotFound, "series not found"));
-                        }
-                        if bubble_size_source.is_some()
-                            && !chart_type_uses_bubble_size(&chart.chart_type)
-                        {
-                            return Err(OmError::unsupported(
-                                "Series.Formula bubble size is only supported for bubble charts",
-                            ));
-                        }
-                        if chart_type_is_volume_stock(&chart.chart_type)
-                            && chart.groups.len() > 1
-                            && series_plot_order(&chart.series[series_index], series_index)
-                                != plot_order
-                        {
-                            return Err(OmError::unsupported(
-                                "changing loaded volume-stock plot roles is not supported losslessly",
-                            ));
-                        }
-                        update_series_plot_order(&mut chart.series, series_index, plot_order);
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        series.name = name_source;
-                        series.x_values = x_values_source;
-                        series.values = values_source;
-                        series.bubble_size = bubble_size_source;
-                        normalize_volume_stock_chart(chart);
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        Ok(())
-                    }
-                    "PlotOrder" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Series.PlotOrder expects a numeric 1-based index",
-                            ));
-                        };
-                        if !number.is_finite()
-                            || number.fract() != 0.0
-                            || number < 1.0
-                            || number > u32::MAX as f64
-                        {
-                            return Err(OmError::invalid_argument(
-                                "Series.PlotOrder expects a positive integral index",
-                            ));
-                        }
-                        let plot_order = number as u32;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let plot_order_index = usize::try_from(plot_order).map_err(|_| {
-                            OmError::invalid_argument("Series.PlotOrder index is out of bounds")
-                        })?;
-                        if plot_order_index > chart.series.len() {
-                            return Err(OmError::invalid_argument(
-                                "Series.PlotOrder index is out of bounds",
-                            ));
-                        }
-                        if series_index >= chart.series.len() {
-                            return Err(OmError::new(OmErrorCode::NotFound, "series not found"));
-                        }
-                        if chart_type_is_volume_stock(&chart.chart_type)
-                            && chart.groups.len() > 1
-                            && series_plot_order(&chart.series[series_index], series_index)
-                                != plot_order
-                        {
-                            return Err(OmError::unsupported(
-                                "changing loaded volume-stock plot roles is not supported losslessly",
-                            ));
-                        }
-                        if update_series_plot_order(&mut chart.series, series_index, plot_order) {
-                            normalize_volume_stock_chart(chart);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "Series.{member} is not writable"
-                    ))),
-                }
-            }
+            } => self.dispatch_set_series(
+                workbook,
+                chart_id,
+                series_index,
+                chart_object_parent,
+                member,
+                value,
+                args,
+            ),
             RuntimeObjectKind::ChartObjects {
                 workbook,
                 sheet_id,
                 chart_object_ids,
                 ..
-            } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "ChartObjects.{member} does not accept index arguments"
-                    )));
-                }
-                match member {
-                    "Placement" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "ChartObjects.Placement expects an XlPlacement numeric value",
-                            ));
-                        };
-                        if !number.is_finite()
-                            || number.fract() != 0.0
-                            || number < i32::MIN as f64
-                            || number > i32::MAX as f64
-                        {
-                            return Err(OmError::invalid_argument(
-                                "ChartObjects.Placement expects an integral XlPlacement value",
-                            ));
-                        }
-                        let new_placement = match number as i32 {
-                            XL_MOVE_AND_SIZE => ObjectPlacement::MoveAndSize,
-                            XL_MOVE => ObjectPlacement::MoveOnly,
-                            XL_FREE_FLOATING => ObjectPlacement::FreeFloating,
-                            _ => {
-                                return Err(OmError::invalid_argument(
-                                    "ChartObjects.Placement supports xlMoveAndSize, xlMove, and xlFreeFloating",
-                                ));
-                            }
-                        };
-                        let chart_object_ids = self
-                            .chart_object_entries_for_selection(
-                                workbook,
-                                sheet_id,
-                                chart_object_ids.as_deref(),
-                            )?
-                            .into_iter()
-                            .map(|(chart_object_id, _)| chart_object_id)
-                            .collect::<Vec<_>>();
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let mut workbook_dirty = false;
-                        for drawing in runtime.loaded.state.drawings.values_mut() {
-                            if drawing.host_sheet_id != sheet_id {
-                                continue;
-                            }
-                            for object in &mut drawing.objects {
-                                let DrawingObjectModel::ChartFrame(chart_object) = object else {
-                                    continue;
-                                };
-                                if !chart_object_ids.contains(&chart_object.id) {
-                                    continue;
-                                }
-                                if chart_object.placement != new_placement {
-                                    chart_object.placement = new_placement;
-                                    chart_object.dirty = true;
-                                    drawing.dirty = true;
-                                    workbook_dirty = true;
-                                }
-                            }
-                        }
-                        if workbook_dirty {
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "Left" | "Top" | "Width" | "Height" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(format!(
-                                "ChartObjects.{member} expects a numeric points value"
-                            )));
-                        };
-                        if !number.is_finite()
-                            || number < i64::MIN as f64 / 12_700.0
-                            || number > i64::MAX as f64 / 12_700.0
-                            || matches!(member, "Width" | "Height") && number < 0.0
-                        {
-                            return Err(OmError::invalid_argument(format!(
-                                "ChartObjects.{member} expects a finite points value{}",
-                                if matches!(member, "Width" | "Height") {
-                                    " greater than or equal to zero"
-                                } else {
-                                    ""
-                                }
-                            )));
-                        }
-                        if self.runtime_workbook(workbook)?.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart_object_ids = self
-                            .chart_object_entries_for_selection(
-                                workbook,
-                                sheet_id,
-                                chart_object_ids.as_deref(),
-                            )?
-                            .into_iter()
-                            .map(|(chart_object_id, _)| chart_object_id)
-                            .collect::<Vec<_>>();
-                        if chart_object_ids.is_empty() {
-                            return Ok(());
-                        }
-
-                        let mut geometries = Vec::with_capacity(chart_object_ids.len());
-                        let mut bounds: Option<(f64, f64, f64, f64)> = None;
-                        for chart_object_id in chart_object_ids {
-                            let chart_object =
-                                self.chart_object_model(workbook, chart_object_id)?;
-                            let left = Self::chart_object_geometry_value(chart_object, "Left")?;
-                            let top = Self::chart_object_geometry_value(chart_object, "Top")?;
-                            let width = Self::chart_object_geometry_value(chart_object, "Width")?;
-                            let height = Self::chart_object_geometry_value(chart_object, "Height")?;
-                            let right = left + width;
-                            let bottom = top + height;
-                            bounds = Some(match bounds {
-                                Some((
-                                    current_left,
-                                    current_top,
-                                    current_right,
-                                    current_bottom,
-                                )) => (
-                                    current_left.min(left),
-                                    current_top.min(top),
-                                    current_right.max(right),
-                                    current_bottom.max(bottom),
-                                ),
-                                None => (left, top, right, bottom),
-                            });
-                            geometries.push((chart_object_id, left, top, width, height));
-                        }
-                        let Some((bounds_left, bounds_top, bounds_right, bounds_bottom)) = bounds
-                        else {
-                            return Ok(());
-                        };
-                        let mut updates = Vec::new();
-                        match member {
-                            "Left" => {
-                                let delta = number - bounds_left;
-                                for (chart_object_id, left, _, _, _) in &geometries {
-                                    updates.push((*chart_object_id, vec![("Left", left + delta)]));
-                                }
-                            }
-                            "Top" => {
-                                let delta = number - bounds_top;
-                                for (chart_object_id, _, top, _, _) in &geometries {
-                                    updates.push((*chart_object_id, vec![("Top", top + delta)]));
-                                }
-                            }
-                            "Width" => {
-                                let current_width = bounds_right - bounds_left;
-                                if current_width == 0.0 {
-                                    for (chart_object_id, left, _, _, _) in &geometries {
-                                        updates.push((
-                                            *chart_object_id,
-                                            vec![("Left", *left), ("Width", number)],
-                                        ));
-                                    }
-                                } else {
-                                    let scale = number / current_width;
-                                    for (chart_object_id, left, _, width, _) in &geometries {
-                                        updates.push((
-                                            *chart_object_id,
-                                            vec![
-                                                (
-                                                    "Left",
-                                                    bounds_left + (left - bounds_left) * scale,
-                                                ),
-                                                ("Width", width * scale),
-                                            ],
-                                        ));
-                                    }
-                                }
-                            }
-                            "Height" => {
-                                let current_height = bounds_bottom - bounds_top;
-                                if current_height == 0.0 {
-                                    for (chart_object_id, _, top, _, _) in &geometries {
-                                        updates.push((
-                                            *chart_object_id,
-                                            vec![("Top", *top), ("Height", number)],
-                                        ));
-                                    }
-                                } else {
-                                    let scale = number / current_height;
-                                    for (chart_object_id, _, top, _, height) in &geometries {
-                                        updates.push((
-                                            *chart_object_id,
-                                            vec![
-                                                ("Top", bounds_top + (top - bounds_top) * scale),
-                                                ("Height", height * scale),
-                                            ],
-                                        ));
-                                    }
-                                }
-                            }
-                            _ => unreachable!("ChartObjects geometry member was matched"),
-                        }
-                        for (chart_object_id, member_updates) in updates {
-                            let chart_object =
-                                self.register_chart_object_handle(workbook, chart_object_id);
-                            for (geometry_member, geometry_value) in member_updates {
-                                self.dispatch_set(
-                                    chart_object,
-                                    geometry_member,
-                                    OmValue::Number(geometry_value),
-                                    &[],
-                                )?;
-                            }
-                        }
-                        Ok(())
-                    }
-                    "Visible" | "PrintObject" | "Locked" | "ProtectChartObject" => {
-                        let OmValue::Bool(enabled) = value else {
-                            return Err(OmError::type_mismatch(format!(
-                                "ChartObjects.{member} expects a boolean value"
-                            )));
-                        };
-                        let chart_object_ids = self
-                            .chart_object_entries_for_selection(
-                                workbook,
-                                sheet_id,
-                                chart_object_ids.as_deref(),
-                            )?
-                            .into_iter()
-                            .map(|(chart_object_id, _)| chart_object_id)
-                            .collect::<Vec<_>>();
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let mut workbook_dirty = false;
-                        for drawing in runtime.loaded.state.drawings.values_mut() {
-                            if drawing.host_sheet_id != sheet_id {
-                                continue;
-                            }
-                            for object in &mut drawing.objects {
-                                let DrawingObjectModel::ChartFrame(chart_object) = object else {
-                                    continue;
-                                };
-                                if !chart_object_ids.contains(&chart_object.id) {
-                                    continue;
-                                }
-                                let changed = match member {
-                                    "Visible" => {
-                                        if enabled {
-                                            chart_object.non_visual_attrs.remove("hidden").is_some()
-                                        } else if chart_object
-                                            .non_visual_attrs
-                                            .get("hidden")
-                                            .is_some_and(|value| value == "1")
-                                        {
-                                            false
-                                        } else {
-                                            chart_object
-                                                .non_visual_attrs
-                                                .insert("hidden".to_string(), "1".to_string());
-                                            true
-                                        }
-                                    }
-                                    "PrintObject" => {
-                                        let new_value = if enabled { "1" } else { "0" };
-                                        if chart_object
-                                            .client_data_attrs
-                                            .get("fPrintsWithSheet")
-                                            .map_or(true, |value| value != new_value)
-                                        {
-                                            chart_object.client_data_attrs.insert(
-                                                "fPrintsWithSheet".to_string(),
-                                                new_value.to_string(),
-                                            );
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    }
-                                    "Locked" | "ProtectChartObject" => {
-                                        let new_value = if enabled { "1" } else { "0" };
-                                        if chart_object
-                                            .client_data_attrs
-                                            .get("fLocksWithSheet")
-                                            .map_or(true, |value| value != new_value)
-                                        {
-                                            chart_object.client_data_attrs.insert(
-                                                "fLocksWithSheet".to_string(),
-                                                new_value.to_string(),
-                                            );
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    }
-                                    _ => unreachable!("ChartObjects boolean member was matched"),
-                                };
-                                if changed {
-                                    chart_object.dirty = true;
-                                    drawing.dirty = true;
-                                    workbook_dirty = true;
-                                }
-                            }
-                        }
-                        if workbook_dirty {
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "RoundedCorners" => {
-                        let OmValue::Bool(rounded_corners) = value else {
-                            return Err(OmError::type_mismatch(
-                                "ChartObjects.RoundedCorners expects a boolean value",
-                            ));
-                        };
-                        let mut chart_ids = Vec::new();
-                        for (chart_object_id, _) in self.chart_object_entries_for_selection(
-                            workbook,
-                            sheet_id,
-                            chart_object_ids.as_deref(),
-                        )? {
-                            chart_ids
-                                .push(self.chart_object_model(workbook, chart_object_id)?.chart_id);
-                        }
-                        chart_ids.sort_unstable();
-                        chart_ids.dedup();
-
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let mut workbook_dirty = false;
-                        for chart_id in chart_ids {
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            if chart.rounded_corners != Some(rounded_corners) {
-                                chart.rounded_corners = Some(rounded_corners);
-                                chart.content_dirty = true;
-                                chart.dirty = true;
-                                workbook_dirty = true;
-                            }
-                        }
-                        if workbook_dirty {
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "ChartObjects.{member} is not writable"
-                    ))),
-                }
-            }
+            } => self.dispatch_set_chart_objects(
+                workbook,
+                sheet_id,
+                chart_object_ids,
+                member,
+                value,
+                args,
+            ),
             RuntimeObjectKind::ChartArea {
                 workbook, chart_id, ..
-            } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "ChartArea.{member} does not accept index arguments"
-                    )));
-                }
-                match member {
-                    "RoundedCorners" => {
-                        let OmValue::Bool(rounded_corners) = value else {
-                            return Err(OmError::type_mismatch(
-                                "ChartArea.RoundedCorners expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        if chart.rounded_corners != Some(rounded_corners) {
-                            chart.rounded_corners = Some(rounded_corners);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "ChartArea.{member} is not writable"
-                    ))),
-                }
-            }
+            } => self.dispatch_set_chart_area(workbook, chart_id, member, value, args),
             RuntimeObjectKind::PlotArea {
                 workbook, chart_id, ..
-            } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "PlotArea.{member} does not accept index arguments"
-                    )));
-                }
-                match member {
-                    "Left" | "Top" | "Width" | "Height" | "InsideLeft" | "InsideTop"
-                    | "InsideWidth" | "InsideHeight" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(format!(
-                                "PlotArea.{member} expects a numeric value"
-                            )));
-                        };
-                        if !number.is_finite() {
-                            return Err(OmError::invalid_argument(format!(
-                                "PlotArea.{member} expects a finite value"
-                            )));
-                        }
-                        let (_, chart_object_id, _) = self
-                            .embedded_chart_object_for_chart(workbook, chart_id)?
-                            .ok_or_else(|| {
-                                OmError::unsupported(
-                                    "PlotArea geometry is only writable for embedded charts",
-                                )
-                            })?;
-                        let chart_object =
-                            self.chart_object_model(workbook, chart_object_id)?;
-                        let dimension_member = if matches!(
-                            member,
-                            "Left" | "Width" | "InsideLeft" | "InsideWidth"
-                        ) {
-                            "Width"
-                        } else {
-                            "Height"
-                        };
-                        let dimension =
-                            Self::chart_object_geometry_value(chart_object, dimension_member)?;
-                        if dimension <= 0.0 {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "PlotArea geometry requires a positive chart dimension",
-                            ));
-                        }
-                        if number < 0.0 || number > dimension {
-                            return Err(OmError::invalid_argument(format!(
-                                "PlotArea.{member} must be between 0 and {dimension} points"
-                            )));
-                        }
-                        let fraction = number / dimension;
-                        let target = if member.starts_with("Inside") {
-                            ChartLayoutTarget::Inner
-                        } else {
-                            ChartLayoutTarget::Outer
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart = runtime
-                            .loaded
-                            .state
-                            .charts
-                            .get_mut(&chart_id)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                        let previous = chart.plot_area_layout;
-                        let layout = chart
-                            .plot_area_layout
-                            .get_or_insert_with(ChartManualLayout::default);
-                        layout.target = target;
-                        match member {
-                            "Left" | "InsideLeft" => {
-                                layout.x_mode = ChartLayoutMode::Edge;
-                                layout.x = Some(fraction);
-                            }
-                            "Top" | "InsideTop" => {
-                                layout.y_mode = ChartLayoutMode::Edge;
-                                layout.y = Some(fraction);
-                            }
-                            "Width" | "InsideWidth" => {
-                                layout.width_mode = ChartLayoutMode::Factor;
-                                layout.width = Some(fraction);
-                            }
-                            "Height" | "InsideHeight" => {
-                                layout.height_mode = ChartLayoutMode::Factor;
-                                layout.height = Some(fraction);
-                            }
-                            _ => unreachable!("PlotArea geometry member was matched"),
-                        }
-                        if chart.plot_area_layout != previous {
-                            chart.plot_area_layout_dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "PlotArea.{member} is not writable"
-                    ))),
-                }
-            }
+            } => self.dispatch_set_plot_area(workbook, chart_id, member, value, args),
             RuntimeObjectKind::ChartFormat { .. }
             | RuntimeObjectKind::Adjustments { .. }
             | RuntimeObjectKind::ChartFormatChild { .. }
@@ -6919,2311 +3078,57 @@ impl ExcelRuntime {
                 series_index,
                 point_index,
                 ..
-            } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "Point.{member} does not accept index arguments"
-                    )));
-                }
-                match member {
-                    "Explosion" => {
-                        let numeric_value = coerce_i32_arg(&value, "Point.Explosion")?;
-                        if !(0..=400).contains(&numeric_value) {
-                            return Err(OmError::invalid_argument(
-                                "Point.Explosion must be between 0 and 400",
-                            ));
-                        }
-                        self.validate_point_index(workbook, chart_id, series_index, point_index)?;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        if !chart_type_supports_explosion(&chart.chart_type) {
-                            return Err(OmError::unsupported(
-                                "Point.Explosion is only supported for pie, 3D pie, and doughnut charts",
-                            ));
-                        }
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        let point_index = u32::try_from(point_index).map_err(|_| {
-                            OmError::invalid_argument("Point.Explosion index is out of bounds")
-                        })?;
-                        let numeric_value = numeric_value as u16;
-                        let point = series.points.entry(point_index).or_default();
-                        if point.explosion != Some(numeric_value) {
-                            point.explosion = Some(numeric_value);
-                            point.dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "HasDataLabel" => {
-                        let OmValue::Bool(has_data_label) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Point.HasDataLabel expects a boolean value",
-                            ));
-                        };
-                        self.validate_point_index(workbook, chart_id, series_index, point_index)?;
-                        let replacement = if has_data_label {
-                            chart_data_labels_default_visible_model()
-                        } else {
-                            chart_data_labels_disabled_model()
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        let point_index = u32::try_from(point_index).map_err(|_| {
-                            OmError::invalid_argument("Point.HasDataLabel index is out of bounds")
-                        })?;
-                        if series.point_data_labels.get(&point_index) != Some(&replacement) {
-                            series.point_data_labels.insert(point_index, replacement);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "Point.{member} is not writable"
-                    ))),
-                }
-            }
+            } => self.dispatch_set_point(
+                workbook,
+                chart_id,
+                series_index,
+                point_index,
+                member,
+                value,
+                args,
+            ),
             RuntimeObjectKind::DataLabel {
                 workbook,
                 chart_id,
                 series_index,
                 point_index,
                 ..
-            } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "DataLabel.{member} does not accept index arguments"
-                    )));
-                }
-                self.validate_data_label_index(workbook, chart_id, series_index, point_index)?;
-                match member {
-                    "Type" => {
-                        let label_type = coerce_i32_arg(&value, "DataLabel.Type")?;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let inherited =
-                            chart_point_effective_data_labels(chart, series_index, point_index)
-                                .cloned()
-                                .unwrap_or_else(chart_data_labels_disabled_model);
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        let point_index = u32::try_from(point_index).map_err(|_| {
-                            OmError::invalid_argument("DataLabel index is out of bounds")
-                        })?;
-                        let data_labels = series
-                            .point_data_labels
-                            .entry(point_index)
-                            .or_insert(inherited);
-                        if set_chart_data_labels_type(data_labels, label_type)? {
-                            data_labels.dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "ShowLegendKey" | "HasLeaderLines" | "ShowSeriesName" | "ShowCategoryName"
-                    | "ShowValue" | "ShowPercentage" | "ShowBubbleSize" => {
-                        let OmValue::Bool(enabled) = value else {
-                            return Err(OmError::type_mismatch(format!(
-                                "DataLabel.{member} expects a boolean value"
-                            )));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let inherited =
-                            chart_point_effective_data_labels(chart, series_index, point_index)
-                                .cloned()
-                                .unwrap_or_else(chart_data_labels_disabled_model);
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        let point_index = u32::try_from(point_index).map_err(|_| {
-                            OmError::invalid_argument("DataLabel index is out of bounds")
-                        })?;
-                        let data_labels = series
-                            .point_data_labels
-                            .entry(point_index)
-                            .or_insert(inherited);
-                        let target = match member {
-                            "ShowLegendKey" => &mut data_labels.show_legend_key,
-                            "HasLeaderLines" => &mut data_labels.has_leader_lines,
-                            "ShowSeriesName" => &mut data_labels.show_series_name,
-                            "ShowCategoryName" => &mut data_labels.show_category_name,
-                            "ShowValue" => &mut data_labels.show_value,
-                            "ShowPercentage" => &mut data_labels.show_percentage,
-                            "ShowBubbleSize" => &mut data_labels.show_bubble_size,
-                            _ => unreachable!("matched data label boolean property"),
-                        };
-                        if *target != Some(enabled) {
-                            *target = Some(enabled);
-                            chart_data_labels_refresh_type_after_flag_change(data_labels, member);
-                            data_labels.dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "NumberFormat" | "NumberFormatLocal" => {
-                        let OmValue::Text(format_code) = value else {
-                            return Err(OmError::type_mismatch(
-                                "DataLabel.NumberFormat expects a text value",
-                            ));
-                        };
-                        if format_code.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "DataLabel.NumberFormat must not be empty",
-                            ));
-                        }
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let inherited =
-                            chart_point_effective_data_labels(chart, series_index, point_index)
-                                .cloned()
-                                .unwrap_or_else(chart_data_labels_disabled_model);
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        let point_index = u32::try_from(point_index).map_err(|_| {
-                            OmError::invalid_argument("DataLabel index is out of bounds")
-                        })?;
-                        let data_labels = series
-                            .point_data_labels
-                            .entry(point_index)
-                            .or_insert(inherited);
-                        if data_labels.number_format.as_deref() != Some(format_code.as_str())
-                            || data_labels.number_format_linked != Some(false)
-                        {
-                            data_labels.number_format = Some(format_code);
-                            data_labels.number_format_linked = Some(false);
-                            data_labels.dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "NumberFormatLinked" => {
-                        let OmValue::Bool(linked) = value else {
-                            return Err(OmError::type_mismatch(
-                                "DataLabel.NumberFormatLinked expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let inherited =
-                            chart_point_effective_data_labels(chart, series_index, point_index)
-                                .cloned()
-                                .unwrap_or_else(chart_data_labels_disabled_model);
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        let point_index = u32::try_from(point_index).map_err(|_| {
-                            OmError::invalid_argument("DataLabel index is out of bounds")
-                        })?;
-                        let data_labels = series
-                            .point_data_labels
-                            .entry(point_index)
-                            .or_insert(inherited);
-                        let next_format = if linked {
-                            data_labels.number_format.clone()
-                        } else {
-                            Some(
-                                data_labels
-                                    .number_format
-                                    .clone()
-                                    .unwrap_or_else(|| "General".to_string()),
-                            )
-                        };
-                        if data_labels.number_format_linked != Some(linked)
-                            || data_labels.number_format != next_format
-                        {
-                            data_labels.number_format_linked = Some(linked);
-                            data_labels.number_format = next_format;
-                            data_labels.dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "Position" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "DataLabel.Position expects an XlDataLabelPosition numeric value",
-                            ));
-                        };
-                        if !number.is_finite()
-                            || number.fract() != 0.0
-                            || number < i32::MIN as f64
-                            || number > i32::MAX as f64
-                        {
-                            return Err(OmError::invalid_argument(
-                                "DataLabel.Position expects an integral XlDataLabelPosition value",
-                            ));
-                        }
-                        let position = chart_data_label_position_from_excel_value(number as i32)?;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let inherited =
-                            chart_point_effective_data_labels(chart, series_index, point_index)
-                                .cloned()
-                                .unwrap_or_else(chart_data_labels_disabled_model);
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        let point_index = u32::try_from(point_index).map_err(|_| {
-                            OmError::invalid_argument("DataLabel index is out of bounds")
-                        })?;
-                        let data_labels = series
-                            .point_data_labels
-                            .entry(point_index)
-                            .or_insert(inherited);
-                        if data_labels.position != Some(position) {
-                            data_labels.position = Some(position);
-                            data_labels.dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "Separator" => {
-                        let OmValue::Text(separator) = value else {
-                            return Err(OmError::type_mismatch(
-                                "DataLabel.Separator expects a text value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let inherited =
-                            chart_point_effective_data_labels(chart, series_index, point_index)
-                                .cloned()
-                                .unwrap_or_else(chart_data_labels_disabled_model);
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        let point_index = u32::try_from(point_index).map_err(|_| {
-                            OmError::invalid_argument("DataLabel index is out of bounds")
-                        })?;
-                        let data_labels = series
-                            .point_data_labels
-                            .entry(point_index)
-                            .or_insert(inherited);
-                        if data_labels.separator.as_deref() != Some(separator.as_str()) {
-                            data_labels.separator = Some(separator);
-                            data_labels.dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "DataLabel.{member} is not writable"
-                    ))),
-                }
-            }
+            } => self.dispatch_set_data_label(
+                workbook,
+                chart_id,
+                series_index,
+                point_index,
+                member,
+                value,
+                args,
+            ),
             RuntimeObjectKind::ChartGroup {
                 workbook,
                 chart_id,
                 group_index,
                 chart_object_parent,
-            } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "ChartGroup.{member} does not accept index arguments"
-                    )));
-                }
-                match member {
-                    "ChartType" => {
-                        self.chart_group_model(workbook, chart_id, group_index)?;
-                        if group_index != 0 {
-                            return Err(OmError::new(
-                                OmErrorCode::NotFound,
-                                "chart group not found",
-                            ));
-                        }
-                        let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                            workbook,
-                            chart_id,
-                            chart_object_parent,
-                        );
-                        self.dispatch_set(chart, "ChartType", value, &[])
-                    }
-                    "AxisGroup" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "ChartGroup.AxisGroup expects an XlAxisGroup numeric value",
-                            ));
-                        };
-                        if !number.is_finite()
-                            || number.fract() != 0.0
-                            || number < i32::MIN as f64
-                            || number > i32::MAX as f64
-                        {
-                            return Err(OmError::invalid_argument(
-                                "ChartGroup.AxisGroup expects an integral XlAxisGroup value",
-                            ));
-                        }
-                        let (
-                            current_axis_group,
-                            group_chart_type,
-                            has_loaded_group_topology,
-                            uses_loaded_group_topology,
-                        ) = {
-                            let chart = self.chart_group_model(workbook, chart_id, group_index)?;
-                            (
-                                chart_group_axis_group(chart, group_index)?,
-                                chart_group_chart_type(chart, group_index)?,
-                                chart
-                                    .groups
-                                    .iter()
-                                    .any(|group| group.loaded_index.is_some()),
-                                chart_group_overlay_is_stable(chart)
-                                    && chart
-                                        .groups
-                                        .get(group_index)
-                                        .is_some_and(|group| !group.axis_ids.is_empty()),
-                            )
-                        };
-                        let axis_group = chart_axis_group_from_excel_value(
-                            number as u32,
-                            "ChartGroup.AxisGroup",
-                        )?;
-                        if self.runtime_workbook(workbook)?.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        if current_axis_group == axis_group {
-                            return Ok(());
-                        }
-                        if !chart_type_has_axes(&group_chart_type) {
-                            return Err(OmError::unsupported(
-                                "ChartGroup.AxisGroup is unavailable for chart types without axes",
-                            ));
-                        }
-                        if axis_group == ChartAxisGroup::Secondary
-                            && chart_type_supports_3d_view(&group_chart_type)
-                        {
-                            return Err(OmError::invalid_argument(
-                                "3D chart groups can only use the primary axis group",
-                            ));
-                        }
-                        if has_loaded_group_topology && !uses_loaded_group_topology {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "loaded chart group topology is incomplete or inconsistent",
-                            ));
-                        }
-                        if uses_loaded_group_topology {
-                            let (candidate, axis_topology_changed, group_topology_changed) = {
-                                let chart = self.chart_model(workbook, chart_id)?;
-                                if chart_type_is_volume_stock(&chart.chart_type) {
-                                    return Err(OmError::unsupported(
-                                        "loaded volume-stock chart group moves require an atomic cardinality-preserving edit",
-                                    ));
-                                }
-                                let needs_primary_placeholder = axis_group
-                                    == ChartAxisGroup::Secondary
-                                    && chart
-                                        .groups
-                                        .iter()
-                                        .position(|group| !group.axis_ids.is_empty())
-                                        == Some(group_index);
-                                if !chart_group_overlay_is_stable(chart) {
-                                    return Err(OmError::new(
-                                        OmErrorCode::InvalidState,
-                                        "loaded chart series-to-group partition is inconsistent",
-                                    ));
-                                }
-                                let mut candidate = chart.clone();
-                                let source_group = candidate.groups[group_index].clone();
-                                let source_axis_ids = source_group.axis_ids.clone();
-                                let series_raw_indices = source_group
-                                    .series_raw_indices
-                                    .iter()
-                                    .copied()
-                                    .collect::<BTreeSet<_>>();
-                                let (target_axis_ids, added_axes) =
-                                    ensure_loaded_chart_group_target_axes(
-                                        &mut candidate,
-                                        group_index,
-                                        axis_group,
-                                    )?;
-                                let source_chart_type = source_group.chart_type.clone();
-                                let target_axis_ids_for_merge = target_axis_ids.clone();
-                                for series in &mut candidate.series {
-                                    if series.raw_index.is_some_and(|raw_index| {
-                                        series_raw_indices.contains(&raw_index)
-                                    }) {
-                                        series.axis_group = axis_group;
-                                    }
-                                }
-                                let group = &mut candidate.groups[group_index];
-                                group.axis_group = axis_group;
-                                group.axis_ids = target_axis_ids;
-                                group.dirty = true;
-                                let (removed_axes, group_topology_changed) =
-                                    if needs_primary_placeholder {
-                                        let mut placeholder = source_group;
-                                        placeholder.loaded_index = None;
-                                        placeholder.series_raw_indices.clear();
-                                        placeholder.dirty = true;
-                                        candidate.groups.insert(group_index, placeholder);
-                                        (false, true)
-                                    } else {
-                                        let empty_target_group_index = candidate
-                                            .groups
-                                            .iter()
-                                            .enumerate()
-                                            .find_map(|(candidate_index, group)| {
-                                                (candidate_index != group_index
-                                                    && group.axis_group == axis_group
-                                                    && group.chart_type == source_chart_type
-                                                    && group.axis_ids == target_axis_ids_for_merge
-                                                    && group.series_raw_indices.is_empty())
-                                                .then_some(candidate_index)
-                                            });
-                                        let (removed_group, removed_target_axes) =
-                                            if let Some(empty_target_group_index) =
-                                                empty_target_group_index
-                                            {
-                                                prune_empty_chart_group(
-                                                    &mut candidate,
-                                                    empty_target_group_index,
-                                                )
-                                            } else {
-                                                (false, false)
-                                            };
-                                        if removed_group {
-                                            candidate.series_topology_dirty = true;
-                                        }
-                                        let removed_source_axes = prune_unreferenced_chart_axes(
-                                            &mut candidate,
-                                            source_axis_ids.as_slice(),
-                                        );
-                                        (
-                                            removed_target_axes || removed_source_axes,
-                                            removed_group,
-                                        )
-                                    };
-                                candidate.content_dirty = true;
-                                candidate.dirty = true;
-                                (
-                                    candidate,
-                                    added_axes || removed_axes,
-                                    group_topology_changed,
-                                )
-                            };
-                            {
-                                let runtime = self.runtime_workbook_mut(workbook)?;
-                                let chart = runtime
-                                    .loaded
-                                    .state
-                                    .charts
-                                    .get_mut(&chart_id)
-                                    .ok_or_else(|| {
-                                        OmError::new(OmErrorCode::NotFound, "chart not found")
-                                    })?;
-                                *chart = candidate;
-                                runtime.mark_semantic_dirty();
-                            }
-                            if axis_topology_changed {
-                                self.stale_axis_handles_for_chart(workbook, chart_id);
-                            }
-                            if group_topology_changed {
-                                self.stale_chart_group_handles_for_chart(workbook, chart_id);
-                            }
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                            return Ok(());
-                        }
-                        if axis_group == ChartAxisGroup::Secondary {
-                            self.set_chart_axis_presence(
-                                workbook,
-                                chart_id,
-                                XL_VALUE,
-                                ChartAxisGroup::Secondary,
-                                true,
-                            )?;
-                        }
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let mut changed = false;
-                        for series in &mut chart.series {
-                            if series.axis_group == current_axis_group
-                                && series.axis_group != axis_group
-                            {
-                                series.axis_group = axis_group;
-                                changed = true;
-                            }
-                        }
-                        if let Some(group) = chart.groups.get_mut(group_index)
-                            && group.axis_group != axis_group
-                        {
-                            group.axis_group = axis_group;
-                            group.dirty = true;
-                            changed = true;
-                        }
-                        if changed {
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "HasRadarAxisLabels" => {
-                        let OmValue::Bool(enabled) = value else {
-                            return Err(OmError::type_mismatch(
-                                "ChartGroup.HasRadarAxisLabels expects a boolean value",
-                            ));
-                        };
-                        let chart = self.chart_group_model(workbook, chart_id, group_index)?;
-                        if !chart_type_supports_radar_axis_labels(&chart.chart_type) {
-                            return Err(OmError::unsupported(
-                                "ChartGroup.HasRadarAxisLabels is only supported for radar chart groups",
-                            ));
-                        }
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .iter_mut()
-                            .find(|axis| {
-                                matches!(axis.kind, ChartAxisKind::Category | ChartAxisKind::Date)
-                            })
-                            .ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "radar axis labels not found")
-                            })?;
-                        let tick_label_position = if enabled {
-                            ChartTickLabelPosition::NextToAxis
-                        } else {
-                            ChartTickLabelPosition::None
-                        };
-                        if axis.tick_label_position != Some(tick_label_position) {
-                            axis.tick_label_position = Some(tick_label_position);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "VaryByCategories" => {
-                        let OmValue::Bool(vary_by_categories) = value else {
-                            return Err(OmError::type_mismatch(
-                                "ChartGroup.VaryByCategories expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        chart_group_axis_group(chart, group_index)?;
-                        let mut changed = false;
-                        if chart.vary_by_categories != Some(vary_by_categories) {
-                            chart.vary_by_categories = Some(vary_by_categories);
-                            changed = true;
-                        }
-                        if let Some(group) = chart.groups.get_mut(group_index)
-                            && group.vary_by_categories != Some(vary_by_categories)
-                        {
-                            group.vary_by_categories = Some(vary_by_categories);
-                            group.dirty = true;
-                            changed = true;
-                        }
-                        if changed {
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "HasSeriesLines" | "HasDropLines" | "HasHiLoLines" | "HasUpDownBars" => {
-                        let OmValue::Bool(enabled) = value else {
-                            return Err(OmError::type_mismatch(format!(
-                                "ChartGroup.{member} expects a boolean value"
-                            )));
-                        };
-                        let line_kind = match member {
-                            "HasSeriesLines" => ChartGroupLineKind::SeriesLines,
-                            "HasDropLines" => ChartGroupLineKind::DropLines,
-                            "HasHiLoLines" => ChartGroupLineKind::HiLoLines,
-                            "HasUpDownBars" => ChartGroupLineKind::UpBars,
-                            _ => unreachable!(),
-                        };
-                        let mut removed_lines = false;
-                        let mut changed = false;
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            chart_group_axis_group(chart, group_index)?;
-                            {
-                                let target = match line_kind {
-                                    ChartGroupLineKind::SeriesLines => &mut chart.has_series_lines,
-                                    ChartGroupLineKind::DropLines => &mut chart.has_drop_lines,
-                                    ChartGroupLineKind::HiLoLines => &mut chart.has_hi_lo_lines,
-                                    ChartGroupLineKind::UpBars | ChartGroupLineKind::DownBars => {
-                                        &mut chart.has_up_down_bars
-                                    }
-                                };
-                                if *target != Some(enabled) {
-                                    *target = Some(enabled);
-                                    changed = true;
-                                }
-                            }
-                            if let Some(group) = chart.groups.get_mut(group_index) {
-                                let target = match line_kind {
-                                    ChartGroupLineKind::SeriesLines => {
-                                        &mut group.has_series_lines
-                                    }
-                                    ChartGroupLineKind::DropLines => &mut group.has_drop_lines,
-                                    ChartGroupLineKind::HiLoLines => &mut group.has_hi_lo_lines,
-                                    ChartGroupLineKind::UpBars | ChartGroupLineKind::DownBars => {
-                                        &mut group.has_up_down_bars
-                                    }
-                                };
-                                if *target != Some(enabled) {
-                                    *target = Some(enabled);
-                                    group.dirty = true;
-                                    changed = true;
-                                }
-                            }
-                            if changed {
-                                chart.content_dirty = true;
-                                chart.dirty = true;
-                                runtime.mark_semantic_dirty();
-                                removed_lines = !enabled;
-                            }
-                        }
-                        if removed_lines {
-                            self.stale_chart_group_line_handles_for_group(
-                                workbook,
-                                chart_id,
-                                group_index,
-                                line_kind,
-                            );
-                        }
-                        if changed {
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "ShowNegativeBubbles" | "Has3DShading" => {
-                        let OmValue::Bool(enabled) = value else {
-                            return Err(OmError::type_mismatch(format!(
-                                "ChartGroup.{member} expects a boolean value"
-                            )));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        chart_group_axis_group(chart, group_index)?;
-                        let mut changed = false;
-                        {
-                            let target = match member {
-                                "ShowNegativeBubbles" => &mut chart.show_negative_bubbles,
-                                "Has3DShading" => &mut chart.has_3d_shading,
-                                _ => unreachable!(),
-                            };
-                            if *target != Some(enabled) {
-                                *target = Some(enabled);
-                                changed = true;
-                            }
-                        }
-                        if let Some(group) = chart.groups.get_mut(group_index) {
-                            let target = match member {
-                                "ShowNegativeBubbles" => &mut group.show_negative_bubbles,
-                                "Has3DShading" => &mut group.has_3d_shading,
-                                _ => unreachable!(),
-                            };
-                            if *target != Some(enabled) {
-                                *target = Some(enabled);
-                                group.dirty = true;
-                                changed = true;
-                            }
-                        }
-                        if changed {
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "GapWidth" | "Overlap" | "FirstSliceAngle" | "Explosion" | "BubbleScale"
-                    | "DoughnutHoleSize" | "SecondPlotSize" => {
-                        let numeric_value = coerce_i32_arg(&value, format!("ChartGroup.{member}"))?;
-                        let (minimum, maximum) = match member {
-                            "GapWidth" => (0, 500),
-                            "Overlap" => (-100, 100),
-                            "FirstSliceAngle" => (0, 360),
-                            "Explosion" => (0, 400),
-                            "BubbleScale" => (0, 300),
-                            "DoughnutHoleSize" => (10, 90),
-                            "SecondPlotSize" => (5, 200),
-                            _ => unreachable!(),
-                        };
-                        if numeric_value < minimum || numeric_value > maximum {
-                            return Err(OmError::invalid_argument(format!(
-                                "ChartGroup.{member} must be between {minimum} and {maximum}"
-                            )));
-                        }
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        chart_group_axis_group(chart, group_index)?;
-                        let group_chart_type = chart_group_chart_type(chart, group_index)?;
-                        if member == "Explosion"
-                            && !chart_type_supports_explosion(&group_chart_type)
-                        {
-                            return Err(OmError::unsupported(
-                                "ChartGroup.Explosion is only supported for pie, 3D pie, and doughnut chart groups",
-                            ));
-                        }
-                        let changed = match member {
-                            "GapWidth" => {
-                                let numeric_value = numeric_value as u16;
-                                if chart.gap_width == Some(numeric_value) {
-                                    false
-                                } else {
-                                    chart.gap_width = Some(numeric_value);
-                                    true
-                                }
-                            }
-                            "Overlap" => {
-                                let numeric_value = numeric_value as i16;
-                                if chart.overlap == Some(numeric_value) {
-                                    false
-                                } else {
-                                    chart.overlap = Some(numeric_value);
-                                    true
-                                }
-                            }
-                            "FirstSliceAngle" => {
-                                let numeric_value = numeric_value as u16;
-                                if chart.first_slice_angle == Some(numeric_value) {
-                                    false
-                                } else {
-                                    chart.first_slice_angle = Some(numeric_value);
-                                    true
-                                }
-                            }
-                            "Explosion" => {
-                                let numeric_value = numeric_value as u16;
-                                if chart.explosion == Some(numeric_value) {
-                                    false
-                                } else {
-                                    chart.explosion = Some(numeric_value);
-                                    true
-                                }
-                            }
-                            "BubbleScale" => {
-                                let numeric_value = numeric_value as u16;
-                                if chart.bubble_scale == Some(numeric_value) {
-                                    false
-                                } else {
-                                    chart.bubble_scale = Some(numeric_value);
-                                    true
-                                }
-                            }
-                            "DoughnutHoleSize" => {
-                                let numeric_value = numeric_value as u16;
-                                if chart.doughnut_hole_size == Some(numeric_value) {
-                                    false
-                                } else {
-                                    chart.doughnut_hole_size = Some(numeric_value);
-                                    true
-                                }
-                            }
-                            "SecondPlotSize" => {
-                                let numeric_value = numeric_value as u16;
-                                if chart.second_plot_size == Some(numeric_value) {
-                                    false
-                                } else {
-                                    chart.second_plot_size = Some(numeric_value);
-                                    true
-                                }
-                            }
-                            _ => unreachable!(),
-                        };
-                        let group_changed = chart.groups.get_mut(group_index).is_some_and(|group| {
-                            let changed = match member {
-                                "GapWidth" => {
-                                    let value = numeric_value as u16;
-                                    if group.gap_width == Some(value) {
-                                        false
-                                    } else {
-                                        group.gap_width = Some(value);
-                                        true
-                                    }
-                                }
-                                "Overlap" => {
-                                    let value = numeric_value as i16;
-                                    if group.overlap == Some(value) {
-                                        false
-                                    } else {
-                                        group.overlap = Some(value);
-                                        true
-                                    }
-                                }
-                                "FirstSliceAngle" => {
-                                    let value = numeric_value as u16;
-                                    if group.first_slice_angle == Some(value) {
-                                        false
-                                    } else {
-                                        group.first_slice_angle = Some(value);
-                                        true
-                                    }
-                                }
-                                "Explosion" => {
-                                    let value = numeric_value as u16;
-                                    if group.explosion == Some(value) {
-                                        false
-                                    } else {
-                                        group.explosion = Some(value);
-                                        true
-                                    }
-                                }
-                                "BubbleScale" => {
-                                    let value = numeric_value as u16;
-                                    if group.bubble_scale == Some(value) {
-                                        false
-                                    } else {
-                                        group.bubble_scale = Some(value);
-                                        true
-                                    }
-                                }
-                                "DoughnutHoleSize" => {
-                                    let value = numeric_value as u16;
-                                    if group.doughnut_hole_size == Some(value) {
-                                        false
-                                    } else {
-                                        group.doughnut_hole_size = Some(value);
-                                        true
-                                    }
-                                }
-                                "SecondPlotSize" => {
-                                    let value = numeric_value as u16;
-                                    if group.second_plot_size == Some(value) {
-                                        false
-                                    } else {
-                                        group.second_plot_size = Some(value);
-                                        true
-                                    }
-                                }
-                                _ => unreachable!(),
-                            };
-                            if changed {
-                                group.dirty = true;
-                            }
-                            changed
-                        });
-                        let changed = changed || group_changed;
-                        if changed {
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "SizeRepresents" => {
-                        let numeric_value = coerce_i32_arg(&value, "ChartGroup.SizeRepresents")?;
-                        let size_represents = match numeric_value {
-                            XL_SIZE_IS_AREA => ChartSizeRepresents::Area,
-                            XL_SIZE_IS_WIDTH => ChartSizeRepresents::Width,
-                            _ => {
-                                return Err(OmError::invalid_argument(
-                                    "ChartGroup.SizeRepresents supports xlSizeIsArea and xlSizeIsWidth",
-                                ));
-                            }
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        chart_group_axis_group(chart, group_index)?;
-                        let mut changed = false;
-                        if chart.size_represents != Some(size_represents) {
-                            chart.size_represents = Some(size_represents);
-                            changed = true;
-                        }
-                        if let Some(group) = chart.groups.get_mut(group_index)
-                            && group.size_represents != Some(size_represents)
-                        {
-                            group.size_represents = Some(size_represents);
-                            group.dirty = true;
-                            changed = true;
-                        }
-                        if changed {
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "SplitType" => {
-                        let numeric_value = coerce_i32_arg(&value, "ChartGroup.SplitType")?;
-                        let split_type = match numeric_value {
-                            XL_SPLIT_BY_CUSTOM_SPLIT => ChartSplitType::Custom,
-                            XL_SPLIT_BY_PERCENT_VALUE => ChartSplitType::PercentValue,
-                            XL_SPLIT_BY_POSITION => ChartSplitType::Position,
-                            XL_SPLIT_BY_VALUE => ChartSplitType::Value,
-                            _ => {
-                                return Err(OmError::invalid_argument(
-                                    "ChartGroup.SplitType supports XlChartSplitType constants",
-                                ));
-                            }
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        chart_group_axis_group(chart, group_index)?;
-                        let mut changed = false;
-                        if chart.split_type != Some(split_type) {
-                            chart.split_type = Some(split_type);
-                            changed = true;
-                        }
-                        if let Some(group) = chart.groups.get_mut(group_index)
-                            && group.split_type != Some(split_type)
-                        {
-                            group.split_type = Some(split_type);
-                            group.dirty = true;
-                            changed = true;
-                        }
-                        if changed {
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "SplitValue" => {
-                        let OmValue::Number(split_value) = value else {
-                            return Err(OmError::new(
-                                OmErrorCode::TypeMismatch,
-                                "ChartGroup.SplitValue expects a numeric value",
-                            ));
-                        };
-                        if !split_value.is_finite() {
-                            return Err(OmError::invalid_argument(
-                                "ChartGroup.SplitValue expects a finite numeric value",
-                            ));
-                        }
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        chart_group_axis_group(chart, group_index)?;
-                        let mut changed = false;
-                        if chart.split_value != Some(split_value) {
-                            chart.split_value = Some(split_value);
-                            changed = true;
-                        }
-                        if let Some(group) = chart.groups.get_mut(group_index)
-                            && group.split_value != Some(split_value)
-                        {
-                            group.split_value = Some(split_value);
-                            group.dirty = true;
-                            changed = true;
-                        }
-                        if changed {
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "ChartGroup.{member} is not writable"
-                    ))),
-                }
-            }
+            } => self.dispatch_set_chart_group(
+                workbook,
+                chart_id,
+                group_index,
+                chart_object_parent,
+                member,
+                value,
+                args,
+            ),
             RuntimeObjectKind::ChartGroupLines { kind, .. } => Err(OmError::unsupported(format!(
                 "{}.{member} is not writable",
                 kind.surface_name()
             ))),
             RuntimeObjectKind::Chart {
                 workbook, chart_id, ..
-            } => {
-                if member != "HasAxis" && !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "Chart.{member} does not accept index arguments"
-                    )));
-                }
-                match member {
-                    "Name" => {
-                        let OmValue::Text(new_name) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Chart.Name expects a string value",
-                            ));
-                        };
-                        let (chart_sheet_id, chart_object_id) = {
-                            let state = &self.runtime_workbook(workbook)?.loaded.state;
-                            let chart_sheet_id =
-                                state.chart_sheets.iter().find_map(|(sheet_id, binding)| {
-                                    (binding.chart_id == chart_id).then_some(*sheet_id)
-                                });
-                            let chart_object_id = state.drawings.values().find_map(|drawing| {
-                                if !state
-                                    .worksheets()
-                                    .iter()
-                                    .any(|worksheet| worksheet.id == drawing.host_sheet_id)
-                                {
-                                    return None;
-                                }
-                                drawing.objects.iter().find_map(|object| match object {
-                                    DrawingObjectModel::ChartFrame(chart_object)
-                                        if chart_object.chart_id == chart_id =>
-                                    {
-                                        Some(chart_object.id)
-                                    }
-                                    _ => None,
-                                })
-                            });
-                            (chart_sheet_id, chart_object_id)
-                        };
-                        if let Some(sheet_id) = chart_sheet_id {
-                            let sheet_handle = self.register_worksheet_handle(workbook, sheet_id).0;
-                            return self.dispatch_set(
-                                sheet_handle,
-                                "Name",
-                                OmValue::Text(new_name),
-                                &[],
-                            );
-                        }
-                        if let Some(chart_object_id) = chart_object_id {
-                            if new_name.trim().is_empty() {
-                                return Err(OmError::invalid_argument(
-                                    "Chart.Name cannot be empty",
-                                ));
-                            }
-                            let host_sheet_id = self
-                                .chart_object_model(workbook, chart_object_id)?
-                                .host_sheet_id;
-                            let state = &self.runtime_workbook(workbook)?.loaded.state;
-                            if state
-                                .drawings
-                                .values()
-                                .filter(|drawing| drawing.host_sheet_id == host_sheet_id)
-                                .flat_map(|drawing| drawing.objects.iter())
-                                .any(|object| match object {
-                                    DrawingObjectModel::ChartFrame(candidate) => {
-                                        candidate.id != chart_object_id
-                                            && candidate
-                                                .name
-                                                .eq_ignore_ascii_case(new_name.as_str())
-                                    }
-                                    DrawingObjectModel::UnsupportedRaw { .. } => false,
-                                })
-                            {
-                                return Err(OmError::invalid_argument(format!(
-                                    "chart object name {new_name:?} is already in use"
-                                )));
-                            }
-
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let mut found = false;
-                            let mut workbook_dirty = false;
-                            for drawing in runtime.loaded.state.drawings.values_mut() {
-                                for object in &mut drawing.objects {
-                                    let DrawingObjectModel::ChartFrame(chart_object) = object
-                                    else {
-                                        continue;
-                                    };
-                                    if chart_object.id != chart_object_id {
-                                        continue;
-                                    }
-                                    found = true;
-                                    if chart_object.name != new_name {
-                                        chart_object.name.clone_from(&new_name);
-                                        chart_object.dirty = true;
-                                        drawing.dirty = true;
-                                        workbook_dirty = true;
-                                    }
-                                    break;
-                                }
-                                if found {
-                                    break;
-                                }
-                            }
-                            if workbook_dirty {
-                                runtime.mark_semantic_dirty();
-                            }
-                            if found && workbook_dirty {
-                                self.find_state = None;
-                                self.cut_copy_mode = None;
-                                self.clipboard = None;
-                            }
-                            return if found {
-                                Ok(())
-                            } else {
-                                Err(OmError::new(
-                                    OmErrorCode::NotFound,
-                                    "chart object not found",
-                                ))
-                            };
-                        }
-                        Err(OmError::new(OmErrorCode::NotFound, "chart not found"))
-                    }
-                    "Visible" => {
-                        if let Some(sheet_id) = self.chart_sheet_id_for_chart(workbook, chart_id)? {
-                            let sheet_handle = self.register_worksheet_handle(workbook, sheet_id).0;
-                            return self.dispatch_set(sheet_handle, "Visible", value, &[]);
-                        }
-                        if let Some((_, chart_object_id, _)) =
-                            self.embedded_chart_object_for_chart(workbook, chart_id)?
-                        {
-                            let chart_object_handle =
-                                self.register_chart_object_handle(workbook, chart_object_id);
-                            return self.dispatch_set(chart_object_handle, "Visible", value, &[]);
-                        }
-                        Err(OmError::new(OmErrorCode::NotFound, "chart not found"))
-                    }
-                    "ChartType" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Chart.ChartType expects an XlChartType numeric value",
-                            ));
-                        };
-                        if !number.is_finite()
-                            || number.fract() != 0.0
-                            || number < i32::MIN as f64
-                            || number > i32::MAX as f64
-                        {
-                            return Err(OmError::invalid_argument(
-                                "Chart.ChartType expects an integral XlChartType value",
-                            ));
-                        }
-                        let chart_type = chart_type_from_excel_value(number as i32)?;
-                        let mut stale_axis_handles = false;
-                        let mut stale_line_handles = Vec::new();
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            if chart.chart_type != chart_type {
-                                let chart_bar_shape = chart_bar_shape_from_chart_type(&chart_type);
-                                let chart_type_has_axes = chart_type_has_axes(&chart_type);
-                                let chart_type_bubble_3d = match chart_type {
-                                    ChartType::Bubble => Some(false),
-                                    ChartType::Bubble3DEffect => Some(true),
-                                    _ => None,
-                                };
-                                let chart_type_stock_up_down_bars = match chart_type {
-                                    ChartType::StockHLC | ChartType::StockVHLC => Some(false),
-                                    ChartType::StockOHLC | ChartType::StockVOHLC => Some(true),
-                                    _ => None,
-                                };
-                                let chart_type_explosion = match chart_type {
-                                    ChartType::PieExploded
-                                    | ChartType::Pie3DExploded
-                                    | ChartType::DoughnutExploded => Some(25),
-                                    _ => None,
-                                };
-                                let was_volume_stock =
-                                    chart_type_is_volume_stock(&chart.chart_type);
-                                chart.chart_type = chart_type;
-                                chart.groups.clear();
-                                chart.series_topology_dirty = false;
-                                chart.bar_shape = chart_bar_shape;
-                                if !chart_type_uses_bubble_size(&chart.chart_type) {
-                                    for series in &mut chart.series {
-                                        series.bubble_size = None;
-                                    }
-                                    chart.bubble_scale = None;
-                                    chart.show_negative_bubbles = None;
-                                    chart.has_3d_shading = None;
-                                    chart.size_represents = None;
-                                }
-                                if !chart_type_supports_first_slice_angle(&chart.chart_type) {
-                                    chart.first_slice_angle = None;
-                                }
-                                if !chart_type_supports_doughnut_hole_size(&chart.chart_type) {
-                                    chart.doughnut_hole_size = None;
-                                }
-                                if !chart_type_supports_of_pie_settings(&chart.chart_type) {
-                                    chart.second_plot_size = None;
-                                    chart.split_type = None;
-                                    chart.split_value = None;
-                                }
-                                if !chart_type_supports_3d_view(&chart.chart_type) {
-                                    chart.view_3d = None;
-                                    chart.view_3d_dirty = true;
-                                }
-                                if !chart_type_supports_gap_depth(&chart.chart_type) {
-                                    chart.gap_depth = None;
-                                }
-                                if !chart_type_supports_high_low_lines(&chart.chart_type) {
-                                    chart.has_hi_lo_lines = Some(false);
-                                    stale_line_handles.push(ChartGroupLineKind::HiLoLines);
-                                }
-                                if !chart_type_supports_up_down_bars(&chart.chart_type) {
-                                    chart.has_up_down_bars = Some(false);
-                                    stale_line_handles.push(ChartGroupLineKind::UpBars);
-                                }
-                                if chart_type_clears_standard_line_flags(&chart.chart_type) {
-                                    chart.has_series_lines = Some(false);
-                                    chart.has_drop_lines = Some(false);
-                                    stale_line_handles.push(ChartGroupLineKind::SeriesLines);
-                                    stale_line_handles.push(ChartGroupLineKind::DropLines);
-                                }
-                                for series in &mut chart.series {
-                                    if !chart_type_supports_explosion(&chart.chart_type) {
-                                        series.points.clear();
-                                    }
-                                    if !chart_type_supports_bar_shape(&chart.chart_type) {
-                                        series.bar_shape = None;
-                                    }
-                                    if !chart_type_supports_series_smooth(&chart.chart_type) {
-                                        series.smooth = None;
-                                    }
-                                    if !chart_type_supports_series_marker(&chart.chart_type) {
-                                        series.marker_style = None;
-                                        series.marker_size = None;
-                                    }
-                                }
-                                if let Some(has_3d_shading) = chart_type_bubble_3d {
-                                    chart.has_3d_shading = Some(has_3d_shading);
-                                }
-                                if let Some(has_up_down_bars) = chart_type_stock_up_down_bars {
-                                    chart.has_hi_lo_lines = Some(true);
-                                    chart.has_up_down_bars = Some(has_up_down_bars);
-                                }
-                                chart.explosion = chart_type_explosion;
-                                if chart_type_has_axes && chart.axes.is_empty() {
-                                    chart.axes = default_chart_axes();
-                                    stale_axis_handles = true;
-                                } else if !chart_type_has_axes && !chart.axes.is_empty() {
-                                    chart.axes.clear();
-                                    stale_axis_handles = true;
-                                }
-                                if chart_type_is_volume_stock(&chart.chart_type) {
-                                    stale_axis_handles |= normalize_volume_stock_chart(chart);
-                                } else if was_volume_stock {
-                                    for series in &mut chart.series {
-                                        series.axis_group = ChartAxisGroup::Primary;
-                                    }
-                                    let axis_count = chart.axes.len();
-                                    chart.axes.retain(|axis| {
-                                        axis.axis_group != ChartAxisGroup::Secondary
-                                    });
-                                    stale_axis_handles |= chart.axes.len() != axis_count;
-                                }
-                                chart.content_dirty = true;
-                                chart.dirty = true;
-                                runtime.mark_semantic_dirty();
-                                self.find_state = None;
-                                self.cut_copy_mode = None;
-                                self.clipboard = None;
-                            }
-                        }
-                        if stale_axis_handles {
-                            self.stale_axis_handles_for_chart(workbook, chart_id);
-                        }
-                        for kind in stale_line_handles {
-                            self.stale_chart_group_line_handles_for_group(
-                                workbook, chart_id, 0, kind,
-                            );
-                        }
-                        Ok(())
-                    }
-                    "ChartStyle" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Chart.ChartStyle expects a numeric value",
-                            ));
-                        };
-                        if !number.is_finite()
-                            || number.fract() != 0.0
-                            || number < 1.0
-                            || number > 48.0
-                        {
-                            return Err(OmError::invalid_argument(
-                                "Chart.ChartStyle must be an integer between 1 and 48",
-                            ));
-                        }
-                        let chart_style = number as u16;
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            if chart.style != Some(chart_style) {
-                                chart.style = Some(chart_style);
-                                chart.content_dirty = true;
-                                chart.dirty = true;
-                                runtime.mark_semantic_dirty();
-                                self.find_state = None;
-                                self.cut_copy_mode = None;
-                                self.clipboard = None;
-                            }
-                        }
-                        Ok(())
-                    }
-                    "HasAxis" => {
-                        if args.is_empty() || args.len() > 2 {
-                            return Err(OmError::invalid_argument(
-                                "Chart.HasAxis expects axis type and optional axis group",
-                            ));
-                        }
-                        let OmValue::Bool(has_axis) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Chart.HasAxis expects a boolean value",
-                            ));
-                        };
-                        let axis_type = coerce_u32_arg(&args[0], "Chart.HasAxis axis type")? as i32;
-                        if !matches!(axis_type, XL_CATEGORY | XL_VALUE | XL_SERIES_AXIS) {
-                            return Err(OmError::invalid_argument(
-                                "Chart.HasAxis supports category, value, and series axes",
-                            ));
-                        }
-                        let axis_group = args
-                            .get(1)
-                            .map(|value| coerce_u32_arg(value, "Chart.HasAxis axis group"))
-                            .transpose()?
-                            .unwrap_or(XL_PRIMARY);
-                        let axis_group = chart_axis_group_from_excel_value(
-                            axis_group,
-                            "Chart.HasAxis axis group",
-                        )?;
-                        self.set_chart_axis_presence(
-                            workbook, chart_id, axis_type, axis_group, has_axis,
-                        )?;
-                        Ok(())
-                    }
-                    "Elevation" | "HeightPercent" | "Rotation" | "DepthPercent" | "Perspective" => {
-                        let value = coerce_chart_view_3d_integer(&value, member)?;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        ensure_chart_supports_3d_view(&chart.chart_type, member)?;
-                        let (minimum, maximum) = match member {
-                            "Elevation" if chart_type_uses_3d_bar_view(&chart.chart_type) => {
-                                (0, 44)
-                            }
-                            "Elevation" => (-90, 90),
-                            "HeightPercent" => (5, 500),
-                            "Rotation" if chart_type_uses_3d_bar_view(&chart.chart_type) => (0, 44),
-                            "Rotation" => (0, 360),
-                            "DepthPercent" => (20, 2000),
-                            "Perspective" => (0, 100),
-                            _ => unreachable!("checked chart 3D view numeric member"),
-                        };
-                        if !(minimum..=maximum).contains(&value) {
-                            return Err(OmError::invalid_argument(format!(
-                                "Chart.{member} must be between {minimum} and {maximum}"
-                            )));
-                        }
-                        let view_3d = chart.view_3d.get_or_insert_with(ChartView3DModel::default);
-                        let changed = match member {
-                            "Elevation" => {
-                                let value = value as i16;
-                                if view_3d.elevation != Some(value) {
-                                    view_3d.elevation = Some(value);
-                                    true
-                                } else {
-                                    false
-                                }
-                            }
-                            "HeightPercent" => {
-                                let value = value as u16;
-                                if view_3d.height_percent != Some(value) {
-                                    view_3d.height_percent = Some(value);
-                                    true
-                                } else {
-                                    false
-                                }
-                            }
-                            "Rotation" => {
-                                let value = value as u16;
-                                if view_3d.rotation != Some(value) {
-                                    view_3d.rotation = Some(value);
-                                    true
-                                } else {
-                                    false
-                                }
-                            }
-                            "DepthPercent" => {
-                                let value = value as u16;
-                                if view_3d.depth_percent != Some(value) {
-                                    view_3d.depth_percent = Some(value);
-                                    true
-                                } else {
-                                    false
-                                }
-                            }
-                            "Perspective" => {
-                                let value = value as u16;
-                                if view_3d.perspective != Some(value) {
-                                    view_3d.perspective = Some(value);
-                                    true
-                                } else {
-                                    false
-                                }
-                            }
-                            _ => unreachable!("checked chart 3D view numeric member"),
-                        };
-                        if changed {
-                            chart.view_3d_dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "GapDepth" => {
-                        let value = coerce_chart_view_3d_integer(&value, member)?;
-                        if !(0..=500).contains(&value) {
-                            return Err(OmError::invalid_argument(
-                                "Chart.GapDepth must be between 0 and 500",
-                            ));
-                        }
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        ensure_chart_supports_gap_depth(&chart.chart_type)?;
-                        let value = value as u16;
-                        if chart.gap_depth != Some(value) {
-                            chart.gap_depth = Some(value);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "BarShape" => {
-                        let bar_shape = chart_bar_shape_from_excel_value(coerce_i32_arg(
-                            &value,
-                            "Chart.BarShape",
-                        )?)?;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        ensure_chart_supports_bar_shape(&chart.chart_type)?;
-                        let chart_type = chart_type_with_bar_shape(&chart.chart_type, bar_shape)?;
-                        if chart.bar_shape != Some(bar_shape) || chart.chart_type != chart_type {
-                            chart.bar_shape = Some(bar_shape);
-                            chart.chart_type = chart_type;
-                            chart.groups.clear();
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "RightAngleAxes" => {
-                        let OmValue::Bool(right_angle_axes) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Chart.RightAngleAxes expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        ensure_chart_supports_right_angle_axes(&chart.chart_type)?;
-                        let view_3d = chart.view_3d.get_or_insert_with(ChartView3DModel::default);
-                        if view_3d.right_angle_axes != Some(right_angle_axes) {
-                            view_3d.right_angle_axes = Some(right_angle_axes);
-                            chart.view_3d_dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "DisplayBlanksAs" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Chart.DisplayBlanksAs expects an XlDisplayBlanksAs numeric value",
-                            ));
-                        };
-                        if !number.is_finite()
-                            || number.fract() != 0.0
-                            || number < i32::MIN as f64
-                            || number > i32::MAX as f64
-                        {
-                            return Err(OmError::invalid_argument(
-                                "Chart.DisplayBlanksAs expects an integral XlDisplayBlanksAs value",
-                            ));
-                        }
-                        let display_blanks_as =
-                            chart_display_blanks_as_from_excel_value(number as i32)?;
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            if chart.display_blanks_as != Some(display_blanks_as) {
-                                chart.display_blanks_as = Some(display_blanks_as);
-                                chart.content_dirty = true;
-                                chart.dirty = true;
-                                runtime.mark_semantic_dirty();
-                                self.find_state = None;
-                                self.cut_copy_mode = None;
-                                self.clipboard = None;
-                            }
-                        }
-                        Ok(())
-                    }
-                    "PlotVisibleOnly" => {
-                        let OmValue::Bool(plot_visible_only) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Chart.PlotVisibleOnly expects a boolean value",
-                            ));
-                        };
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            if chart.plot_visible_only != Some(plot_visible_only) {
-                                chart.plot_visible_only = Some(plot_visible_only);
-                                chart.content_dirty = true;
-                                chart.dirty = true;
-                                runtime.mark_semantic_dirty();
-                                self.find_state = None;
-                                self.cut_copy_mode = None;
-                                self.clipboard = None;
-                            }
-                        }
-                        Ok(())
-                    }
-                    "ShowDataLabelsOverMaximum" => {
-                        let OmValue::Bool(show_data_labels) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Chart.ShowDataLabelsOverMaximum expects a boolean value",
-                            ));
-                        };
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            if chart.show_data_labels_over_maximum != Some(show_data_labels) {
-                                chart.show_data_labels_over_maximum = Some(show_data_labels);
-                                chart.content_dirty = true;
-                                chart.dirty = true;
-                                runtime.mark_semantic_dirty();
-                                self.find_state = None;
-                                self.cut_copy_mode = None;
-                                self.clipboard = None;
-                            }
-                        }
-                        Ok(())
-                    }
-                    "HasTitle" => {
-                        let OmValue::Bool(has_title) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Chart.HasTitle expects a boolean value",
-                            ));
-                        };
-                        let removed_title = {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            let mut removed_title = false;
-                            let changed = if has_title {
-                                if chart.title.is_none() {
-                                    chart.title = Some(ChartText {
-                                        text: String::new(),
-                                    });
-                                    true
-                                } else {
-                                    false
-                                }
-                            } else if chart.title.is_some() {
-                                chart.title = None;
-                                removed_title = true;
-                                true
-                            } else {
-                                false
-                            };
-                            if changed {
-                                chart.content_dirty = true;
-                                chart.dirty = true;
-                                runtime.mark_semantic_dirty();
-                                self.find_state = None;
-                                self.cut_copy_mode = None;
-                                self.clipboard = None;
-                            }
-                            removed_title
-                        };
-                        if removed_title {
-                            self.stale_chart_title_handles_for_chart(workbook, chart_id);
-                        }
-                        Ok(())
-                    }
-                    "HasDataTable" => {
-                        let OmValue::Bool(has_data_table) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Chart.HasDataTable expects a boolean value",
-                            ));
-                        };
-                        let removed_data_table = {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            let removed_data_table = chart.data_table.is_some() && !has_data_table;
-                            let changed = if has_data_table {
-                                if chart.data_table.is_none() {
-                                    chart.data_table = Some(ChartDataTableModel::default());
-                                    true
-                                } else {
-                                    false
-                                }
-                            } else if chart.data_table.is_some() {
-                                chart.data_table = None;
-                                true
-                            } else {
-                                false
-                            };
-                            if changed {
-                                chart.data_table_dirty = true;
-                                chart.content_dirty = true;
-                                chart.dirty = true;
-                                runtime.mark_semantic_dirty();
-                                self.find_state = None;
-                                self.cut_copy_mode = None;
-                                self.clipboard = None;
-                            }
-                            removed_data_table
-                        };
-                        if removed_data_table {
-                            self.stale_data_table_handles_for_chart(workbook, chart_id);
-                        }
-                        Ok(())
-                    }
-                    "HasLegend" => {
-                        let OmValue::Bool(has_legend) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Chart.HasLegend expects a boolean value",
-                            ));
-                        };
-                        let removed_legend = {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            let mut removed_legend = false;
-                            let changed = if has_legend {
-                                match chart.legend.as_mut() {
-                                    Some(legend) if legend.visible => false,
-                                    Some(legend) => {
-                                        legend.visible = true;
-                                        if legend.position.is_none() {
-                                            legend.position = Some(ChartLegendPosition::Right);
-                                        }
-                                        true
-                                    }
-                                    None => {
-                                        chart.legend = Some(LegendModel {
-                                            visible: true,
-                                            position: Some(ChartLegendPosition::Right),
-                                            include_in_layout: None,
-                                        });
-                                        true
-                                    }
-                                }
-                            } else if chart.legend.is_some() {
-                                chart.legend = None;
-                                removed_legend = true;
-                                true
-                            } else {
-                                false
-                            };
-                            if changed {
-                                chart.content_dirty = true;
-                                chart.dirty = true;
-                                runtime.mark_semantic_dirty();
-                                self.find_state = None;
-                                self.cut_copy_mode = None;
-                                self.clipboard = None;
-                            }
-                            removed_legend
-                        };
-                        if removed_legend {
-                            self.stale_legend_handles_for_chart(workbook, chart_id);
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "Chart.{member} is not writable"
-                    ))),
-                }
-            }
+            } => self.dispatch_set_chart(workbook, chart_id, member, value, args),
             RuntimeObjectKind::ChartTitle {
                 workbook, chart_id, ..
-            } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "ChartTitle.{member} does not accept index arguments"
-                    )));
-                }
-                match member {
-                    "Text" | "Caption" => {
-                        let OmValue::Text(text) = value else {
-                            return Err(OmError::type_mismatch(
-                                "ChartTitle.Text expects a text value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let title = chart.title.as_mut().ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "chart title not found")
-                        })?;
-                        if title.text != text {
-                            title.text = text;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "ChartTitle.{member} is not writable"
-                    ))),
-                }
-            }
+            } => self.dispatch_set_chart_title(workbook, chart_id, member, value, args),
             RuntimeObjectKind::Legend {
                 workbook, chart_id, ..
-            } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "Legend.{member} does not accept index arguments"
-                    )));
-                }
-                match member {
-                    "Position" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Legend.Position expects an XlLegendPosition numeric value",
-                            ));
-                        };
-                        if !number.is_finite()
-                            || number.fract() != 0.0
-                            || number < i32::MIN as f64
-                            || number > i32::MAX as f64
-                        {
-                            return Err(OmError::invalid_argument(
-                                "Legend.Position expects an integral XlLegendPosition value",
-                            ));
-                        }
-                        let position = match number as i32 {
-                            XL_LEGEND_POSITION_BOTTOM => ChartLegendPosition::Bottom,
-                            XL_LEGEND_POSITION_CORNER => ChartLegendPosition::Corner,
-                            XL_LEGEND_POSITION_CUSTOM => ChartLegendPosition::Custom,
-                            XL_LEGEND_POSITION_LEFT => ChartLegendPosition::Left,
-                            XL_LEGEND_POSITION_RIGHT => ChartLegendPosition::Right,
-                            XL_LEGEND_POSITION_TOP => ChartLegendPosition::Top,
-                            _ => {
-                                return Err(OmError::invalid_argument(
-                                    "Legend.Position supports bottom, corner, custom, left, right, and top",
-                                ));
-                            }
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let legend = chart
-                            .legend
-                            .as_mut()
-                            .filter(|legend| legend.visible)
-                            .ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "chart legend not found")
-                            })?;
-                        if legend.position != Some(position) {
-                            legend.position = Some(position);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "IncludeInLayout" => {
-                        let OmValue::Bool(include_in_layout) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Legend.IncludeInLayout expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let legend = chart
-                            .legend
-                            .as_mut()
-                            .filter(|legend| legend.visible)
-                            .ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "chart legend not found")
-                            })?;
-                        if legend.include_in_layout != Some(include_in_layout) {
-                            legend.include_in_layout = Some(include_in_layout);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "Legend.{member} is not writable"
-                    ))),
-                }
-            }
+            } => self.dispatch_set_legend(workbook, chart_id, member, value, args),
             RuntimeObjectKind::LegendEntries { .. } => Err(OmError::unsupported(format!(
                 "LegendEntries.{member} is not writable"
             ))),
@@ -9235,1739 +3140,46 @@ impl ExcelRuntime {
             ))),
             RuntimeObjectKind::DataTable {
                 workbook, chart_id, ..
-            } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "DataTable.{member} does not accept index arguments"
-                    )));
-                }
-                let OmValue::Bool(flag) = value else {
-                    return Err(OmError::type_mismatch(format!(
-                        "DataTable.{member} expects a boolean value"
-                    )));
-                };
-                if !matches!(
-                    member,
-                    "HasBorderHorizontal"
-                        | "HasBorderVertical"
-                        | "HasBorderOutline"
-                        | "ShowLegendKey"
-                ) {
-                    return Err(OmError::unsupported(format!(
-                        "DataTable.{member} is not writable"
-                    )));
-                }
-                let runtime = self.runtime_workbook_mut(workbook)?;
-                if runtime.read_only {
-                    return Err(OmError::new(
-                        OmErrorCode::InvalidState,
-                        "cannot modify a read-only workbook",
-                    ));
-                }
-                let chart = runtime
-                    .loaded
-                    .state
-                    .charts
-                    .get_mut(&chart_id)
-                    .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                let data_table = chart.data_table.as_mut().ok_or_else(|| {
-                    OmError::new(OmErrorCode::NotFound, "chart data table not found")
-                })?;
-                let target = match member {
-                    "HasBorderHorizontal" => &mut data_table.has_border_horizontal,
-                    "HasBorderVertical" => &mut data_table.has_border_vertical,
-                    "HasBorderOutline" => &mut data_table.has_border_outline,
-                    "ShowLegendKey" => &mut data_table.show_legend_key,
-                    _ => unreachable!("checked DataTable writable member"),
-                };
-                if *target != Some(flag) {
-                    *target = Some(flag);
-                    data_table.dirty = true;
-                    chart.data_table_dirty = true;
-                    chart.content_dirty = true;
-                    chart.dirty = true;
-                    runtime.mark_semantic_dirty();
-                    self.find_state = None;
-                    self.cut_copy_mode = None;
-                    self.clipboard = None;
-                }
-                Ok(())
-            }
+            } => self.dispatch_set_data_table(workbook, chart_id, member, value, args),
             RuntimeObjectKind::DataLabels {
                 workbook,
                 chart_id,
                 series_index,
                 ..
             } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "DataLabels.{member} does not accept index arguments"
-                    )));
-                }
-                self.series_model(workbook, chart_id, series_index)?;
-                match member {
-                    "Type" => {
-                        let label_type = coerce_i32_arg(&value, "DataLabels.Type")?;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let inherited = chart
-                            .data_labels
-                            .clone()
-                            .unwrap_or_else(chart_data_labels_disabled_model);
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        let data_labels = series.data_labels.get_or_insert(inherited);
-                        if set_chart_data_labels_type(data_labels, label_type)? {
-                            data_labels.dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "ShowLegendKey" | "HasLeaderLines" | "ShowSeriesName" | "ShowCategoryName"
-                    | "ShowValue" | "ShowPercentage" | "ShowBubbleSize" => {
-                        let OmValue::Bool(enabled) = value else {
-                            return Err(OmError::type_mismatch(format!(
-                                "DataLabels.{member} expects a boolean value"
-                            )));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let inherited = chart
-                            .data_labels
-                            .clone()
-                            .unwrap_or_else(chart_data_labels_disabled_model);
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        let data_labels = series.data_labels.get_or_insert(inherited);
-                        let target = match member {
-                            "ShowLegendKey" => &mut data_labels.show_legend_key,
-                            "HasLeaderLines" => &mut data_labels.has_leader_lines,
-                            "ShowSeriesName" => &mut data_labels.show_series_name,
-                            "ShowCategoryName" => &mut data_labels.show_category_name,
-                            "ShowValue" => &mut data_labels.show_value,
-                            "ShowPercentage" => &mut data_labels.show_percentage,
-                            "ShowBubbleSize" => &mut data_labels.show_bubble_size,
-                            _ => unreachable!("matched data label boolean property"),
-                        };
-                        if *target != Some(enabled) {
-                            *target = Some(enabled);
-                            chart_data_labels_refresh_type_after_flag_change(data_labels, member);
-                            data_labels.dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "NumberFormat" | "NumberFormatLocal" => {
-                        let OmValue::Text(format_code) = value else {
-                            return Err(OmError::type_mismatch(
-                                "DataLabels.NumberFormat expects a text value",
-                            ));
-                        };
-                        if format_code.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "DataLabels.NumberFormat must not be empty",
-                            ));
-                        }
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let inherited = chart
-                            .data_labels
-                            .clone()
-                            .unwrap_or_else(chart_data_labels_disabled_model);
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        let data_labels = series.data_labels.get_or_insert(inherited);
-                        if data_labels.number_format.as_deref() != Some(format_code.as_str())
-                            || data_labels.number_format_linked != Some(false)
-                        {
-                            data_labels.number_format = Some(format_code);
-                            data_labels.number_format_linked = Some(false);
-                            data_labels.dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "NumberFormatLinked" => {
-                        let OmValue::Bool(linked) = value else {
-                            return Err(OmError::type_mismatch(
-                                "DataLabels.NumberFormatLinked expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let inherited = chart
-                            .data_labels
-                            .clone()
-                            .unwrap_or_else(chart_data_labels_disabled_model);
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        let data_labels = series.data_labels.get_or_insert(inherited);
-                        let next_format = if linked {
-                            data_labels.number_format.clone()
-                        } else {
-                            Some(
-                                data_labels
-                                    .number_format
-                                    .clone()
-                                    .unwrap_or_else(|| "General".to_string()),
-                            )
-                        };
-                        if data_labels.number_format_linked != Some(linked)
-                            || data_labels.number_format != next_format
-                        {
-                            data_labels.number_format_linked = Some(linked);
-                            data_labels.number_format = next_format;
-                            data_labels.dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "Position" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "DataLabels.Position expects an XlDataLabelPosition numeric value",
-                            ));
-                        };
-                        if !number.is_finite()
-                            || number.fract() != 0.0
-                            || number < i32::MIN as f64
-                            || number > i32::MAX as f64
-                        {
-                            return Err(OmError::invalid_argument(
-                                "DataLabels.Position expects an integral XlDataLabelPosition value",
-                            ));
-                        }
-                        let position = chart_data_label_position_from_excel_value(number as i32)?;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let inherited = chart
-                            .data_labels
-                            .clone()
-                            .unwrap_or_else(chart_data_labels_disabled_model);
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        let data_labels = series.data_labels.get_or_insert(inherited);
-                        if data_labels.position != Some(position) {
-                            data_labels.position = Some(position);
-                            data_labels.dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "Separator" => {
-                        let OmValue::Text(separator) = value else {
-                            return Err(OmError::type_mismatch(
-                                "DataLabels.Separator expects a text value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let inherited = chart
-                            .data_labels
-                            .clone()
-                            .unwrap_or_else(chart_data_labels_disabled_model);
-                        let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "series not found")
-                        })?;
-                        let data_labels = series.data_labels.get_or_insert(inherited);
-                        if data_labels.separator.as_deref() != Some(separator.as_str()) {
-                            data_labels.separator = Some(separator);
-                            data_labels.dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "DataLabels.{member} is not writable"
-                    ))),
-                }
+                self.dispatch_set_data_labels(workbook, chart_id, series_index, member, value, args)
             }
             RuntimeObjectKind::Axis {
                 workbook,
                 chart_id,
                 axis_index,
                 ..
-            } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "Axis.{member} does not accept index arguments"
-                    )));
-                }
-                match member {
-                    "HasTitle" => {
-                        let OmValue::Bool(has_title) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Axis.HasTitle expects a boolean value",
-                            ));
-                        };
-                        let removed_axis_title = {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            let axis = chart.axes.get_mut(axis_index).ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "axis not found")
-                            })?;
-                            let mut removed_axis_title = false;
-                            let changed = if has_title {
-                                if axis.title.is_none() {
-                                    axis.title = Some(ChartText {
-                                        text: String::new(),
-                                    });
-                                    true
-                                } else {
-                                    false
-                                }
-                            } else if axis.title.is_some() {
-                                axis.title = None;
-                                removed_axis_title = true;
-                                true
-                            } else {
-                                false
-                            };
-                            if changed {
-                                chart.content_dirty = true;
-                                chart.dirty = true;
-                                runtime.mark_semantic_dirty();
-                                self.find_state = None;
-                                self.cut_copy_mode = None;
-                                self.clipboard = None;
-                            }
-                            removed_axis_title
-                        };
-                        if removed_axis_title {
-                            self.stale_axis_title_handles_for_axis(workbook, chart_id, axis_index);
-                        }
-                        Ok(())
-                    }
-                    "HasMajorGridlines" | "HasMinorGridlines" => {
-                        let OmValue::Bool(has_gridlines) = value else {
-                            return Err(OmError::type_mismatch(format!(
-                                "Axis.{member} expects a boolean value"
-                            )));
-                        };
-                        let major = member == "HasMajorGridlines";
-                        let removed_gridlines = {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            let axis = chart.axes.get_mut(axis_index).ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "axis not found")
-                            })?;
-                            let target = match member {
-                                "HasMajorGridlines" => &mut axis.has_major_gridlines,
-                                "HasMinorGridlines" => &mut axis.has_minor_gridlines,
-                                _ => unreachable!("matched axis gridline property"),
-                            };
-                            let changed = *target != Some(has_gridlines);
-                            if changed {
-                                *target = Some(has_gridlines);
-                                chart.content_dirty = true;
-                                chart.dirty = true;
-                                runtime.mark_semantic_dirty();
-                                self.find_state = None;
-                                self.cut_copy_mode = None;
-                                self.clipboard = None;
-                            }
-                            changed && !has_gridlines
-                        };
-                        if removed_gridlines {
-                            self.stale_gridline_handles_for_axis(
-                                workbook, chart_id, axis_index, major,
-                            );
-                        }
-                        Ok(())
-                    }
-                    "AxisBetweenCategories" => {
-                        let OmValue::Bool(axis_between_categories) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Axis.AxisBetweenCategories expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        if !matches!(axis.kind, ChartAxisKind::Category | ChartAxisKind::Date) {
-                            return Err(OmError::unsupported(
-                                "Axis.AxisBetweenCategories applies only to category axes",
-                            ));
-                        }
-                        let value_axis_index = chart
-                            .axes
-                            .iter()
-                            .position(|axis| axis.kind == ChartAxisKind::Value)
-                            .ok_or_else(|| {
-                                OmError::unsupported(
-                                    "Axis.AxisBetweenCategories requires a value axis",
-                                )
-                            })?;
-                        let value_axis = chart.axes.get_mut(value_axis_index).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "value axis not found")
-                        })?;
-                        let changed =
-                            value_axis.axis_between_categories != Some(axis_between_categories);
-                        if changed {
-                            value_axis.axis_between_categories = Some(axis_between_categories);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "CategoryType" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Axis.CategoryType expects a numeric enum value",
-                            ));
-                        };
-                        if !number.is_finite() || number.fract() != 0.0 {
-                            return Err(OmError::invalid_argument(
-                                "Axis.CategoryType expects an integral enum value",
-                            ));
-                        }
-                        let next_kind = match number as i32 {
-                            XL_AUTOMATIC_SCALE => None,
-                            XL_CATEGORY_SCALE => Some(ChartAxisKind::Category),
-                            XL_TIME_SCALE => Some(ChartAxisKind::Date),
-                            _ => {
-                                return Err(OmError::unsupported(
-                                    "Axis.CategoryType supports xlAutomaticScale, xlCategoryScale, and xlTimeScale",
-                                ));
-                            }
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        if !matches!(axis.kind, ChartAxisKind::Category | ChartAxisKind::Date) {
-                            return Err(OmError::unsupported(
-                                "Axis.CategoryType applies only to category axes",
-                            ));
-                        }
-                        let mut changed = false;
-                        if let Some(next_kind) = next_kind {
-                            if axis.kind != next_kind {
-                                axis.kind = next_kind;
-                                changed = true;
-                            }
-                            if axis.category_type_auto != Some(false) {
-                                axis.category_type_auto = Some(false);
-                                changed = true;
-                            }
-                            if next_kind == ChartAxisKind::Category
-                                && (axis.base_unit.is_some()
-                                    || axis.major_unit_scale.is_some()
-                                    || axis.minor_unit_scale.is_some())
-                            {
-                                axis.base_unit = None;
-                                axis.major_unit_scale = None;
-                                axis.minor_unit_scale = None;
-                                changed = true;
-                            }
-                        } else if axis.category_type_auto != Some(true) {
-                            axis.category_type_auto = Some(true);
-                            changed = true;
-                        }
-                        if changed {
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "DisplayUnit" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Axis.DisplayUnit expects a numeric enum value",
-                            ));
-                        };
-                        if !number.is_finite() || number.fract() != 0.0 {
-                            return Err(OmError::invalid_argument(
-                                "Axis.DisplayUnit expects an integral enum value",
-                            ));
-                        }
-                        let next_display_unit = match number as i32 {
-                            XL_DISPLAY_UNIT_NONE => None,
-                            XL_DISPLAY_UNIT_CUSTOM => Some(ChartAxisDisplayUnit::Custom(1.0)),
-                            value => Some(ChartAxisDisplayUnit::BuiltIn(
-                                chart_built_in_display_unit_from_excel_value(value)?,
-                            )),
-                        };
-                        let removed_display_unit_label = {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            let axis = chart.axes.get_mut(axis_index).ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "axis not found")
-                            })?;
-                            if axis.kind == ChartAxisKind::Series {
-                                return Err(OmError::unsupported(
-                                    "Axis.DisplayUnit applies only to value or category axes",
-                                ));
-                            }
-                            let next_display_unit =
-                                next_display_unit.map(|unit| match (unit, axis.display_unit) {
-                                    (
-                                        ChartAxisDisplayUnit::Custom(_),
-                                        Some(ChartAxisDisplayUnit::Custom(existing)),
-                                    ) => ChartAxisDisplayUnit::Custom(existing),
-                                    (unit, _) => unit,
-                                });
-                            let next_label = if next_display_unit.is_some() {
-                                Some(axis.has_display_unit_label.unwrap_or(true))
-                            } else {
-                                Some(false)
-                            };
-                            let removed_display_unit_label = next_label != Some(true)
-                                && (axis.has_display_unit_label == Some(true)
-                                    || axis.display_unit_label.is_some());
-                            let next_display_unit_label = if next_label == Some(true) {
-                                axis.display_unit_label.clone()
-                            } else {
-                                None
-                            };
-                            let changed = axis.display_unit != next_display_unit
-                                || axis.has_display_unit_label != next_label
-                                || axis.display_unit_label != next_display_unit_label;
-                            if changed {
-                                axis.display_unit = next_display_unit;
-                                axis.has_display_unit_label = next_label;
-                                axis.display_unit_label = next_display_unit_label;
-                                chart.content_dirty = true;
-                                chart.dirty = true;
-                                runtime.mark_semantic_dirty();
-                                self.find_state = None;
-                                self.cut_copy_mode = None;
-                                self.clipboard = None;
-                            }
-                            removed_display_unit_label
-                        };
-                        if removed_display_unit_label {
-                            self.stale_display_unit_label_handles_for_axis(
-                                workbook, chart_id, axis_index,
-                            );
-                        }
-                        Ok(())
-                    }
-                    "DisplayUnitCustom" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Axis.DisplayUnitCustom expects a numeric value",
-                            ));
-                        };
-                        if !number.is_finite() || !(0.0..=1.0e308).contains(&number) {
-                            return Err(OmError::invalid_argument(
-                                "Axis.DisplayUnitCustom expects a finite value from 0 through 10E307",
-                            ));
-                        }
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        if axis.kind != ChartAxisKind::Value {
-                            return Err(OmError::unsupported(
-                                "Axis.DisplayUnitCustom applies only to value axes",
-                            ));
-                        }
-                        let next_display_unit = Some(ChartAxisDisplayUnit::Custom(number));
-                        let next_label = Some(axis.has_display_unit_label.unwrap_or(true));
-                        let changed = axis.display_unit != next_display_unit
-                            || axis.has_display_unit_label != next_label;
-                        if changed {
-                            axis.display_unit = next_display_unit;
-                            axis.has_display_unit_label = next_label;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "HasDisplayUnitLabel" => {
-                        let OmValue::Bool(has_label) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Axis.HasDisplayUnitLabel expects a boolean value",
-                            ));
-                        };
-                        let removed_display_unit_label = {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            let axis = chart.axes.get_mut(axis_index).ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "axis not found")
-                            })?;
-                            if axis.kind != ChartAxisKind::Value {
-                                return Err(OmError::unsupported(
-                                    "Axis.HasDisplayUnitLabel applies only to value axes",
-                                ));
-                            }
-                            if has_label && axis.display_unit.is_none() {
-                                return Err(OmError::unsupported(
-                                    "Axis.HasDisplayUnitLabel=True requires Axis.DisplayUnit",
-                                ));
-                            }
-                            let removed_display_unit_label = !has_label
-                                && (axis.has_display_unit_label == Some(true)
-                                    || axis.display_unit_label.is_some());
-                            let next_display_unit_label = if has_label {
-                                axis.display_unit_label.clone()
-                            } else {
-                                None
-                            };
-                            let changed = axis.has_display_unit_label != Some(has_label)
-                                || axis.display_unit_label != next_display_unit_label;
-                            if changed {
-                                axis.has_display_unit_label = Some(has_label);
-                                axis.display_unit_label = next_display_unit_label;
-                                chart.content_dirty = true;
-                                chart.dirty = true;
-                                runtime.mark_semantic_dirty();
-                                self.find_state = None;
-                                self.cut_copy_mode = None;
-                                self.clipboard = None;
-                            }
-                            removed_display_unit_label
-                        };
-                        if removed_display_unit_label {
-                            self.stale_display_unit_label_handles_for_axis(
-                                workbook, chart_id, axis_index,
-                            );
-                        }
-                        Ok(())
-                    }
-                    "BaseUnit" | "MajorUnitScale" | "MinorUnitScale" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(format!(
-                                "Axis.{member} expects a numeric enum value"
-                            )));
-                        };
-                        if !number.is_finite() || number.fract() != 0.0 {
-                            return Err(OmError::invalid_argument(format!(
-                                "Axis.{member} expects an integral enum value"
-                            )));
-                        }
-                        let time_unit = chart_axis_time_unit_from_excel_value(number as i32)?;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        if axis.kind != ChartAxisKind::Date {
-                            return Err(OmError::unsupported(format!(
-                                "Axis.{member} applies only to date category axes"
-                            )));
-                        }
-                        let target = match member {
-                            "BaseUnit" => &mut axis.base_unit,
-                            "MajorUnitScale" => &mut axis.major_unit_scale,
-                            "MinorUnitScale" => &mut axis.minor_unit_scale,
-                            _ => unreachable!("matched axis time unit property"),
-                        };
-                        let changed = *target != Some(time_unit);
-                        if changed {
-                            *target = Some(time_unit);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "BaseUnitIsAuto" => {
-                        let OmValue::Bool(is_auto) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Axis.BaseUnitIsAuto expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        if axis.kind != ChartAxisKind::Date {
-                            return Err(OmError::unsupported(
-                                "Axis.BaseUnitIsAuto applies only to date category axes",
-                            ));
-                        }
-                        let next = if is_auto {
-                            None
-                        } else {
-                            Some(axis.base_unit.unwrap_or(ChartAxisTimeUnit::Days))
-                        };
-                        let changed = axis.base_unit != next;
-                        if changed {
-                            axis.base_unit = next;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "ReversePlotOrder" => {
-                        let OmValue::Bool(reverse_plot_order) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Axis.ReversePlotOrder expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        let changed = axis.reverse_plot_order != Some(reverse_plot_order);
-                        if changed {
-                            axis.reverse_plot_order = Some(reverse_plot_order);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "ScaleType" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Axis.ScaleType expects a numeric enum value",
-                            ));
-                        };
-                        if !number.is_finite() || number.fract() != 0.0 {
-                            return Err(OmError::invalid_argument(
-                                "Axis.ScaleType expects an integral enum value",
-                            ));
-                        }
-                        let scale_type = chart_axis_scale_type_from_excel_value(number as i32)?;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        let next_log_base = match scale_type {
-                            ChartAxisScaleType::Linear => None,
-                            ChartAxisScaleType::Logarithmic => axis.log_base.or(Some(10.0)),
-                        };
-                        let changed =
-                            axis.scale_type != Some(scale_type) || axis.log_base != next_log_base;
-                        if changed {
-                            axis.scale_type = Some(scale_type);
-                            axis.log_base = next_log_base;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "LogBase" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Axis.LogBase expects a numeric value",
-                            ));
-                        };
-                        if !number.is_finite() {
-                            return Err(OmError::invalid_argument(
-                                "Axis.LogBase expects a finite numeric value",
-                            ));
-                        }
-                        if !(2.0..=1000.0).contains(&number) {
-                            return Err(OmError::invalid_argument(
-                                "Axis.LogBase expects a value between 2 and 1000",
-                            ));
-                        }
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        let changed = axis.scale_type != Some(ChartAxisScaleType::Logarithmic)
-                            || axis.log_base != Some(number);
-                        if changed {
-                            axis.scale_type = Some(ChartAxisScaleType::Logarithmic);
-                            axis.log_base = Some(number);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "Crosses" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Axis.Crosses expects a numeric enum value",
-                            ));
-                        };
-                        if !number.is_finite() || number.fract() != 0.0 {
-                            return Err(OmError::invalid_argument(
-                                "Axis.Crosses expects an integral enum value",
-                            ));
-                        }
-                        let crosses = chart_axis_crosses_from_excel_value(number as i32)?;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        if crosses == ChartAxisCrosses::Custom && axis.crosses_at.is_none() {
-                            return Err(OmError::unsupported(
-                                "Axis.Crosses=xlAxisCrossesCustom requires Axis.CrossesAt",
-                            ));
-                        }
-                        let next_crosses_at = if crosses == ChartAxisCrosses::Custom {
-                            axis.crosses_at
-                        } else {
-                            None
-                        };
-                        let changed =
-                            axis.crosses != Some(crosses) || axis.crosses_at != next_crosses_at;
-                        if changed {
-                            axis.crosses = Some(crosses);
-                            axis.crosses_at = next_crosses_at;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "CrossesAt" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Axis.CrossesAt expects a numeric value",
-                            ));
-                        };
-                        if !number.is_finite() {
-                            return Err(OmError::invalid_argument(
-                                "Axis.CrossesAt expects a finite numeric value",
-                            ));
-                        }
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        let changed = axis.crosses != Some(ChartAxisCrosses::Custom)
-                            || axis.crosses_at != Some(number);
-                        if changed {
-                            axis.crosses = Some(ChartAxisCrosses::Custom);
-                            axis.crosses_at = Some(number);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "MinimumScale" | "MaximumScale" | "MajorUnit" | "MinorUnit" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(format!(
-                                "Axis.{member} expects a numeric value"
-                            )));
-                        };
-                        if !number.is_finite() {
-                            return Err(OmError::invalid_argument(format!(
-                                "Axis.{member} expects a finite numeric value"
-                            )));
-                        }
-                        if matches!(member, "MajorUnit" | "MinorUnit") && number <= 0.0 {
-                            return Err(OmError::invalid_argument(format!(
-                                "Axis.{member} expects a positive numeric value"
-                            )));
-                        }
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        let changed = {
-                            let target = match member {
-                                "MinimumScale" => &mut axis.minimum_scale,
-                                "MaximumScale" => &mut axis.maximum_scale,
-                                "MajorUnit" => &mut axis.major_unit,
-                                "MinorUnit" => &mut axis.minor_unit,
-                                _ => unreachable!("matched axis numeric scale property"),
-                            };
-                            if *target == Some(number) {
-                                false
-                            } else {
-                                *target = Some(number);
-                                true
-                            }
-                        };
-                        if changed {
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "MajorTickMark" | "MinorTickMark" | "TickLabelPosition" => {
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(format!(
-                                "Axis.{member} expects a numeric enum value"
-                            )));
-                        };
-                        if !number.is_finite() || number.fract() != 0.0 {
-                            return Err(OmError::invalid_argument(format!(
-                                "Axis.{member} expects an integral enum value"
-                            )));
-                        }
-                        let value = number as i32;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        let changed = match member {
-                            "MajorTickMark" => {
-                                let tick_mark = chart_tick_mark_from_excel_value(value)?;
-                                if axis.major_tick_mark == Some(tick_mark) {
-                                    false
-                                } else {
-                                    axis.major_tick_mark = Some(tick_mark);
-                                    true
-                                }
-                            }
-                            "MinorTickMark" => {
-                                let tick_mark = chart_tick_mark_from_excel_value(value)?;
-                                if axis.minor_tick_mark == Some(tick_mark) {
-                                    false
-                                } else {
-                                    axis.minor_tick_mark = Some(tick_mark);
-                                    true
-                                }
-                            }
-                            "TickLabelPosition" => {
-                                let position = chart_tick_label_position_from_excel_value(value)?;
-                                if axis.tick_label_position == Some(position) {
-                                    false
-                                } else {
-                                    axis.tick_label_position = Some(position);
-                                    true
-                                }
-                            }
-                            _ => unreachable!("matched axis tick property"),
-                        };
-                        if changed {
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "TickLabelSpacing" | "TickMarkSpacing" => {
-                        let spacing = coerce_u32_arg(&value, format!("Axis.{member}").as_str())?;
-                        if spacing > 31_999 {
-                            return Err(OmError::invalid_argument(format!(
-                                "Axis.{member} expects a value from 1 through 31999"
-                            )));
-                        }
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        if !matches!(axis.kind, ChartAxisKind::Category | ChartAxisKind::Series) {
-                            return Err(OmError::unsupported(format!(
-                                "Axis.{member} applies only to category and series axes"
-                            )));
-                        }
-                        let target = match member {
-                            "TickLabelSpacing" => &mut axis.tick_label_spacing,
-                            "TickMarkSpacing" => &mut axis.tick_mark_spacing,
-                            _ => unreachable!("matched axis tick spacing property"),
-                        };
-                        let changed = *target != Some(spacing);
-                        if changed {
-                            *target = Some(spacing);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "TickLabelSpacingIsAuto" => {
-                        let OmValue::Bool(is_auto) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Axis.TickLabelSpacingIsAuto expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        if !matches!(axis.kind, ChartAxisKind::Category | ChartAxisKind::Series) {
-                            return Err(OmError::unsupported(
-                                "Axis.TickLabelSpacingIsAuto applies only to category and series axes",
-                            ));
-                        }
-                        let next = if is_auto {
-                            None
-                        } else {
-                            Some(axis.tick_label_spacing.unwrap_or(1))
-                        };
-                        let changed = axis.tick_label_spacing != next;
-                        if changed {
-                            axis.tick_label_spacing = next;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "MinimumScaleIsAuto" | "MaximumScaleIsAuto" | "MajorUnitIsAuto"
-                    | "MinorUnitIsAuto" => {
-                        let OmValue::Bool(is_auto) = value else {
-                            return Err(OmError::type_mismatch(format!(
-                                "Axis.{member} expects a boolean value"
-                            )));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        let changed = {
-                            let target = match member {
-                                "MinimumScaleIsAuto" => &mut axis.minimum_scale,
-                                "MaximumScaleIsAuto" => &mut axis.maximum_scale,
-                                "MajorUnitIsAuto" => &mut axis.major_unit,
-                                "MinorUnitIsAuto" => &mut axis.minor_unit,
-                                _ => unreachable!("matched axis auto scale property"),
-                            };
-                            if is_auto {
-                                if target.is_some() {
-                                    *target = None;
-                                    true
-                                } else {
-                                    false
-                                }
-                            } else if target.is_some() {
-                                false
-                            } else {
-                                return Err(OmError::unsupported(format!(
-                                    "Axis.{member}=False requires an explicit axis value first"
-                                )));
-                            }
-                        };
-                        if changed {
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "Axis.{member} is not writable"
-                    ))),
-                }
-            }
+            } => self.dispatch_set_axis(workbook, chart_id, axis_index, member, value, args),
             RuntimeObjectKind::TickLabels {
                 workbook,
                 chart_id,
                 axis_index,
                 ..
-            } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "TickLabels.{member} does not accept index arguments"
-                    )));
-                }
-                match member {
-                    "NumberFormat" | "NumberFormatLocal" => {
-                        let OmValue::Text(format_code) = value else {
-                            return Err(OmError::type_mismatch(
-                                "TickLabels.NumberFormat expects a text value",
-                            ));
-                        };
-                        if format_code.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "TickLabels.NumberFormat must not be empty",
-                            ));
-                        }
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        let changed = axis.tick_label_number_format.as_deref()
-                            != Some(format_code.as_str())
-                            || axis.tick_label_number_format_linked != Some(false);
-                        if changed {
-                            axis.tick_label_number_format = Some(format_code);
-                            axis.tick_label_number_format_linked = Some(false);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    "NumberFormatLinked" => {
-                        let OmValue::Bool(linked) = value else {
-                            return Err(OmError::type_mismatch(
-                                "TickLabels.NumberFormatLinked expects a boolean value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        let next_format = if linked {
-                            axis.tick_label_number_format.clone()
-                        } else {
-                            Some(
-                                axis.tick_label_number_format
-                                    .clone()
-                                    .unwrap_or_else(|| "General".to_string()),
-                            )
-                        };
-                        let changed = axis.tick_label_number_format_linked != Some(linked)
-                            || axis.tick_label_number_format != next_format;
-                        if changed {
-                            axis.tick_label_number_format_linked = Some(linked);
-                            axis.tick_label_number_format = next_format;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "TickLabels.{member} is not writable"
-                    ))),
-                }
-            }
+            } => self.dispatch_set_tick_labels(workbook, chart_id, axis_index, member, value, args),
             RuntimeObjectKind::AxisTitle {
                 workbook,
                 chart_id,
                 axis_index,
                 ..
-            } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "AxisTitle.{member} does not accept index arguments"
-                    )));
-                }
-                match member {
-                    "Text" | "Caption" => {
-                        let OmValue::Text(text) = value else {
-                            return Err(OmError::type_mismatch(
-                                "AxisTitle.Text expects a text value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        let title = axis.title.as_mut().ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "axis title not found")
-                        })?;
-                        if title.text != text {
-                            title.text = text;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "AxisTitle.{member} is not writable"
-                    ))),
-                }
-            }
+            } => self.dispatch_set_axis_title(workbook, chart_id, axis_index, member, value, args),
             RuntimeObjectKind::DisplayUnitLabel {
                 workbook,
                 chart_id,
                 axis_index,
                 ..
-            } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "DisplayUnitLabel.{member} does not accept index arguments"
-                    )));
-                }
-                match member {
-                    "Text" | "Caption" => {
-                        let OmValue::Text(text) = value else {
-                            return Err(OmError::type_mismatch(
-                                "DisplayUnitLabel.Text expects a text value",
-                            ));
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        let axis = chart
-                            .axes
-                            .get_mut(axis_index)
-                            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                        if axis.kind != ChartAxisKind::Value
-                            || axis.display_unit.is_none()
-                            || axis.has_display_unit_label != Some(true)
-                        {
-                            return Err(OmError::new(
-                                OmErrorCode::NotFound,
-                                "display unit label not found",
-                            ));
-                        }
-                        let next_label = Some(ChartText { text });
-                        if axis.display_unit_label != next_label {
-                            axis.display_unit_label = next_label;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "DisplayUnitLabel.{member} is not writable"
-                    ))),
-                }
-            }
+            } => self.dispatch_set_display_unit_label(
+                workbook, chart_id, axis_index, member, value, args,
+            ),
             RuntimeObjectKind::WorkbooksCollection => Err(OmError::unsupported(format!(
                 "member {member} is not writable for this object handle"
             ))),
             RuntimeObjectKind::WorksheetsCollection { workbook, kind } => {
-                if !args.is_empty() {
-                    return Err(OmError::invalid_argument(format!(
-                        "{}.{member} does not accept index arguments",
-                        kind.member_name()
-                    )));
-                }
-                match member {
-                    "Visible" => {
-                        let new_visibility = coerce_sheet_visibility(value.clone())?;
-                        let sheet_ids = {
-                            let runtime = self.runtime_workbook(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            if new_visibility != SheetVisibility::Visible {
-                                let mut visible_target_count = 0usize;
-                                let mut visible_outside_count = 0usize;
-                                for worksheet in runtime.loaded.state.worksheets() {
-                                    if worksheet.visibility != SheetVisibility::Visible {
-                                        continue;
-                                    }
-                                    if kind.includes(worksheet.kind) {
-                                        visible_target_count += 1;
-                                    } else {
-                                        visible_outside_count += 1;
-                                    }
-                                }
-                                if visible_target_count > 0 && visible_outside_count == 0 {
-                                    return Err(OmError::new(
-                                        OmErrorCode::InvalidState,
-                                        "cannot hide the last visible worksheet in a workbook",
-                                    ));
-                                }
-                            }
-                            runtime
-                                .loaded
-                                .state
-                                .worksheets()
-                                .iter()
-                                .filter(|worksheet| kind.includes(worksheet.kind))
-                                .map(|worksheet| worksheet.id)
-                                .collect::<Vec<_>>()
-                        };
-                        for sheet_id in sheet_ids {
-                            let sheet = self.register_worksheet_handle(workbook, sheet_id).0;
-                            self.dispatch_set(sheet, "Visible", value.clone(), &[])?;
-                        }
-                        Ok(())
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "member {member} is not writable for this object handle"
-                    ))),
-                }
+                self.dispatch_set_worksheets_collection(workbook, kind, member, value, args)
             }
         }
     }
@@ -11005,3209 +3217,7 @@ impl ExcelRuntime {
                 workbook,
                 range,
                 projection,
-            } => {
-                if matches!(member, "Find" | "FindNext" | "FindPrevious") {
-                    self.focus_member_supported("Range", member, false)?;
-                    let (sheet_id, rects) = Self::range_set_single_sheet_rects(&range)?;
-                    match member {
-                        "Find" => {
-                            if args.is_empty() || args.len() > 9 {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Find expects What and optional After, LookIn, LookAt, SearchOrder, SearchDirection, MatchCase, MatchByte, and SearchFormat arguments",
-                                ));
-                            }
-                            let default_after = (rects[0].row_first, rects[0].col_first);
-                            let after_cell = self.coerce_range_find_after_cell(
-                                workbook,
-                                &range,
-                                args.get(1),
-                                default_after,
-                                "Range.Find",
-                            )?;
-                            let look_in = Self::coerce_range_find_enum(
-                                args.get(2),
-                                XL_FIND_LOOK_IN_VALUES,
-                                "Range.Find LookIn",
-                                &[XL_FIND_LOOK_IN_FORMULAS, XL_FIND_LOOK_IN_VALUES],
-                            )?;
-                            let look_at = Self::coerce_range_find_enum(
-                                args.get(3),
-                                XL_LOOK_AT_PART,
-                                "Range.Find LookAt",
-                                &[XL_LOOK_AT_WHOLE, XL_LOOK_AT_PART],
-                            )?;
-                            let search_order = Self::coerce_range_find_enum(
-                                args.get(4),
-                                XL_SEARCH_BY_ROWS,
-                                "Range.Find SearchOrder",
-                                &[XL_SEARCH_BY_ROWS, XL_SEARCH_BY_COLUMNS],
-                            )?;
-                            let search_direction = Self::coerce_range_find_enum(
-                                args.get(5),
-                                XL_SEARCH_NEXT,
-                                "Range.Find SearchDirection",
-                                &[XL_SEARCH_NEXT, XL_SEARCH_PREVIOUS],
-                            )?;
-                            let match_case = args
-                                .get(6)
-                                .map(|value| {
-                                    coerce_optional_bool_arg(value, false, "Range.Find MatchCase")
-                                })
-                                .transpose()?
-                                .unwrap_or(false);
-                            let _match_byte = args
-                                .get(7)
-                                .map(|value| {
-                                    coerce_optional_bool_arg(value, false, "Range.Find MatchByte")
-                                })
-                                .transpose()?
-                                .unwrap_or(false);
-                            let search_format = args
-                                .get(8)
-                                .map(|value| {
-                                    coerce_optional_bool_arg(
-                                        value,
-                                        false,
-                                        "Range.Find SearchFormat",
-                                    )
-                                })
-                                .transpose()?
-                                .unwrap_or(false);
-                            if search_format {
-                                return Err(OmError::unsupported(
-                                    "Range.Find SearchFormat is not implemented",
-                                ));
-                            }
-
-                            let mut find_state = RuntimeFindState {
-                                workbook,
-                                range: range.clone(),
-                                what: Self::coerce_range_scalar_text(&args[0], "Range.Find What")?,
-                                look_in,
-                                look_at,
-                                search_order,
-                                match_case,
-                                last_match: None,
-                            };
-                            let found_cell = self.find_range_cell(
-                                workbook,
-                                &range,
-                                after_cell,
-                                &find_state,
-                                search_direction,
-                            )?;
-                            find_state.last_match = found_cell;
-                            self.find_state = Some(find_state);
-                            return Ok(found_cell
-                                .map(|(row, col)| {
-                                    OmValue::Object(
-                                        self.register_range_handle(
-                                            workbook,
-                                            sheet_id,
-                                            Rect::single_cell(row, col),
-                                        )
-                                        .0,
-                                    )
-                                })
-                                .unwrap_or(OmValue::Empty));
-                        }
-                        "FindNext" | "FindPrevious" => {
-                            if args.len() > 1 {
-                                return Err(OmError::invalid_argument(format!(
-                                    "Range.{member} accepts at most one After argument"
-                                )));
-                            }
-                            let mut find_state = self.find_state.clone().ok_or_else(|| {
-                                OmError::invalid_state(format!(
-                                    "Range.{member} requires a prior Range.Find call"
-                                ))
-                            })?;
-                            if find_state.workbook != workbook || find_state.range != range {
-                                return Err(OmError::invalid_state(format!(
-                                    "Range.{member} requires the same range as the prior Range.Find call"
-                                )));
-                            }
-                            let after_cell = self.coerce_range_find_after_cell(
-                                workbook,
-                                &range,
-                                args.first(),
-                                find_state
-                                    .last_match
-                                    .unwrap_or((rects[0].row_first, rects[0].col_first)),
-                                &format!("Range.{member}"),
-                            )?;
-                            let search_direction = if member == "FindNext" {
-                                XL_SEARCH_NEXT
-                            } else {
-                                XL_SEARCH_PREVIOUS
-                            };
-                            let found_cell = self.find_range_cell(
-                                workbook,
-                                &range,
-                                after_cell,
-                                &find_state,
-                                search_direction,
-                            )?;
-                            find_state.last_match = found_cell;
-                            self.find_state = Some(find_state);
-                            return Ok(found_cell
-                                .map(|(row, col)| {
-                                    OmValue::Object(
-                                        self.register_range_handle(
-                                            workbook,
-                                            sheet_id,
-                                            Rect::single_cell(row, col),
-                                        )
-                                        .0,
-                                    )
-                                })
-                                .unwrap_or(OmValue::Empty));
-                        }
-                        _ => unreachable!("member was matched before dispatch"),
-                    }
-                }
-
-                if member == "Replace" {
-                    self.focus_member_supported("Range", member, false)?;
-                    if args.len() < 2 || args.len() > 8 {
-                        return Err(OmError::invalid_argument(
-                            "Range.Replace expects What, Replacement, and optional LookAt, SearchOrder, MatchCase, MatchByte, SearchFormat, and ReplaceFormat arguments",
-                        ));
-                    }
-                    let what = Self::coerce_range_scalar_text(&args[0], "Range.Replace What")?;
-                    let replacement =
-                        Self::coerce_range_scalar_text(&args[1], "Range.Replace Replacement")?;
-                    let look_at = Self::coerce_range_find_enum(
-                        args.get(2),
-                        XL_LOOK_AT_PART,
-                        "Range.Replace LookAt",
-                        &[XL_LOOK_AT_WHOLE, XL_LOOK_AT_PART],
-                    )?;
-                    let _search_order = Self::coerce_range_find_enum(
-                        args.get(3),
-                        XL_SEARCH_BY_ROWS,
-                        "Range.Replace SearchOrder",
-                        &[XL_SEARCH_BY_ROWS, XL_SEARCH_BY_COLUMNS],
-                    )?;
-                    let match_case = args
-                        .get(4)
-                        .map(|value| {
-                            coerce_optional_bool_arg(value, false, "Range.Replace MatchCase")
-                        })
-                        .transpose()?
-                        .unwrap_or(false);
-                    let _match_byte = args
-                        .get(5)
-                        .map(|value| {
-                            coerce_optional_bool_arg(value, false, "Range.Replace MatchByte")
-                        })
-                        .transpose()?
-                        .unwrap_or(false);
-                    let search_format = args
-                        .get(6)
-                        .map(|value| {
-                            coerce_optional_bool_arg(value, false, "Range.Replace SearchFormat")
-                        })
-                        .transpose()?
-                        .unwrap_or(false);
-                    let replace_format = args
-                        .get(7)
-                        .map(|value| {
-                            coerce_optional_bool_arg(
-                                value,
-                                false,
-                                "Range.Replace ReplaceFormat",
-                            )
-                        })
-                        .transpose()?
-                        .unwrap_or(false);
-                    if search_format || replace_format {
-                        return Err(OmError::unsupported(
-                            "Range.Replace SearchFormat and ReplaceFormat are not implemented",
-                        ));
-                    }
-
-                    let part_regex = if look_at == XL_LOOK_AT_PART && !what.is_empty() {
-                        Some(
-                            RegexBuilder::new(&regex::escape(&what))
-                                .case_insensitive(!match_case)
-                                .build()
-                                .map_err(|error| {
-                                    OmError::invalid_argument(format!(
-                                        "Range.Replace pattern is invalid: {error}"
-                                    ))
-                                })?,
-                        )
-                    } else {
-                        None
-                    };
-                    let replace_candidate = |candidate: &str| -> Option<String> {
-                        if what.is_empty() {
-                            return candidate.is_empty().then(|| replacement.clone());
-                        }
-                        if look_at == XL_LOOK_AT_WHOLE {
-                            let matched = if match_case {
-                                candidate == what
-                            } else {
-                                candidate.to_lowercase() == what.to_lowercase()
-                            };
-                            return matched.then(|| replacement.clone());
-                        }
-                        let regex = part_regex
-                            .as_ref()
-                            .expect("part regex should exist for non-empty partial replace");
-                        if !regex.is_match(candidate) {
-                            return None;
-                        }
-                        Some(
-                            regex
-                                .replace_all(candidate, |_: &regex::Captures<'_>| {
-                                    replacement.as_str()
-                                })
-                                .into_owned(),
-                        )
-                    };
-
-                    let (sheet_id, rects) = Self::range_set_single_sheet_rects(&range)?;
-                    let replacements = {
-                        let runtime = self.runtime_workbook(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let worksheet = runtime
-                            .loaded
-                            .state
-                            .worksheet_data_for_sheet(sheet_id)?;
-                        let mut replacements = BTreeMap::new();
-                        for rect in rects {
-                            for row in rect.row_first..=rect.row_last {
-                                for col in rect.col_first..=rect.col_last {
-                                    let key = (row, col);
-                                    let next_cell = match worksheet.cells.get(&key) {
-                                        Some(cell) => {
-                                            let candidate =
-                                                if let Some(formula) = cell.formula.as_ref() {
-                                                    format!("={}", formula.text)
-                                                } else {
-                                                    find_cell_value_text(&cell.value)
-                                                };
-                                            let Some(next_text) =
-                                                replace_candidate(&candidate)
-                                            else {
-                                                continue;
-                                            };
-                                            let mut next_cell = cell.clone();
-                                            if let Some(next_formula) =
-                                                next_text.strip_prefix('=')
-                                            {
-                                                if cell.formula.as_ref().is_some_and(|formula| {
-                                                    formula.text == next_formula
-                                                }) {
-                                                    continue;
-                                                }
-                                                let is_r1c1 = cell
-                                                    .formula
-                                                    .as_ref()
-                                                    .is_some_and(|formula| formula.is_r1c1);
-                                                next_cell.value = CellValue::Blank;
-                                                next_cell.formula = Some(FormulaSource {
-                                                    text: next_formula.to_string(),
-                                                    is_r1c1,
-                                                });
-                                            } else {
-                                                next_cell.value = if next_text.is_empty() {
-                                                    CellValue::Blank
-                                                } else {
-                                                    CellValue::Text(next_text)
-                                                };
-                                                next_cell.formula = None;
-                                            }
-                                            (!(matches!(next_cell.value, CellValue::Blank)
-                                                && next_cell.formula.is_none()
-                                                && next_cell.style_id.is_none()))
-                                            .then_some(next_cell)
-                                        }
-                                        None => {
-                                            let Some(next_text) = replace_candidate("") else {
-                                                continue;
-                                            };
-                                            if next_text.is_empty() {
-                                                continue;
-                                            }
-                                            Some(excel_model::CellData {
-                                                value: CellValue::Text(next_text),
-                                                formula: None,
-                                                style_id: None,
-                                            })
-                                        }
-                                    };
-                                    if worksheet.cells.get(&key) != next_cell.as_ref() {
-                                        replacements.insert(key, next_cell);
-                                    }
-                                }
-                            }
-                        }
-                        replacements
-                    };
-                    let replaced_any = {
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        let replaced_any = runtime
-                            .loaded
-                            .state
-                            .replace_cells_with_change(sheet_id, replacements)?;
-                        if replaced_any {
-                            runtime.mark_semantic_dirty();
-                        }
-                        replaced_any
-                    };
-                    if replaced_any {
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    return Ok(OmValue::Bool(replaced_any));
-                }
-
-                if matches!(member, "FillDown" | "FillRight" | "FillUp" | "FillLeft") {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(format!(
-                            "Range.{member} does not accept arguments"
-                        )));
-                    }
-                    let (sheet_id, rects) = Self::range_set_single_sheet_rects(&range)?;
-                    let (source_keys, replacements) = {
-                        let runtime = self.runtime_workbook(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let original_cells = &runtime
-                            .loaded
-                            .state
-                            .worksheet_data_for_sheet(sheet_id)?
-                            .cells;
-                        let mut staged_cells: BTreeMap<
-                            (u32, u32),
-                            Option<excel_model::CellData>,
-                        > = BTreeMap::new();
-                        let mut source_keys = BTreeSet::new();
-                        for rect in rects {
-                            match member {
-                            "FillDown" => {
-                                let mut source_cells =
-                                    Vec::with_capacity(rect.width() as usize);
-                                for col in rect.col_first..=rect.col_last {
-                                    let key = (rect.row_first, col);
-                                    source_keys.insert(key);
-                                    source_cells.push(
-                                        staged_cells
-                                            .get(&key)
-                                            .cloned()
-                                            .unwrap_or_else(|| original_cells.get(&key).cloned()),
-                                    );
-                                }
-                                if rect.height() > 1 {
-                                    for row in (rect.row_first + 1)..=rect.row_last {
-                                        for (index, col) in
-                                            (rect.col_first..=rect.col_last).enumerate()
-                                        {
-                                            let key = (row, col);
-                                            let next_cell =
-                                                match source_cells[index].clone() {
-                                                    Some(mut cell) => {
-                                                        if let Some(formula) =
-                                                            cell.formula.as_mut()
-                                                            && !formula.is_r1c1
-                                                        {
-                                                            formula.text =
-                                                                shift_formula_a1_references(
-                                                                    &formula.text,
-                                                                    i64::from(row)
-                                                                        - i64::from(rect.row_first),
-                                                                    0,
-                                                                );
-                                                        }
-                                                        Some(cell)
-                                                    }
-                                                    None => staged_cells
-                                                        .get(&key)
-                                                        .cloned()
-                                                        .unwrap_or_else(|| {
-                                                            original_cells.get(&key).cloned()
-                                                        })
-                                                        .and_then(|existing| {
-                                                            existing.style_id.map(|_| {
-                                                                let mut cell = existing;
-                                                                cell.value = CellValue::Blank;
-                                                                cell.formula = None;
-                                                                cell
-                                                            })
-                                                        }),
-                                                };
-                                            staged_cells.insert(key, next_cell);
-                                        }
-                                    }
-                                }
-                            }
-                            "FillRight" => {
-                                let mut source_cells =
-                                    Vec::with_capacity(rect.height() as usize);
-                                for row in rect.row_first..=rect.row_last {
-                                    let key = (row, rect.col_first);
-                                    source_keys.insert(key);
-                                    source_cells.push(
-                                        staged_cells
-                                            .get(&key)
-                                            .cloned()
-                                            .unwrap_or_else(|| original_cells.get(&key).cloned()),
-                                    );
-                                }
-                                if rect.width() > 1 {
-                                    for (index, row) in
-                                        (rect.row_first..=rect.row_last).enumerate()
-                                    {
-                                        for col in (rect.col_first + 1)..=rect.col_last {
-                                            let key = (row, col);
-                                            let next_cell =
-                                                match source_cells[index].clone() {
-                                                    Some(mut cell) => {
-                                                        if let Some(formula) =
-                                                            cell.formula.as_mut()
-                                                            && !formula.is_r1c1
-                                                        {
-                                                            formula.text =
-                                                                shift_formula_a1_references(
-                                                                    &formula.text,
-                                                                    0,
-                                                                    i64::from(col)
-                                                                        - i64::from(rect.col_first),
-                                                                );
-                                                        }
-                                                        Some(cell)
-                                                    }
-                                                    None => staged_cells
-                                                        .get(&key)
-                                                        .cloned()
-                                                        .unwrap_or_else(|| {
-                                                            original_cells.get(&key).cloned()
-                                                        })
-                                                        .and_then(|existing| {
-                                                            existing.style_id.map(|_| {
-                                                                let mut cell = existing;
-                                                                cell.value = CellValue::Blank;
-                                                                cell.formula = None;
-                                                                cell
-                                                            })
-                                                        }),
-                                                };
-                                            staged_cells.insert(key, next_cell);
-                                        }
-                                    }
-                                }
-                            }
-                            "FillUp" => {
-                                let mut source_cells =
-                                    Vec::with_capacity(rect.width() as usize);
-                                for col in rect.col_first..=rect.col_last {
-                                    let key = (rect.row_last, col);
-                                    source_keys.insert(key);
-                                    source_cells.push(
-                                        staged_cells
-                                            .get(&key)
-                                            .cloned()
-                                            .unwrap_or_else(|| original_cells.get(&key).cloned()),
-                                    );
-                                }
-                                if rect.height() > 1 {
-                                    for row in rect.row_first..rect.row_last {
-                                        for (index, col) in
-                                            (rect.col_first..=rect.col_last).enumerate()
-                                        {
-                                            let key = (row, col);
-                                            let next_cell =
-                                                match source_cells[index].clone() {
-                                                    Some(mut cell) => {
-                                                        if let Some(formula) =
-                                                            cell.formula.as_mut()
-                                                            && !formula.is_r1c1
-                                                        {
-                                                            formula.text =
-                                                                shift_formula_a1_references(
-                                                                    &formula.text,
-                                                                    i64::from(row)
-                                                                        - i64::from(rect.row_last),
-                                                                    0,
-                                                                );
-                                                        }
-                                                        Some(cell)
-                                                    }
-                                                    None => staged_cells
-                                                        .get(&key)
-                                                        .cloned()
-                                                        .unwrap_or_else(|| {
-                                                            original_cells.get(&key).cloned()
-                                                        })
-                                                        .and_then(|existing| {
-                                                            existing.style_id.map(|_| {
-                                                                let mut cell = existing;
-                                                                cell.value = CellValue::Blank;
-                                                                cell.formula = None;
-                                                                cell
-                                                            })
-                                                        }),
-                                                };
-                                            staged_cells.insert(key, next_cell);
-                                        }
-                                    }
-                                }
-                            }
-                            "FillLeft" => {
-                                let mut source_cells =
-                                    Vec::with_capacity(rect.height() as usize);
-                                for row in rect.row_first..=rect.row_last {
-                                    let key = (row, rect.col_last);
-                                    source_keys.insert(key);
-                                    source_cells.push(
-                                        staged_cells
-                                            .get(&key)
-                                            .cloned()
-                                            .unwrap_or_else(|| original_cells.get(&key).cloned()),
-                                    );
-                                }
-                                if rect.width() > 1 {
-                                    for (index, row) in
-                                        (rect.row_first..=rect.row_last).enumerate()
-                                    {
-                                        for col in rect.col_first..rect.col_last {
-                                            let key = (row, col);
-                                            let next_cell =
-                                                match source_cells[index].clone() {
-                                                    Some(mut cell) => {
-                                                        if let Some(formula) =
-                                                            cell.formula.as_mut()
-                                                            && !formula.is_r1c1
-                                                        {
-                                                            formula.text =
-                                                                shift_formula_a1_references(
-                                                                    &formula.text,
-                                                                    0,
-                                                                    i64::from(col)
-                                                                        - i64::from(rect.col_last),
-                                                                );
-                                                        }
-                                                        Some(cell)
-                                                    }
-                                                    None => staged_cells
-                                                        .get(&key)
-                                                        .cloned()
-                                                        .unwrap_or_else(|| {
-                                                            original_cells.get(&key).cloned()
-                                                        })
-                                                        .and_then(|existing| {
-                                                            existing.style_id.map(|_| {
-                                                                let mut cell = existing;
-                                                                cell.value = CellValue::Blank;
-                                                                cell.formula = None;
-                                                                cell
-                                                            })
-                                                        }),
-                                                };
-                                            staged_cells.insert(key, next_cell);
-                                        }
-                                    }
-                                }
-                            }
-                                _ => unreachable!("Range fill member should be recognized"),
-                            }
-                        }
-                        (source_keys, staged_cells)
-                    };
-                    {
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        let changed = runtime.loaded.state.fill_cells_with_change(
-                            sheet_id,
-                            source_keys,
-                            replacements,
-                        )?;
-                        if changed {
-                            runtime.mark_semantic_dirty();
-                        }
-                    }
-                    self.find_state = None;
-                    self.cut_copy_mode = None;
-                    self.clipboard = None;
-                    return Ok(OmValue::Empty);
-                }
-
-                if range.areas().len() != 1 {
-                    self.focus_member_supported("Range", member, false)?;
-                    match member {
-                        "Item" => {
-                            let [index] = args else {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Item expects a single index for multi-area ranges",
-                                ));
-                            };
-                            let index = coerce_u32_arg(index, "Range.Item index")?;
-                            if index == 0 {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Item index is out of bounds",
-                                ));
-                            }
-                            match projection {
-                                RangeProjection::Rows | RangeProjection::Columns => {
-                                    let (sheet_id, rect) = Self::range_set_first_area(&range)?;
-                                    let item_rect = match projection {
-                                        RangeProjection::Rows => {
-                                            if index > rect.height() {
-                                                return Err(OmError::invalid_argument(
-                                                    "Range.Item row index is out of bounds",
-                                                ));
-                                            }
-                                            Rect {
-                                                row_first: rect.row_first + index - 1,
-                                                row_last: rect.row_first + index - 1,
-                                                col_first: rect.col_first,
-                                                col_last: rect.col_last,
-                                            }
-                                        }
-                                        RangeProjection::Columns => {
-                                            if index > rect.width() {
-                                                return Err(OmError::invalid_argument(
-                                                    "Range.Item column index is out of bounds",
-                                                ));
-                                            }
-                                            Rect {
-                                                row_first: rect.row_first,
-                                                row_last: rect.row_last,
-                                                col_first: rect.col_first + index - 1,
-                                                col_last: rect.col_first + index - 1,
-                                            }
-                                        }
-                                        RangeProjection::Cells => unreachable!(
-                                            "cells projection is handled by the outer match"
-                                        ),
-                                    };
-                                    return Ok(OmValue::Object(
-                                        self.register_range_handle(workbook, sheet_id, item_rect).0,
-                                    ));
-                                }
-                                RangeProjection::Cells => {
-                                    let mut zero_based = u64::from(index - 1);
-                                    for area in range.areas() {
-                                        let SheetScope::Single(sheet_id) = area.scope else {
-                                            return Err(OmError::unsupported(
-                                                "3D range handles are not supported by this operation yet",
-                                            ));
-                                        };
-                                        let area_cell_count = area.checked_cell_count()?;
-                                        if zero_based < area_cell_count {
-                                            let row_offset =
-                                                (zero_based / u64::from(area.rect.width())) as u32;
-                                            let col_offset =
-                                                (zero_based % u64::from(area.rect.width())) as u32;
-                                            return Ok(OmValue::Object(
-                                                self.register_range_handle(
-                                                    workbook,
-                                                    sheet_id,
-                                                    Rect::single_cell(
-                                                        area.rect.row_first + row_offset,
-                                                        area.rect.col_first + col_offset,
-                                                    ),
-                                                )
-                                                .0,
-                                            ));
-                                        }
-                                        zero_based -= area_cell_count;
-                                    }
-                                }
-                            }
-                            return Err(OmError::invalid_argument(
-                                "Range.Item index is out of bounds",
-                            ));
-                        }
-                        "Calculate" => {
-                            if !args.is_empty() {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Calculate does not accept arguments",
-                                ));
-                            }
-                            let (sheet_id, rects) = Self::range_set_single_sheet_rects(&range)?;
-                            for rect in rects {
-                                self.calculate_sheet_formulas(workbook, sheet_id, Some(rect))?;
-                            }
-                            self.record_calculation_snapshot(
-                                workbook,
-                                WorkbookCalculationState::PartiallyCalculated,
-                            )?;
-                            return Ok(OmValue::Empty);
-                        }
-                        "Select" => {
-                            if !args.is_empty() {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Select does not accept arguments",
-                                ));
-                            }
-                            self.set_range_selection(workbook, range, "Range.Select")?;
-                            return Ok(OmValue::Empty);
-                        }
-                        "CopyPicture" => {
-                            validate_copy_picture_args(args, 2, "Range.CopyPicture")?;
-                            self.set_headless_copy_mode();
-                            return Ok(OmValue::Empty);
-                        }
-                        "Offset" => {
-                            let coerce_offset = |value: &OmValue, label: &str| -> OmResult<i32> {
-                                match value {
-                                    OmValue::Missing | OmValue::Empty | OmValue::Null => Ok(0),
-                                    OmValue::Number(number) => {
-                                        if !number.is_finite()
-                                            || number.fract() != 0.0
-                                            || *number < i32::MIN as f64
-                                            || *number > i32::MAX as f64
-                                        {
-                                            return Err(OmError::invalid_argument(format!(
-                                                "{label} must be a whole number"
-                                            )));
-                                        }
-                                        Ok(*number as i32)
-                                    }
-                                    _ => Err(OmError::type_mismatch(format!(
-                                        "{label} must be numeric when provided"
-                                    ))),
-                                }
-                            };
-                            let translate_axis =
-                                |value: u32, offset: i32, max: u32, label: &str| -> OmResult<u32> {
-                                    let translated = i64::from(value) + i64::from(offset);
-                                    if !(1..=i64::from(max)).contains(&translated) {
-                                        return Err(OmError::invalid_argument(format!(
-                                            "{label} moves the range outside worksheet bounds"
-                                        )));
-                                    }
-                                    Ok(translated as u32)
-                                };
-
-                            let (row_offset, column_offset) = match args {
-                                [] => (0, 0),
-                                [row_offset] => {
-                                    (coerce_offset(row_offset, "Range.Offset row offset")?, 0)
-                                }
-                                [row_offset, column_offset] => (
-                                    coerce_offset(row_offset, "Range.Offset row offset")?,
-                                    coerce_offset(column_offset, "Range.Offset column offset")?,
-                                ),
-                                _ => {
-                                    return Err(OmError::invalid_argument(
-                                        "Range.Offset expects optional row and column offsets",
-                                    ));
-                                }
-                            };
-                            let mut areas = Vec::with_capacity(range.len());
-                            for area in range.areas() {
-                                if matches!(area.scope, SheetScope::Multi3D { .. }) {
-                                    return Err(OmError::unsupported(
-                                        "3D range handles are not supported by this operation yet",
-                                    ));
-                                }
-                                areas.push(RangeArea::new(
-                                    area.scope,
-                                    Rect {
-                                        row_first: translate_axis(
-                                            area.rect.row_first,
-                                            row_offset,
-                                            EXCEL_MAX_ROW_INDEX,
-                                            "Range.Offset row offset",
-                                        )?,
-                                        row_last: translate_axis(
-                                            area.rect.row_last,
-                                            row_offset,
-                                            EXCEL_MAX_ROW_INDEX,
-                                            "Range.Offset row offset",
-                                        )?,
-                                        col_first: translate_axis(
-                                            area.rect.col_first,
-                                            column_offset,
-                                            EXCEL_MAX_COLUMN_INDEX,
-                                            "Range.Offset column offset",
-                                        )?,
-                                        col_last: translate_axis(
-                                            area.rect.col_last,
-                                            column_offset,
-                                            EXCEL_MAX_COLUMN_INDEX,
-                                            "Range.Offset column offset",
-                                        )?,
-                                    },
-                                )?);
-                            }
-                            let handle = self.register_projected_range_set_handle(
-                                workbook,
-                                RangeSet::new(range.workbook_id(), areas)?,
-                                projection,
-                            );
-                            return Ok(OmValue::Object(handle.0));
-                        }
-                        "Resize" => {
-                            let coerce_size =
-                                |value: &OmValue, default: u32, label: &str| -> OmResult<u32> {
-                                    match value {
-                                        OmValue::Missing | OmValue::Empty | OmValue::Null => {
-                                            Ok(default)
-                                        }
-                                        OmValue::Number(number) => {
-                                            coerce_positive_index(*number, label)
-                                        }
-                                        _ => Err(OmError::type_mismatch(format!(
-                                            "{label} must be numeric when provided"
-                                        ))),
-                                    }
-                                };
-
-                            let mut areas = Vec::with_capacity(range.len());
-                            for area in range.areas() {
-                                if matches!(area.scope, SheetScope::Multi3D { .. }) {
-                                    return Err(OmError::unsupported(
-                                        "3D range handles are not supported by this operation yet",
-                                    ));
-                                }
-                                let (row_size, column_size) = match args {
-                                    [] => (area.rect.height(), area.rect.width()),
-                                    [row_size] => (
-                                        coerce_size(
-                                            row_size,
-                                            area.rect.height(),
-                                            "Range.Resize row size",
-                                        )?,
-                                        area.rect.width(),
-                                    ),
-                                    [row_size, column_size] => (
-                                        coerce_size(
-                                            row_size,
-                                            area.rect.height(),
-                                            "Range.Resize row size",
-                                        )?,
-                                        coerce_size(
-                                            column_size,
-                                            area.rect.width(),
-                                            "Range.Resize column size",
-                                        )?,
-                                    ),
-                                    _ => {
-                                        return Err(OmError::invalid_argument(
-                                            "Range.Resize expects optional row and column sizes",
-                                        ));
-                                    }
-                                };
-                                let row_last =
-                                    area.rect.row_first.checked_add(row_size - 1).ok_or_else(
-                                        || {
-                                            OmError::invalid_argument(
-                                                "Range.Resize row size overflows worksheet bounds",
-                                            )
-                                        },
-                                    )?;
-                                if row_last > EXCEL_MAX_ROW_INDEX {
-                                    return Err(OmError::invalid_argument(
-                                        "Range.Resize row size overflows worksheet bounds",
-                                    ));
-                                }
-                                let col_last = area
-                                    .rect
-                                    .col_first
-                                    .checked_add(column_size - 1)
-                                    .ok_or_else(|| {
-                                        OmError::invalid_argument(
-                                            "Range.Resize column size overflows worksheet bounds",
-                                        )
-                                    })?;
-                                if col_last > EXCEL_MAX_COLUMN_INDEX {
-                                    return Err(OmError::invalid_argument(
-                                        "Range.Resize column size overflows worksheet bounds",
-                                    ));
-                                }
-                                areas.push(RangeArea::new(
-                                    area.scope,
-                                    Rect {
-                                        row_first: area.rect.row_first,
-                                        row_last,
-                                        col_first: area.rect.col_first,
-                                        col_last,
-                                    },
-                                )?);
-                            }
-                            let handle = self.register_projected_range_set_handle(
-                                workbook,
-                                RangeSet::new(range.workbook_id(), areas)?,
-                                projection,
-                            );
-                            return Ok(OmValue::Object(handle.0));
-                        }
-                        "End" => {
-                            let (sheet_id, rect) = Self::range_set_first_area(&range)?;
-                            let handle = self.register_projected_range_handle(
-                                workbook, sheet_id, rect, projection,
-                            );
-                            return self.dispatch_invoke(handle.0, member, args);
-                        }
-                        "ClearContents" => {
-                            if !args.is_empty() {
-                                return Err(OmError::invalid_argument(
-                                    "Range.ClearContents does not accept arguments",
-                                ));
-                            }
-                            let range_ref = RangeRef::try_from(&range)?;
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            if runtime
-                                .loaded
-                                .state
-                                .clear_range_contents_with_change(&range_ref)?
-                            {
-                                runtime.mark_semantic_dirty();
-                            }
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                            return Ok(OmValue::Empty);
-                        }
-                        "Clear" => {
-                            if !args.is_empty() {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Clear does not accept arguments",
-                                ));
-                            }
-                            let range_ref = RangeRef::try_from(&range)?;
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            if runtime
-                                .loaded
-                                .state
-                                .clear_range_with_change(&range_ref)?
-                            {
-                                runtime.mark_semantic_dirty();
-                            }
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                            return Ok(OmValue::Empty);
-                        }
-                        "ClearFormats" => {
-                            if !args.is_empty() {
-                                return Err(OmError::invalid_argument(
-                                    "Range.ClearFormats does not accept arguments",
-                                ));
-                            }
-                            let range_ref = RangeRef::try_from(&range)?;
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            if runtime
-                                .loaded
-                                .state
-                                .clear_range_formats_with_change(&range_ref)?
-                            {
-                                runtime.mark_semantic_dirty();
-                            }
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                            return Ok(OmValue::Empty);
-                        }
-                        _ => {}
-                    }
-                }
-                if matches!(member, "Copy" | "Cut") {
-                    let destination = match args {
-                        [] | [OmValue::Missing] | [OmValue::Empty] | [OmValue::Null] => None,
-                        [OmValue::Object(destination)] => Some(*destination),
-                        [_] => {
-                            return Err(OmError::type_mismatch(format!(
-                                "Range.{member} Destination expects a Range object"
-                            )));
-                        }
-                        _ => {
-                            return Err(OmError::invalid_argument(format!(
-                                "Range.{member} accepts at most one Destination argument"
-                            )));
-                        }
-                    };
-
-                    if destination.is_none() {
-                        let mode = if member == "Copy" { XL_COPY } else { XL_CUT };
-                        self.cut_copy_mode = Some(mode);
-                        self.clipboard = Some(RuntimeClipboard {
-                            mode,
-                            workbook,
-                            range: range.clone(),
-                        });
-                        return Ok(OmValue::Empty);
-                    }
-                    if range.areas().len() != 1 {
-                        return Err(OmError::unsupported(format!(
-                            "Range.{member} with a Destination requires a single-area source range for cell materialization"
-                        )));
-                    }
-                }
-                let (sheet_id, rect) = Self::range_set_single_area(&range)?;
-                self.focus_member_supported("Range", member, false)?;
-                match member {
-                    "Item" => {
-                        let item_rect = match args {
-                            [index] => {
-                                let index = coerce_u32_arg(index, "Range.Item index")?;
-                                if index == 0 {
-                                    return Err(OmError::invalid_argument(
-                                        "Range.Item index is out of bounds",
-                                    ));
-                                }
-                                match projection {
-                                    RangeProjection::Rows => {
-                                        if index > rect.height() {
-                                            return Err(OmError::invalid_argument(
-                                                "Range.Item row index is out of bounds",
-                                            ));
-                                        }
-                                        Rect {
-                                            row_first: rect.row_first + index - 1,
-                                            row_last: rect.row_first + index - 1,
-                                            col_first: rect.col_first,
-                                            col_last: rect.col_last,
-                                        }
-                                    }
-                                    RangeProjection::Columns => {
-                                        if index > rect.width() {
-                                            return Err(OmError::invalid_argument(
-                                                "Range.Item column index is out of bounds",
-                                            ));
-                                        }
-                                        Rect {
-                                            row_first: rect.row_first,
-                                            row_last: rect.row_last,
-                                            col_first: rect.col_first + index - 1,
-                                            col_last: rect.col_first + index - 1,
-                                        }
-                                    }
-                                    RangeProjection::Cells => {
-                                        let cell_count = rect.checked_cell_count()?;
-                                        if u64::from(index) > cell_count {
-                                            return Err(OmError::invalid_argument(
-                                                "Range.Item index is out of bounds",
-                                            ));
-                                        }
-                                        let zero_based = u64::from(index - 1);
-                                        let row_offset =
-                                            (zero_based / u64::from(rect.width())) as u32;
-                                        let col_offset =
-                                            (zero_based % u64::from(rect.width())) as u32;
-                                        Rect::single_cell(
-                                            rect.row_first + row_offset,
-                                            rect.col_first + col_offset,
-                                        )
-                                    }
-                                }
-                            }
-                            [row_index, column_index] => {
-                                let row_index = coerce_u32_arg(row_index, "Range.Item row index")?;
-                                let column_index =
-                                    coerce_u32_arg(column_index, "Range.Item column index")?;
-                                if row_index == 0 {
-                                    return Err(OmError::invalid_argument(
-                                        "Range.Item row index is out of bounds",
-                                    ));
-                                }
-                                if column_index == 0 {
-                                    return Err(OmError::invalid_argument(
-                                        "Range.Item column index is out of bounds",
-                                    ));
-                                }
-                                if row_index > rect.height() {
-                                    return Err(OmError::invalid_argument(
-                                        "Range.Item row index is out of bounds",
-                                    ));
-                                }
-                                if column_index > rect.width() {
-                                    return Err(OmError::invalid_argument(
-                                        "Range.Item column index is out of bounds",
-                                    ));
-                                }
-                                Rect::single_cell(
-                                    rect.row_first + row_index - 1,
-                                    rect.col_first + column_index - 1,
-                                )
-                            }
-                            _ => {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Item expects an index and optional column index",
-                                ));
-                            }
-                        };
-                        Ok(OmValue::Object(
-                            self.register_range_handle(workbook, sheet_id, item_rect).0,
-                        ))
-                    }
-                    "Offset" => {
-                        let coerce_offset = |value: &OmValue, label: &str| -> OmResult<i32> {
-                            match value {
-                                OmValue::Missing | OmValue::Empty | OmValue::Null => Ok(0),
-                                OmValue::Number(number) => {
-                                    if !number.is_finite()
-                                        || number.fract() != 0.0
-                                        || *number < i32::MIN as f64
-                                        || *number > i32::MAX as f64
-                                    {
-                                        return Err(OmError::invalid_argument(format!(
-                                            "{label} must be a whole number"
-                                        )));
-                                    }
-                                    Ok(*number as i32)
-                                }
-                                _ => Err(OmError::type_mismatch(format!(
-                                    "{label} must be numeric when provided"
-                                ))),
-                            }
-                        };
-                        let translate_axis =
-                            |value: u32, offset: i32, max: u32, label: &str| -> OmResult<u32> {
-                                let translated = i64::from(value) + i64::from(offset);
-                                if !(1..=i64::from(max)).contains(&translated) {
-                                    return Err(OmError::invalid_argument(format!(
-                                        "{label} moves the range outside worksheet bounds"
-                                    )));
-                                }
-                                Ok(translated as u32)
-                            };
-
-                        let (row_offset, column_offset) = match args {
-                            [] => (0, 0),
-                            [row_offset] => {
-                                (coerce_offset(row_offset, "Range.Offset row offset")?, 0)
-                            }
-                            [row_offset, column_offset] => (
-                                coerce_offset(row_offset, "Range.Offset row offset")?,
-                                coerce_offset(column_offset, "Range.Offset column offset")?,
-                            ),
-                            _ => {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Offset expects optional row and column offsets",
-                                ));
-                            }
-                        };
-                        let offset_rect = Rect {
-                            row_first: translate_axis(
-                                rect.row_first,
-                                row_offset,
-                                EXCEL_MAX_ROW_INDEX,
-                                "Range.Offset row offset",
-                            )?,
-                            row_last: translate_axis(
-                                rect.row_last,
-                                row_offset,
-                                EXCEL_MAX_ROW_INDEX,
-                                "Range.Offset row offset",
-                            )?,
-                            col_first: translate_axis(
-                                rect.col_first,
-                                column_offset,
-                                EXCEL_MAX_COLUMN_INDEX,
-                                "Range.Offset column offset",
-                            )?,
-                            col_last: translate_axis(
-                                rect.col_last,
-                                column_offset,
-                                EXCEL_MAX_COLUMN_INDEX,
-                                "Range.Offset column offset",
-                            )?,
-                        };
-                        Ok(OmValue::Object(
-                            self.register_projected_range_handle(
-                                workbook,
-                                sheet_id,
-                                offset_rect,
-                                projection,
-                            )
-                            .0,
-                        ))
-                    }
-                    "Resize" => {
-                        let coerce_size = |value: &OmValue,
-                                           default: u32,
-                                           label: &str|
-                         -> OmResult<u32> {
-                            match value {
-                                OmValue::Missing | OmValue::Empty | OmValue::Null => Ok(default),
-                                OmValue::Number(number) => coerce_positive_index(*number, label),
-                                _ => Err(OmError::type_mismatch(format!(
-                                    "{label} must be numeric when provided"
-                                ))),
-                            }
-                        };
-
-                        let (row_size, column_size) = match args {
-                            [] => (rect.height(), rect.width()),
-                            [row_size] => (
-                                coerce_size(row_size, rect.height(), "Range.Resize row size")?,
-                                rect.width(),
-                            ),
-                            [row_size, column_size] => (
-                                coerce_size(row_size, rect.height(), "Range.Resize row size")?,
-                                coerce_size(column_size, rect.width(), "Range.Resize column size")?,
-                            ),
-                            _ => {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Resize expects optional row and column sizes",
-                                ));
-                            }
-                        };
-                        let row_last =
-                            rect.row_first.checked_add(row_size - 1).ok_or_else(|| {
-                                OmError::invalid_argument(
-                                    "Range.Resize row size overflows worksheet bounds",
-                                )
-                            })?;
-                        if row_last > EXCEL_MAX_ROW_INDEX {
-                            return Err(OmError::invalid_argument(
-                                "Range.Resize row size overflows worksheet bounds",
-                            ));
-                        }
-                        let col_last =
-                            rect.col_first.checked_add(column_size - 1).ok_or_else(|| {
-                                OmError::invalid_argument(
-                                    "Range.Resize column size overflows worksheet bounds",
-                                )
-                            })?;
-                        if col_last > EXCEL_MAX_COLUMN_INDEX {
-                            return Err(OmError::invalid_argument(
-                                "Range.Resize column size overflows worksheet bounds",
-                            ));
-                        }
-                        let resized_rect = Rect {
-                            row_first: rect.row_first,
-                            row_last,
-                            col_first: rect.col_first,
-                            col_last,
-                        };
-                        Ok(OmValue::Object(
-                            self.register_projected_range_handle(
-                                workbook,
-                                sheet_id,
-                                resized_rect,
-                                projection,
-                            )
-                            .0,
-                        ))
-                    }
-                    "End" => {
-                        let [direction] = args else {
-                            return Err(OmError::invalid_argument(
-                                "Range.End expects a single XlDirection argument",
-                            ));
-                        };
-                        let OmValue::Number(direction) = direction else {
-                            return Err(OmError::type_mismatch(
-                                "Range.End Direction expects a numeric XlDirection value",
-                            ));
-                        };
-                        if !direction.is_finite()
-                            || direction.fract() != 0.0
-                            || *direction < i32::MIN as f64
-                            || *direction > i32::MAX as f64
-                        {
-                            return Err(OmError::invalid_argument(
-                                "Range.End Direction expects an integral XlDirection value",
-                            ));
-                        }
-                        let (row_delta, col_delta, row_limit, col_limit) = match *direction as i32 {
-                            XL_DOWN => (1i32, 0i32, EXCEL_MAX_ROW_INDEX, rect.col_first),
-                            XL_UP => (-1, 0, 1, rect.col_first),
-                            XL_TO_RIGHT => (0, 1, rect.row_first, EXCEL_MAX_COLUMN_INDEX),
-                            XL_TO_LEFT => (0, -1, rect.row_first, 1),
-                            other => {
-                                return Err(OmError::unsupported(format!(
-                                    "Range.End Direction {other} is not implemented"
-                                )));
-                            }
-                        };
-                        let (row, col) = {
-                            let worksheet = self
-                                .runtime_workbook(workbook)?
-                                .loaded
-                                .state
-                                .worksheet_data_for_sheet(sheet_id)?;
-                            let has_content = |row: u32, col: u32| {
-                                worksheet.cells.get(&(row, col)).is_some_and(|cell| {
-                                    cell.formula.is_some()
-                                        || !matches!(cell.value, CellValue::Blank)
-                                })
-                            };
-                            let start_has_content = has_content(rect.row_first, rect.col_first);
-                            let mut row = rect.row_first;
-                            let mut col = rect.col_first;
-
-                            loop {
-                                if (row_delta > 0 && row == row_limit)
-                                    || (row_delta < 0 && row == row_limit)
-                                    || (col_delta > 0 && col == col_limit)
-                                    || (col_delta < 0 && col == col_limit)
-                                {
-                                    break;
-                                }
-                                let next_row = if row_delta == 0 {
-                                    row
-                                } else {
-                                    (i64::from(row) + i64::from(row_delta)) as u32
-                                };
-                                let next_col = if col_delta == 0 {
-                                    col
-                                } else {
-                                    (i64::from(col) + i64::from(col_delta)) as u32
-                                };
-                                let next_has_content = has_content(next_row, next_col);
-                                if start_has_content && !next_has_content {
-                                    break;
-                                }
-                                row = next_row;
-                                col = next_col;
-                                if !start_has_content && next_has_content {
-                                    break;
-                                }
-                            }
-                            (row, col)
-                        };
-
-                        Ok(OmValue::Object(
-                            self.register_range_handle(
-                                workbook,
-                                sheet_id,
-                                Rect::single_cell(row, col),
-                            )
-                            .0,
-                        ))
-                    }
-                    "Sort" => {
-                        if args.len() > 15 {
-                            return Err(OmError::invalid_argument(
-                                "Range.Sort accepts at most Key1, Order1, Key2, Type, Order2, Key3, Order3, Header, OrderCustom, MatchCase, Orientation, SortMethod, DataOption1, DataOption2, and DataOption3 arguments",
-                            ));
-                        }
-                        let order1 = Self::coerce_range_find_enum(
-                            args.get(1),
-                            XL_SORT_ASCENDING,
-                            "Range.Sort Order1",
-                            &[XL_SORT_ASCENDING, XL_SORT_DESCENDING],
-                        )?;
-                        let _sort_type = Self::coerce_range_find_enum(
-                            args.get(3),
-                            XL_SORT_VALUES,
-                            "Range.Sort Type",
-                            &[XL_SORT_VALUES, XL_SORT_LABELS],
-                        )?;
-                        let header = Self::coerce_range_find_enum(
-                            args.get(7),
-                            XL_NO,
-                            "Range.Sort Header",
-                            &[XL_YES, XL_NO, XL_GUESS],
-                        )?;
-                        match args.get(8) {
-                            None => {}
-                            Some(value) if om_value_is_omitted(value) => {}
-                            Some(OmValue::Number(order_custom)) => {
-                                if !order_custom.is_finite()
-                                    || order_custom.fract() != 0.0
-                                    || *order_custom < i32::MIN as f64
-                                    || *order_custom > i32::MAX as f64
-                                {
-                                    return Err(OmError::invalid_argument(
-                                        "Range.Sort OrderCustom expects an integral custom list offset",
-                                    ));
-                                }
-                                if *order_custom as i32 != 1 {
-                                    return Err(OmError::unsupported(
-                                        "Range.Sort OrderCustom custom list offsets other than 1 are not implemented",
-                                    ));
-                                }
-                            }
-                            Some(_) => {
-                                return Err(OmError::type_mismatch(
-                                    "Range.Sort OrderCustom expects a numeric custom list offset when provided",
-                                ));
-                            }
-                        }
-                        let match_case = args
-                            .get(9)
-                            .map(|value| {
-                                coerce_optional_bool_arg(value, false, "Range.Sort MatchCase")
-                            })
-                            .transpose()?
-                            .unwrap_or(false);
-                        let orientation = Self::coerce_range_find_enum(
-                            args.get(10),
-                            XL_SORT_ROWS,
-                            "Range.Sort Orientation",
-                            &[XL_SORT_COLUMNS, XL_SORT_ROWS],
-                        )?;
-                        let _sort_method = Self::coerce_range_find_enum(
-                            args.get(11),
-                            XL_PINYIN,
-                            "Range.Sort SortMethod",
-                            &[XL_PINYIN, XL_STROKE],
-                        )?;
-
-                        let parse_key_rect = |value: Option<&OmValue>,
-                                              label: &str|
-                         -> OmResult<Option<Rect>> {
-                            match value {
-                                None => Ok(None),
-                                Some(value) if om_value_is_omitted(value) => Ok(None),
-                                Some(OmValue::Object(handle)) => {
-                                    let RuntimeObjectKind::Range {
-                                        workbook: key_workbook,
-                                        range: key_range,
-                                        ..
-                                    } = self.runtime_object(*handle)?
-                                    else {
-                                        return Err(OmError::type_mismatch(format!(
-                                            "Range.Sort {label} expects a Range object or A1 reference"
-                                        )));
-                                    };
-                                    if key_range.areas().len() != 1 {
-                                        return Err(OmError::unsupported(format!(
-                                            "Range.Sort {label} requires a single-area key range"
-                                        )));
-                                    }
-                                    let (key_sheet_id, key_rect) =
-                                        Self::range_set_single_area(&key_range)?;
-                                    if key_workbook != workbook || key_sheet_id != sheet_id {
-                                        return Err(OmError::invalid_argument(format!(
-                                            "Range.Sort {label} must belong to the sorted worksheet"
-                                        )));
-                                    }
-                                    Ok(Some(key_rect))
-                                }
-                                Some(OmValue::Text(reference)) => {
-                                    Ok(Some(parse_rect_a1(reference).map_err(|_| {
-                                        OmError::invalid_argument(format!(
-                                            "Range.Sort {label} text must be an A1 range reference"
-                                        ))
-                                    })?))
-                                }
-                                Some(_) => Err(OmError::type_mismatch(format!(
-                                    "Range.Sort {label} expects a Range object or A1 reference"
-                                ))),
-                            }
-                        };
-                        let key1_rect = parse_key_rect(args.first(), "Key1")?;
-                        let key2_rect = parse_key_rect(args.get(2), "Key2")?;
-                        let data_option1 = Self::coerce_range_find_enum(
-                            args.get(12),
-                            XL_SORT_NORMAL,
-                            "Range.Sort DataOption1",
-                            &[XL_SORT_NORMAL, XL_SORT_TEXT_AS_NUMBERS],
-                        )?;
-                        let order2 = if key2_rect.is_some() {
-                            Self::coerce_range_find_enum(
-                                args.get(4),
-                                XL_SORT_ASCENDING,
-                                "Range.Sort Order2",
-                                &[XL_SORT_ASCENDING, XL_SORT_DESCENDING],
-                            )?
-                        } else {
-                            if args.get(4).is_some_and(|value| !om_value_is_omitted(value)) {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Sort Order2 requires Key2",
-                                ));
-                            }
-                            XL_SORT_ASCENDING
-                        };
-                        let data_option2 = if key2_rect.is_some() {
-                            Self::coerce_range_find_enum(
-                                args.get(13),
-                                XL_SORT_NORMAL,
-                                "Range.Sort DataOption2",
-                                &[XL_SORT_NORMAL, XL_SORT_TEXT_AS_NUMBERS],
-                            )?
-                        } else {
-                            if args
-                                .get(13)
-                                .is_some_and(|value| !om_value_is_omitted(value))
-                            {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Sort DataOption2 requires Key2",
-                                ));
-                            }
-                            XL_SORT_NORMAL
-                        };
-                        let key3_rect = parse_key_rect(args.get(5), "Key3")?;
-                        let order3 = if key3_rect.is_some() {
-                            Self::coerce_range_find_enum(
-                                args.get(6),
-                                XL_SORT_ASCENDING,
-                                "Range.Sort Order3",
-                                &[XL_SORT_ASCENDING, XL_SORT_DESCENDING],
-                            )?
-                        } else {
-                            if args.get(6).is_some_and(|value| !om_value_is_omitted(value)) {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Sort Order3 requires Key3",
-                                ));
-                            }
-                            XL_SORT_ASCENDING
-                        };
-                        let data_option3 = if key3_rect.is_some() {
-                            Self::coerce_range_find_enum(
-                                args.get(14),
-                                XL_SORT_NORMAL,
-                                "Range.Sort DataOption3",
-                                &[XL_SORT_NORMAL, XL_SORT_TEXT_AS_NUMBERS],
-                            )?
-                        } else {
-                            if args
-                                .get(14)
-                                .is_some_and(|value| !om_value_is_omitted(value))
-                            {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Sort DataOption3 requires Key3",
-                                ));
-                            }
-                            XL_SORT_NORMAL
-                        };
-                        let key_rects = [
-                            (key1_rect, order1, data_option1, "Key1"),
-                            (key2_rect, order2, data_option2, "Key2"),
-                            (key3_rect, order3, data_option3, "Key3"),
-                        ];
-
-                        let source_cells = {
-                            let runtime = self.runtime_workbook(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            runtime
-                                .loaded
-                                .state
-                                .worksheet_data_for_sheet(sheet_id)?
-                                .cells
-                                .clone()
-                        };
-                        let compare_cells = |left: Option<&excel_model::CellData>,
-                                             right: Option<&excel_model::CellData>,
-                                             order: i32,
-                                             data_option: i32|
-                         -> Ordering {
-                            let left_value =
-                                left.map(|cell| &cell.value).unwrap_or(&CellValue::Blank);
-                            let right_value =
-                                right.map(|cell| &cell.value).unwrap_or(&CellValue::Blank);
-                            let left_blank = matches!(left_value, CellValue::Blank);
-                            let right_blank = matches!(right_value, CellValue::Blank);
-                            if left_blank && right_blank {
-                                return Ordering::Equal;
-                            }
-                            if left_blank {
-                                return Ordering::Greater;
-                            }
-                            if right_blank {
-                                return Ordering::Less;
-                            }
-                            let value_rank = |value: &CellValue| -> i32 {
-                                match value {
-                                    CellValue::Number(_) => 0,
-                                    CellValue::Text(_)
-                                    | CellValue::IsoDateTime(_)
-                                    | CellValue::RichText(_) => 1,
-                                    CellValue::Bool(_) => 2,
-                                    CellValue::Error(_) => 3,
-                                    CellValue::Blank => 4,
-                                }
-                            };
-                            let error_rank = |error: &CellError| -> i32 {
-                                match error {
-                                    CellError::Null => 0,
-                                    CellError::Div0 => 1,
-                                    CellError::Value => 2,
-                                    CellError::Ref => 3,
-                                    CellError::Name => 4,
-                                    CellError::Num => 5,
-                                    CellError::NA => 6,
-                                    CellError::GettingData => 7,
-                                    CellError::Spill => 8,
-                                    CellError::Calc => 9,
-                                    CellError::Field => 10,
-                                    CellError::Blocked => 11,
-                                    CellError::Busy => 12,
-                                    CellError::Connect => 13,
-                                    CellError::Python => 14,
-                                    CellError::Timeout => 15,
-                                    CellError::Unknown | CellError::UnknownLexical(_) => 16,
-                                }
-                            };
-                            let numeric_sort_value = |value: &CellValue| -> Option<f64> {
-                                match value {
-                                    CellValue::Number(number) => Some(*number),
-                                    CellValue::Text(text)
-                                        if data_option == XL_SORT_TEXT_AS_NUMBERS =>
-                                    {
-                                        text.trim().parse::<f64>().ok()
-                                    }
-                                    CellValue::RichText(text)
-                                        if data_option == XL_SORT_TEXT_AS_NUMBERS =>
-                                    {
-                                        text.as_str().trim().parse::<f64>().ok()
-                                    }
-                                    _ => None,
-                                }
-                            };
-                            if data_option == XL_SORT_TEXT_AS_NUMBERS {
-                                match (
-                                    numeric_sort_value(left_value),
-                                    numeric_sort_value(right_value),
-                                ) {
-                                    (Some(left), Some(right)) => {
-                                        let mut ordering =
-                                            left.partial_cmp(&right).unwrap_or(Ordering::Equal);
-                                        if order == XL_SORT_DESCENDING {
-                                            ordering = ordering.reverse();
-                                        }
-                                        return ordering;
-                                    }
-                                    (Some(_), None) => return Ordering::Less,
-                                    (None, Some(_)) => return Ordering::Greater,
-                                    (None, None) => {}
-                                }
-                            }
-                            let mut ordering = if let (Some(left), Some(right)) =
-                                (left_value.as_text(), right_value.as_text())
-                            {
-                                if match_case {
-                                    left.cmp(right)
-                                } else {
-                                    left.to_lowercase().cmp(&right.to_lowercase())
-                                }
-                            } else {
-                                match (left_value, right_value) {
-                                    (CellValue::Number(left), CellValue::Number(right)) => {
-                                        left.partial_cmp(right).unwrap_or(Ordering::Equal)
-                                    }
-                                    (CellValue::Bool(left), CellValue::Bool(right)) => {
-                                        left.cmp(right)
-                                    }
-                                    (CellValue::Error(left), CellValue::Error(right)) => {
-                                        error_rank(left).cmp(&error_rank(right))
-                                    }
-                                    _ => {
-                                        let adjusted_rank = |value: &CellValue| -> i32 {
-                                            if numeric_sort_value(value).is_some() {
-                                                0
-                                            } else {
-                                                value_rank(value)
-                                            }
-                                        };
-                                        adjusted_rank(left_value).cmp(&adjusted_rank(right_value))
-                                    }
-                                }
-                            };
-                            if order == XL_SORT_DESCENDING {
-                                ordering = ordering.reverse();
-                            }
-                            ordering
-                        };
-                        let cell_contains_text = |row: u32, col: u32| -> bool {
-                            source_cells.get(&(row, col)).is_some_and(|cell| {
-                                matches!(&cell.value, CellValue::Text(text) if !text.trim().is_empty())
-                                    || matches!(&cell.value, CellValue::RichText(text) if !text.as_str().trim().is_empty())
-                            })
-                        };
-                        let cell_contains_non_text_data = |row: u32, col: u32| -> bool {
-                            source_cells.get(&(row, col)).is_some_and(|cell| {
-                                matches!(
-                                    cell.value,
-                                    CellValue::Number(_) | CellValue::Bool(_) | CellValue::Error(_)
-                                )
-                            })
-                        };
-                        let guess_row_header = || -> bool {
-                            if rect.row_first >= rect.row_last {
-                                return false;
-                            }
-                            let header_has_text = (rect.col_first..=rect.col_last)
-                                .any(|col| cell_contains_text(rect.row_first, col));
-                            let body_has_non_text_data =
-                                (rect.row_first + 1..=rect.row_last).any(|row| {
-                                    (rect.col_first..=rect.col_last)
-                                        .any(|col| cell_contains_non_text_data(row, col))
-                                });
-                            header_has_text && body_has_non_text_data
-                        };
-                        let guess_column_header = || -> bool {
-                            if rect.col_first >= rect.col_last {
-                                return false;
-                            }
-                            let header_has_text = (rect.row_first..=rect.row_last)
-                                .any(|row| cell_contains_text(row, rect.col_first));
-                            let body_has_non_text_data =
-                                (rect.col_first + 1..=rect.col_last).any(|col| {
-                                    (rect.row_first..=rect.row_last)
-                                        .any(|row| cell_contains_non_text_data(row, col))
-                                });
-                            header_has_text && body_has_non_text_data
-                        };
-
-                        let replacements = if orientation == XL_SORT_ROWS {
-                            let row_first =
-                                if header == XL_YES || (header == XL_GUESS && guess_row_header()) {
-                                    rect.row_first.saturating_add(1)
-                                } else {
-                                    rect.row_first
-                                };
-                            if row_first >= rect.row_last {
-                                return Ok(OmValue::Empty);
-                            }
-                            let mut key_columns = Vec::new();
-                            for (key_rect, order, data_option, label) in key_rects {
-                                let key_col = match key_rect {
-                                    Some(key_rect) => {
-                                        if key_rect.width() != 1 {
-                                            return Err(OmError::invalid_argument(format!(
-                                                "Range.Sort {label} must be a single column for row sorting"
-                                            )));
-                                        }
-                                        if key_rect.col_first < rect.col_first
-                                            || key_rect.col_first > rect.col_last
-                                            || key_rect.row_last < rect.row_first
-                                            || key_rect.row_first > rect.row_last
-                                        {
-                                            return Err(OmError::invalid_argument(format!(
-                                                "Range.Sort {label} must intersect the sorted range"
-                                            )));
-                                        }
-                                        key_rect.col_first
-                                    }
-                                    None if label == "Key1" => rect.col_first,
-                                    None => continue,
-                                };
-                                key_columns.push((key_col, order, data_option));
-                            }
-                            let mut sorted_rows = (row_first..=rect.row_last).collect::<Vec<_>>();
-                            sorted_rows.sort_by(|left, right| {
-                                for (key_col, order, data_option) in &key_columns {
-                                    let ordering = compare_cells(
-                                        source_cells.get(&(*left, *key_col)),
-                                        source_cells.get(&(*right, *key_col)),
-                                        *order,
-                                        *data_option,
-                                    );
-                                    if ordering != Ordering::Equal {
-                                        return ordering;
-                                    }
-                                }
-                                left.cmp(right)
-                            });
-                            let mut replacements = BTreeMap::new();
-                            for (offset, source_row) in sorted_rows.iter().enumerate() {
-                                let destination_row = row_first + offset as u32;
-                                for col in rect.col_first..=rect.col_last {
-                                    let destination_key = (destination_row, col);
-                                    let next_cell = source_cells.get(&(*source_row, col)).cloned();
-                                    if source_cells.get(&destination_key) != next_cell.as_ref() {
-                                        replacements.insert(destination_key, next_cell);
-                                    }
-                                }
-                            }
-                            replacements
-                        } else {
-                            let col_first = if header == XL_YES
-                                || (header == XL_GUESS && guess_column_header())
-                            {
-                                rect.col_first.saturating_add(1)
-                            } else {
-                                rect.col_first
-                            };
-                            if col_first >= rect.col_last {
-                                return Ok(OmValue::Empty);
-                            }
-                            let mut key_rows = Vec::new();
-                            for (key_rect, order, data_option, label) in key_rects {
-                                let key_row = match key_rect {
-                                    Some(key_rect) => {
-                                        if key_rect.height() != 1 {
-                                            return Err(OmError::invalid_argument(format!(
-                                                "Range.Sort {label} must be a single row for column sorting"
-                                            )));
-                                        }
-                                        if key_rect.row_first < rect.row_first
-                                            || key_rect.row_first > rect.row_last
-                                            || key_rect.col_last < rect.col_first
-                                            || key_rect.col_first > rect.col_last
-                                        {
-                                            return Err(OmError::invalid_argument(format!(
-                                                "Range.Sort {label} must intersect the sorted range"
-                                            )));
-                                        }
-                                        key_rect.row_first
-                                    }
-                                    None if label == "Key1" => rect.row_first,
-                                    None => continue,
-                                };
-                                key_rows.push((key_row, order, data_option));
-                            }
-                            let mut sorted_cols = (col_first..=rect.col_last).collect::<Vec<_>>();
-                            sorted_cols.sort_by(|left, right| {
-                                for (key_row, order, data_option) in &key_rows {
-                                    let ordering = compare_cells(
-                                        source_cells.get(&(*key_row, *left)),
-                                        source_cells.get(&(*key_row, *right)),
-                                        *order,
-                                        *data_option,
-                                    );
-                                    if ordering != Ordering::Equal {
-                                        return ordering;
-                                    }
-                                }
-                                left.cmp(right)
-                            });
-                            let mut replacements = BTreeMap::new();
-                            for (offset, source_col) in sorted_cols.iter().enumerate() {
-                                let destination_col = col_first + offset as u32;
-                                for row in rect.row_first..=rect.row_last {
-                                    let destination_key = (row, destination_col);
-                                    let next_cell = source_cells.get(&(row, *source_col)).cloned();
-                                    if source_cells.get(&destination_key) != next_cell.as_ref() {
-                                        replacements.insert(destination_key, next_cell);
-                                    }
-                                }
-                            }
-                            replacements
-                        };
-                        let changed = {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            let changed = runtime
-                                .loaded
-                                .state
-                                .rearrange_cells_with_change(sheet_id, replacements)?;
-                            if changed {
-                                runtime.mark_semantic_dirty();
-                            }
-                            changed
-                        };
-                        if changed {
-                            self.find_state = None;
-                        }
-                        Ok(OmValue::Empty)
-                    }
-                    "Delete" => {
-                        let shift = match args {
-                            [] | [OmValue::Missing] | [OmValue::Empty] | [OmValue::Null] => {
-                                if rect.row_first == 1
-                                    && rect.row_last == EXCEL_MAX_ROW_INDEX
-                                    && (rect.col_first != 1
-                                        || rect.col_last != EXCEL_MAX_COLUMN_INDEX)
-                                {
-                                    XL_SHIFT_TO_LEFT
-                                } else {
-                                    XL_SHIFT_UP
-                                }
-                            }
-                            [OmValue::Number(shift)] => {
-                                if !shift.is_finite()
-                                    || shift.fract() != 0.0
-                                    || *shift < i32::MIN as f64
-                                    || *shift > i32::MAX as f64
-                                {
-                                    return Err(OmError::invalid_argument(
-                                        "Range.Delete Shift expects an integral XlDeleteShiftDirection value",
-                                    ));
-                                }
-                                *shift as i32
-                            }
-                            [_] => {
-                                return Err(OmError::type_mismatch(
-                                    "Range.Delete Shift expects a numeric XlDeleteShiftDirection value when provided",
-                                ));
-                            }
-                            _ => {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Delete accepts at most one Shift argument",
-                                ));
-                            }
-                        };
-                        let changed = {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let direction = match shift {
-                                XL_SHIFT_UP => CellShiftDirection::Up,
-                                XL_SHIFT_TO_LEFT => CellShiftDirection::Left,
-                                other => {
-                                    return Err(OmError::unsupported(format!(
-                                        "Range.Delete Shift {other} is not implemented"
-                                    )));
-                                }
-                            };
-                            // Refuse, before the model changes, an edit whose recorded shift the
-                            // worksheet snapshot (hyperlinks, comment anchors) cannot follow.
-                            if let (Some(shift), Some(parts)) = (
-                                runtime.loaded.state.structural_shift_for(rect, direction),
-                                runtime.loaded.worksheet_support_parts.get(&sheet_id),
-                            ) {
-                                let mut parts = parts.clone();
-                                for &recorded in &runtime
-                                    .loaded
-                                    .state
-                                    .worksheet_data_for_sheet(sheet_id)?
-                                    .structural_shifts
-                                {
-                                    parts.apply_structural_shift(recorded)?;
-                                }
-                                parts.apply_structural_shift(shift)?;
-                            }
-                            let changed = runtime
-                                .loaded
-                                .state
-                                .shift_cells_with_change(sheet_id, rect, direction)?;
-                            if changed {
-                                runtime.mark_semantic_dirty();
-                            }
-                            changed
-                        };
-                        if changed {
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(OmValue::Empty)
-                    }
-                    "Insert" => {
-                        let shift = match args {
-                            [] | [OmValue::Missing] | [OmValue::Empty] | [OmValue::Null] => {
-                                if rect.row_first == 1
-                                    && rect.row_last == EXCEL_MAX_ROW_INDEX
-                                    && (rect.col_first != 1
-                                        || rect.col_last != EXCEL_MAX_COLUMN_INDEX)
-                                {
-                                    XL_SHIFT_TO_RIGHT
-                                } else {
-                                    XL_SHIFT_DOWN
-                                }
-                            }
-                            [OmValue::Number(shift)] => {
-                                if !shift.is_finite()
-                                    || shift.fract() != 0.0
-                                    || *shift < i32::MIN as f64
-                                    || *shift > i32::MAX as f64
-                                {
-                                    return Err(OmError::invalid_argument(
-                                        "Range.Insert Shift expects an integral XlInsertShiftDirection value",
-                                    ));
-                                }
-                                *shift as i32
-                            }
-                            [_] => {
-                                return Err(OmError::type_mismatch(
-                                    "Range.Insert Shift expects a numeric XlInsertShiftDirection value when provided",
-                                ));
-                            }
-                            _ => {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Insert accepts at most one Shift argument",
-                                ));
-                            }
-                        };
-                        let changed = {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let direction = match shift {
-                                XL_SHIFT_DOWN => CellShiftDirection::Down,
-                                XL_SHIFT_TO_RIGHT => CellShiftDirection::Right,
-                                other => {
-                                    return Err(OmError::unsupported(format!(
-                                        "Range.Insert Shift {other} is not implemented"
-                                    )));
-                                }
-                            };
-                            // Refuse, before the model changes, an edit whose recorded shift the
-                            // worksheet snapshot (hyperlinks, comment anchors) cannot follow.
-                            if let (Some(shift), Some(parts)) = (
-                                runtime.loaded.state.structural_shift_for(rect, direction),
-                                runtime.loaded.worksheet_support_parts.get(&sheet_id),
-                            ) {
-                                let mut parts = parts.clone();
-                                for &recorded in &runtime
-                                    .loaded
-                                    .state
-                                    .worksheet_data_for_sheet(sheet_id)?
-                                    .structural_shifts
-                                {
-                                    parts.apply_structural_shift(recorded)?;
-                                }
-                                parts.apply_structural_shift(shift)?;
-                            }
-                            let changed = runtime
-                                .loaded
-                                .state
-                                .shift_cells_with_change(sheet_id, rect, direction)?;
-                            if changed {
-                                runtime.mark_semantic_dirty();
-                            }
-                            changed
-                        };
-                        if changed {
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(OmValue::Empty)
-                    }
-                    "Copy" => {
-                        let destination = match args {
-                            [] | [OmValue::Missing] | [OmValue::Empty] | [OmValue::Null] => None,
-                            [OmValue::Object(destination)] => Some(*destination),
-                            [_] => {
-                                return Err(OmError::type_mismatch(
-                                    "Range.Copy Destination expects a Range object",
-                                ));
-                            }
-                            _ => {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Copy accepts at most one Destination argument",
-                                ));
-                            }
-                        };
-
-                        let Some(destination) = destination else {
-                            self.cut_copy_mode = Some(XL_COPY);
-                            self.clipboard = Some(RuntimeClipboard {
-                                mode: XL_COPY,
-                                workbook,
-                                range: range.clone(),
-                            });
-                            return Ok(OmValue::Empty);
-                        };
-
-                        let RuntimeObjectKind::Range {
-                            workbook: destination_workbook,
-                            range: destination_range,
-                            ..
-                        } = self.runtime_object(destination)?
-                        else {
-                            return Err(OmError::type_mismatch(
-                                "Range.Copy Destination expects a Range object",
-                            ));
-                        };
-                        if destination_range.areas().len() != 1 {
-                            return Err(OmError::unsupported(
-                                "Range.Copy Destination requires a single-area range for cell materialization",
-                            ));
-                        }
-                        let (destination_sheet_id, destination_rect) =
-                            Self::range_set_single_area(&destination_range)?;
-
-                        let target_rect = if destination_rect.height() == 1
-                            && destination_rect.width() == 1
-                        {
-                            let row_last = destination_rect
-                                .row_first
-                                .checked_add(rect.height() - 1)
-                                .ok_or_else(|| {
-                                    OmError::invalid_argument(
-                                        "Range.Copy Destination overflows worksheet rows",
-                                    )
-                                })?;
-                            let col_last = destination_rect
-                                .col_first
-                                .checked_add(rect.width() - 1)
-                                .ok_or_else(|| {
-                                    OmError::invalid_argument(
-                                        "Range.Copy Destination overflows worksheet columns",
-                                    )
-                                })?;
-                            if row_last > EXCEL_MAX_ROW_INDEX {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Copy Destination overflows worksheet rows",
-                                ));
-                            }
-                            if col_last > EXCEL_MAX_COLUMN_INDEX {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Copy Destination overflows worksheet columns",
-                                ));
-                            }
-                            Rect {
-                                row_first: destination_rect.row_first,
-                                row_last,
-                                col_first: destination_rect.col_first,
-                                col_last,
-                            }
-                        } else {
-                            if destination_rect.height() != rect.height()
-                                || destination_rect.width() != rect.width()
-                            {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Copy Destination must be a single cell or match the source range size",
-                                ));
-                            }
-                            destination_rect
-                        };
-
-                        let source_cells = {
-                            let state = &self.runtime_workbook(workbook)?.loaded.state;
-                            let source_worksheet = state.worksheet_data_for_sheet(sheet_id)?;
-                            let mut cells = Vec::with_capacity(excel_model::checked_materialized_cell_count(&[rect])?);
-                            let mut source_keys = BTreeSet::new();
-                            for row in rect.row_first..=rect.row_last {
-                                for col in rect.col_first..=rect.col_last {
-                                    source_keys.insert((row, col));
-                                    cells.push(source_worksheet.cells.get(&(row, col)).cloned());
-                                }
-                            }
-                            state.validate_copy_source_cells(sheet_id, &source_keys)?;
-                            cells
-                        };
-
-                        let replacements = {
-                            let runtime = self.runtime_workbook(destination_workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let destination_worksheet = runtime
-                                .loaded
-                                .state
-                                .worksheet_data_for_sheet(destination_sheet_id)?;
-                            let mut replacements = BTreeMap::new();
-                            let mut index = 0usize;
-                            for row in target_rect.row_first..=target_rect.row_last {
-                                for col in target_rect.col_first..=target_rect.col_last {
-                                    let source_row =
-                                        rect.row_first + (row - target_rect.row_first);
-                                    let source_col =
-                                        rect.col_first + (col - target_rect.col_first);
-                                    let mut next_cell = source_cells[index].clone();
-                                    index += 1;
-                                    if let Some(cell) = next_cell.as_mut()
-                                        && let Some(formula) = cell.formula.as_mut()
-                                        && !formula.is_r1c1
-                                    {
-                                        formula.text = shift_formula_a1_references(
-                                            &formula.text,
-                                            i64::from(row) - i64::from(source_row),
-                                            i64::from(col) - i64::from(source_col),
-                                        );
-                                    }
-                                    let replacement = match next_cell {
-                                        Some(cell) => Some(cell),
-                                        None => destination_worksheet
-                                            .cells
-                                            .get(&(row, col))
-                                            .cloned()
-                                            .and_then(|existing| {
-                                                existing.style_id.map(|_| {
-                                                    let mut cell = existing;
-                                                    cell.value = CellValue::Blank;
-                                                    cell.formula = None;
-                                                    cell
-                                                })
-                                            }),
-                                    };
-                                    replacements.insert((row, col), replacement);
-                                }
-                            }
-                            replacements
-                        };
-                        {
-                            let runtime = self.runtime_workbook_mut(destination_workbook)?;
-                            if runtime
-                                .loaded
-                                .state
-                                .copy_cells_with_change(destination_sheet_id, replacements)?
-                            {
-                                runtime.mark_semantic_dirty();
-                            }
-                        }
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        self.find_state = None;
-                        Ok(OmValue::Empty)
-                    }
-                    "CopyPicture" => {
-                        validate_copy_picture_args(args, 2, "Range.CopyPicture")?;
-                        self.set_headless_copy_mode();
-                        Ok(OmValue::Empty)
-                    }
-                    "Cut" => {
-                        let destination = match args {
-                            [] | [OmValue::Missing] | [OmValue::Empty] | [OmValue::Null] => None,
-                            [OmValue::Object(destination)] => Some(*destination),
-                            [_] => {
-                                return Err(OmError::type_mismatch(
-                                    "Range.Cut Destination expects a Range object",
-                                ));
-                            }
-                            _ => {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Cut accepts at most one Destination argument",
-                                ));
-                            }
-                        };
-
-                        let Some(destination) = destination else {
-                            self.cut_copy_mode = Some(XL_CUT);
-                            self.clipboard = Some(RuntimeClipboard {
-                                mode: XL_CUT,
-                                workbook,
-                                range: range.clone(),
-                            });
-                            return Ok(OmValue::Empty);
-                        };
-
-                        let RuntimeObjectKind::Range {
-                            workbook: destination_workbook,
-                            range: destination_range,
-                            ..
-                        } = self.runtime_object(destination)?
-                        else {
-                            return Err(OmError::type_mismatch(
-                                "Range.Cut Destination expects a Range object",
-                            ));
-                        };
-                        if destination_range.areas().len() != 1 {
-                            return Err(OmError::unsupported(
-                                "Range.Cut Destination requires a single-area range for cell materialization",
-                            ));
-                        }
-                        let (destination_sheet_id, destination_rect) =
-                            Self::range_set_single_area(&destination_range)?;
-
-                        let target_rect = if destination_rect.height() == 1
-                            && destination_rect.width() == 1
-                        {
-                            let row_last = destination_rect
-                                .row_first
-                                .checked_add(rect.height() - 1)
-                                .ok_or_else(|| {
-                                    OmError::invalid_argument(
-                                        "Range.Cut Destination overflows worksheet rows",
-                                    )
-                                })?;
-                            let col_last = destination_rect
-                                .col_first
-                                .checked_add(rect.width() - 1)
-                                .ok_or_else(|| {
-                                    OmError::invalid_argument(
-                                        "Range.Cut Destination overflows worksheet columns",
-                                    )
-                                })?;
-                            if row_last > EXCEL_MAX_ROW_INDEX {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Cut Destination overflows worksheet rows",
-                                ));
-                            }
-                            if col_last > EXCEL_MAX_COLUMN_INDEX {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Cut Destination overflows worksheet columns",
-                                ));
-                            }
-                            Rect {
-                                row_first: destination_rect.row_first,
-                                row_last,
-                                col_first: destination_rect.col_first,
-                                col_last,
-                            }
-                        } else {
-                            if destination_rect.height() != rect.height()
-                                || destination_rect.width() != rect.width()
-                            {
-                                return Err(OmError::invalid_argument(
-                                    "Range.Cut Destination must be a single cell or match the source range size",
-                                ));
-                            }
-                            destination_rect
-                        };
-
-                        if self.runtime_workbook(workbook)?.read_only
-                            || self.runtime_workbook(destination_workbook)?.read_only
-                        {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-
-                        let (source_cells, source_replacements) = {
-                            let state = &self.runtime_workbook(workbook)?.loaded.state;
-                            let source_worksheet = state.worksheet_data_for_sheet(sheet_id)?;
-                            let mut cells =
-                                Vec::with_capacity(excel_model::checked_materialized_cell_count(&[rect])?);
-                            let mut keys = BTreeSet::new();
-                            let mut replacements = BTreeMap::new();
-                            for row in rect.row_first..=rect.row_last {
-                                for col in rect.col_first..=rect.col_last {
-                                    let key = (row, col);
-                                    let source_cell =
-                                        source_worksheet.cells.get(&key).cloned();
-                                    let cleared_cell =
-                                        source_cell.clone().and_then(|mut existing| {
-                                            existing.style_id.map(|_| {
-                                                existing.value = CellValue::Blank;
-                                                existing.formula = None;
-                                                existing
-                                            })
-                                        });
-                                    cells.push(source_cell);
-                                    keys.insert(key);
-                                    replacements.insert(key, cleared_cell);
-                                }
-                            }
-                            state.validate_cut_source_cells(sheet_id, &keys)?;
-                            (cells, replacements)
-                        };
-
-                        let (destination_replacements, target_keys) = {
-                            let state =
-                                &self.runtime_workbook(destination_workbook)?.loaded.state;
-                            let destination_worksheet =
-                                state.worksheet_data_for_sheet(destination_sheet_id)?;
-                            let mut replacements = BTreeMap::new();
-                            let mut keys = BTreeSet::new();
-                            let mut index = 0usize;
-                            for row in target_rect.row_first..=target_rect.row_last {
-                                for col in target_rect.col_first..=target_rect.col_last {
-                                    let key = (row, col);
-                                    let replacement = match source_cells[index].clone() {
-                                        Some(cell) => Some(cell),
-                                        None => destination_worksheet
-                                            .cells
-                                            .get(&key)
-                                            .cloned()
-                                            .and_then(|mut existing| {
-                                                existing.style_id.map(|_| {
-                                                    existing.value = CellValue::Blank;
-                                                    existing.formula = None;
-                                                    existing
-                                                })
-                                            }),
-                                    };
-                                    index += 1;
-                                    keys.insert(key);
-                                    replacements.insert(key, replacement);
-                                }
-                            }
-                            (replacements, keys)
-                        };
-
-                        if destination_workbook == workbook {
-                            let mut prepared_state =
-                                self.runtime_workbook(workbook)?.loaded.state.clone();
-                            let changed = if destination_sheet_id == sheet_id {
-                                let mut replacements = source_replacements;
-                                for target_key in &target_keys {
-                                    replacements.remove(target_key);
-                                }
-                                replacements.extend(destination_replacements);
-                                prepared_state.cut_cells_with_change(sheet_id, replacements)?
-                            } else {
-                                let destination_changed = prepared_state.cut_cells_with_change(
-                                    destination_sheet_id,
-                                    destination_replacements,
-                                )?;
-                                let source_changed = prepared_state
-                                    .cut_cells_with_change(sheet_id, source_replacements)?;
-                                destination_changed || source_changed
-                            };
-
-                            let runtime = self
-                                .workbooks
-                                .get_mut(&workbook.0.0)
-                                .expect("validated workbook must remain registered");
-                            runtime.loaded.state = prepared_state;
-                            if changed {
-                                runtime.mark_semantic_dirty();
-                            }
-                        } else {
-                            let mut prepared_destination_state = self
-                                .runtime_workbook(destination_workbook)?
-                                .loaded
-                                .state
-                                .clone();
-                            let destination_changed = prepared_destination_state
-                                .cut_cells_with_change(
-                                    destination_sheet_id,
-                                    destination_replacements,
-                                )?;
-                            let mut prepared_source_state =
-                                self.runtime_workbook(workbook)?.loaded.state.clone();
-                            let source_changed = prepared_source_state
-                                .cut_cells_with_change(sheet_id, source_replacements)?;
-
-                            {
-                                let destination_runtime = self
-                                    .workbooks
-                                    .get_mut(&destination_workbook.0.0)
-                                    .expect("validated destination workbook must remain registered");
-                                destination_runtime.loaded.state = prepared_destination_state;
-                                if destination_changed {
-                                    destination_runtime.mark_semantic_dirty();
-                                }
-                            }
-                            {
-                                let source_runtime = self
-                                    .workbooks
-                                    .get_mut(&workbook.0.0)
-                                    .expect("validated source workbook must remain registered");
-                                source_runtime.loaded.state = prepared_source_state;
-                                if source_changed {
-                                    source_runtime.mark_semantic_dirty();
-                                }
-                            }
-                        }
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        self.find_state = None;
-                        Ok(OmValue::Empty)
-                    }
-                    "PasteSpecial" => {
-                        if args.len() > 4 {
-                            return Err(OmError::invalid_argument(
-                                "Range.PasteSpecial accepts at most Paste, Operation, SkipBlanks, and Transpose arguments",
-                            ));
-                        }
-                        let paste_type = match args.first() {
-                            None | Some(OmValue::Missing | OmValue::Empty | OmValue::Null) => {
-                                XL_PASTE_ALL
-                            }
-                            Some(OmValue::Number(paste_type)) => {
-                                if !paste_type.is_finite()
-                                    || paste_type.fract() != 0.0
-                                    || *paste_type < i32::MIN as f64
-                                    || *paste_type > i32::MAX as f64
-                                {
-                                    return Err(OmError::invalid_argument(
-                                        "Range.PasteSpecial Paste expects an integral XlPasteType value",
-                                    ));
-                                }
-                                let paste_type = *paste_type as i32;
-                                match paste_type {
-                                    XL_PASTE_ALL
-                                    | XL_PASTE_ALL_EXCEPT_BORDERS
-                                    | XL_PASTE_ALL_MERGING_CONDITIONAL_FORMATS
-                                    | XL_PASTE_ALL_USING_SOURCE_THEME
-                                    | XL_PASTE_VALUES
-                                    | XL_PASTE_FORMULAS
-                                    | XL_PASTE_FORMATS
-                                    | XL_PASTE_VALUES_AND_NUMBER_FORMATS
-                                    | XL_PASTE_FORMULAS_AND_NUMBER_FORMATS => paste_type,
-                                    XL_PASTE_COLUMN_WIDTHS
-                                    | XL_PASTE_COMMENTS
-                                    | XL_PASTE_VALIDATION => {
-                                        let paste_name = match paste_type {
-                                            XL_PASTE_COLUMN_WIDTHS => "xlPasteColumnWidths",
-                                            XL_PASTE_COMMENTS => "xlPasteComments",
-                                            XL_PASTE_VALIDATION => "xlPasteValidation",
-                                            _ => unreachable!(
-                                                "metadata-only paste type match is exhaustive"
-                                            ),
-                                        };
-                                        return Err(OmError::unsupported(format!(
-                                            "Range.PasteSpecial Paste {paste_name} is not implemented",
-                                        )));
-                                    }
-                                    other => {
-                                        return Err(OmError::unsupported(format!(
-                                            "Range.PasteSpecial Paste {other} is not implemented",
-                                        )));
-                                    }
-                                }
-                            }
-                            Some(_) => {
-                                return Err(OmError::type_mismatch(
-                                    "Range.PasteSpecial Paste expects a numeric XlPasteType value when provided",
-                                ));
-                            }
-                        };
-                        let paste_type_is_all_like = matches!(
-                            paste_type,
-                            XL_PASTE_ALL
-                                | XL_PASTE_ALL_EXCEPT_BORDERS
-                                | XL_PASTE_ALL_MERGING_CONDITIONAL_FORMATS
-                                | XL_PASTE_ALL_USING_SOURCE_THEME
-                        );
-                        let operation = match args.get(1) {
-                            None | Some(OmValue::Missing | OmValue::Empty | OmValue::Null) => {
-                                XL_PASTE_SPECIAL_OPERATION_NONE
-                            }
-                            Some(OmValue::Number(operation)) => {
-                                if !operation.is_finite()
-                                    || operation.fract() != 0.0
-                                    || *operation < i32::MIN as f64
-                                    || *operation > i32::MAX as f64
-                                {
-                                    return Err(OmError::invalid_argument(
-                                        "Range.PasteSpecial Operation expects an integral XlPasteSpecialOperation value",
-                                    ));
-                                }
-                                match *operation as i32 {
-                                    XL_PASTE_SPECIAL_OPERATION_NONE
-                                    | XL_PASTE_SPECIAL_OPERATION_ADD
-                                    | XL_PASTE_SPECIAL_OPERATION_SUBTRACT
-                                    | XL_PASTE_SPECIAL_OPERATION_MULTIPLY
-                                    | XL_PASTE_SPECIAL_OPERATION_DIVIDE => *operation as i32,
-                                    other => {
-                                        return Err(OmError::unsupported(format!(
-                                            "Range.PasteSpecial Operation {other} is not implemented",
-                                        )));
-                                    }
-                                }
-                            }
-                            Some(_) => {
-                                return Err(OmError::type_mismatch(
-                                    "Range.PasteSpecial Operation expects a numeric XlPasteSpecialOperation value when provided",
-                                ));
-                            }
-                        };
-                        if operation != XL_PASTE_SPECIAL_OPERATION_NONE
-                            && !matches!(
-                                paste_type,
-                                XL_PASTE_ALL
-                                    | XL_PASTE_ALL_EXCEPT_BORDERS
-                                    | XL_PASTE_ALL_MERGING_CONDITIONAL_FORMATS
-                                    | XL_PASTE_ALL_USING_SOURCE_THEME
-                                    | XL_PASTE_VALUES
-                                    | XL_PASTE_VALUES_AND_NUMBER_FORMATS
-                            )
-                        {
-                            return Err(OmError::unsupported(
-                                "Range.PasteSpecial Operation currently supports all-like, xlPasteValues, and xlPasteValuesAndNumberFormats paste types",
-                            ));
-                        }
-                        let skip_blanks = match args.get(2) {
-                            None => false,
-                            Some(value) => coerce_optional_bool_arg(
-                                value,
-                                false,
-                                "Range.PasteSpecial SkipBlanks",
-                            )?,
-                        };
-                        let transpose = match args.get(3) {
-                            None => false,
-                            Some(value) => coerce_optional_bool_arg(
-                                value,
-                                false,
-                                "Range.PasteSpecial Transpose",
-                            )?,
-                        };
-                        let clipboard = self.clipboard.clone().ok_or_else(|| {
-                            OmError::new(
-                                OmErrorCode::InvalidState,
-                                "Range.PasteSpecial requires an active copy or cut range",
-                            )
-                        })?;
-                        if !matches!(clipboard.mode, XL_COPY | XL_CUT) {
-                            return Err(OmError::invalid_state(
-                                "Range.PasteSpecial clipboard mode is invalid",
-                            ));
-                        }
-                        if clipboard.range.areas().len() != 1 {
-                            return Err(OmError::unsupported(
-                                "Range.PasteSpecial requires a single-area clipboard range for cell paste materialization",
-                            ));
-                        }
-                        let (clipboard_sheet_id, clipboard_rect) =
-                            Self::range_set_single_area(&clipboard.range)?;
-                        if paste_type_is_all_like
-                            && operation == XL_PASTE_SPECIAL_OPERATION_NONE
-                            && !skip_blanks
-                            && !transpose
-                        {
-                            let next_object_handle = self.next_object_handle;
-                            let source = self.register_range_handle(
-                                clipboard.workbook,
-                                clipboard_sheet_id,
-                                clipboard_rect,
-                            );
-                            let destination =
-                                self.register_range_handle(workbook, sheet_id, rect);
-                            let result = if clipboard.mode == XL_COPY {
-                                self.dispatch_invoke(
-                                    source.0,
-                                    "Copy",
-                                    &[OmValue::Object(destination.0)],
-                                )
-                            } else {
-                                self.dispatch_invoke(
-                                    source.0,
-                                    "Cut",
-                                    &[OmValue::Object(destination.0)],
-                                )
-                            };
-                            self.objects.remove(&source.0.0);
-                            self.objects.remove(&destination.0.0);
-                            self.next_object_handle = next_object_handle;
-                            return result;
-                        }
-
-                        if self.runtime_workbook(workbook)?.read_only
-                            || (clipboard.mode == XL_CUT
-                                && self.runtime_workbook(clipboard.workbook)?.read_only)
-                        {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-
-                        let (source_cells, source_keys, source_replacements) = {
-                            let state = &self.runtime_workbook(clipboard.workbook)?.loaded.state;
-                            let source_worksheet =
-                                state.worksheet_data_for_sheet(clipboard_sheet_id)?;
-                            let mut cells = Vec::with_capacity(
-                                excel_model::checked_materialized_cell_count(&[clipboard_rect])?,
-                            );
-                            let mut keys = BTreeSet::new();
-                            let mut replacements = BTreeMap::new();
-                            for row in clipboard_rect.row_first..=clipboard_rect.row_last {
-                                for col in clipboard_rect.col_first..=clipboard_rect.col_last {
-                                    let key = (row, col);
-                                    let source_cell = source_worksheet.cells.get(&key).cloned();
-                                    keys.insert(key);
-                                    if clipboard.mode == XL_CUT {
-                                        let replacement = match source_cell.as_ref() {
-                                            Some(cell) if cell.style_id.is_some() => {
-                                                let mut cell = cell.clone();
-                                                cell.value = CellValue::Blank;
-                                                cell.formula = None;
-                                                Some(cell)
-                                            }
-                                            Some(_) | None => None,
-                                        };
-                                        replacements.insert(key, replacement);
-                                    }
-                                    cells.push(source_cell);
-                                }
-                            }
-                            (cells, keys, replacements)
-                        };
-                        let source_state = &self.runtime_workbook(clipboard.workbook)?.loaded.state;
-                        if clipboard.mode == XL_COPY {
-                            source_state.validate_copy_source_cells(
-                                clipboard_sheet_id,
-                                &source_keys,
-                            )?;
-                        } else {
-                            source_state.validate_cut_source_cells(
-                                clipboard_sheet_id,
-                                &source_keys,
-                            )?;
-                        }
-                        let source_height = clipboard_rect.height();
-                        let source_width = clipboard_rect.width();
-                        let paste_height = if transpose {
-                            source_width
-                        } else {
-                            source_height
-                        };
-                        let paste_width = if transpose {
-                            source_height
-                        } else {
-                            source_width
-                        };
-                        let target_rect = if rect.height() == 1 && rect.width() == 1 {
-                            let row_last = rect
-                                .row_first
-                                .checked_add(paste_height - 1)
-                                .ok_or_else(|| {
-                                    OmError::invalid_argument(
-                                        "Range.PasteSpecial destination overflows worksheet rows",
-                                    )
-                                })?;
-                            let col_last = rect
-                                .col_first
-                                .checked_add(paste_width - 1)
-                                .ok_or_else(|| {
-                                OmError::invalid_argument(
-                                    "Range.PasteSpecial destination overflows worksheet columns",
-                                )
-                            })?;
-                            if row_last > EXCEL_MAX_ROW_INDEX {
-                                return Err(OmError::invalid_argument(
-                                    "Range.PasteSpecial destination overflows worksheet rows",
-                                ));
-                            }
-                            if col_last > EXCEL_MAX_COLUMN_INDEX {
-                                return Err(OmError::invalid_argument(
-                                    "Range.PasteSpecial destination overflows worksheet columns",
-                                ));
-                            }
-                            Rect {
-                                row_first: rect.row_first,
-                                row_last,
-                                col_first: rect.col_first,
-                                col_last,
-                            }
-                        } else {
-                            if rect.height() != paste_height || rect.width() != paste_width {
-                                return Err(OmError::invalid_argument(
-                                    "Range.PasteSpecial destination must be a single cell or match the clipboard range size",
-                                ));
-                            }
-                            rect
-                        };
-
-                        let destination_state = &self.runtime_workbook(workbook)?.loaded.state;
-                        let destination_worksheet =
-                            destination_state.worksheet_data_for_sheet(sheet_id)?;
-                        let plan_paste =
-                            |destination_worksheet: &WorksheetData|
-                             -> OmResult<
-                                BTreeMap<(u32, u32), Option<excel_model::CellData>>,
-                            > {
-                                let mut replacements = BTreeMap::new();
-                                for row in target_rect.row_first..=target_rect.row_last {
-                                    for col in target_rect.col_first..=target_rect.col_last {
-                                        let key = (row, col);
-                                        let row_offset = row - target_rect.row_first;
-                                        let col_offset = col - target_rect.col_first;
-                                        let source_row_offset =
-                                            if transpose { col_offset } else { row_offset };
-                                        let source_col_offset =
-                                            if transpose { row_offset } else { col_offset };
-                                        let source_row =
-                                            clipboard_rect.row_first + source_row_offset;
-                                        let source_col =
-                                            clipboard_rect.col_first + source_col_offset;
-                                        let source_index = u64::from(source_row_offset)
-                                            .checked_mul(u64::from(source_width))
-                                            .and_then(|index| {
-                                                index.checked_add(u64::from(source_col_offset))
-                                            })
-                                            .and_then(|index| usize::try_from(index).ok())
-                                            .ok_or_else(|| {
-                                                OmError::invalid_argument(
-                                                    "Range.PasteSpecial source index overflows platform limits",
-                                                )
-                                            })?;
-                                        let source_cell = source_cells
-                                            .get(source_index)
-                                            .ok_or_else(|| {
-                                                OmError::invalid_state(
-                                                    "Range.PasteSpecial source snapshot is incomplete",
-                                                )
-                                            })?
-                                            .as_ref();
-                                        let source_is_blank = match paste_type {
-                                            XL_PASTE_ALL
-                                            | XL_PASTE_ALL_EXCEPT_BORDERS
-                                            | XL_PASTE_ALL_MERGING_CONDITIONAL_FORMATS
-                                            | XL_PASTE_ALL_USING_SOURCE_THEME => source_cell
-                                                .is_none_or(|cell| {
-                                                    cell.value == CellValue::Blank
-                                                        && cell.formula.is_none()
-                                                        && cell.style_id.is_none()
-                                                }),
-                                            XL_PASTE_VALUES
-                                            | XL_PASTE_FORMULAS
-                                            | XL_PASTE_VALUES_AND_NUMBER_FORMATS
-                                            | XL_PASTE_FORMULAS_AND_NUMBER_FORMATS => source_cell
-                                                .is_none_or(|cell| {
-                                                    cell.value == CellValue::Blank
-                                                        && cell.formula.is_none()
-                                                }),
-                                            XL_PASTE_FORMATS => source_cell
-                                                .is_none_or(|cell| cell.style_id.is_none()),
-                                            _ => {
-                                                unreachable!("unsupported paste type was rejected")
-                                            }
-                                        };
-                                        if skip_blanks && source_is_blank {
-                                            continue;
-                                        }
-                                        let existing =
-                                            destination_worksheet.cells.get(&key).cloned();
-                                        let mut next_cell =
-                                            existing.clone().unwrap_or(excel_model::CellData {
-                                                value: CellValue::Blank,
-                                                formula: None,
-                                                style_id: None,
-                                            });
-                                        match paste_type {
-                                            XL_PASTE_ALL
-                                            | XL_PASTE_ALL_EXCEPT_BORDERS
-                                            | XL_PASTE_ALL_MERGING_CONDITIONAL_FORMATS
-                                            | XL_PASTE_ALL_USING_SOURCE_THEME
-                                            | XL_PASTE_VALUES
-                                            | XL_PASTE_VALUES_AND_NUMBER_FORMATS => {
-                                                if operation == XL_PASTE_SPECIAL_OPERATION_NONE {
-                                                    if paste_type_is_all_like {
-                                                        next_cell = source_cell.cloned().unwrap_or(
-                                                            excel_model::CellData {
-                                                                value: CellValue::Blank,
-                                                                formula: None,
-                                                                style_id: None,
-                                                            },
-                                                        );
-                                                        if clipboard.mode == XL_COPY {
-                                                            if let Some(formula) =
-                                                                next_cell.formula.as_mut()
-                                                            {
-                                                                if !formula.is_r1c1 {
-                                                                    formula.text =
-                                                                        shift_formula_a1_references(
-                                                                            &formula.text,
-                                                                            i64::from(row)
-                                                                                - i64::from(
-                                                                                    source_row,
-                                                                                ),
-                                                                            i64::from(col)
-                                                                                - i64::from(
-                                                                                    source_col,
-                                                                                ),
-                                                                        );
-                                                                }
-                                                            }
-                                                        }
-                                                    } else {
-                                                        next_cell.value = source_cell
-                                                            .map(|cell| cell.value.clone())
-                                                            .unwrap_or(CellValue::Blank);
-                                                        next_cell.formula = None;
-                                                        if paste_type
-                                                            == XL_PASTE_VALUES_AND_NUMBER_FORMATS
-                                                        {
-                                                            next_cell.style_id = source_cell
-                                                                .and_then(|cell| cell.style_id);
-                                                        }
-                                                    }
-                                                } else {
-                                                    let source_value = source_cell
-                                                        .map(|cell| cell.value.clone())
-                                                        .unwrap_or(CellValue::Blank);
-                                                    let CellValue::Number(destination_value) =
-                                                        next_cell.value
-                                                    else {
-                                                        return Err(OmError::type_mismatch(
-                                                            "Range.PasteSpecial Operation requires numeric destination values",
-                                                        ));
-                                                    };
-                                                    let CellValue::Number(source_value) =
-                                                        source_value
-                                                    else {
-                                                        return Err(OmError::type_mismatch(
-                                                            "Range.PasteSpecial Operation requires numeric source values",
-                                                        ));
-                                                    };
-                                                    let result = match operation {
-                                                        XL_PASTE_SPECIAL_OPERATION_ADD => {
-                                                            destination_value + source_value
-                                                        }
-                                                        XL_PASTE_SPECIAL_OPERATION_SUBTRACT => {
-                                                            destination_value - source_value
-                                                        }
-                                                        XL_PASTE_SPECIAL_OPERATION_MULTIPLY => {
-                                                            destination_value * source_value
-                                                        }
-                                                        XL_PASTE_SPECIAL_OPERATION_DIVIDE => {
-                                                            if source_value == 0.0 {
-                                                                return Err(
-                                                                    OmError::invalid_argument(
-                                                                        "Range.PasteSpecial Operation cannot divide by zero",
-                                                                    ),
-                                                                );
-                                                            }
-                                                            destination_value / source_value
-                                                        }
-                                                        _ => unreachable!(
-                                                            "unsupported operation was rejected"
-                                                        ),
-                                                    };
-                                                    next_cell.value =
-                                                        CellValue::try_number(result).map_err(|_| {
-                                                            OmError::invalid_argument(
-                                                                "Range.PasteSpecial Operation result must be finite",
-                                                            )
-                                                        })?;
-                                                    next_cell.formula = None;
-                                                    if matches!(
-                                                        paste_type,
-                                                        XL_PASTE_ALL
-                                                            | XL_PASTE_ALL_EXCEPT_BORDERS
-                                                            | XL_PASTE_ALL_MERGING_CONDITIONAL_FORMATS
-                                                            | XL_PASTE_ALL_USING_SOURCE_THEME
-                                                            | XL_PASTE_VALUES_AND_NUMBER_FORMATS
-                                                    ) {
-                                                        next_cell.style_id = source_cell
-                                                            .and_then(|cell| cell.style_id);
-                                                    }
-                                                }
-                                            }
-                                            XL_PASTE_FORMULAS
-                                            | XL_PASTE_FORMULAS_AND_NUMBER_FORMATS => {
-                                                next_cell.value = source_cell
-                                                    .map(|cell| cell.value.clone())
-                                                    .unwrap_or(CellValue::Blank);
-                                                next_cell.formula = source_cell
-                                                    .and_then(|cell| cell.formula.clone());
-                                                if clipboard.mode == XL_COPY {
-                                                    if let Some(formula) =
-                                                        next_cell.formula.as_mut()
-                                                    {
-                                                        if !formula.is_r1c1 {
-                                                            formula.text =
-                                                                shift_formula_a1_references(
-                                                                    &formula.text,
-                                                                    i64::from(row)
-                                                                        - i64::from(source_row),
-                                                                    i64::from(col)
-                                                                        - i64::from(source_col),
-                                                                );
-                                                        }
-                                                    }
-                                                }
-                                                if paste_type
-                                                    == XL_PASTE_FORMULAS_AND_NUMBER_FORMATS
-                                                {
-                                                    next_cell.style_id =
-                                                        source_cell.and_then(|cell| cell.style_id);
-                                                }
-                                            }
-                                            XL_PASTE_FORMATS => {
-                                                next_cell.style_id =
-                                                    source_cell.and_then(|cell| cell.style_id);
-                                            }
-                                            _ => {
-                                                unreachable!("unsupported paste type was rejected")
-                                            }
-                                        }
-                                        let replacement = if matches!(
-                                            next_cell.value,
-                                            CellValue::Blank
-                                        )
-                                            && next_cell.formula.is_none()
-                                            && next_cell.style_id.is_none()
-                                        {
-                                            None
-                                        } else {
-                                            Some(next_cell)
-                                        };
-                                        replacements.insert(key, replacement);
-                                    }
-                                }
-                                Ok(replacements)
-                            };
-                        let destination_replacements = plan_paste(destination_worksheet)?;
-                        if clipboard.mode == XL_COPY {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime
-                                .loaded
-                                .state
-                                .copy_cells_with_change(sheet_id, destination_replacements)?
-                            {
-                                runtime.mark_semantic_dirty();
-                            }
-                        } else if workbook == clipboard.workbook {
-                            let mut prepared_state =
-                                self.runtime_workbook(workbook)?.loaded.state.clone();
-                            let changed = if sheet_id == clipboard_sheet_id {
-                                let mut replacements = source_replacements;
-                                replacements.retain(|(row, col), _| {
-                                    !(target_rect.row_first..=target_rect.row_last).contains(row)
-                                        || !(target_rect.col_first..=target_rect.col_last)
-                                            .contains(col)
-                                });
-                                replacements.extend(destination_replacements);
-                                prepared_state.cut_cells_with_change(sheet_id, replacements)?
-                            } else {
-                                let mut changed = prepared_state
-                                    .cut_cells_with_change(sheet_id, destination_replacements)?;
-                                changed |= prepared_state.cut_cells_with_change(
-                                    clipboard_sheet_id,
-                                    source_replacements,
-                                )?;
-                                changed
-                            };
-                            let runtime = self
-                                .workbooks
-                                .get_mut(&workbook.0.0)
-                                .expect("validated workbook must remain registered");
-                            runtime.loaded.state = prepared_state;
-                            if changed {
-                                runtime.mark_semantic_dirty();
-                            }
-                        } else {
-                            let mut prepared_destination_state =
-                                self.runtime_workbook(workbook)?.loaded.state.clone();
-                            let destination_changed = prepared_destination_state
-                                .cut_cells_with_change(sheet_id, destination_replacements)?;
-                            let mut prepared_source_state = self
-                                .runtime_workbook(clipboard.workbook)?
-                                .loaded
-                                .state
-                                .clone();
-                            let source_changed = prepared_source_state.cut_cells_with_change(
-                                clipboard_sheet_id,
-                                source_replacements,
-                            )?;
-
-                            {
-                                let destination_runtime = self
-                                    .workbooks
-                                    .get_mut(&workbook.0.0)
-                                    .expect("validated destination workbook must remain registered");
-                                destination_runtime.loaded.state = prepared_destination_state;
-                                if destination_changed {
-                                    destination_runtime.mark_semantic_dirty();
-                                }
-                            }
-                            {
-                                let source_runtime = self
-                                    .workbooks
-                                    .get_mut(&clipboard.workbook.0.0)
-                                    .expect("validated source workbook must remain registered");
-                                source_runtime.loaded.state = prepared_source_state;
-                                if source_changed {
-                                    source_runtime.mark_semantic_dirty();
-                                }
-                            }
-                        }
-
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        self.find_state = None;
-                        Ok(OmValue::Empty)
-                    }
-                    "Select" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "Range.Select does not accept arguments",
-                            ));
-                        }
-                        self.set_selection(workbook, sheet_id, rect);
-                        Ok(OmValue::Empty)
-                    }
-                    "Calculate" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "Range.Calculate does not accept arguments",
-                            ));
-                        }
-                        self.calculate_sheet_formulas(workbook, sheet_id, Some(rect))?;
-                        self.record_calculation_snapshot(
-                            workbook,
-                            WorkbookCalculationState::PartiallyCalculated,
-                        )?;
-                        Ok(OmValue::Empty)
-                    }
-                    "ClearContents" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "Range.ClearContents does not accept arguments",
-                            ));
-                        }
-                        let range = self.range_ref(workbook, sheet_id, rect)?;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        if runtime
-                            .loaded
-                            .state
-                            .clear_range_contents_with_change(&range)?
-                        {
-                            runtime.mark_semantic_dirty();
-                        }
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        Ok(OmValue::Empty)
-                    }
-                    "Clear" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "Range.Clear does not accept arguments",
-                            ));
-                        }
-                        let range = self.range_ref(workbook, sheet_id, rect)?;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        if runtime
-                            .loaded
-                            .state
-                            .clear_range_with_change(&range)?
-                        {
-                            runtime.mark_semantic_dirty();
-                        }
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        Ok(OmValue::Empty)
-                    }
-                    "ClearFormats" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "Range.ClearFormats does not accept arguments",
-                            ));
-                        }
-                        let range = self.range_ref(workbook, sheet_id, rect)?;
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        if runtime
-                            .loaded
-                            .state
-                            .clear_range_formats_with_change(&range)?
-                        {
-                            runtime.mark_semantic_dirty();
-                        }
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        Ok(OmValue::Empty)
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "Range.{member} is not implemented as a method"
-                    ))),
-                }
-            }
+            } => self.dispatch_invoke_range(workbook, range, projection, member, args),
             RuntimeObjectKind::Areas { workbook, range } => {
                 self.dispatch_invoke_areas(workbook, range, member, args)
             }
@@ -14235,168 +3245,7 @@ impl ExcelRuntime {
                 workbook,
                 chart_object_id,
                 parent,
-            } => {
-                if matches!(
-                    member,
-                    "Activate"
-                        | "Select"
-                        | "BringToFront"
-                        | "Copy"
-                        | "Cut"
-                        | "Duplicate"
-                        | "CopyPicture"
-                        | "Delete"
-                        | "SendToBack"
-                        | "ZOrder"
-                        | "IncrementLeft"
-                        | "IncrementTop"
-                        | "IncrementRotation"
-                        | "ScaleWidth"
-                        | "ScaleHeight"
-                ) {
-                    self.focus_member_supported("ChartObject", member, false)?;
-                }
-
-                match member {
-                    "Copy" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "ChartObject.Copy does not accept arguments",
-                            ));
-                        }
-                        let chart_object = self.chart_object_model(workbook, chart_object_id)?;
-                        self.chart_model(workbook, chart_object.chart_id)?;
-                        self.set_headless_copy_mode();
-                        Ok(OmValue::Empty)
-                    }
-                    "Cut" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "ChartObject.Cut does not accept arguments",
-                            ));
-                        }
-                        let chart_object = self.chart_object_model(workbook, chart_object_id)?;
-                        self.chart_model(workbook, chart_object.chart_id)?;
-                        if self.runtime_workbook(workbook)?.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        self.set_headless_cut_mode();
-                        Ok(OmValue::Empty)
-                    }
-                    "Duplicate" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "ChartObject.Duplicate does not accept arguments",
-                            ));
-                        }
-                        let duplicate_id =
-                            self.duplicate_chart_object(workbook, chart_object_id)?;
-                        Ok(OmValue::Object(
-                            self.register_chart_object_handle_with_parent_origin(
-                                workbook,
-                                duplicate_id,
-                                parent,
-                            ),
-                        ))
-                    }
-                    "BringToFront" | "SendToBack" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(format!(
-                                "ChartObject.{member} does not accept arguments"
-                            )));
-                        }
-                        self.move_chart_objects_z_order(workbook, &[chart_object_id], member)?;
-                        Ok(OmValue::Empty)
-                    }
-                    "CopyPicture" => {
-                        validate_copy_picture_args(args, 2, "ChartObject.CopyPicture")?;
-                        let chart_object = self.chart_object_model(workbook, chart_object_id)?;
-                        self.chart_model(workbook, chart_object.chart_id)?;
-                        self.set_headless_copy_mode();
-                        Ok(OmValue::Empty)
-                    }
-                    "Delete" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "ChartObject.Delete does not accept arguments",
-                            ));
-                        }
-                        Ok(OmValue::Bool(
-                            self.delete_chart_object(workbook, chart_object_id)?,
-                        ))
-                    }
-                    "ZOrder" => {
-                        let [command] = args else {
-                            return Err(OmError::invalid_argument(
-                                "ChartObject.ZOrder expects a single MsoZOrderCmd argument",
-                            ));
-                        };
-                        let operation = chart_object_z_order_operation(command, "ChartObject")?;
-                        self.move_chart_objects_z_order(workbook, &[chart_object_id], operation)?;
-                        Ok(OmValue::Empty)
-                    }
-                    "IncrementLeft" | "IncrementTop" | "IncrementRotation" | "ScaleWidth"
-                    | "ScaleHeight" => {
-                        let host_sheet_id = self
-                            .chart_object_model(workbook, chart_object_id)?
-                            .host_sheet_id;
-                        let parent = parent.unwrap_or(ChartObjectsParent::Worksheet(host_sheet_id));
-                        let shape_range = self.register_shape_range_handle(
-                            workbook,
-                            ShapeRangeSource::ChartObject {
-                                chart_object_id,
-                                parent,
-                            },
-                        );
-                        self.dispatch_invoke(shape_range, member, args)
-                    }
-                    "Activate" | "Select" => {
-                        if member == "Activate" && !args.is_empty() {
-                            return Err(OmError::invalid_argument(format!(
-                                "ChartObject.{member} does not accept arguments"
-                            )));
-                        }
-                        if member == "Select" {
-                            if args.len() > 1 {
-                                return Err(OmError::invalid_argument(
-                                    "ChartObject.Select accepts at most a Replace argument",
-                                ));
-                            }
-                            if let Some(value) = args.first()
-                                && !om_value_is_omitted(value)
-                            {
-                                coerce_optional_bool_arg(
-                                    value,
-                                    true,
-                                    "ChartObject.Select Replace",
-                                )?;
-                            }
-                        }
-                        let chart_object =
-                            self.chart_object_model(workbook, chart_object_id)?.clone();
-                        self.chart_model(workbook, chart_object.chart_id)?;
-                        let operation = format!("ChartObject.{member}");
-                        self.ensure_worksheet_visible(
-                            workbook,
-                            chart_object.host_sheet_id,
-                            operation.as_str(),
-                        )?;
-                        self.set_selection(
-                            workbook,
-                            chart_object.host_sheet_id,
-                            Rect::single_cell(1, 1),
-                        );
-                        self.active_chart = Some((workbook, chart_object.chart_id, parent));
-                        Ok(OmValue::Empty)
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "ChartObject.{member} is not implemented as a method"
-                    ))),
-                }
-            }
+            } => self.dispatch_invoke_chart_object(workbook, chart_object_id, parent, member, args),
             RuntimeObjectKind::ShapeRange { workbook, source } => {
                 self.dispatch_invoke_shape_range(workbook, source, member, args)
             }
@@ -14404,2651 +3253,14 @@ impl ExcelRuntime {
                 workbook,
                 chart_id,
                 chart_object_parent,
-            } => match member {
-                "Activate" | "Select" => {
-                    if member == "Activate" && !args.is_empty() {
-                        return Err(OmError::invalid_argument(format!(
-                            "Chart.{member} does not accept arguments"
-                        )));
-                    }
-                    if member == "Select" {
-                        if args.len() > 1 {
-                            return Err(OmError::invalid_argument(
-                                "Chart.Select accepts at most a Replace argument",
-                            ));
-                        }
-                        if let Some(value) = args.first()
-                            && !om_value_is_omitted(value)
-                        {
-                            coerce_optional_bool_arg(value, true, "Chart.Select Replace")?;
-                        }
-                    }
-                    if let Some(sheet_id) = self.chart_sheet_id_for_chart(workbook, chart_id)? {
-                        let operation = format!("Chart.{member}");
-                        self.ensure_worksheet_visible(workbook, sheet_id, operation.as_str())?;
-                        self.set_selection(workbook, sheet_id, Rect::single_cell(1, 1));
-                        return Ok(OmValue::Empty);
-                    };
-                    let Some(sheet_id) = self
-                        .runtime_workbook(workbook)?
-                        .loaded
-                        .state
-                        .drawings
-                        .values()
-                        .find_map(|drawing| {
-                            drawing
-                                .objects
-                                .iter()
-                                .any(|object| match object {
-                                    DrawingObjectModel::ChartFrame(chart_object) => {
-                                        chart_object.chart_id == chart_id
-                                    }
-                                    DrawingObjectModel::UnsupportedRaw { .. } => false,
-                                })
-                                .then_some(drawing.host_sheet_id)
-                        })
-                    else {
-                        return Err(OmError::new(OmErrorCode::NotFound, "chart not found"));
-                    };
-                    let operation = format!("Chart.{member}");
-                    self.ensure_worksheet_visible(workbook, sheet_id, operation.as_str())?;
-                    self.set_selection(workbook, sheet_id, Rect::single_cell(1, 1));
-                    self.active_chart = Some((workbook, chart_id, chart_object_parent));
-                    Ok(OmValue::Empty)
-                }
-                "Copy" => {
-                    let Some(sheet_id) = self.chart_sheet_id_for_chart(workbook, chart_id)? else {
-                        self.chart_model(workbook, chart_id)?;
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "embedded Chart.Copy does not accept arguments",
-                            ));
-                        }
-                        self.set_headless_copy_mode();
-                        return Ok(OmValue::Empty);
-                    };
-                    Self::ensure_pivot_sheet_lifecycle_supported(
-                        self.runtime_workbook(workbook)?,
-                        "Chart.Copy",
-                    )?;
-                    if let Some((target, _)) = self.worksheet_placement_target(
-                        workbook, args.first(), args.get(1), "Chart.Copy",
-                    )? {
-                        Self::ensure_pivot_sheet_lifecycle_supported(
-                            self.runtime_workbook(target)?,
-                            "Chart.Copy",
-                        )?;
-                    }
-                    let sheet_handle = self.register_worksheet_handle(workbook, sheet_id);
-                    self.dispatch_invoke(sheet_handle.0, "Copy", args)
-                }
-                "Move" => {
-                    if args.len() > 2 {
-                        return Err(OmError::invalid_argument(
-                            "Chart.Move accepts at most Before and After arguments",
-                        ));
-                    }
-                    if let Some(sheet_id) = self.chart_sheet_id_for_chart(workbook, chart_id)? {
-                        self.move_worksheet(workbook, sheet_id, args)?;
-                        return Ok(OmValue::Empty);
-                    };
-
-                    let Some((source_sheet_id, chart_object_id, chart_object_name)) =
-                        self.embedded_chart_object_for_chart(workbook, chart_id)?
-                    else {
-                        return Err(OmError::new(OmErrorCode::NotFound, "chart not found"));
-                    };
-                    let source_chart = self.chart_model(workbook, chart_id)?.clone();
-                    let source_chart_support_part_sources = self
-                        .chart_support_part_sources_for_chart(
-                            workbook,
-                            source_sheet_id,
-                            &source_chart,
-                        )?;
-                    let source_pending_chart_relationship_graph = self
-                        .pending_chart_relationship_graph_for_chart(
-                            workbook,
-                            source_sheet_id,
-                            &source_chart,
-                        )?;
-                    if self.runtime_workbook(workbook)?.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-
-                    let placement_target = self.worksheet_placement_target(
-                        workbook,
-                        args.first(),
-                        args.get(1),
-                        "Chart.Move",
-                    )?;
-                    Self::ensure_pivot_sheet_lifecycle_supported(
-                        self.runtime_workbook(workbook)?,
-                        "Chart.Move",
-                    )?;
-                    if let Some((target, _)) = placement_target {
-                        Self::ensure_pivot_sheet_lifecycle_supported(
-                            self.runtime_workbook(target)?,
-                            "Chart.Move",
-                        )?;
-                    }
-                    let (target_workbook, insertion_index, default_sheet_to_delete) =
-                        if let Some((target_workbook, insertion_index)) = placement_target {
-                            (target_workbook, insertion_index, None)
-                        } else {
-                            let target_workbook = self.create_workbook()?;
-                            let runtime = self.runtime_workbook(target_workbook)?;
-                            let default_sheet_id = runtime
-                                .loaded
-                                .state
-                                .worksheets()
-                                .first()
-                                .map(|worksheet| worksheet.id)
-                                .ok_or_else(|| {
-                                    OmError::new(
-                                        OmErrorCode::InvalidState,
-                                        "workbook has no worksheets",
-                                    )
-                                })?;
-                            (
-                                target_workbook,
-                                runtime.loaded.state.worksheets().len(),
-                                Some(default_sheet_id),
-                            )
-                        };
-
-                    let placement_args = {
-                        let worksheets = &self
-                            .runtime_workbook(target_workbook)?
-                            .loaded
-                            .state
-                            .worksheets();
-                        if insertion_index >= worksheets.len() {
-                            let last_sheet_id = worksheets
-                                .last()
-                                .map(|worksheet| worksheet.id)
-                                .ok_or_else(|| {
-                                    OmError::new(
-                                        OmErrorCode::InvalidState,
-                                        "workbook has no worksheets",
-                                    )
-                                })?;
-                            vec![
-                                OmValue::Missing,
-                                OmValue::Object(
-                                    self.register_worksheet_handle(target_workbook, last_sheet_id)
-                                        .0,
-                                ),
-                                OmValue::Missing,
-                                OmValue::Number(f64::from(XL_SHEET_TYPE_CHART)),
-                            ]
-                        } else {
-                            let before_sheet_id = worksheets[insertion_index].id;
-                            vec![
-                                OmValue::Object(
-                                    self.register_worksheet_handle(
-                                        target_workbook,
-                                        before_sheet_id,
-                                    )
-                                    .0,
-                                ),
-                                OmValue::Missing,
-                                OmValue::Missing,
-                                OmValue::Number(f64::from(XL_SHEET_TYPE_CHART)),
-                            ]
-                        }
-                    };
-                    let added_sheet = self.add_worksheet(target_workbook, &placement_args)?;
-                    let added_sheet_id = match self.runtime_object(added_sheet.0)? {
-                        RuntimeObjectKind::Worksheet { sheet_id, .. } => sheet_id,
-                        _ => unreachable!("worksheet handle should resolve to a worksheet object"),
-                    };
-                    let target_chart_id = {
-                        let runtime = self.runtime_workbook(target_workbook)?;
-                        runtime
-                            .loaded
-                            .state
-                            .chart_sheets
-                            .get(&added_sheet_id)
-                            .map(|binding| binding.chart_id)
-                            .ok_or_else(|| {
-                                OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "moved chart sheet is missing a chart binding",
-                                )
-                            })?
-                    };
-                    {
-                        let runtime = self.runtime_workbook_mut(target_workbook)?;
-                        let target_chart_raw_part_uri = runtime
-                            .loaded
-                            .state
-                            .charts
-                            .get(&target_chart_id)
-                            .and_then(|chart| chart.raw_part_uri.clone());
-                        let mut moved_chart = source_chart;
-                        moved_chart.id = target_chart_id;
-                        moved_chart.workbook_id = runtime.loaded.state.model().id;
-                        moved_chart.raw_part_uri = target_chart_raw_part_uri;
-                        moved_chart.content_dirty = true;
-                        moved_chart.dirty = true;
-                        runtime
-                            .loaded
-                            .state
-                            .charts
-                            .insert(target_chart_id, moved_chart);
-                        if !source_chart_support_part_sources.is_empty() {
-                            runtime
-                                .chart_support_part_sources
-                                .insert(target_chart_id, source_chart_support_part_sources);
-                        }
-                        if let Some(graph) = source_pending_chart_relationship_graph {
-                            runtime
-                                .loaded
-                                .pending_chart_relationship_graphs
-                                .insert(target_chart_id, graph);
-                        }
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    let moved_sheet_name = {
-                        let worksheets = &self
-                            .runtime_workbook(target_workbook)?
-                            .loaded
-                            .state
-                            .worksheets();
-                        let mut base = chart_object_name
-                            .chars()
-                            .map(|ch| {
-                                if matches!(ch, ':' | '\\' | '/' | '?' | '*' | '[' | ']')
-                                    || ch.is_control()
-                                {
-                                    ' '
-                                } else {
-                                    ch
-                                }
-                            })
-                            .collect::<String>()
-                            .trim()
-                            .chars()
-                            .take(31)
-                            .collect::<String>();
-                        if base.is_empty() {
-                            base = "Chart".to_string();
-                        }
-                        if !worksheets.iter().any(|worksheet| {
-                            worksheet.id != added_sheet_id
-                                && worksheet.name.eq_ignore_ascii_case(base.as_str())
-                        }) {
-                            base
-                        } else {
-                            let mut suffix = 2usize;
-                            loop {
-                                let suffix_text = format!(" ({suffix})");
-                                let base_len = 31usize.saturating_sub(suffix_text.chars().count());
-                                let candidate_base =
-                                    base.chars().take(base_len).collect::<String>();
-                                let candidate =
-                                    format!("{}{}", candidate_base.trim_end(), suffix_text);
-                                if !worksheets.iter().any(|worksheet| {
-                                    worksheet.id != added_sheet_id
-                                        && worksheet.name.eq_ignore_ascii_case(candidate.as_str())
-                                }) {
-                                    break candidate;
-                                }
-                                suffix += 1;
-                            }
-                        }
-                    };
-                    self.dispatch_set(added_sheet.0, "Name", OmValue::Text(moved_sheet_name), &[])?;
-                    if let Some(default_sheet_id) = default_sheet_to_delete {
-                        self.delete_worksheet(target_workbook, default_sheet_id, false)?;
-                    }
-                    self.delete_chart_object(workbook, chart_object_id)?;
-                    self.set_selection(target_workbook, added_sheet_id, Rect::single_cell(1, 1));
-                    self.active_chart = Some((target_workbook, target_chart_id, None));
-                    Ok(OmValue::Empty)
-                }
-                "Protect" => {
-                    if args.len() > 5 {
-                        return Err(OmError::invalid_argument(
-                            "Chart.Protect accepts at most Password, DrawingObjects, Contents, Scenarios, and UserInterfaceOnly arguments",
-                        ));
-                    }
-                    validate_optional_text_arg(args, 0, "Chart.Protect Password")?;
-                    self.chart_model(workbook, chart_id)?;
-                    let drawing_objects = args
-                        .get(1)
-                        .map(|value| {
-                            coerce_optional_bool_arg(value, true, "Chart.Protect DrawingObjects")
-                        })
-                        .transpose()?
-                        .unwrap_or(true);
-                    let contents = args
-                        .get(2)
-                        .map(|value| {
-                            coerce_optional_bool_arg(value, true, "Chart.Protect Contents")
-                        })
-                        .transpose()?
-                        .unwrap_or(true);
-                    if let Some(value) = args.get(3) {
-                        coerce_optional_bool_arg(value, true, "Chart.Protect Scenarios")?;
-                    }
-                    let user_interface_only = args
-                        .get(4)
-                        .map(|value| {
-                            coerce_optional_bool_arg(
-                                value,
-                                false,
-                                "Chart.Protect UserInterfaceOnly",
-                            )
-                        })
-                        .transpose()?
-                        .unwrap_or(false);
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    let current = chart.protection.unwrap_or_default();
-                    let next = ChartProtectionModel {
-                        drawing_objects,
-                        contents,
-                        user_interface_only,
-                        ..current
-                    };
-                    if chart.protection != Some(next) {
-                        chart.protection = Some(next);
-                        chart.protection_dirty = true;
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    Ok(OmValue::Empty)
-                }
-                "Unprotect" => {
-                    if args.len() > 1 {
-                        return Err(OmError::invalid_argument(
-                            "Chart.Unprotect accepts at most a Password argument",
-                        ));
-                    }
-                    validate_optional_text_arg(args, 0, "Chart.Unprotect Password")?;
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    if chart.protection.is_some() {
-                        chart.protection = None;
-                        chart.protection_dirty = true;
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    Ok(OmValue::Empty)
-                }
-                "Refresh" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "Chart.Refresh does not accept arguments",
-                        ));
-                    }
-                    self.chart_model(workbook, chart_id)?;
-                    Err(unsupported_execution_backend("Chart", "Refresh", "refresh"))
-                }
-                "CheckSpelling" => {
-                    validate_check_spelling_args(args, "Chart")?;
-                    self.chart_model(workbook, chart_id)?;
-                    Err(unsupported_execution_backend(
-                        "Chart",
-                        "CheckSpelling",
-                        "spelling",
-                    ))
-                }
-                "Deselect" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "Chart.Deselect does not accept arguments",
-                        ));
-                    }
-                    self.chart_model(workbook, chart_id)?;
-                    if self
-                        .active_chart
-                        .is_some_and(|(active_workbook, active_chart_id, _)| {
-                            active_workbook == workbook && active_chart_id == chart_id
-                        })
-                    {
-                        self.active_chart = None;
-                    }
-                    Ok(OmValue::Empty)
-                }
-                "ClearToMatchColorStyle" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(format!(
-                            "Chart.{member} does not accept arguments"
-                        )));
-                    }
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    chart.content_dirty = true;
-                    chart.dirty = true;
-                    runtime.mark_semantic_dirty();
-                    self.find_state = None;
-                    self.cut_copy_mode = None;
-                    self.clipboard = None;
-                    Ok(OmValue::Empty)
-                }
-                "ClearToMatchStyle" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "Chart.ClearToMatchStyle does not accept arguments",
-                        ));
-                    }
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    let mut changed = false;
-                    if chart.rounded_corners.take().is_some() {
-                        changed = true;
-                    }
-                    let clear_data_label_formatting = |data_labels: &mut ChartDataLabelsModel| {
-                        let changed = data_labels.number_format.is_some()
-                            || data_labels.number_format_linked.is_some()
-                            || data_labels.position.is_some()
-                            || data_labels.separator.is_some();
-                        if changed {
-                            data_labels.number_format = None;
-                            data_labels.number_format_linked = None;
-                            data_labels.position = None;
-                            data_labels.separator = None;
-                            data_labels.dirty = true;
-                        }
-                        changed
-                    };
-                    if let Some(data_labels) = chart.data_labels.as_mut()
-                        && clear_data_label_formatting(data_labels)
-                    {
-                        changed = true;
-                    }
-                    if let Some(data_table) = chart.data_table.as_mut() {
-                        let cleared_data_table = data_table.has_border_horizontal.is_some()
-                            || data_table.has_border_vertical.is_some()
-                            || data_table.has_border_outline.is_some();
-                        if cleared_data_table {
-                            data_table.has_border_horizontal = None;
-                            data_table.has_border_vertical = None;
-                            data_table.has_border_outline = None;
-                            data_table.dirty = true;
-                            chart.data_table_dirty = true;
-                            changed = true;
-                        }
-                    }
-                    for axis in &mut chart.axes {
-                        if axis.tick_label_number_format.is_some()
-                            || axis.tick_label_number_format_linked.is_some()
-                        {
-                            axis.tick_label_number_format = None;
-                            axis.tick_label_number_format_linked = None;
-                            changed = true;
-                        }
-                    }
-                    for series in &mut chart.series {
-                        let cleared_series = series.bar_shape.is_some()
-                            || series.smooth.is_some()
-                            || series.marker_style.is_some()
-                            || series.marker_size.is_some()
-                            || series.invert_if_negative.is_some()
-                            || !series.points.is_empty();
-                        if cleared_series {
-                            series.bar_shape = None;
-                            series.smooth = None;
-                            series.marker_style = None;
-                            series.marker_size = None;
-                            series.invert_if_negative = None;
-                            series.points.clear();
-                            changed = true;
-                        }
-                        if let Some(data_labels) = series.data_labels.as_mut()
-                            && clear_data_label_formatting(data_labels)
-                        {
-                            changed = true;
-                        }
-                        for data_labels in series.point_data_labels.values_mut() {
-                            if clear_data_label_formatting(data_labels) {
-                                changed = true;
-                            }
-                        }
-                    }
-                    if changed {
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    Ok(OmValue::Empty)
-                }
-                "ApplyLayout" => {
-                    if args.is_empty() || args.len() > 2 {
-                        return Err(OmError::invalid_argument(
-                            "Chart.ApplyLayout expects Layout and optional ChartType arguments",
-                        ));
-                    }
-                    self.chart_model(workbook, chart_id)?;
-                    let layout = coerce_u32_arg(&args[0], "Chart.ApplyLayout Layout")?;
-                    if !(1..=10).contains(&layout) {
-                        return Err(OmError::invalid_argument(
-                            "Chart.ApplyLayout Layout expects a value from 1 to 10",
-                        ));
-                    }
-                    if args.get(1).is_none_or(om_value_is_omitted) {
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    if let Some(chart_type) = args.get(1)
-                        && !om_value_is_omitted(chart_type)
-                    {
-                        let chart = self.register_chart_handle(workbook, chart_id);
-                        self.dispatch_set(chart, "ChartType", chart_type.clone(), &[])?;
-                    }
-                    Ok(OmValue::Empty)
-                }
-                "ApplyCustomType" => {
-                    if args.is_empty() || args.len() > 2 {
-                        return Err(OmError::invalid_argument(
-                            "Chart.ApplyCustomType expects ChartType and optional TypeName arguments",
-                        ));
-                    }
-                    self.chart_model(workbook, chart_id)?;
-                    if let Some(type_name) = args.get(1)
-                        && !om_value_is_omitted(type_name)
-                    {
-                        match type_name {
-                            OmValue::Text(name) if !name.is_empty() => {}
-                            OmValue::Text(_) => {
-                                return Err(OmError::invalid_argument(
-                                    "Chart.ApplyCustomType TypeName must not be empty",
-                                ));
-                            }
-                            _ => {
-                                return Err(OmError::type_mismatch(
-                                    "Chart.ApplyCustomType TypeName expects a text value when provided",
-                                ));
-                            }
-                        }
-                    }
-                    let chart = self.register_chart_handle(workbook, chart_id);
-                    self.dispatch_set(chart, "ChartType", args[0].clone(), &[])?;
-                    Ok(OmValue::Empty)
-                }
-                "ChartWizard" => {
-                    if args.len() > 11 {
-                        return Err(OmError::invalid_argument(
-                            "Chart.ChartWizard accepts at most Source, Gallery, Format, PlotBy, CategoryLabels, SeriesLabels, HasLegend, Title, CategoryTitle, ValueTitle, and ExtraTitle arguments",
-                        ));
-                    }
-                    self.chart_model(workbook, chart_id)?;
-                    {
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        runtime.loaded.state.charts.get(&chart_id).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "chart not found")
-                        })?;
-                    }
-                    let chart = self.register_chart_handle(workbook, chart_id);
-
-                    if let Some(value) = args.get(1)
-                        && !om_value_is_omitted(value)
-                    {
-                        self.dispatch_set(chart, "ChartType", value.clone(), &[])?;
-                    }
-                    if let Some(value) = args.get(2)
-                        && !om_value_is_omitted(value)
-                    {
-                        let format = coerce_u32_arg(value, "Chart.ChartWizard Format")?;
-                        if !(1..=10).contains(&format) {
-                            return Err(OmError::invalid_argument(
-                                "Chart.ChartWizard Format expects a value from 1 to 10",
-                            ));
-                        }
-                    }
-                    let plot_by =
-                        chart_plot_by_from_optional_arg(args.get(3), "Chart.ChartWizard PlotBy")?;
-                    let label_flag = |index: usize, label: &str| -> OmResult<bool> {
-                        let Some(value) = args.get(index) else {
-                            return Ok(false);
-                        };
-                        if om_value_is_omitted(value) {
-                            return Ok(false);
-                        }
-                        let OmValue::Number(number) = value else {
-                            return Err(OmError::type_mismatch(format!(
-                                "{label} expects a numeric value when provided"
-                            )));
-                        };
-                        if !number.is_finite()
-                            || number.fract() != 0.0
-                            || *number < 0.0
-                            || *number > 1.0
-                        {
-                            return Err(OmError::invalid_argument(format!(
-                                "{label} supports 0 or 1 label rows/columns"
-                            )));
-                        }
-                        Ok(*number == 1.0)
-                    };
-                    let category_labels = label_flag(4, "Chart.ChartWizard CategoryLabels")?;
-                    let series_labels = label_flag(5, "Chart.ChartWizard SeriesLabels")?;
-
-                    if let Some(value) = args.first()
-                        && !om_value_is_omitted(value)
-                    {
-                        match value {
-                            OmValue::Object(_) => {
-                                let source_range = self.chart_source_range_from_arg(
-                                    workbook,
-                                    value,
-                                    "Chart.ChartWizard",
-                                )?;
-                                let new_series = self.chart_series_models_for_range_source(
-                                    workbook,
-                                    &source_range,
-                                    plot_by,
-                                    0,
-                                    0,
-                                    series_labels,
-                                    category_labels,
-                                )?;
-                                {
-                                    let runtime = self.runtime_workbook_mut(workbook)?;
-                                    if runtime.read_only {
-                                        return Err(OmError::new(
-                                            OmErrorCode::InvalidState,
-                                            "cannot modify a read-only workbook",
-                                        ));
-                                    }
-                                    let chart_model = runtime
-                                        .loaded
-                                        .state
-                                        .charts
-                                        .get_mut(&chart_id)
-                                        .ok_or_else(|| {
-                                            OmError::new(OmErrorCode::NotFound, "chart not found")
-                                        })?;
-                                    chart_model.series = new_series;
-                                    chart_model.content_dirty = true;
-                                    chart_model.dirty = true;
-                                    runtime.mark_semantic_dirty();
-                                }
-                                self.stale_series_handles_for_chart(workbook, chart_id);
-                                self.find_state = None;
-                                self.cut_copy_mode = None;
-                                self.clipboard = None;
-                            }
-                            _ => {
-                                return Err(OmError::type_mismatch(
-                                    "Chart.ChartWizard Source expects a Range object when provided",
-                                ));
-                            }
-                        }
-                    }
-
-                    if let Some(value) = args.get(6)
-                        && !om_value_is_omitted(value)
-                    {
-                        let has_legend =
-                            coerce_optional_bool_arg(value, false, "Chart.ChartWizard HasLegend")?;
-                        self.dispatch_set(chart, "HasLegend", OmValue::Bool(has_legend), &[])?;
-                    }
-                    if let Some(value) = args.get(7)
-                        && !om_value_is_omitted(value)
-                    {
-                        let OmValue::Text(title) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Chart.ChartWizard Title expects a text value when provided",
-                            ));
-                        };
-                        self.dispatch_set(chart, "HasTitle", OmValue::Bool(true), &[])?;
-                        let OmValue::Object(chart_title) =
-                            self.dispatch_get(chart, "ChartTitle", &[])?
-                        else {
-                            unreachable!("Chart.ChartTitle returned a non-object value")
-                        };
-                        self.dispatch_set(chart_title, "Text", OmValue::Text(title.clone()), &[])?;
-                    }
-                    if let Some(value) = args.get(8)
-                        && !om_value_is_omitted(value)
-                    {
-                        let OmValue::Text(title) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Chart.ChartWizard CategoryTitle expects a text value when provided",
-                            ));
-                        };
-                        let OmValue::Object(axis) = self.dispatch_get(
-                            chart,
-                            "Axes",
-                            &[OmValue::Number(f64::from(XL_CATEGORY))],
-                        )?
-                        else {
-                            unreachable!("Chart.Axes returned a non-object value")
-                        };
-                        self.dispatch_set(axis, "HasTitle", OmValue::Bool(true), &[])?;
-                        let OmValue::Object(axis_title) =
-                            self.dispatch_get(axis, "AxisTitle", &[])?
-                        else {
-                            unreachable!("Axis.AxisTitle returned a non-object value")
-                        };
-                        self.dispatch_set(axis_title, "Text", OmValue::Text(title.clone()), &[])?;
-                    }
-                    if let Some(value) = args.get(9)
-                        && !om_value_is_omitted(value)
-                    {
-                        let OmValue::Text(title) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Chart.ChartWizard ValueTitle expects a text value when provided",
-                            ));
-                        };
-                        let OmValue::Object(axis) = self.dispatch_get(
-                            chart,
-                            "Axes",
-                            &[OmValue::Number(f64::from(XL_VALUE))],
-                        )?
-                        else {
-                            unreachable!("Chart.Axes returned a non-object value")
-                        };
-                        self.dispatch_set(axis, "HasTitle", OmValue::Bool(true), &[])?;
-                        let OmValue::Object(axis_title) =
-                            self.dispatch_get(axis, "AxisTitle", &[])?
-                        else {
-                            unreachable!("Axis.AxisTitle returned a non-object value")
-                        };
-                        self.dispatch_set(axis_title, "Text", OmValue::Text(title.clone()), &[])?;
-                    }
-                    if let Some(value) = args.get(10)
-                        && !om_value_is_omitted(value)
-                    {
-                        let OmValue::Text(title) = value else {
-                            return Err(OmError::type_mismatch(
-                                "Chart.ChartWizard ExtraTitle expects a text value when provided",
-                            ));
-                        };
-                        match self.dispatch_get(
-                            chart,
-                            "Axes",
-                            &[OmValue::Number(f64::from(XL_SERIES_AXIS))],
-                        ) {
-                            Ok(OmValue::Object(axis)) => {
-                                self.dispatch_set(axis, "HasTitle", OmValue::Bool(true), &[])?;
-                                let OmValue::Object(axis_title) =
-                                    self.dispatch_get(axis, "AxisTitle", &[])?
-                                else {
-                                    unreachable!("Axis.AxisTitle returned a non-object value")
-                                };
-                                self.dispatch_set(
-                                    axis_title,
-                                    "Text",
-                                    OmValue::Text(title.clone()),
-                                    &[],
-                                )?;
-                            }
-                            Err(error) if error.code == OmErrorCode::NotFound => {}
-                            Err(error) => return Err(error),
-                            Ok(_) => unreachable!("Chart.Axes returned a non-object value"),
-                        }
-                    }
-                    Ok(OmValue::Empty)
-                }
-                "ApplyDataLabels" => {
-                    let data_labels = parse_chart_data_labels_args(args, "Chart")?;
-                    self.apply_chart_data_labels(workbook, chart_id, data_labels)?;
-                    Ok(OmValue::Empty)
-                }
-                "ApplyChartTemplate" => {
-                    let [file_name] = args else {
-                        return Err(OmError::invalid_argument(
-                            "Chart.ApplyChartTemplate expects a single FileName argument",
-                        ));
-                    };
-                    self.chart_model(workbook, chart_id)?;
-                    let OmValue::Text(file_name) = file_name else {
-                        return Err(OmError::type_mismatch(
-                            "Chart.ApplyChartTemplate FileName expects a text value",
-                        ));
-                    };
-                    if file_name.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "Chart.ApplyChartTemplate FileName must not be empty",
-                        ));
-                    }
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    chart.content_dirty = true;
-                    chart.dirty = true;
-                    runtime.mark_semantic_dirty();
-                    self.find_state = None;
-                    self.cut_copy_mode = None;
-                    self.clipboard = None;
-                    Ok(OmValue::Empty)
-                }
-                "SaveChartTemplate" => {
-                    let [file_name] = args else {
-                        return Err(OmError::invalid_argument(
-                            "Chart.SaveChartTemplate expects a single FileName argument",
-                        ));
-                    };
-                    self.chart_model(workbook, chart_id)?;
-                    let OmValue::Text(file_name) = file_name else {
-                        return Err(OmError::type_mismatch(
-                            "Chart.SaveChartTemplate FileName expects a text value",
-                        ));
-                    };
-                    if file_name.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "Chart.SaveChartTemplate FileName must not be empty",
-                        ));
-                    }
-                    Ok(OmValue::Empty)
-                }
-                "SetDefaultChart" => {
-                    let [name] = args else {
-                        return Err(OmError::invalid_argument(
-                            "Chart.SetDefaultChart expects a single Name argument",
-                        ));
-                    };
-                    self.chart_model(workbook, chart_id)?;
-                    match name {
-                        OmValue::Text(name) => {
-                            if name.is_empty() {
-                                return Err(OmError::invalid_argument(
-                                    "Chart.SetDefaultChart Name must not be empty",
-                                ));
-                            }
-                            return Err(OmError::unsupported(
-                                "Chart.SetDefaultChart custom chart templates are not supported",
-                            ));
-                        }
-                        OmValue::Number(number) => {
-                            if !number.is_finite()
-                                || number.fract() != 0.0
-                                || *number < i32::MIN as f64
-                                || *number > i32::MAX as f64
-                            {
-                                return Err(OmError::invalid_argument(
-                                    "Chart.SetDefaultChart Name numeric value must be an integer Excel constant",
-                                ));
-                            }
-                            self.default_chart_type =
-                                chart_type_from_excel_value(*number as i32)?;
-                        }
-                        OmValue::Missing | OmValue::Empty | OmValue::Null => {
-                            return Err(OmError::invalid_argument(
-                                "Chart.SetDefaultChart Name is required",
-                            ));
-                        }
-                        _ => {
-                            return Err(OmError::type_mismatch(
-                                "Chart.SetDefaultChart Name expects a text value or numeric Excel constant",
-                            ));
-                        }
-                    }
-                    Ok(OmValue::Empty)
-                }
-                "SetBackgroundPicture" => {
-                    let [file_name] = args else {
-                        return Err(OmError::invalid_argument(
-                            "Chart.SetBackgroundPicture expects a single FileName argument",
-                        ));
-                    };
-                    self.chart_model(workbook, chart_id)?;
-                    let OmValue::Text(file_name) = file_name else {
-                        return Err(OmError::type_mismatch(
-                            "Chart.SetBackgroundPicture FileName expects a text value",
-                        ));
-                    };
-                    if file_name.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "Chart.SetBackgroundPicture FileName must not be empty",
-                        ));
-                    }
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    chart.content_dirty = true;
-                    chart.dirty = true;
-                    runtime.mark_semantic_dirty();
-                    self.find_state = None;
-                    self.cut_copy_mode = None;
-                    self.clipboard = None;
-                    Ok(OmValue::Empty)
-                }
-                "Paste" => {
-                    if args.len() > 1 {
-                        return Err(OmError::invalid_argument(
-                            "Chart.Paste accepts at most a Type argument",
-                        ));
-                    }
-                    self.chart_model(workbook, chart_id)?;
-                    let paste_type = match args.first() {
-                        None => XL_PASTE_ALL,
-                        Some(value) if om_value_is_omitted(value) => XL_PASTE_ALL,
-                        Some(OmValue::Number(number)) => {
-                            if !number.is_finite()
-                                || number.fract() != 0.0
-                                || *number < i32::MIN as f64
-                                || *number > i32::MAX as f64
-                            {
-                                return Err(OmError::invalid_argument(
-                                    "Chart.Paste Type expects an integer XlPasteType value",
-                                ));
-                            }
-                            let paste_type = *number as i32;
-                            match paste_type {
-                                XL_PASTE_ALL | XL_PASTE_FORMULAS | XL_PASTE_VALUES => paste_type,
-                                XL_PASTE_ALL_EXCEPT_BORDERS
-                                | XL_PASTE_ALL_MERGING_CONDITIONAL_FORMATS
-                                | XL_PASTE_ALL_USING_SOURCE_THEME
-                                | XL_PASTE_FORMULAS_AND_NUMBER_FORMATS
-                                | XL_PASTE_VALUES_AND_NUMBER_FORMATS
-                                | XL_PASTE_FORMATS
-                                | XL_PASTE_COLUMN_WIDTHS
-                                | XL_PASTE_COMMENTS
-                                | XL_PASTE_VALIDATION => {
-                                    let paste_name = match paste_type {
-                                        XL_PASTE_ALL_EXCEPT_BORDERS => {
-                                            "xlPasteAllExceptBorders"
-                                        }
-                                        XL_PASTE_ALL_MERGING_CONDITIONAL_FORMATS => {
-                                            "xlPasteAllMergingConditionalFormats"
-                                        }
-                                        XL_PASTE_ALL_USING_SOURCE_THEME => {
-                                            "xlPasteAllUsingSourceTheme"
-                                        }
-                                        XL_PASTE_FORMULAS_AND_NUMBER_FORMATS => {
-                                            "xlPasteFormulasAndNumberFormats"
-                                        }
-                                        XL_PASTE_VALUES_AND_NUMBER_FORMATS => {
-                                            "xlPasteValuesAndNumberFormats"
-                                        }
-                                        XL_PASTE_FORMATS => "xlPasteFormats",
-                                        XL_PASTE_COLUMN_WIDTHS => "xlPasteColumnWidths",
-                                        XL_PASTE_COMMENTS => "xlPasteComments",
-                                        XL_PASTE_VALIDATION => "xlPasteValidation",
-                                        _ => unreachable!(
-                                            "unmodeled chart paste format match is exhaustive"
-                                        ),
-                                    };
-                                    return Err(OmError::unsupported(format!(
-                                        "Chart.Paste Type {paste_name} is not implemented",
-                                    )));
-                                }
-                                _ => {
-                                    return Err(OmError::invalid_argument(
-                                        "Chart.Paste Type supports xlPasteAll, xlPasteFormulas, and xlPasteValues",
-                                    ));
-                                }
-                            }
-                        }
-                        Some(_) => {
-                            return Err(OmError::type_mismatch(
-                                "Chart.Paste Type expects a numeric XlPasteType value when provided",
-                            ));
-                        }
-                    };
-                    let clipboard = self.clipboard.clone().ok_or_else(|| {
-                        OmError::new(
-                            OmErrorCode::InvalidState,
-                            "Chart.Paste requires an active copy or cut range",
-                        )
-                    })?;
-                    if !matches!(clipboard.mode, XL_COPY | XL_CUT) {
-                        return Err(OmError::invalid_state(
-                            "Chart.Paste clipboard mode is invalid",
-                        ));
-                    }
-                    if clipboard.mode == XL_CUT {
-                        return Err(OmError::unsupported(
-                            "Chart.Paste does not support a Cut range clipboard",
-                        ));
-                    }
-                    if self.runtime_workbook(workbook)?.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    if matches!(
-                        paste_type,
-                        XL_PASTE_VALUES | XL_PASTE_VALUES_AND_NUMBER_FORMATS
-                    ) {
-                        let areas = clipboard.range.areas();
-                        let pasted_values = if areas.len() == 1 {
-                            let area = areas[0];
-                            let SheetScope::Single(sheet_id) = area.scope else {
-                                return Err(OmError::unsupported(
-                                    "Chart.Paste xlPasteValues does not support 3D ranges",
-                                ));
-                            };
-                            self.get_range_values(GetRangeValuesSpec {
-                                workbook: clipboard.workbook,
-                                range: RangeRef::single_rect(
-                                    clipboard.range.workbook_id(),
-                                    sheet_id,
-                                    area.rect,
-                                ),
-                            })?
-                        } else {
-                            let mut values = Vec::new();
-                            for area in areas {
-                                let SheetScope::Single(sheet_id) = area.scope else {
-                                    return Err(OmError::unsupported(
-                                        "Chart.Paste xlPasteValues does not support 3D ranges",
-                                    ));
-                                };
-                                let area_values = self.get_range_values(GetRangeValuesSpec {
-                                    workbook: clipboard.workbook,
-                                    range: RangeRef::single_rect(
-                                        clipboard.range.workbook_id(),
-                                        sheet_id,
-                                        area.rect,
-                                    ),
-                                })?;
-                                values.extend(area_values.values);
-                            }
-                            OmArray::new(1, values.len(), values)?
-                        };
-                        let snapshot = self.begin_runtime_workbook_mutation(workbook)?;
-                        let paste_result: OmResult<()> = (|| {
-                            {
-                                let runtime = self.runtime_workbook_mut(workbook)?;
-                                if runtime.read_only {
-                                    return Err(OmError::new(
-                                        OmErrorCode::InvalidState,
-                                        "cannot modify a read-only workbook",
-                                    ));
-                                }
-                                let chart = runtime
-                                    .loaded
-                                    .state
-                                    .charts
-                                    .get_mut(&chart_id)
-                                    .ok_or_else(|| {
-                                        OmError::new(OmErrorCode::NotFound, "chart not found")
-                                    })?;
-                                chart.series.clear();
-                                for group in &mut chart.groups {
-                                    group.series_raw_indices.clear();
-                                }
-                                chart.series_topology_dirty = !chart.groups.is_empty();
-                                chart.series.push(SeriesModel {
-                                    name: None,
-                                    x_values: None,
-                                    values: None,
-                                    bubble_size: None,
-                                    bar_shape: None,
-                                    smooth: None,
-                                    marker_style: None,
-                                    marker_size: None,
-                                    invert_if_negative: None,
-                                    points: BTreeMap::new(),
-                                    data_labels: None,
-                                    point_data_labels: BTreeMap::new(),
-                                    raw_index: Some(0),
-                                    order: Some(0),
-                                    axis_group: ChartAxisGroup::Primary,
-                                    is_filtered: false,
-                                    filter_dirty: false,
-                                });
-                                if let Some(group) = chart
-                                    .groups
-                                    .iter_mut()
-                                    .find(|group| group.axis_group == ChartAxisGroup::Primary)
-                                {
-                                    group.series_raw_indices.push(0);
-                                }
-                                normalize_volume_stock_chart(chart);
-                                chart.content_dirty = true;
-                                chart.dirty = true;
-                                runtime.mark_semantic_dirty();
-                            }
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                            self.find_state = None;
-                            self.stale_series_handles_for_chart(workbook, chart_id);
-                            let next_object_handle = self.next_object_handle;
-                            let OmValue::Object(series_collection) =
-                                self.dispatch_get(handle, "SeriesCollection", &[])?
-                            else {
-                                return Err(OmError::type_mismatch(
-                                    "Chart.SeriesCollection did not return an object",
-                                ));
-                            };
-                            let OmValue::Object(series) = self.dispatch_invoke(
-                                series_collection,
-                                "Item",
-                                &[OmValue::Number(1.0)],
-                            )?
-                            else {
-                                return Err(OmError::type_mismatch(
-                                    "SeriesCollection.Item did not return a Series object",
-                                ));
-                            };
-                            self.dispatch_set(
-                                series,
-                                "Values",
-                                OmValue::Array(pasted_values),
-                                &[],
-                            )?;
-                            self.objects
-                                .retain(|object_id, _| *object_id < next_object_handle);
-                            self.stale_objects
-                                .retain(|object_id| *object_id < next_object_handle);
-                            self.next_object_handle = next_object_handle;
-                            Ok(())
-                        })();
-                        if paste_result.is_err() {
-                            self.rollback_runtime_workbook_mutation(snapshot);
-                        }
-                        paste_result?;
-                    } else {
-                        let next_object_handle = self.next_object_handle;
-                        let source =
-                            self.register_range_set_handle(clipboard.workbook, clipboard.range);
-                        let paste_result = self.dispatch_invoke(
-                            handle,
-                            "SetSourceData",
-                            &[OmValue::Object(source.0)],
-                        );
-                        self.objects
-                            .retain(|object_id, _| *object_id < next_object_handle);
-                        self.stale_objects
-                            .retain(|object_id| *object_id < next_object_handle);
-                        self.next_object_handle = next_object_handle;
-                        paste_result?;
-                    }
-                    self.cut_copy_mode = None;
-                    self.clipboard = None;
-                    self.find_state = None;
-                    Ok(OmValue::Empty)
-                }
-                "Evaluate" => {
-                    let expression = coerce_evaluate_expression_arg(args, "Chart.Evaluate")?;
-                    self.chart_model(workbook, chart_id)?;
-                    let context_sheet_id = if let Some(sheet_id) =
-                        self.chart_sheet_id_for_chart(workbook, chart_id)?
-                    {
-                        sheet_id
-                    } else {
-                        let state = &self.runtime_workbook(workbook)?.loaded.state;
-                        let host_sheet_id = state
-                            .drawings
-                            .values()
-                            .find_map(|drawing| {
-                                drawing
-                                    .objects
-                                    .iter()
-                                    .any(|object| match object {
-                                        DrawingObjectModel::ChartFrame(chart_object) => {
-                                            chart_object.chart_id == chart_id
-                                        }
-                                        DrawingObjectModel::UnsupportedRaw { .. } => false,
-                                    })
-                                    .then_some(drawing.host_sheet_id)
-                            })
-                            .ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "chart not found")
-                            })?;
-                        self.ensure_grid_worksheet(workbook, host_sheet_id, "Chart.Evaluate")?;
-                        host_sheet_id
-                    };
-                    self.evaluate_formula_expression(
-                        workbook,
-                        context_sheet_id,
-                        expression,
-                        "Chart.Evaluate",
-                    )
-                }
-                "CopyPicture" => {
-                    validate_copy_picture_args(args, 3, "Chart.CopyPicture")?;
-                    self.chart_model(workbook, chart_id)?;
-                    self.set_headless_copy_mode();
-                    Ok(OmValue::Empty)
-                }
-                "SetElement" => {
-                    let [element] = args else {
-                        return Err(OmError::invalid_argument(
-                            "Chart.SetElement expects a single Element argument",
-                        ));
-                    };
-                    let OmValue::Number(number) = element else {
-                        return Err(OmError::type_mismatch(
-                            "Chart.SetElement Element expects a numeric value",
-                        ));
-                    };
-                    if !number.is_finite()
-                        || number.fract() != 0.0
-                        || *number < i32::MIN as f64
-                        || *number > i32::MAX as f64
-                    {
-                        return Err(OmError::invalid_argument(
-                            "Chart.SetElement Element expects an integer value",
-                        ));
-                    }
-                    let element = *number as i32;
-                    let data_label_position = match element {
-                        MSO_ELEMENT_DATA_LABEL_CENTER => Some(ChartDataLabelPosition::Center),
-                        MSO_ELEMENT_DATA_LABEL_INSIDE_END => {
-                            Some(ChartDataLabelPosition::InsideEnd)
-                        }
-                        MSO_ELEMENT_DATA_LABEL_INSIDE_BASE => {
-                            Some(ChartDataLabelPosition::InsideBase)
-                        }
-                        MSO_ELEMENT_DATA_LABEL_OUTSIDE_END => {
-                            Some(ChartDataLabelPosition::OutsideEnd)
-                        }
-                        MSO_ELEMENT_DATA_LABEL_LEFT => Some(ChartDataLabelPosition::Left),
-                        MSO_ELEMENT_DATA_LABEL_RIGHT => Some(ChartDataLabelPosition::Right),
-                        MSO_ELEMENT_DATA_LABEL_TOP => Some(ChartDataLabelPosition::Above),
-                        MSO_ELEMENT_DATA_LABEL_BOTTOM => Some(ChartDataLabelPosition::Below),
-                        MSO_ELEMENT_DATA_LABEL_BEST_FIT => Some(ChartDataLabelPosition::BestFit),
-                        _ => None,
-                    };
-                    if element == MSO_ELEMENT_DATA_LABEL_NONE
-                        || element == MSO_ELEMENT_DATA_LABEL_SHOW
-                        || element == MSO_ELEMENT_DATA_LABEL_CALLOUT
-                        || data_label_position.is_some()
-                    {
-                        let data_labels = if element == MSO_ELEMENT_DATA_LABEL_NONE {
-                            chart_data_labels_disabled_model()
-                        } else {
-                            let mut data_labels = chart_data_labels_default_visible_model();
-                            data_labels.position = data_label_position;
-                            data_labels
-                        };
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        chart.data_labels = Some(data_labels);
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        return Ok(OmValue::Empty);
-                    }
-                    let data_table_legend_keys = match element {
-                        MSO_ELEMENT_DATA_TABLE_NONE => Some(None),
-                        MSO_ELEMENT_DATA_TABLE_SHOW => Some(Some(false)),
-                        MSO_ELEMENT_DATA_TABLE_WITH_LEGEND_KEYS => Some(Some(true)),
-                        _ => None,
-                    };
-                    if let Some(show_legend_key) = data_table_legend_keys {
-                        let chart = self.register_chart_handle(workbook, chart_id);
-                        self.dispatch_set(
-                            chart,
-                            "HasDataTable",
-                            OmValue::Bool(show_legend_key.is_some()),
-                            &[],
-                        )?;
-                        if let Some(show_legend_key) = show_legend_key {
-                            let OmValue::Object(data_table) =
-                                self.dispatch_get(chart, "DataTable", &[])?
-                            else {
-                                unreachable!("Chart.DataTable returned a non-object value")
-                            };
-                            self.dispatch_set(
-                                data_table,
-                                "ShowLegendKey",
-                                OmValue::Bool(show_legend_key),
-                                &[],
-                            )?;
-                        }
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        return Ok(OmValue::Empty);
-                    }
-                    let chart_group_line_flags = match element {
-                        MSO_ELEMENT_LINE_NONE => Some((false, false, false, None)),
-                        MSO_ELEMENT_LINE_DROP_LINE => Some((false, true, false, None)),
-                        MSO_ELEMENT_LINE_HI_LO_LINE => Some((false, false, true, None)),
-                        MSO_ELEMENT_LINE_SERIES_LINE => Some((true, false, false, None)),
-                        MSO_ELEMENT_LINE_DROP_HI_LO_LINE => Some((false, true, true, None)),
-                        MSO_ELEMENT_UP_DOWN_BARS_NONE => Some((false, false, false, Some(false))),
-                        MSO_ELEMENT_UP_DOWN_BARS_SHOW => Some((false, false, false, Some(true))),
-                        _ => None,
-                    };
-                    if let Some((series_lines, drop_lines, hi_lo_lines, up_down_bars)) =
-                        chart_group_line_flags
-                    {
-                        let chart = self.register_chart_handle(workbook, chart_id);
-                        let OmValue::Object(chart_groups) =
-                            self.dispatch_get(chart, "ChartGroups", &[])?
-                        else {
-                            unreachable!("Chart.ChartGroups returned a non-object value")
-                        };
-                        let OmValue::Object(chart_group) =
-                            self.dispatch_invoke(chart_groups, "Item", &[OmValue::Number(1.0)])?
-                        else {
-                            unreachable!("ChartGroups.Item returned a non-object value")
-                        };
-                        if up_down_bars.is_none() {
-                            self.dispatch_set(
-                                chart_group,
-                                "HasSeriesLines",
-                                OmValue::Bool(series_lines),
-                                &[],
-                            )?;
-                            self.dispatch_set(
-                                chart_group,
-                                "HasDropLines",
-                                OmValue::Bool(drop_lines),
-                                &[],
-                            )?;
-                            self.dispatch_set(
-                                chart_group,
-                                "HasHiLoLines",
-                                OmValue::Bool(hi_lo_lines),
-                                &[],
-                            )?;
-                        }
-                        if let Some(up_down_bars) = up_down_bars {
-                            self.dispatch_set(
-                                chart_group,
-                                "HasUpDownBars",
-                                OmValue::Bool(up_down_bars),
-                                &[],
-                            )?;
-                        }
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        return Ok(OmValue::Empty);
-                    }
-                    let axis_visibility = match element {
-                        MSO_ELEMENT_PRIMARY_CATEGORY_AXIS_NONE => {
-                            Some((XL_CATEGORY, ChartAxisGroup::Primary, false))
-                        }
-                        MSO_ELEMENT_PRIMARY_CATEGORY_AXIS_SHOW => {
-                            Some((XL_CATEGORY, ChartAxisGroup::Primary, true))
-                        }
-                        MSO_ELEMENT_PRIMARY_VALUE_AXIS_NONE => {
-                            Some((XL_VALUE, ChartAxisGroup::Primary, false))
-                        }
-                        MSO_ELEMENT_PRIMARY_VALUE_AXIS_SHOW => {
-                            Some((XL_VALUE, ChartAxisGroup::Primary, true))
-                        }
-                        MSO_ELEMENT_SECONDARY_CATEGORY_AXIS_NONE => {
-                            Some((XL_CATEGORY, ChartAxisGroup::Secondary, false))
-                        }
-                        MSO_ELEMENT_SECONDARY_CATEGORY_AXIS_SHOW => {
-                            Some((XL_CATEGORY, ChartAxisGroup::Secondary, true))
-                        }
-                        MSO_ELEMENT_SECONDARY_VALUE_AXIS_NONE => {
-                            Some((XL_VALUE, ChartAxisGroup::Secondary, false))
-                        }
-                        MSO_ELEMENT_SECONDARY_VALUE_AXIS_SHOW => {
-                            Some((XL_VALUE, ChartAxisGroup::Secondary, true))
-                        }
-                        MSO_ELEMENT_SERIES_AXIS_NONE => {
-                            Some((XL_SERIES_AXIS, ChartAxisGroup::Primary, false))
-                        }
-                        MSO_ELEMENT_SERIES_AXIS_SHOW => {
-                            Some((XL_SERIES_AXIS, ChartAxisGroup::Primary, true))
-                        }
-                        _ => None,
-                    };
-                    if let Some((axis_type, axis_group, has_axis)) = axis_visibility {
-                        self.set_chart_axis_presence(
-                            workbook, chart_id, axis_type, axis_group, has_axis,
-                        )?;
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        return Ok(OmValue::Empty);
-                    }
-                    let gridlines = match element {
-                        MSO_ELEMENT_PRIMARY_VALUE_GRIDLINES_NONE => {
-                            Some((XL_VALUE, ChartAxisGroup::Primary, false, false))
-                        }
-                        MSO_ELEMENT_PRIMARY_VALUE_GRIDLINES_MINOR => {
-                            Some((XL_VALUE, ChartAxisGroup::Primary, false, true))
-                        }
-                        MSO_ELEMENT_PRIMARY_VALUE_GRIDLINES_MAJOR => {
-                            Some((XL_VALUE, ChartAxisGroup::Primary, true, false))
-                        }
-                        MSO_ELEMENT_PRIMARY_VALUE_GRIDLINES_MINOR_MAJOR => {
-                            Some((XL_VALUE, ChartAxisGroup::Primary, true, true))
-                        }
-                        MSO_ELEMENT_PRIMARY_CATEGORY_GRIDLINES_NONE => {
-                            Some((XL_CATEGORY, ChartAxisGroup::Primary, false, false))
-                        }
-                        MSO_ELEMENT_PRIMARY_CATEGORY_GRIDLINES_MINOR => {
-                            Some((XL_CATEGORY, ChartAxisGroup::Primary, false, true))
-                        }
-                        MSO_ELEMENT_PRIMARY_CATEGORY_GRIDLINES_MAJOR => {
-                            Some((XL_CATEGORY, ChartAxisGroup::Primary, true, false))
-                        }
-                        MSO_ELEMENT_PRIMARY_CATEGORY_GRIDLINES_MINOR_MAJOR => {
-                            Some((XL_CATEGORY, ChartAxisGroup::Primary, true, true))
-                        }
-                        MSO_ELEMENT_SECONDARY_VALUE_GRIDLINES_NONE => {
-                            Some((XL_VALUE, ChartAxisGroup::Secondary, false, false))
-                        }
-                        MSO_ELEMENT_SECONDARY_VALUE_GRIDLINES_MINOR => {
-                            Some((XL_VALUE, ChartAxisGroup::Secondary, false, true))
-                        }
-                        MSO_ELEMENT_SECONDARY_VALUE_GRIDLINES_MAJOR => {
-                            Some((XL_VALUE, ChartAxisGroup::Secondary, true, false))
-                        }
-                        MSO_ELEMENT_SECONDARY_VALUE_GRIDLINES_MINOR_MAJOR => {
-                            Some((XL_VALUE, ChartAxisGroup::Secondary, true, true))
-                        }
-                        MSO_ELEMENT_SECONDARY_CATEGORY_GRIDLINES_NONE => {
-                            Some((XL_CATEGORY, ChartAxisGroup::Secondary, false, false))
-                        }
-                        MSO_ELEMENT_SECONDARY_CATEGORY_GRIDLINES_MINOR => {
-                            Some((XL_CATEGORY, ChartAxisGroup::Secondary, false, true))
-                        }
-                        MSO_ELEMENT_SECONDARY_CATEGORY_GRIDLINES_MAJOR => {
-                            Some((XL_CATEGORY, ChartAxisGroup::Secondary, true, false))
-                        }
-                        MSO_ELEMENT_SECONDARY_CATEGORY_GRIDLINES_MINOR_MAJOR => {
-                            Some((XL_CATEGORY, ChartAxisGroup::Secondary, true, true))
-                        }
-                        MSO_ELEMENT_SERIES_AXIS_GRIDLINES_NONE => {
-                            Some((XL_SERIES_AXIS, ChartAxisGroup::Primary, false, false))
-                        }
-                        MSO_ELEMENT_SERIES_AXIS_GRIDLINES_MINOR => {
-                            Some((XL_SERIES_AXIS, ChartAxisGroup::Primary, false, true))
-                        }
-                        MSO_ELEMENT_SERIES_AXIS_GRIDLINES_MAJOR => {
-                            Some((XL_SERIES_AXIS, ChartAxisGroup::Primary, true, false))
-                        }
-                        MSO_ELEMENT_SERIES_AXIS_GRIDLINES_MINOR_MAJOR => {
-                            Some((XL_SERIES_AXIS, ChartAxisGroup::Primary, true, true))
-                        }
-                        _ => None,
-                    };
-                    if let Some((axis_type, axis_group, major, minor)) = gridlines {
-                        self.set_chart_axis_presence(
-                            workbook, chart_id, axis_type, axis_group, true,
-                        )?;
-                        let chart = self.register_chart_handle(workbook, chart_id);
-                        let OmValue::Object(axis) = self.dispatch_get(
-                            chart,
-                            "Axes",
-                            &[
-                                OmValue::Number(f64::from(axis_type)),
-                                OmValue::Number(f64::from(match axis_group {
-                                    ChartAxisGroup::Primary => XL_PRIMARY,
-                                    ChartAxisGroup::Secondary => XL_SECONDARY,
-                                })),
-                            ],
-                        )?
-                        else {
-                            unreachable!("Chart.Axes returned a non-object value")
-                        };
-                        self.dispatch_set(axis, "HasMajorGridlines", OmValue::Bool(major), &[])?;
-                        self.dispatch_set(axis, "HasMinorGridlines", OmValue::Bool(minor), &[])?;
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        return Ok(OmValue::Empty);
-                    }
-                    let axis_setting = match element {
-                        MSO_ELEMENT_PRIMARY_CATEGORY_AXIS_WITHOUT_LABELS => Some((
-                            XL_CATEGORY,
-                            ChartAxisGroup::Primary,
-                            "TickLabelPosition",
-                            OmValue::Number(f64::from(XL_TICK_LABEL_POSITION_NONE)),
-                        )),
-                        MSO_ELEMENT_PRIMARY_CATEGORY_AXIS_REVERSE => Some((
-                            XL_CATEGORY,
-                            ChartAxisGroup::Primary,
-                            "ReversePlotOrder",
-                            OmValue::Bool(true),
-                        )),
-                        MSO_ELEMENT_PRIMARY_CATEGORY_AXIS_LOG_SCALE => Some((
-                            XL_CATEGORY,
-                            ChartAxisGroup::Primary,
-                            "ScaleType",
-                            OmValue::Number(f64::from(XL_SCALE_LOGARITHMIC)),
-                        )),
-                        MSO_ELEMENT_PRIMARY_CATEGORY_AXIS_THOUSANDS => Some((
-                            XL_CATEGORY,
-                            ChartAxisGroup::Primary,
-                            "DisplayUnit",
-                            OmValue::Number(f64::from(XL_THOUSANDS)),
-                        )),
-                        MSO_ELEMENT_PRIMARY_CATEGORY_AXIS_MILLIONS => Some((
-                            XL_CATEGORY,
-                            ChartAxisGroup::Primary,
-                            "DisplayUnit",
-                            OmValue::Number(f64::from(XL_MILLIONS)),
-                        )),
-                        MSO_ELEMENT_PRIMARY_CATEGORY_AXIS_BILLIONS => Some((
-                            XL_CATEGORY,
-                            ChartAxisGroup::Primary,
-                            "DisplayUnit",
-                            OmValue::Number(f64::from(XL_THOUSAND_MILLIONS)),
-                        )),
-                        MSO_ELEMENT_PRIMARY_VALUE_AXIS_LOG_SCALE => Some((
-                            XL_VALUE,
-                            ChartAxisGroup::Primary,
-                            "ScaleType",
-                            OmValue::Number(f64::from(XL_SCALE_LOGARITHMIC)),
-                        )),
-                        MSO_ELEMENT_PRIMARY_VALUE_AXIS_THOUSANDS => Some((
-                            XL_VALUE,
-                            ChartAxisGroup::Primary,
-                            "DisplayUnit",
-                            OmValue::Number(f64::from(XL_THOUSANDS)),
-                        )),
-                        MSO_ELEMENT_PRIMARY_VALUE_AXIS_MILLIONS => Some((
-                            XL_VALUE,
-                            ChartAxisGroup::Primary,
-                            "DisplayUnit",
-                            OmValue::Number(f64::from(XL_MILLIONS)),
-                        )),
-                        MSO_ELEMENT_PRIMARY_VALUE_AXIS_BILLIONS => Some((
-                            XL_VALUE,
-                            ChartAxisGroup::Primary,
-                            "DisplayUnit",
-                            OmValue::Number(f64::from(XL_THOUSAND_MILLIONS)),
-                        )),
-                        MSO_ELEMENT_SECONDARY_CATEGORY_AXIS_WITHOUT_LABELS => Some((
-                            XL_CATEGORY,
-                            ChartAxisGroup::Secondary,
-                            "TickLabelPosition",
-                            OmValue::Number(f64::from(XL_TICK_LABEL_POSITION_NONE)),
-                        )),
-                        MSO_ELEMENT_SECONDARY_CATEGORY_AXIS_REVERSE => Some((
-                            XL_CATEGORY,
-                            ChartAxisGroup::Secondary,
-                            "ReversePlotOrder",
-                            OmValue::Bool(true),
-                        )),
-                        MSO_ELEMENT_SECONDARY_CATEGORY_AXIS_LOG_SCALE => Some((
-                            XL_CATEGORY,
-                            ChartAxisGroup::Secondary,
-                            "ScaleType",
-                            OmValue::Number(f64::from(XL_SCALE_LOGARITHMIC)),
-                        )),
-                        MSO_ELEMENT_SECONDARY_CATEGORY_AXIS_THOUSANDS => Some((
-                            XL_CATEGORY,
-                            ChartAxisGroup::Secondary,
-                            "DisplayUnit",
-                            OmValue::Number(f64::from(XL_THOUSANDS)),
-                        )),
-                        MSO_ELEMENT_SECONDARY_CATEGORY_AXIS_MILLIONS => Some((
-                            XL_CATEGORY,
-                            ChartAxisGroup::Secondary,
-                            "DisplayUnit",
-                            OmValue::Number(f64::from(XL_MILLIONS)),
-                        )),
-                        MSO_ELEMENT_SECONDARY_CATEGORY_AXIS_BILLIONS => Some((
-                            XL_CATEGORY,
-                            ChartAxisGroup::Secondary,
-                            "DisplayUnit",
-                            OmValue::Number(f64::from(XL_THOUSAND_MILLIONS)),
-                        )),
-                        MSO_ELEMENT_SECONDARY_VALUE_AXIS_LOG_SCALE => Some((
-                            XL_VALUE,
-                            ChartAxisGroup::Secondary,
-                            "ScaleType",
-                            OmValue::Number(f64::from(XL_SCALE_LOGARITHMIC)),
-                        )),
-                        MSO_ELEMENT_SECONDARY_VALUE_AXIS_THOUSANDS => Some((
-                            XL_VALUE,
-                            ChartAxisGroup::Secondary,
-                            "DisplayUnit",
-                            OmValue::Number(f64::from(XL_THOUSANDS)),
-                        )),
-                        MSO_ELEMENT_SECONDARY_VALUE_AXIS_MILLIONS => Some((
-                            XL_VALUE,
-                            ChartAxisGroup::Secondary,
-                            "DisplayUnit",
-                            OmValue::Number(f64::from(XL_MILLIONS)),
-                        )),
-                        MSO_ELEMENT_SECONDARY_VALUE_AXIS_BILLIONS => Some((
-                            XL_VALUE,
-                            ChartAxisGroup::Secondary,
-                            "DisplayUnit",
-                            OmValue::Number(f64::from(XL_THOUSAND_MILLIONS)),
-                        )),
-                        MSO_ELEMENT_SERIES_AXIS_WITHOUT_LABELING => Some((
-                            XL_SERIES_AXIS,
-                            ChartAxisGroup::Primary,
-                            "TickLabelPosition",
-                            OmValue::Number(f64::from(XL_TICK_LABEL_POSITION_NONE)),
-                        )),
-                        MSO_ELEMENT_SERIES_AXIS_REVERSE => Some((
-                            XL_SERIES_AXIS,
-                            ChartAxisGroup::Primary,
-                            "ReversePlotOrder",
-                            OmValue::Bool(true),
-                        )),
-                        _ => None,
-                    };
-                    if let Some((axis_type, axis_group, member, value)) = axis_setting {
-                        self.set_chart_axis_presence(
-                            workbook, chart_id, axis_type, axis_group, true,
-                        )?;
-                        let chart = self.register_chart_handle(workbook, chart_id);
-                        let OmValue::Object(axis) = self.dispatch_get(
-                            chart,
-                            "Axes",
-                            &[
-                                OmValue::Number(f64::from(axis_type)),
-                                OmValue::Number(f64::from(match axis_group {
-                                    ChartAxisGroup::Primary => XL_PRIMARY,
-                                    ChartAxisGroup::Secondary => XL_SECONDARY,
-                                })),
-                            ],
-                        )?
-                        else {
-                            unreachable!("Chart.Axes returned a non-object value")
-                        };
-                        self.dispatch_set(axis, member, value, &[])?;
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        return Ok(OmValue::Empty);
-                    }
-                    let axis_title = match element {
-                        MSO_ELEMENT_PRIMARY_CATEGORY_AXIS_TITLE_NONE => {
-                            Some((XL_CATEGORY, ChartAxisGroup::Primary, false))
-                        }
-                        MSO_ELEMENT_PRIMARY_CATEGORY_AXIS_TITLE_ADJACENT_TO_AXIS
-                        | MSO_ELEMENT_PRIMARY_CATEGORY_AXIS_TITLE_BELOW_AXIS
-                        | MSO_ELEMENT_PRIMARY_CATEGORY_AXIS_TITLE_ROTATED
-                        | MSO_ELEMENT_PRIMARY_CATEGORY_AXIS_TITLE_VERTICAL
-                        | MSO_ELEMENT_PRIMARY_CATEGORY_AXIS_TITLE_HORIZONTAL => {
-                            Some((XL_CATEGORY, ChartAxisGroup::Primary, true))
-                        }
-                        MSO_ELEMENT_PRIMARY_VALUE_AXIS_TITLE_NONE => {
-                            Some((XL_VALUE, ChartAxisGroup::Primary, false))
-                        }
-                        MSO_ELEMENT_PRIMARY_VALUE_AXIS_TITLE_ADJACENT_TO_AXIS
-                        | MSO_ELEMENT_PRIMARY_VALUE_AXIS_TITLE_BELOW_AXIS
-                        | MSO_ELEMENT_PRIMARY_VALUE_AXIS_TITLE_ROTATED
-                        | MSO_ELEMENT_PRIMARY_VALUE_AXIS_TITLE_VERTICAL
-                        | MSO_ELEMENT_PRIMARY_VALUE_AXIS_TITLE_HORIZONTAL => {
-                            Some((XL_VALUE, ChartAxisGroup::Primary, true))
-                        }
-                        MSO_ELEMENT_SECONDARY_CATEGORY_AXIS_TITLE_NONE => {
-                            Some((XL_CATEGORY, ChartAxisGroup::Secondary, false))
-                        }
-                        MSO_ELEMENT_SECONDARY_CATEGORY_AXIS_TITLE_ADJACENT_TO_AXIS
-                        | MSO_ELEMENT_SECONDARY_CATEGORY_AXIS_TITLE_BELOW_AXIS
-                        | MSO_ELEMENT_SECONDARY_CATEGORY_AXIS_TITLE_ROTATED
-                        | MSO_ELEMENT_SECONDARY_CATEGORY_AXIS_TITLE_VERTICAL
-                        | MSO_ELEMENT_SECONDARY_CATEGORY_AXIS_TITLE_HORIZONTAL => {
-                            Some((XL_CATEGORY, ChartAxisGroup::Secondary, true))
-                        }
-                        MSO_ELEMENT_SECONDARY_VALUE_AXIS_TITLE_NONE => {
-                            Some((XL_VALUE, ChartAxisGroup::Secondary, false))
-                        }
-                        MSO_ELEMENT_SECONDARY_VALUE_AXIS_TITLE_ADJACENT_TO_AXIS
-                        | MSO_ELEMENT_SECONDARY_VALUE_AXIS_TITLE_BELOW_AXIS
-                        | MSO_ELEMENT_SECONDARY_VALUE_AXIS_TITLE_ROTATED
-                        | MSO_ELEMENT_SECONDARY_VALUE_AXIS_TITLE_VERTICAL
-                        | MSO_ELEMENT_SECONDARY_VALUE_AXIS_TITLE_HORIZONTAL => {
-                            Some((XL_VALUE, ChartAxisGroup::Secondary, true))
-                        }
-                        MSO_ELEMENT_SERIES_AXIS_TITLE_NONE => {
-                            Some((XL_SERIES_AXIS, ChartAxisGroup::Primary, false))
-                        }
-                        MSO_ELEMENT_SERIES_AXIS_TITLE_ROTATED
-                        | MSO_ELEMENT_SERIES_AXIS_TITLE_VERTICAL
-                        | MSO_ELEMENT_SERIES_AXIS_TITLE_HORIZONTAL => {
-                            Some((XL_SERIES_AXIS, ChartAxisGroup::Primary, true))
-                        }
-                        _ => None,
-                    };
-                    if let Some((axis_type, axis_group, has_title)) = axis_title {
-                        if has_title {
-                            self.set_chart_axis_presence(
-                                workbook, chart_id, axis_type, axis_group, true,
-                            )?;
-                        }
-                        let chart = self.register_chart_handle(workbook, chart_id);
-                        let OmValue::Object(axis) = self.dispatch_get(
-                            chart,
-                            "Axes",
-                            &[
-                                OmValue::Number(f64::from(axis_type)),
-                                OmValue::Number(f64::from(match axis_group {
-                                    ChartAxisGroup::Primary => XL_PRIMARY,
-                                    ChartAxisGroup::Secondary => XL_SECONDARY,
-                                })),
-                            ],
-                        )?
-                        else {
-                            unreachable!("Chart.Axes returned a non-object value")
-                        };
-                        self.dispatch_set(axis, "HasTitle", OmValue::Bool(has_title), &[])?;
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        return Ok(OmValue::Empty);
-                    }
-                    let valid_unimplemented_element = matches!(
-                        element,
-                        MSO_ELEMENT_ERROR_BAR_NONE
-                            | MSO_ELEMENT_ERROR_BAR_STANDARD_ERROR
-                            | MSO_ELEMENT_ERROR_BAR_PERCENTAGE
-                            | MSO_ELEMENT_ERROR_BAR_STANDARD_DEVIATION
-                            | MSO_ELEMENT_TRENDLINE_NONE
-                            | MSO_ELEMENT_TRENDLINE_ADD_LINEAR
-                            | MSO_ELEMENT_TRENDLINE_ADD_EXPONENTIAL
-                            | MSO_ELEMENT_TRENDLINE_ADD_LINEAR_FORECAST
-                            | MSO_ELEMENT_TRENDLINE_ADD_TWO_PERIOD_MOVING_AVERAGE
-                            | MSO_ELEMENT_PLOT_AREA_NONE
-                            | MSO_ELEMENT_PLOT_AREA_SHOW
-                            | MSO_ELEMENT_CHART_WALL_NONE
-                            | MSO_ELEMENT_CHART_WALL_SHOW
-                            | MSO_ELEMENT_CHART_FLOOR_NONE
-                            | MSO_ELEMENT_CHART_FLOOR_SHOW
-                    );
-                    if valid_unimplemented_element {
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            runtime.loaded.state.charts.get(&chart_id).ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "chart not found")
-                            })?;
-                        }
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        return Ok(OmValue::Empty);
-                    }
-                    let changed_title_or_legend = matches!(
-                        element,
-                        MSO_ELEMENT_CHART_TITLE_NONE
-                            | MSO_ELEMENT_CHART_TITLE_CENTERED_OVERLAY
-                            | MSO_ELEMENT_CHART_TITLE_ABOVE_CHART
-                            | MSO_ELEMENT_LEGEND_NONE
-                            | MSO_ELEMENT_LEGEND_RIGHT
-                            | MSO_ELEMENT_LEGEND_TOP
-                            | MSO_ELEMENT_LEGEND_LEFT
-                            | MSO_ELEMENT_LEGEND_BOTTOM
-                            | MSO_ELEMENT_LEGEND_RIGHT_OVERLAY
-                            | MSO_ELEMENT_LEGEND_LEFT_OVERLAY
-                    );
-                    if !changed_title_or_legend {
-                        return Err(OmError::invalid_argument(format!(
-                            "Chart.SetElement Element {element} is not a valid MsoChartElementType"
-                        )));
-                    }
-
-                    let mut stale_titles = false;
-                    let mut stale_legends = false;
-                    let mut changed = false;
-                    {
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        match element {
-                            MSO_ELEMENT_CHART_TITLE_NONE => {
-                                if chart.title.take().is_some() {
-                                    stale_titles = true;
-                                    chart.content_dirty = true;
-                                    chart.dirty = true;
-                                    runtime.mark_semantic_dirty();
-                                    changed = true;
-                                }
-                            }
-                            MSO_ELEMENT_CHART_TITLE_CENTERED_OVERLAY
-                            | MSO_ELEMENT_CHART_TITLE_ABOVE_CHART => {
-                                if chart.title.is_none() {
-                                    chart.title = Some(ChartText {
-                                        text: String::new(),
-                                    });
-                                    chart.content_dirty = true;
-                                    chart.dirty = true;
-                                    runtime.mark_semantic_dirty();
-                                    changed = true;
-                                }
-                            }
-                            MSO_ELEMENT_LEGEND_NONE => {
-                                if chart.legend.take().is_some() {
-                                    stale_legends = true;
-                                    chart.content_dirty = true;
-                                    chart.dirty = true;
-                                    runtime.mark_semantic_dirty();
-                                    changed = true;
-                                }
-                            }
-                            MSO_ELEMENT_LEGEND_RIGHT | MSO_ELEMENT_LEGEND_RIGHT_OVERLAY => {
-                                let include_in_layout = element != MSO_ELEMENT_LEGEND_RIGHT_OVERLAY;
-                                match chart.legend.as_mut() {
-                                    Some(legend) => {
-                                        if !legend.visible
-                                            || legend.position != Some(ChartLegendPosition::Right)
-                                            || legend.include_in_layout != Some(include_in_layout)
-                                        {
-                                            legend.visible = true;
-                                            legend.position = Some(ChartLegendPosition::Right);
-                                            legend.include_in_layout = Some(include_in_layout);
-                                            chart.content_dirty = true;
-                                            chart.dirty = true;
-                                            runtime.mark_semantic_dirty();
-                                            changed = true;
-                                        }
-                                    }
-                                    None => {
-                                        chart.legend = Some(LegendModel {
-                                            visible: true,
-                                            position: Some(ChartLegendPosition::Right),
-                                            include_in_layout: Some(include_in_layout),
-                                        });
-                                        chart.content_dirty = true;
-                                        chart.dirty = true;
-                                        runtime.mark_semantic_dirty();
-                                        changed = true;
-                                    }
-                                }
-                            }
-                            MSO_ELEMENT_LEGEND_TOP => match chart.legend.as_mut() {
-                                Some(legend) => {
-                                    if !legend.visible
-                                        || legend.position != Some(ChartLegendPosition::Top)
-                                        || legend.include_in_layout != Some(true)
-                                    {
-                                        legend.visible = true;
-                                        legend.position = Some(ChartLegendPosition::Top);
-                                        legend.include_in_layout = Some(true);
-                                        chart.content_dirty = true;
-                                        chart.dirty = true;
-                                        runtime.mark_semantic_dirty();
-                                        changed = true;
-                                    }
-                                }
-                                None => {
-                                    chart.legend = Some(LegendModel {
-                                        visible: true,
-                                        position: Some(ChartLegendPosition::Top),
-                                        include_in_layout: Some(true),
-                                    });
-                                    chart.content_dirty = true;
-                                    chart.dirty = true;
-                                    runtime.mark_semantic_dirty();
-                                    changed = true;
-                                }
-                            },
-                            MSO_ELEMENT_LEGEND_LEFT | MSO_ELEMENT_LEGEND_LEFT_OVERLAY => {
-                                let include_in_layout = element != MSO_ELEMENT_LEGEND_LEFT_OVERLAY;
-                                match chart.legend.as_mut() {
-                                    Some(legend) => {
-                                        if !legend.visible
-                                            || legend.position != Some(ChartLegendPosition::Left)
-                                            || legend.include_in_layout != Some(include_in_layout)
-                                        {
-                                            legend.visible = true;
-                                            legend.position = Some(ChartLegendPosition::Left);
-                                            legend.include_in_layout = Some(include_in_layout);
-                                            chart.content_dirty = true;
-                                            chart.dirty = true;
-                                            runtime.mark_semantic_dirty();
-                                            changed = true;
-                                        }
-                                    }
-                                    None => {
-                                        chart.legend = Some(LegendModel {
-                                            visible: true,
-                                            position: Some(ChartLegendPosition::Left),
-                                            include_in_layout: Some(include_in_layout),
-                                        });
-                                        chart.content_dirty = true;
-                                        chart.dirty = true;
-                                        runtime.mark_semantic_dirty();
-                                        changed = true;
-                                    }
-                                }
-                            }
-                            MSO_ELEMENT_LEGEND_BOTTOM => match chart.legend.as_mut() {
-                                Some(legend) => {
-                                    if !legend.visible
-                                        || legend.position != Some(ChartLegendPosition::Bottom)
-                                        || legend.include_in_layout != Some(true)
-                                    {
-                                        legend.visible = true;
-                                        legend.position = Some(ChartLegendPosition::Bottom);
-                                        legend.include_in_layout = Some(true);
-                                        chart.content_dirty = true;
-                                        chart.dirty = true;
-                                        runtime.mark_semantic_dirty();
-                                        changed = true;
-                                    }
-                                }
-                                None => {
-                                    chart.legend = Some(LegendModel {
-                                        visible: true,
-                                        position: Some(ChartLegendPosition::Bottom),
-                                        include_in_layout: Some(true),
-                                    });
-                                    chart.content_dirty = true;
-                                    chart.dirty = true;
-                                    runtime.mark_semantic_dirty();
-                                    changed = true;
-                                }
-                            },
-                            _ => unreachable!("chart SetElement element was matched above"),
-                        }
-                    }
-                    if stale_titles {
-                        self.stale_chart_title_handles_for_chart(workbook, chart_id);
-                    }
-                    if stale_legends {
-                        self.stale_legend_handles_for_chart(workbook, chart_id);
-                    }
-                    if changed {
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    Ok(OmValue::Empty)
-                }
-                "Export" => {
-                    if args.is_empty() || args.len() > 3 {
-                        return Err(OmError::invalid_argument(
-                            "Chart.Export expects FileName and optional FilterName and Interactive arguments",
-                        ));
-                    }
-                    self.chart_model(workbook, chart_id)?;
-                    let OmValue::Text(file_name) = &args[0] else {
-                        return Err(OmError::type_mismatch(
-                            "Chart.Export FileName expects a text value",
-                        ));
-                    };
-                    if file_name.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "Chart.Export FileName must not be empty",
-                        ));
-                    }
-                    if let Some(value) = args.get(1)
-                        && !om_value_is_omitted(value)
-                        && !matches!(value, OmValue::Text(_))
-                    {
-                        return Err(OmError::type_mismatch(
-                            "Chart.Export FilterName expects a text value when provided",
-                        ));
-                    }
-                    if let Some(value) = args.get(2) {
-                        coerce_optional_bool_arg(value, false, "Chart.Export Interactive")?;
-                    }
-                    Ok(OmValue::Bool(false))
-                }
-                "ExportAsFixedFormat" => {
-                    validate_export_as_fixed_format_args(args, "Chart")?;
-                    self.chart_model(workbook, chart_id)?;
-                    Err(unsupported_execution_backend(
-                        "Chart",
-                        "ExportAsFixedFormat",
-                        "fixed-format export",
-                    ))
-                }
-                "PrintPreview" => {
-                    validate_print_preview_args(args, "Chart")?;
-                    self.chart_model(workbook, chart_id)?;
-                    Err(unsupported_execution_backend(
-                        "Chart",
-                        "PrintPreview",
-                        "print",
-                    ))
-                }
-                "PrintOut" => {
-                    validate_print_out_args(args, "Chart")?;
-                    self.chart_model(workbook, chart_id)?;
-                    Err(unsupported_execution_backend(
-                        "Chart",
-                        "PrintOut",
-                        "print",
-                    ))
-                }
-                "Delete" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "Chart.Delete does not accept arguments",
-                        ));
-                    }
-                    if self.runtime_workbook(workbook)?.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let Some(sheet_id) = self.chart_sheet_id_for_chart(workbook, chart_id)? else {
-                        let chart_object_id = self
-                            .runtime_workbook(workbook)?
-                            .loaded
-                            .state
-                            .drawings
-                            .values()
-                            .flat_map(|drawing| drawing.objects.iter())
-                            .find_map(|object| match object {
-                                DrawingObjectModel::ChartFrame(chart_object)
-                                    if chart_object.chart_id == chart_id =>
-                                {
-                                    Some(chart_object.id)
-                                }
-                                DrawingObjectModel::ChartFrame(_)
-                                | DrawingObjectModel::UnsupportedRaw { .. } => None,
-                            })
-                            .ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "chart not found")
-                            })?;
-                        return Ok(OmValue::Bool(
-                            self.delete_chart_object(workbook, chart_object_id)?,
-                        ));
-                    };
-                    Self::ensure_pivot_sheet_lifecycle_supported(
-                        self.runtime_workbook(workbook)?,
-                        "Chart.Delete",
-                    )?;
-                    Ok(OmValue::Bool(
-                        self.delete_worksheet(workbook, sheet_id, true)?,
-                    ))
-                }
-                "SetSourceData" => {
-                    if args.is_empty() || args.len() > 2 {
-                        return Err(OmError::invalid_argument(
-                            "Chart.SetSourceData expects Source and optional PlotBy arguments",
-                        ));
-                    }
-                    let plot_by =
-                        chart_plot_by_from_optional_arg(args.get(1), "Chart.SetSourceData PlotBy")?;
-                    let source_range = self.chart_source_range_from_arg(
-                        workbook,
-                        &args[0],
-                        "Chart.SetSourceData",
-                    )?;
-                    let mut new_series = self.chart_series_models_for_range_source(
-                        workbook,
-                        &source_range,
-                        plot_by,
-                        0,
-                        0,
-                        false,
-                        false,
-                    )?;
-                    let replacement_chart = {
-                        let chart = self.chart_model(workbook, chart_id)?;
-                        if chart_type_is_volume_stock(&chart.chart_type)
-                            && !chart.groups.is_empty()
-                        {
-                            let expected_series_count = volume_stock_series_count(&chart.chart_type)
-                                .expect("volume-stock chart types have a fixed series count");
-                            if new_series.len() != expected_series_count {
-                                return Err(OmError::invalid_argument(format!(
-                                    "loaded volume-stock SetSourceData requires exactly {expected_series_count} series"
-                                )));
-                            }
-                            if !chart_group_overlay_is_stable(chart) {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "loaded volume-stock series-to-group partition is inconsistent",
-                                ));
-                            }
-                            let mut existing_indices =
-                                chart.series.iter().enumerate().collect::<Vec<_>>();
-                            existing_indices.sort_by_key(|(series_index, series)| {
-                                (series.order.unwrap_or(*series_index as u32), *series_index)
-                            });
-                            let existing_raw_indices = existing_indices
-                                .into_iter()
-                                .map(|(_, series)| {
-                                    series.raw_index.ok_or_else(|| {
-                                        OmError::new(
-                                            OmErrorCode::InvalidState,
-                                            "loaded volume-stock series has no stable c:idx identity",
-                                        )
-                                    })
-                                })
-                                .collect::<OmResult<Vec<_>>>()?;
-                            let mut new_indices =
-                                new_series.iter().enumerate().collect::<Vec<_>>();
-                            new_indices.sort_by_key(|(series_index, series)| {
-                                (series.order.unwrap_or(*series_index as u32), *series_index)
-                            });
-                            let new_indices = new_indices
-                                .into_iter()
-                                .map(|(series_index, _)| series_index)
-                                .collect::<Vec<_>>();
-                            for (series_index, raw_index) in
-                                new_indices.into_iter().zip(existing_raw_indices)
-                            {
-                                new_series[series_index].raw_index = Some(raw_index);
-                            }
-                            let mut candidate = chart.clone();
-                            candidate.series = new_series.clone();
-                            normalize_volume_stock_chart(&mut candidate);
-                            reconcile_loaded_volume_stock_group_membership(&mut candidate)?;
-                            Some(candidate)
-                        } else {
-                            None
-                        }
-                    };
-                    {
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        if let Some(replacement_chart) = replacement_chart {
-                            *chart = replacement_chart;
-                        } else {
-                            chart.series = new_series;
-                            normalize_volume_stock_chart(chart);
-                        }
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                    }
-                    self.stale_series_handles_for_chart(workbook, chart_id);
-                    self.find_state = None;
-                    self.cut_copy_mode = None;
-                    self.clipboard = None;
-                    Ok(OmValue::Empty)
-                }
-                "Location" => {
-                    if args.is_empty() || args.len() > 2 {
-                        return Err(OmError::invalid_argument(
-                            "Chart.Location expects Where and optional Name arguments",
-                        ));
-                    }
-                    self.chart_model(workbook, chart_id)?;
-                    let OmValue::Number(where_value) = args[0] else {
-                        return Err(OmError::type_mismatch(
-                            "Chart.Location Where expects an XlChartLocation numeric value",
-                        ));
-                    };
-                    if !where_value.is_finite()
-                        || where_value.fract() != 0.0
-                        || where_value < i32::MIN as f64
-                        || where_value > i32::MAX as f64
-                    {
-                        return Err(OmError::invalid_argument(
-                            "Chart.Location Where expects an integral XlChartLocation value",
-                        ));
-                    }
-                    let target_name = match args.get(1) {
-                        None => None,
-                        Some(value) if om_value_is_omitted(value) => None,
-                        Some(OmValue::Text(name)) => Some(name.clone()),
-                        Some(_) => {
-                            return Err(OmError::type_mismatch(
-                                "Chart.Location Name expects a sheet name string when provided",
-                            ));
-                        }
-                    };
-
-                    if matches!(where_value as i32, XL_LOCATION_AS_NEW_SHEET | XL_LOCATION_AS_OBJECT) {
-                        Self::ensure_pivot_sheet_lifecycle_supported(
-                            self.runtime_workbook(workbook)?,
-                            "Chart.Location",
-                        )?;
-                    }
-                    match where_value as i32 {
-                        XL_LOCATION_AS_NEW_SHEET => {
-                            if self.runtime_workbook(workbook)?.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let target_chart = if self
-                                .chart_sheet_id_for_chart(workbook, chart_id)?
-                                .is_some()
-                            {
-                                self.register_chart_handle_with_chart_object_parent_origin(
-                                    workbook,
-                                    chart_id,
-                                    chart_object_parent,
-                                )
-                            } else {
-                                let Some((source_sheet_id, _, _)) =
-                                    self.embedded_chart_object_for_chart(workbook, chart_id)?
-                                else {
-                                    return Err(OmError::new(
-                                        OmErrorCode::NotFound,
-                                        "chart not found",
-                                    ));
-                                };
-                                let chart = self
-                                    .register_chart_handle_with_chart_object_parent_origin(
-                                        workbook,
-                                        chart_id,
-                                        chart_object_parent,
-                                    );
-                                let source_sheet =
-                                    self.register_worksheet_handle(workbook, source_sheet_id);
-                                self.dispatch_invoke(
-                                    chart,
-                                    "Move",
-                                    &[OmValue::Missing, OmValue::Object(source_sheet.0)],
-                                )?;
-                                let Some((target_workbook, target_chart_id, _)) = self.active_chart
-                                else {
-                                    return Err(OmError::new(
-                                        OmErrorCode::InvalidState,
-                                        "Chart.Location did not activate the relocated chart",
-                                    ));
-                                };
-                                if target_workbook != workbook {
-                                    return Err(OmError::new(
-                                        OmErrorCode::InvalidState,
-                                        "Chart.Location relocated the chart to an unexpected workbook",
-                                    ));
-                                }
-                                self.register_chart_handle(target_workbook, target_chart_id)
-                            };
-                            if let Some(name) = target_name {
-                                self.dispatch_set(target_chart, "Name", OmValue::Text(name), &[])?;
-                            }
-                            Ok(OmValue::Object(target_chart))
-                        }
-                        XL_LOCATION_AS_OBJECT => {
-                            if self.runtime_workbook(workbook)?.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let Some(target_sheet_name) = target_name else {
-                                return Err(OmError::invalid_argument(
-                                    "Chart.Location Name is required for xlLocationAsObject",
-                                ));
-                            };
-                            let source_chart_sheet_id =
-                                self.chart_sheet_id_for_chart(workbook, chart_id)?;
-                            let source_embedded_chart_object =
-                                self.embedded_chart_object_for_chart(workbook, chart_id)?;
-                            let source_chart_name =
-                                if let Some((_, _, name)) = source_embedded_chart_object.as_ref() {
-                                    name.clone()
-                                } else {
-                                    let chart = self
-                                        .register_chart_handle_with_chart_object_parent_origin(
-                                            workbook,
-                                            chart_id,
-                                            chart_object_parent,
-                                        );
-                                    match self.dispatch_get(chart, "Name", &[])? {
-                                        OmValue::Text(name) => name,
-                                        _ => unreachable!("Chart.Name returned a non-text value"),
-                                    }
-                                };
-                            let geometry = if let Some((_, source_chart_object_id, _)) =
-                                source_embedded_chart_object.as_ref()
-                            {
-                                let chart_object =
-                                    self.chart_object_model(workbook, *source_chart_object_id)?;
-                                [
-                                    Self::chart_object_geometry_value(chart_object, "Left")?,
-                                    Self::chart_object_geometry_value(chart_object, "Top")?,
-                                    Self::chart_object_geometry_value(chart_object, "Width")?,
-                                    Self::chart_object_geometry_value(chart_object, "Height")?,
-                                ]
-                            } else {
-                                [0.0, 0.0, 480.0, 288.0]
-                            };
-                            let source_chart = self.chart_model(workbook, chart_id)?.clone();
-                            let source_support_sheet_id = source_embedded_chart_object
-                                .as_ref()
-                                .map(|(sheet_id, _, _)| *sheet_id)
-                                .or(source_chart_sheet_id);
-                            let source_chart_support_part_sources =
-                                if let Some(source_support_sheet_id) = source_support_sheet_id {
-                                    self.chart_support_part_sources_for_chart(
-                                        workbook,
-                                        source_support_sheet_id,
-                                        &source_chart,
-                                    )?
-                                } else {
-                                    Vec::new()
-                                };
-                            let source_pending_chart_relationship_graph =
-                                if let Some(source_support_sheet_id) = source_support_sheet_id {
-                                    self.pending_chart_relationship_graph_for_chart(
-                                        workbook,
-                                        source_support_sheet_id,
-                                        &source_chart,
-                                    )?
-                                } else {
-                                    None
-                                };
-                            let target_sheet_id = self
-                                .runtime_workbook(workbook)?
-                                .loaded
-                                .state
-                                .worksheets()
-                                .iter()
-                                .find(|worksheet| {
-                                    worksheet.name.eq_ignore_ascii_case(&target_sheet_name)
-                                })
-                                .map(|worksheet| worksheet.id)
-                                .ok_or_else(|| {
-                                    OmError::new(
-                                        OmErrorCode::NotFound,
-                                        format!(
-                                            "Chart.Location target worksheet {target_sheet_name:?} was not found"
-                                        ),
-                                    )
-                                })?;
-                            self.ensure_grid_worksheet(
-                                workbook,
-                                target_sheet_id,
-                                "Chart.Location xlLocationAsObject",
-                            )?;
-                            self.ensure_worksheet_visible(
-                                workbook,
-                                target_sheet_id,
-                                "Chart.Location xlLocationAsObject",
-                            )?;
-                            let target_worksheet =
-                                self.register_worksheet_handle(workbook, target_sheet_id);
-                            let target_chart_objects =
-                                match self.dispatch_get(target_worksheet.0, "ChartObjects", &[])? {
-                                    OmValue::Object(handle) => handle,
-                                    _ => unreachable!(
-                                        "Worksheet.ChartObjects returned a non-object value"
-                                    ),
-                                };
-                            let target_chart_object = match self.dispatch_invoke(
-                                target_chart_objects,
-                                "Add",
-                                &[
-                                    OmValue::Number(geometry[0]),
-                                    OmValue::Number(geometry[1]),
-                                    OmValue::Number(geometry[2]),
-                                    OmValue::Number(geometry[3]),
-                                ],
-                            )? {
-                                OmValue::Object(handle) => handle,
-                                _ => unreachable!("ChartObjects.Add returned a non-object value"),
-                            };
-                            let target_chart_object_id =
-                                match self.runtime_object(target_chart_object)? {
-                                    RuntimeObjectKind::ChartObject {
-                                        chart_object_id, ..
-                                    } => chart_object_id,
-                                    _ => unreachable!(
-                                        "ChartObjects.Add returned a non-ChartObject handle"
-                                    ),
-                                };
-                            let temporary_chart_id = self
-                                .chart_object_model(workbook, target_chart_object_id)?
-                                .chart_id;
-                            {
-                                let runtime = self.runtime_workbook_mut(workbook)?;
-                                let mut replaced = false;
-                                for drawing in runtime.loaded.state.drawings.values_mut() {
-                                    for object in &mut drawing.objects {
-                                        let DrawingObjectModel::ChartFrame(chart_object) = object
-                                        else {
-                                            continue;
-                                        };
-                                        if chart_object.id != target_chart_object_id {
-                                            continue;
-                                        }
-                                        chart_object.dirty = true;
-                                        drawing.dirty = true;
-                                        replaced = true;
-                                        break;
-                                    }
-                                    if replaced {
-                                        break;
-                                    }
-                                }
-                                if !replaced {
-                                    return Err(OmError::new(
-                                        OmErrorCode::NotFound,
-                                        "target chart object not found",
-                                    ));
-                                }
-                                let mut moved_chart = source_chart;
-                                moved_chart.id = temporary_chart_id;
-                                moved_chart.workbook_id = runtime.loaded.state.model().id;
-                                moved_chart.raw_part_uri = None;
-                                moved_chart.content_dirty = true;
-                                moved_chart.dirty = true;
-                                runtime
-                                    .loaded
-                                    .state
-                                    .charts
-                                    .insert(temporary_chart_id, moved_chart);
-                                if !source_chart_support_part_sources.is_empty() {
-                                    runtime.chart_support_part_sources.insert(
-                                        temporary_chart_id,
-                                        source_chart_support_part_sources,
-                                    );
-                                }
-                                if let Some(graph) = source_pending_chart_relationship_graph {
-                                    runtime
-                                        .loaded
-                                        .pending_chart_relationship_graphs
-                                        .insert(temporary_chart_id, graph);
-                                }
-                                runtime.mark_semantic_dirty();
-                                self.find_state = None;
-                                self.cut_copy_mode = None;
-                                self.clipboard = None;
-                            }
-                            if let Some((_, source_chart_object_id, _)) =
-                                source_embedded_chart_object
-                                && source_chart_object_id != target_chart_object_id
-                            {
-                                self.delete_chart_object(workbook, source_chart_object_id)?;
-                            }
-                            if let Some(source_sheet_id) = source_chart_sheet_id {
-                                self.delete_worksheet(workbook, source_sheet_id, false)?;
-                            }
-                            self.stale_chart_handles_for_chart(workbook, chart_id);
-                            self.stale_series_handles_for_chart(workbook, chart_id);
-                            self.set_selection(workbook, target_sheet_id, Rect::single_cell(1, 1));
-                            let target_chart = self
-                                .register_chart_handle_with_chart_object_parent_origin(
-                                    workbook,
-                                    temporary_chart_id,
-                                    Some(ChartObjectsParent::Worksheet(target_sheet_id)),
-                                );
-                            self.dispatch_set(
-                                target_chart,
-                                "Name",
-                                OmValue::Text(source_chart_name),
-                                &[],
-                            )?;
-                            {
-                                let runtime = self.runtime_workbook_mut(workbook)?;
-                                if let Some(worksheet_support_parts) = runtime
-                                    .loaded
-                                    .worksheet_support_parts
-                                    .get_mut(&target_sheet_id)
-                                {
-                                    worksheet_support_parts.relationships_summary = None;
-                                    worksheet_support_parts.relationships_part_source_bytes = None;
-                                }
-                            }
-                            self.active_chart = Some((
-                                workbook,
-                                temporary_chart_id,
-                                Some(ChartObjectsParent::Worksheet(target_sheet_id)),
-                            ));
-                            Ok(OmValue::Object(target_chart))
-                        }
-                        XL_LOCATION_AUTOMATIC => {
-                            let target_chart = self
-                                .register_chart_handle_with_chart_object_parent_origin(
-                                    workbook,
-                                    chart_id,
-                                    chart_object_parent,
-                                );
-                            self.active_chart = Some((workbook, chart_id, chart_object_parent));
-                            Ok(OmValue::Object(target_chart))
-                        }
-                        other => Err(OmError::invalid_argument(format!(
-                            "Chart.Location Where {other} is not a valid XlChartLocation value"
-                        ))),
-                    }
-                }
-                "Axes" | "ChartGroups" => {
-                    self.dispatch_get_chart(workbook, chart_id, chart_object_parent, member, args)
-                }
-                member if is_chart_group_shortcut_member(member) => self
-                    .dispatch_get_chart_group_shortcut(
-                        workbook,
-                        chart_id,
-                        chart_object_parent,
-                        member,
-                        args,
-                    ),
-                "SeriesCollection" | "FullSeriesCollection" => {
-                    self.dispatch_get_chart(workbook, chart_id, chart_object_parent, member, args)
-                }
-                _ => Err(OmError::unsupported(format!(
-                    "Chart.{member} is not implemented as a method"
-                ))),
-            },
+            } => self.dispatch_invoke_chart(
+                workbook,
+                chart_id,
+                chart_object_parent,
+                handle,
+                member,
+                args,
+            ),
             RuntimeObjectKind::Axes {
                 workbook,
                 chart_id,
@@ -17135,247 +3347,14 @@ impl ExcelRuntime {
                 chart_id,
                 series_index,
                 chart_object_parent,
-            } => match member {
-                "ApplyDataLabels" => {
-                    let data_labels = parse_chart_data_labels_args(args, "Series")?;
-                    self.series_model(workbook, chart_id, series_index)?;
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    let series = chart
-                        .series
-                        .get_mut(series_index)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "series not found"))?;
-                    let mut changed = false;
-                    if series.data_labels.as_ref() != Some(&data_labels) {
-                        series.data_labels = Some(data_labels);
-                        changed = true;
-                    }
-                    if !series.point_data_labels.is_empty() {
-                        series.point_data_labels.clear();
-                        changed = true;
-                    }
-                    if changed {
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    Ok(OmValue::Empty)
-                }
-                "DataLabels" => self.dispatch_get_series(
-                    workbook,
-                    chart_id,
-                    series_index,
-                    chart_object_parent,
-                    member,
-                    args,
-                ),
-                "Points" => self.dispatch_get_series(
-                    workbook,
-                    chart_id,
-                    series_index,
-                    chart_object_parent,
-                    member,
-                    args,
-                ),
-                "ClearFormats" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "Series.ClearFormats does not accept arguments",
-                        ));
-                    }
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    let series = chart
-                        .series
-                        .get_mut(series_index)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "series not found"))?;
-                    let changed = series.bar_shape.is_some()
-                        || series.smooth.is_some()
-                        || series.marker_style.is_some()
-                        || series.marker_size.is_some()
-                        || series.invert_if_negative.is_some()
-                        || !series.points.is_empty();
-                    series.bar_shape = None;
-                    series.smooth = None;
-                    series.marker_style = None;
-                    series.marker_size = None;
-                    series.invert_if_negative = None;
-                    series.points.clear();
-                    if changed {
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    Ok(OmValue::Empty)
-                }
-                "Copy" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "Series.Copy does not accept arguments",
-                        ));
-                    }
-                    self.series_model(workbook, chart_id, series_index)?;
-                    self.set_headless_copy_mode();
-                    Ok(OmValue::Empty)
-                }
-                "Paste" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "Series.Paste does not accept arguments",
-                        ));
-                    }
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    if !chart_type_supports_series_marker(&chart.chart_type) {
-                        return Err(OmError::unsupported(
-                            "Series.Paste is only supported for line, scatter, and radar chart types",
-                        ));
-                    }
-                    let series = chart
-                        .series
-                        .get_mut(series_index)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "series not found"))?;
-                    if series.marker_style != Some(ChartMarkerStyle::Picture) {
-                        series.marker_style = Some(ChartMarkerStyle::Picture);
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    Ok(OmValue::Empty)
-                }
-                "Select" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "Series.Select does not accept arguments",
-                        ));
-                    }
-                    self.series_model(workbook, chart_id, series_index)?;
-                    let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                        workbook,
-                        chart_id,
-                        chart_object_parent,
-                    );
-                    self.dispatch_invoke(chart, "Select", &[])
-                }
-                "Delete" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "Series.Delete does not accept arguments",
-                        ));
-                    }
-                    let (group_topology_changed, axis_topology_changed) = {
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        if series_index >= chart.series.len() {
-                            return Err(OmError::new(OmErrorCode::NotFound, "series not found"));
-                        }
-                        let mut group_topology_changed = false;
-                        let mut axis_topology_changed = false;
-                        if !chart.groups.is_empty() {
-                            if chart_type_is_volume_stock(&chart.chart_type) {
-                                return Err(OmError::unsupported(
-                                    "loaded volume-stock series deletion requires an atomic cardinality-preserving edit",
-                                ));
-                            }
-                            if !chart_group_overlay_is_stable(chart) {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "loaded chart series-to-group partition is inconsistent",
-                                ));
-                            }
-                            let raw_index = chart.series[series_index].raw_index.ok_or_else(|| {
-                                OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "loaded chart series has no stable c:idx identity",
-                                )
-                            })?;
-                            let source_group_index =
-                                detach_series_from_chart_group(chart, raw_index)?;
-                            (group_topology_changed, axis_topology_changed) =
-                                prune_empty_chart_group(chart, source_group_index);
-                        }
-                        chart.series.remove(series_index);
-                        for (index, series) in chart.series.iter_mut().enumerate() {
-                            series.order = u32::try_from(index).ok();
-                        }
-                        normalize_volume_stock_chart(chart);
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        (group_topology_changed, axis_topology_changed)
-                    };
-                    if group_topology_changed {
-                        self.stale_chart_group_handles_for_chart(workbook, chart_id);
-                    }
-                    if axis_topology_changed {
-                        self.stale_axis_handles_for_chart(workbook, chart_id);
-                    }
-                    self.stale_series_handles_for_chart(workbook, chart_id);
-                    self.find_state = None;
-                    self.cut_copy_mode = None;
-                    self.clipboard = None;
-                    Ok(OmValue::Empty)
-                }
-                _ => Err(OmError::unsupported(format!(
-                    "Series.{member} is not implemented as a method"
-                ))),
-            },
+            } => self.dispatch_invoke_series(
+                workbook,
+                chart_id,
+                series_index,
+                chart_object_parent,
+                member,
+                args,
+            ),
             RuntimeObjectKind::Points {
                 workbook,
                 chart_id,
@@ -17395,518 +3374,66 @@ impl ExcelRuntime {
                 series_index,
                 point_index,
                 chart_object_parent,
-            } => match member {
-                "ApplyDataLabels" => {
-                    let data_labels = parse_chart_data_labels_args(args, "Point")?;
-                    self.validate_point_index(workbook, chart_id, series_index, point_index)?;
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    let series = chart
-                        .series
-                        .get_mut(series_index)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "series not found"))?;
-                    let point_index = u32::try_from(point_index).map_err(|_| {
-                        OmError::invalid_argument("Point.ApplyDataLabels index is out of bounds")
-                    })?;
-                    if series.point_data_labels.get(&point_index) != Some(&data_labels) {
-                        series.point_data_labels.insert(point_index, data_labels);
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    Ok(OmValue::Empty)
-                }
-                "Select" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "Point.Select does not accept arguments",
-                        ));
-                    }
-                    self.validate_point_index(workbook, chart_id, series_index, point_index)?;
-                    let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                        workbook,
-                        chart_id,
-                        chart_object_parent,
-                    );
-                    self.dispatch_invoke(chart, "Select", &[])
-                }
-                "Copy" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "Point.Copy does not accept arguments",
-                        ));
-                    }
-                    self.validate_point_index(workbook, chart_id, series_index, point_index)?;
-                    self.set_headless_copy_mode();
-                    Ok(OmValue::Empty)
-                }
-                "ClearFormats" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "Point.ClearFormats does not accept arguments",
-                        ));
-                    }
-                    self.validate_point_index(workbook, chart_id, series_index, point_index)?;
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    let series = chart
-                        .series
-                        .get_mut(series_index)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "series not found"))?;
-                    let point_index = u32::try_from(point_index).map_err(|_| {
-                        OmError::invalid_argument("Point.ClearFormats index is out of bounds")
-                    })?;
-                    if let Some(point) = series.points.get_mut(&point_index)
-                        && point.explosion.is_some()
-                        && point.explosion != Some(0)
-                    {
-                        point.explosion = Some(0);
-                        point.dirty = true;
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    Ok(OmValue::Empty)
-                }
-                _ => Err(OmError::unsupported(format!(
-                    "Point.{member} is not implemented as a method"
-                ))),
-            },
+            } => self.dispatch_invoke_point(
+                workbook,
+                chart_id,
+                series_index,
+                point_index,
+                chart_object_parent,
+                member,
+                args,
+            ),
             RuntimeObjectKind::ChartArea {
                 workbook,
                 chart_id,
                 chart_object_parent,
-            } => {
-                match member {
-                    "Copy" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "ChartArea.Copy does not accept arguments",
-                            ));
-                        }
-                        self.chart_model(workbook, chart_id)?;
-                        self.set_headless_copy_mode();
-                        Ok(OmValue::Empty)
-                    }
-                    "ClearFormats" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "ChartArea.ClearFormats does not accept arguments",
-                            ));
-                        }
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        let chart =
-                            runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get_mut(&chart_id)
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                        if chart.rounded_corners.is_some() {
-                            chart.rounded_corners = None;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                        Ok(OmValue::Empty)
-                    }
-                    "Clear" | "ClearContents" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(format!(
-                                "ChartArea.{member} does not accept arguments"
-                            )));
-                        }
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            chart.series.clear();
-                            for group in &mut chart.groups {
-                                group.series_raw_indices.clear();
-                            }
-                            chart.series_topology_dirty = !chart.groups.is_empty();
-                            normalize_volume_stock_chart(chart);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                        }
-                        self.stale_series_handles_for_chart(workbook, chart_id);
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        Ok(OmValue::Empty)
-                    }
-                    "Select" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "ChartArea.Select does not accept arguments",
-                            ));
-                        }
-                        self.chart_model(workbook, chart_id)?;
-                        let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                            workbook,
-                            chart_id,
-                            chart_object_parent,
-                        );
-                        self.dispatch_invoke(chart, "Select", &[])
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "ChartArea.{member} is not implemented as a method"
-                    ))),
-                }
-            }
+            } => self.dispatch_invoke_chart_area(
+                workbook,
+                chart_id,
+                chart_object_parent,
+                member,
+                args,
+            ),
             RuntimeObjectKind::PlotArea {
                 workbook,
                 chart_id,
                 chart_object_parent,
-            } => {
-                match member {
-                    "Copy" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "PlotArea.Copy does not accept arguments",
-                            ));
-                        }
-                        self.chart_model(workbook, chart_id)?;
-                        self.set_headless_copy_mode();
-                        Ok(OmValue::Empty)
-                    }
-                    "Clear" | "ClearContents" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(format!(
-                                "PlotArea.{member} does not accept arguments"
-                            )));
-                        }
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            chart.series.clear();
-                            for group in &mut chart.groups {
-                                group.series_raw_indices.clear();
-                            }
-                            chart.series_topology_dirty = !chart.groups.is_empty();
-                            normalize_volume_stock_chart(chart);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                        }
-                        self.stale_series_handles_for_chart(workbook, chart_id);
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        Ok(OmValue::Empty)
-                    }
-                    "ClearFormats" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "PlotArea.ClearFormats does not accept arguments",
-                            ));
-                        }
-                        let runtime = self.runtime_workbook_mut(workbook)?;
-                        if runtime.read_only {
-                            return Err(OmError::new(
-                                OmErrorCode::InvalidState,
-                                "cannot modify a read-only workbook",
-                            ));
-                        }
-                        runtime.loaded.state.charts.get(&chart_id).ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "chart not found")
-                        })?;
-                        Ok(OmValue::Empty)
-                    }
-                    "Select" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "PlotArea.Select does not accept arguments",
-                            ));
-                        }
-                        self.chart_model(workbook, chart_id)?;
-                        let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                            workbook,
-                            chart_id,
-                            chart_object_parent,
-                        );
-                        self.dispatch_invoke(chart, "Select", &[])
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "PlotArea.{member} is not implemented as a method"
-                    ))),
-                }
-            }
+            } => self.dispatch_invoke_plot_area(
+                workbook,
+                chart_id,
+                chart_object_parent,
+                member,
+                args,
+            ),
             RuntimeObjectKind::Axis {
                 workbook,
                 chart_id,
                 axis_index,
                 chart_object_parent,
-            } => {
-                match member {
-                    "Select" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "Axis.Select does not accept arguments",
-                            ));
-                        }
-                        self.axis_model(workbook, chart_id, axis_index)?;
-                        let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                            workbook,
-                            chart_id,
-                            chart_object_parent,
-                        );
-                        self.dispatch_invoke(chart, "Select", &[])
-                    }
-                    "Delete" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "Axis.Delete does not accept arguments",
-                            ));
-                        }
-                        let candidate = {
-                            let runtime = self.runtime_workbook(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let mut candidate = runtime
-                                .loaded
-                                .state
-                                .charts
-                                .get(&chart_id)
-                                .cloned()
-                                .ok_or_else(|| {
-                                    OmError::new(OmErrorCode::NotFound, "chart not found")
-                                })?;
-                            let axis = candidate.axes.get_mut(axis_index).ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "axis not found")
-                            })?;
-                            if axis.deleted == Some(true) {
-                                return Ok(OmValue::Empty);
-                            }
-                            axis.deleted = Some(true);
-                            candidate.content_dirty = true;
-                            candidate.dirty = true;
-                            preflight_chart_model_xml(runtime, &candidate)?;
-                            candidate
-                        };
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            *chart = candidate;
-                            runtime.mark_semantic_dirty();
-                        }
-                        self.stale_axis_handles_for_chart(workbook, chart_id);
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        Ok(OmValue::Empty)
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "Axis.{member} is not implemented as a method"
-                    ))),
-                }
-            }
+            } => self.dispatch_invoke_axis(
+                workbook,
+                chart_id,
+                axis_index,
+                chart_object_parent,
+                member,
+                args,
+            ),
             RuntimeObjectKind::ChartTitle {
                 workbook,
                 chart_id,
                 chart_object_parent,
-            } => {
-                match member {
-                    "Select" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "ChartTitle.Select does not accept arguments",
-                            ));
-                        }
-                        if self.chart_model(workbook, chart_id)?.title.is_none() {
-                            return Err(OmError::new(
-                                OmErrorCode::NotFound,
-                                "chart title not found",
-                            ));
-                        }
-                        let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                            workbook,
-                            chart_id,
-                            chart_object_parent,
-                        );
-                        self.dispatch_invoke(chart, "Select", &[])
-                    }
-                    "Delete" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "ChartTitle.Delete does not accept arguments",
-                            ));
-                        }
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            if chart.title.take().is_none() {
-                                return Err(OmError::new(
-                                    OmErrorCode::NotFound,
-                                    "chart title not found",
-                                ));
-                            }
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                        }
-                        self.stale_chart_title_handles_for_chart(workbook, chart_id);
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        Ok(OmValue::Empty)
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "ChartTitle.{member} is not implemented as a method"
-                    ))),
-                }
-            }
+            } => self.dispatch_invoke_chart_title(
+                workbook,
+                chart_id,
+                chart_object_parent,
+                member,
+                args,
+            ),
             RuntimeObjectKind::Legend {
                 workbook,
                 chart_id,
                 chart_object_parent,
-            } => {
-                match member {
-                    "LegendEntries" => {
-                        let handle = self
-                            .register_legend_entries_handle_with_chart_object_parent_origin(
-                                workbook,
-                                chart_id,
-                                chart_object_parent,
-                            );
-                        if args.is_empty() {
-                            Ok(OmValue::Object(handle))
-                        } else {
-                            self.dispatch_invoke(handle, "Item", args)
-                        }
-                    }
-                    "Select" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "Legend.Select does not accept arguments",
-                            ));
-                        }
-                        if !self
-                            .chart_model(workbook, chart_id)?
-                            .legend
-                            .as_ref()
-                            .is_some_and(|legend| legend.visible)
-                        {
-                            return Err(OmError::new(
-                                OmErrorCode::NotFound,
-                                "chart legend not found",
-                            ));
-                        }
-                        let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                            workbook,
-                            chart_id,
-                            chart_object_parent,
-                        );
-                        self.dispatch_invoke(chart, "Select", &[])
-                    }
-                    "Clear" | "Delete" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(format!(
-                                "Legend.{member} does not accept arguments"
-                            )));
-                        }
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            if !chart.legend.as_ref().is_some_and(|legend| legend.visible) {
-                                return Err(OmError::new(
-                                    OmErrorCode::NotFound,
-                                    "chart legend not found",
-                                ));
-                            }
-                            chart.legend = None;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                        }
-                        self.stale_legend_handles_for_chart(workbook, chart_id);
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        Ok(OmValue::Empty)
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "Legend.{member} is not implemented as a method"
-                    ))),
-                }
-            }
+            } => self.dispatch_invoke_legend(workbook, chart_id, chart_object_parent, member, args),
             RuntimeObjectKind::LegendEntries {
                 workbook,
                 chart_id,
@@ -17928,25 +3455,14 @@ impl ExcelRuntime {
                 chart_id,
                 entry_index,
                 chart_object_parent,
-            } => match member {
-                "Select" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "LegendEntry.Select does not accept arguments",
-                        ));
-                    }
-                    self.validate_legend_entry_index(workbook, chart_id, entry_index)?;
-                    let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                        workbook,
-                        chart_id,
-                        chart_object_parent,
-                    );
-                    self.dispatch_invoke(chart, "Select", &[])
-                }
-                _ => Err(OmError::unsupported(format!(
-                    "LegendEntry.{member} is not implemented as a method"
-                ))),
-            },
+            } => self.dispatch_invoke_legend_entry(
+                workbook,
+                chart_id,
+                entry_index,
+                chart_object_parent,
+                member,
+                args,
+            ),
             RuntimeObjectKind::LegendKey { .. } => Err(OmError::unsupported(format!(
                 "LegendKey.{member} is not implemented as a method"
             ))),
@@ -17954,66 +3470,13 @@ impl ExcelRuntime {
                 workbook,
                 chart_id,
                 chart_object_parent,
-            } => {
-                match member {
-                    "Select" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "DataTable.Select does not accept arguments",
-                            ));
-                        }
-                        if self.chart_model(workbook, chart_id)?.data_table.is_none() {
-                            return Err(OmError::new(
-                                OmErrorCode::NotFound,
-                                "chart data table not found",
-                            ));
-                        }
-                        let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                            workbook,
-                            chart_id,
-                            chart_object_parent,
-                        );
-                        self.dispatch_invoke(chart, "Select", &[])
-                    }
-                    "Delete" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "DataTable.Delete does not accept arguments",
-                            ));
-                        }
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            if chart.data_table.take().is_none() {
-                                return Err(OmError::new(
-                                    OmErrorCode::NotFound,
-                                    "chart data table not found",
-                                ));
-                            }
-                            chart.data_table_dirty = true;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                        }
-                        self.stale_data_table_handles_for_chart(workbook, chart_id);
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        Ok(OmValue::Empty)
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "DataTable.{member} is not implemented as a method"
-                    ))),
-                }
-            }
+            } => self.dispatch_invoke_data_table(
+                workbook,
+                chart_id,
+                chart_object_parent,
+                member,
+                args,
+            ),
             RuntimeObjectKind::ChartFormat { .. } => Err(OmError::unsupported(format!(
                 "member {member} is not implemented as a method for this format handle"
             ))),
@@ -18021,27 +3484,7 @@ impl ExcelRuntime {
                 workbook,
                 parent,
                 kind,
-            } => match member {
-                "IncrementBrightness" | "IncrementContrast"
-                    if matches!(kind, ChartFormatChildKind::PictureFormat) =>
-                {
-                    if args.len() != 1 {
-                        return Err(OmError::invalid_argument(format!(
-                            "PictureFormat.{member} requires one increment argument"
-                        )));
-                    }
-                    let OmValue::Number(_increment) = args[0] else {
-                        return Err(OmError::invalid_argument(format!(
-                            "PictureFormat.{member} increment must be numeric"
-                        )));
-                    };
-                    self.chart_format_parent_object_kind(workbook, parent)?;
-                    Ok(OmValue::Empty)
-                }
-                _ => Err(OmError::unsupported(format!(
-                    "member {member} is not implemented as a method for this format handle"
-                ))),
-            },
+            } => self.dispatch_invoke_chart_format_child(workbook, parent, kind, member, args),
             RuntimeObjectKind::PictureCrop { .. } => Err(OmError::unsupported(format!(
                 "Crop.{member} is not implemented as a method"
             ))),
@@ -18056,769 +3499,96 @@ impl ExcelRuntime {
                 chart_id,
                 series_index,
                 chart_object_parent,
-            } => match member {
-                "Item" => self.dispatch_invoke_data_labels(
-                    workbook,
-                    chart_id,
-                    series_index,
-                    chart_object_parent,
-                    member,
-                    args,
-                ),
-                "Delete" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "DataLabels.Delete does not accept arguments",
-                        ));
-                    }
-                    self.series_model(workbook, chart_id, series_index)?;
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    if chart_data_labels_count_for_chart_series(chart, series_index) == 0 {
-                        return Err(OmError::new(
-                            OmErrorCode::NotFound,
-                            "chart data labels not found",
-                        ));
-                    }
-                    let series = chart
-                        .series
-                        .get_mut(series_index)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "series not found"))?;
-                    let replacement = chart_data_labels_disabled_model();
-                    let mut changed = false;
-                    if series.data_labels.as_ref() != Some(&replacement) {
-                        series.data_labels = Some(replacement);
-                        changed = true;
-                    }
-                    if !series.point_data_labels.is_empty() {
-                        series.point_data_labels.clear();
-                        changed = true;
-                    }
-                    if changed {
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    self.stale_data_labels_handles_for_series(workbook, chart_id, series_index);
-                    Ok(OmValue::Empty)
-                }
-                "Select" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "DataLabels.Select does not accept arguments",
-                        ));
-                    }
-                    let chart_model = self.chart_model(workbook, chart_id)?;
-                    if chart_model.series.get(series_index).is_none() {
-                        return Err(OmError::new(OmErrorCode::NotFound, "series not found"));
-                    }
-                    if chart_data_labels_count_for_chart_series(chart_model, series_index) == 0 {
-                        return Err(OmError::new(
-                            OmErrorCode::NotFound,
-                            "chart data labels not found",
-                        ));
-                    }
-                    let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                        workbook,
-                        chart_id,
-                        chart_object_parent,
-                    );
-                    self.dispatch_invoke(chart, "Select", &[])
-                }
-                "ClearFormats" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "DataLabels.ClearFormats does not accept arguments",
-                        ));
-                    }
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    if chart_data_labels_count_for_chart_series(chart, series_index) == 0 {
-                        return Err(OmError::new(
-                            OmErrorCode::NotFound,
-                            "chart data labels not found",
-                        ));
-                    }
-                    let inherited =
-                        chart_series_effective_data_labels(chart, series_index).cloned();
-                    let series = chart
-                        .series
-                        .get_mut(series_index)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "series not found"))?;
-                    let mut changed = false;
-                    let clear_formatting = |data_labels: &mut ChartDataLabelsModel| {
-                        let changed = data_labels.number_format.is_some()
-                            || data_labels.number_format_linked.is_some()
-                            || data_labels.position.is_some()
-                            || data_labels.separator.is_some();
-                        if changed {
-                            data_labels.number_format = None;
-                            data_labels.number_format_linked = None;
-                            data_labels.position = None;
-                            data_labels.separator = None;
-                            data_labels.dirty = true;
-                        }
-                        changed
-                    };
-                    if let Some(data_labels) = series.data_labels.as_mut() {
-                        if clear_formatting(data_labels) {
-                            changed = true;
-                        }
-                    } else if let Some(mut data_labels) = inherited
-                        && clear_formatting(&mut data_labels)
-                    {
-                        series.data_labels = Some(data_labels);
-                        changed = true;
-                    }
-                    for data_labels in series.point_data_labels.values_mut() {
-                        if clear_formatting(data_labels) {
-                            changed = true;
-                        }
-                    }
-                    if changed {
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    Ok(OmValue::Empty)
-                }
-                "Propagate" => {
-                    let [index] = args else {
-                        return Err(OmError::invalid_argument(
-                            "DataLabels.Propagate expects a single Index argument",
-                        ));
-                    };
-                    let index = coerce_i32_arg(index, "DataLabels.Propagate Index")?;
-                    if index < 0 {
-                        return Err(OmError::invalid_argument(
-                            "DataLabels.Propagate Index must be zero or a positive data label index",
-                        ));
-                    }
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    if chart.series.get(series_index).is_none() {
-                        return Err(OmError::new(OmErrorCode::NotFound, "series not found"));
-                    }
-                    let label_count = chart_data_labels_count_for_chart_series(chart, series_index);
-                    if label_count == 0 {
-                        return Err(OmError::new(
-                            OmErrorCode::NotFound,
-                            "chart data labels not found",
-                        ));
-                    }
-                    if index as usize > label_count {
-                        return Err(OmError::invalid_argument(
-                            "DataLabels.Propagate Index is out of bounds",
-                        ));
-                    }
-                    let chart_labels = chart.data_labels.clone();
-                    let series = chart
-                        .series
-                        .get_mut(series_index)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "series not found"))?;
-                    if index == 0 {
-                        if !series.point_data_labels.is_empty() {
-                            series.point_data_labels.clear();
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                    } else {
-                        let point_index = u32::try_from(index - 1).map_err(|_| {
-                            OmError::invalid_argument("DataLabels.Propagate Index is out of bounds")
-                        })?;
-                        let source = series
-                            .point_data_labels
-                            .get(&point_index)
-                            .cloned()
-                            .or_else(|| series.data_labels.clone())
-                            .or(chart_labels)
-                            .unwrap_or_else(chart_data_labels_default_visible_model);
-                        let mut changed = false;
-                        for point_index in 0..label_count {
-                            let point_index = u32::try_from(point_index).map_err(|_| {
-                                OmError::invalid_argument(
-                                    "DataLabels.Propagate point index is out of bounds",
-                                )
-                            })?;
-                            if series.point_data_labels.get(&point_index) != Some(&source) {
-                                series.point_data_labels.insert(point_index, source.clone());
-                                changed = true;
-                            }
-                        }
-                        if changed {
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                            self.find_state = None;
-                            self.cut_copy_mode = None;
-                            self.clipboard = None;
-                        }
-                    }
-                    Ok(OmValue::Empty)
-                }
-                _ => Err(OmError::unsupported(format!(
-                    "DataLabels.{member} is not implemented as a method"
-                ))),
-            },
+            } => self.dispatch_invoke_data_labels_member(
+                workbook,
+                chart_id,
+                series_index,
+                chart_object_parent,
+                member,
+                args,
+            ),
             RuntimeObjectKind::LeaderLines {
                 workbook,
                 chart_id,
                 series_index,
                 chart_object_parent,
-            } => {
-                match member {
-                    "Select" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "LeaderLines.Select does not accept arguments",
-                            ));
-                        }
-                        if !self.leader_lines_visible(workbook, chart_id, series_index)? {
-                            return Err(OmError::new(
-                                OmErrorCode::NotFound,
-                                "leader lines not found",
-                            ));
-                        }
-                        let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                            workbook,
-                            chart_id,
-                            chart_object_parent,
-                        );
-                        self.dispatch_invoke(chart, "Select", &[])
-                    }
-                    "Delete" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "LeaderLines.Delete does not accept arguments",
-                            ));
-                        }
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            let inherited_data_labels = chart.data_labels.clone();
-                            let inherited_has_leader_lines = inherited_data_labels
-                                .as_ref()
-                                .and_then(|labels| labels.has_leader_lines)
-                                .unwrap_or(false);
-                            let series = chart.series.get_mut(series_index).ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "series not found")
-                            })?;
-                            if let Some(data_labels) = series.data_labels.as_mut() {
-                                if data_labels.has_leader_lines != Some(true) {
-                                    return Err(OmError::new(
-                                        OmErrorCode::NotFound,
-                                        "leader lines not found",
-                                    ));
-                                }
-                                data_labels.has_leader_lines = Some(false);
-                                data_labels.dirty = true;
-                            } else if inherited_has_leader_lines {
-                                let mut data_labels = inherited_data_labels
-                                    .unwrap_or_else(chart_data_labels_default_visible_model);
-                                data_labels.has_leader_lines = Some(false);
-                                data_labels.dirty = true;
-                                series.data_labels = Some(data_labels);
-                            } else {
-                                return Err(OmError::new(
-                                    OmErrorCode::NotFound,
-                                    "leader lines not found",
-                                ));
-                            }
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                        }
-                        self.stale_leader_lines_handles_for_series(
-                            workbook,
-                            chart_id,
-                            series_index,
-                        );
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        Ok(OmValue::Empty)
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "LeaderLines.{member} is not implemented as a method"
-                    ))),
-                }
-            }
+            } => self.dispatch_invoke_leader_lines(
+                workbook,
+                chart_id,
+                series_index,
+                chart_object_parent,
+                member,
+                args,
+            ),
             RuntimeObjectKind::DataLabel {
                 workbook,
                 chart_id,
                 series_index,
                 point_index,
                 chart_object_parent,
-            } => match member {
-                "Delete" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "DataLabel.Delete does not accept arguments",
-                        ));
-                    }
-                    self.validate_data_label_index(workbook, chart_id, series_index, point_index)?;
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    let series = chart
-                        .series
-                        .get_mut(series_index)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "series not found"))?;
-                    let point_index = u32::try_from(point_index).map_err(|_| {
-                        OmError::invalid_argument("DataLabel index is out of bounds")
-                    })?;
-                    let replacement = chart_data_labels_disabled_model();
-                    if series.point_data_labels.get(&point_index) != Some(&replacement) {
-                        series.point_data_labels.insert(point_index, replacement);
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    self.stale_data_label_handles_for_point(
-                        workbook,
-                        chart_id,
-                        series_index,
-                        point_index as usize,
-                    );
-                    Ok(OmValue::Empty)
-                }
-                "Select" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "DataLabel.Select does not accept arguments",
-                        ));
-                    }
-                    self.validate_data_label_index(workbook, chart_id, series_index, point_index)?;
-                    let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                        workbook,
-                        chart_id,
-                        chart_object_parent,
-                    );
-                    self.dispatch_invoke(chart, "Select", &[])
-                }
-                "ClearFormats" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "DataLabel.ClearFormats does not accept arguments",
-                        ));
-                    }
-                    self.validate_data_label_index(workbook, chart_id, series_index, point_index)?;
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    let inherited =
-                        chart_point_effective_data_labels(chart, series_index, point_index)
-                            .cloned();
-                    let series = chart
-                        .series
-                        .get_mut(series_index)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "series not found"))?;
-                    let point_index = u32::try_from(point_index).map_err(|_| {
-                        OmError::invalid_argument("DataLabel index is out of bounds")
-                    })?;
-                    let changed =
-                        if let Some(data_labels) = series.point_data_labels.get_mut(&point_index) {
-                            let changed = data_labels.number_format.is_some()
-                                || data_labels.number_format_linked.is_some()
-                                || data_labels.position.is_some()
-                                || data_labels.separator.is_some();
-                            if changed {
-                                data_labels.number_format = None;
-                                data_labels.number_format_linked = None;
-                                data_labels.position = None;
-                                data_labels.separator = None;
-                                data_labels.dirty = true;
-                            }
-                            changed
-                        } else if let Some(mut data_labels) = inherited {
-                            let changed = data_labels.number_format.is_some()
-                                || data_labels.number_format_linked.is_some()
-                                || data_labels.position.is_some()
-                                || data_labels.separator.is_some();
-                            if changed {
-                                data_labels.number_format = None;
-                                data_labels.number_format_linked = None;
-                                data_labels.position = None;
-                                data_labels.separator = None;
-                                data_labels.dirty = true;
-                                series.point_data_labels.insert(point_index, data_labels);
-                            }
-                            changed
-                        } else {
-                            false
-                        };
-                    if changed {
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    Ok(OmValue::Empty)
-                }
-                _ => Err(OmError::unsupported(format!(
-                    "DataLabel.{member} is not implemented as a method"
-                ))),
-            },
+            } => self.dispatch_invoke_data_label(
+                workbook,
+                chart_id,
+                series_index,
+                point_index,
+                chart_object_parent,
+                member,
+                args,
+            ),
             RuntimeObjectKind::Gridlines {
                 workbook,
                 chart_id,
                 axis_index,
                 major,
                 chart_object_parent,
-            } => {
-                match member {
-                    "Select" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "Gridlines.Select does not accept arguments",
-                            ));
-                        }
-                        let axis = self.axis_model(workbook, chart_id, axis_index)?;
-                        let has_gridlines = if major {
-                            axis.has_major_gridlines
-                        } else {
-                            axis.has_minor_gridlines
-                        };
-                        if has_gridlines != Some(true) {
-                            return Err(OmError::new(OmErrorCode::NotFound, "gridlines not found"));
-                        }
-                        let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                            workbook,
-                            chart_id,
-                            chart_object_parent,
-                        );
-                        self.dispatch_invoke(chart, "Select", &[])
-                    }
-                    "Delete" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "Gridlines.Delete does not accept arguments",
-                            ));
-                        }
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            let axis = chart.axes.get_mut(axis_index).ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "axis not found")
-                            })?;
-                            let target = if major {
-                                &mut axis.has_major_gridlines
-                            } else {
-                                &mut axis.has_minor_gridlines
-                            };
-                            if *target != Some(true) {
-                                return Err(OmError::new(
-                                    OmErrorCode::NotFound,
-                                    "gridlines not found",
-                                ));
-                            }
-                            *target = Some(false);
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                        }
-                        self.stale_gridline_handles_for_axis(workbook, chart_id, axis_index, major);
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        Ok(OmValue::Empty)
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "Gridlines.{member} is not implemented as a method"
-                    ))),
-                }
-            }
+            } => self.dispatch_invoke_gridlines(
+                workbook,
+                chart_id,
+                axis_index,
+                major,
+                chart_object_parent,
+                member,
+                args,
+            ),
             RuntimeObjectKind::AxisTitle {
                 workbook,
                 chart_id,
                 axis_index,
                 chart_object_parent,
-            } => {
-                match member {
-                    "Select" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "AxisTitle.Select does not accept arguments",
-                            ));
-                        }
-                        if self
-                            .axis_model(workbook, chart_id, axis_index)?
-                            .title
-                            .is_none()
-                        {
-                            return Err(OmError::new(
-                                OmErrorCode::NotFound,
-                                "axis title not found",
-                            ));
-                        }
-                        let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                            workbook,
-                            chart_id,
-                            chart_object_parent,
-                        );
-                        self.dispatch_invoke(chart, "Select", &[])
-                    }
-                    "Delete" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "AxisTitle.Delete does not accept arguments",
-                            ));
-                        }
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            let axis = chart.axes.get_mut(axis_index).ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "axis not found")
-                            })?;
-                            if axis.title.take().is_none() {
-                                return Err(OmError::new(
-                                    OmErrorCode::NotFound,
-                                    "axis title not found",
-                                ));
-                            }
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                        }
-                        self.stale_axis_title_handles_for_axis(workbook, chart_id, axis_index);
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        Ok(OmValue::Empty)
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "AxisTitle.{member} is not implemented as a method"
-                    ))),
-                }
-            }
+            } => self.dispatch_invoke_axis_title(
+                workbook,
+                chart_id,
+                axis_index,
+                chart_object_parent,
+                member,
+                args,
+            ),
             RuntimeObjectKind::DisplayUnitLabel {
                 workbook,
                 chart_id,
                 axis_index,
                 chart_object_parent,
-            } => {
-                match member {
-                    "Select" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "DisplayUnitLabel.Select does not accept arguments",
-                            ));
-                        }
-                        let axis = self.axis_model(workbook, chart_id, axis_index)?;
-                        if axis.kind != ChartAxisKind::Value
-                            || axis.display_unit.is_none()
-                            || axis.has_display_unit_label != Some(true)
-                        {
-                            return Err(OmError::new(
-                                OmErrorCode::NotFound,
-                                "display unit label not found",
-                            ));
-                        }
-                        let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                            workbook,
-                            chart_id,
-                            chart_object_parent,
-                        );
-                        self.dispatch_invoke(chart, "Select", &[])
-                    }
-                    "Delete" => {
-                        if !args.is_empty() {
-                            return Err(OmError::invalid_argument(
-                                "DisplayUnitLabel.Delete does not accept arguments",
-                            ));
-                        }
-                        {
-                            let runtime = self.runtime_workbook_mut(workbook)?;
-                            if runtime.read_only {
-                                return Err(OmError::new(
-                                    OmErrorCode::InvalidState,
-                                    "cannot modify a read-only workbook",
-                                ));
-                            }
-                            let chart = runtime.loaded.state.charts.get_mut(&chart_id).ok_or_else(
-                                || OmError::new(OmErrorCode::NotFound, "chart not found"),
-                            )?;
-                            let axis = chart.axes.get_mut(axis_index).ok_or_else(|| {
-                                OmError::new(OmErrorCode::NotFound, "axis not found")
-                            })?;
-                            if axis.kind != ChartAxisKind::Value
-                                || axis.display_unit.is_none()
-                                || axis.has_display_unit_label != Some(true)
-                            {
-                                return Err(OmError::new(
-                                    OmErrorCode::NotFound,
-                                    "display unit label not found",
-                                ));
-                            }
-                            axis.has_display_unit_label = Some(false);
-                            axis.display_unit_label = None;
-                            chart.content_dirty = true;
-                            chart.dirty = true;
-                            runtime.mark_semantic_dirty();
-                        }
-                        self.stale_display_unit_label_handles_for_axis(
-                            workbook, chart_id, axis_index,
-                        );
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                        Ok(OmValue::Empty)
-                    }
-                    _ => Err(OmError::unsupported(format!(
-                        "DisplayUnitLabel.{member} is not implemented as a method"
-                    ))),
-                }
-            }
+            } => self.dispatch_invoke_display_unit_label(
+                workbook,
+                chart_id,
+                axis_index,
+                chart_object_parent,
+                member,
+                args,
+            ),
             RuntimeObjectKind::TickLabels {
                 workbook,
                 chart_id,
                 axis_index,
                 chart_object_parent,
-            } => match member {
-                "Select" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "TickLabels.Select does not accept arguments",
-                        ));
-                    }
-                    self.axis_model(workbook, chart_id, axis_index)?;
-                    let chart = self.register_chart_handle_with_chart_object_parent_origin(
-                        workbook,
-                        chart_id,
-                        chart_object_parent,
-                    );
-                    self.dispatch_invoke(chart, "Select", &[])
-                }
-                "Delete" => {
-                    if !args.is_empty() {
-                        return Err(OmError::invalid_argument(
-                            "TickLabels.Delete does not accept arguments",
-                        ));
-                    }
-                    let runtime = self.runtime_workbook_mut(workbook)?;
-                    if runtime.read_only {
-                        return Err(OmError::new(
-                            OmErrorCode::InvalidState,
-                            "cannot modify a read-only workbook",
-                        ));
-                    }
-                    let chart = runtime
-                        .loaded
-                        .state
-                        .charts
-                        .get_mut(&chart_id)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "chart not found"))?;
-                    let axis = chart
-                        .axes
-                        .get_mut(axis_index)
-                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "axis not found"))?;
-                    if axis.tick_label_position != Some(ChartTickLabelPosition::None) {
-                        axis.tick_label_position = Some(ChartTickLabelPosition::None);
-                        chart.content_dirty = true;
-                        chart.dirty = true;
-                        runtime.mark_semantic_dirty();
-                        self.find_state = None;
-                        self.cut_copy_mode = None;
-                        self.clipboard = None;
-                    }
-                    Ok(OmValue::Empty)
-                }
-                _ => Err(OmError::unsupported(format!(
-                    "TickLabels.{member} is not implemented as a method"
-                ))),
-            },
+            } => self.dispatch_invoke_tick_labels(
+                workbook,
+                chart_id,
+                axis_index,
+                chart_object_parent,
+                member,
+                args,
+            ),
         }
     }
 
@@ -18885,10 +3655,7 @@ impl ExcelRuntime {
         Ok(snapshot)
     }
 
-    fn rollback_runtime_workbook_mutation(
-        &mut self,
-        snapshot: RuntimeWorkbookMutationSnapshot,
-    ) {
+    fn rollback_runtime_workbook_mutation(&mut self, snapshot: RuntimeWorkbookMutationSnapshot) {
         self.workbooks
             .retain(|handle_value, _| snapshot.workbook_handles.contains(handle_value));
         self.workbooks
@@ -18998,18 +3765,17 @@ impl ExcelRuntime {
                         | "RefersToLocal"
                         | "RefersToR1C1"
                         | "RefersToR1C1Local"
+                ) | (
+                    "PlotArea",
+                    "Left"
+                        | "Top"
+                        | "Width"
+                        | "Height"
+                        | "InsideLeft"
+                        | "InsideTop"
+                        | "InsideWidth"
+                        | "InsideHeight"
                 )
-                    | (
-                        "PlotArea",
-                        "Left"
-                            | "Top"
-                            | "Width"
-                            | "Height"
-                            | "InsideLeft"
-                            | "InsideTop"
-                            | "InsideWidth"
-                            | "InsideHeight"
-                    )
             )
         {
             return Ok(());
@@ -20396,376 +5162,378 @@ impl ExcelRuntime {
 
         let snapshot = self.begin_runtime_workbook_mutation(workbook)?;
         let result = (|| {
-        if let Some(template_path) = template_path {
-            let template_display_name = Path::new(template_path)
-                .file_name()
-                .and_then(|value| value.to_str())
-                .map(str::to_owned);
-            let template_workbook =
-                self.open_detached_workbook_from_path(template_path, template_display_name)?;
-            let result = (|| {
-                let template_sheet_id = self
-                    .runtime_workbook(template_workbook)?
-                    .loaded
-                    .state
-                    .worksheets()
-                    .first()
-                    .map(|worksheet| worksheet.id)
-                    .ok_or_else(|| {
-                        OmError::new(
-                            OmErrorCode::InvalidState,
-                            "worksheet template workbook has no worksheets",
-                        )
-                    })?;
-                let mut last_sheet = None;
-                for offset in 0..count {
-                    let insertion_index =
-                        base_insertion_index.checked_add(offset).ok_or_else(|| {
-                            OmError::invalid_argument("Worksheets.Add Count is too large")
-                        })?;
-                    last_sheet = Some(self.copy_basic_worksheet_to_workbook(
-                        template_workbook,
-                        template_sheet_id,
-                        workbook,
-                        insertion_index,
-                    )?);
-                }
-                Ok(last_sheet.expect("Worksheets.Add count should be positive"))
-            })();
-            let close_result = self.close_workbook(template_workbook);
-            return match (result, close_result) {
-                (Ok(value), Ok(())) => Ok(value),
-                (Ok(_), Err(error)) => Err(error),
-                (Err(error), _) => Err(error),
-            };
-        }
-
-        let default_chart_type = self.default_chart_type.clone();
-        let default_chart_axes = default_chart_axes_for_type(&default_chart_type);
-        let mut last_sheet_id = None;
-        for offset in 0..count {
-            let insertion_index = base_insertion_index
-                .checked_add(offset)
-                .ok_or_else(|| OmError::invalid_argument("Worksheets.Add Count is too large"))?;
-            let sheet_id = {
-                let runtime = self.runtime_workbook_mut(workbook)?;
-                if runtime.read_only {
-                    return Err(OmError::new(
-                        OmErrorCode::InvalidState,
-                        "cannot modify a read-only workbook",
-                    ));
-                }
-
-                let workbook_xml = runtime
-                    .loaded
-                    .package
-                    .part(WORKBOOK_PART_NAME)
-                    .ok_or_else(|| {
-                        OmError::new(
-                            OmErrorCode::Parse,
-                            format!("workbook package is missing {WORKBOOK_PART_NAME}"),
-                        )
-                    })?
-                    .bytes
-                    .clone();
-                let content_types_xml = runtime
-                    .loaded
-                    .package
-                    .part(CONTENT_TYPES_PART_NAME)
-                    .ok_or_else(|| {
-                        OmError::new(
-                            OmErrorCode::Parse,
-                            format!("workbook package is missing {CONTENT_TYPES_PART_NAME}"),
-                        )
-                    })?
-                    .bytes
-                    .clone();
-                let workbook_rels_part = runtime.loaded.package.part(WORKBOOK_RELS_PART_NAME);
-                let workbook_rels_xml = workbook_rels_part
-                    .map(|part| part.bytes.clone())
-                    .unwrap_or_else(|| {
-                        br#"<?xml version="1.0" encoding="UTF-8"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-</Relationships>"#
-                            .to_vec()
-                    });
-                let workbook_rels_compression = workbook_rels_part
-                    .map(|part| part.compression)
-                    .unwrap_or(CompressionMethod::Stored);
-                let worksheet_compression = runtime
-                    .loaded
-                    .package
-                    .parts()
-                    .iter()
-                    .find(|part| {
-                        part.name.starts_with("xl/worksheets/") && part.name.ends_with(".xml")
-                    })
-                    .map(|part| part.compression)
-                    .unwrap_or(CompressionMethod::Stored);
-
-                let worksheet_name = unique_worksheet_name_with_prefix(
-                    runtime.loaded.state.worksheets(),
-                    sheet_template.worksheet_name_prefix(),
-                );
-                let sheet_id = SheetId(
-                    runtime
+            if let Some(template_path) = template_path {
+                let template_display_name = Path::new(template_path)
+                    .file_name()
+                    .and_then(|value| value.to_str())
+                    .map(str::to_owned);
+                let template_workbook =
+                    self.open_detached_workbook_from_path(template_path, template_display_name)?;
+                let result = (|| {
+                    let template_sheet_id = self
+                        .runtime_workbook(template_workbook)?
                         .loaded
                         .state
                         .worksheets()
-                        .iter()
-                        .map(|worksheet| worksheet.id.0)
-                        .max()
-                        .unwrap_or(0)
-                        + 1,
-                );
-                let mut used_relationship_ids = BTreeSet::new();
-                let mut reader = Reader::from_reader(Cursor::new(workbook_rels_xml.as_slice()));
-                reader.config_mut().trim_text(true);
-                let mut buffer = Vec::new();
-                loop {
-                    match reader.read_event_into(&mut buffer) {
-                        Ok(Event::Start(element)) | Ok(Event::Empty(element))
-                            if xml_local_name(element.name().as_ref()) == b"Relationship" =>
-                        {
-                            for attr in element.attributes() {
-                                let attr = attr.map_err(runtime_xml_error)?;
-                                if attr.key.as_ref() != b"Id" {
-                                    continue;
-                                }
-                                used_relationship_ids.insert(
-                                    attr.decode_and_unescape_value(reader.decoder())
-                                        .map_err(runtime_xml_error)?
-                                        .into_owned(),
-                                );
-                            }
-                        }
-                        Ok(Event::Eof) => break,
-                        Ok(_) => {}
-                        Err(error) => return Err(runtime_xml_error(error)),
+                        .first()
+                        .map(|worksheet| worksheet.id)
+                        .ok_or_else(|| {
+                            OmError::new(
+                                OmErrorCode::InvalidState,
+                                "worksheet template workbook has no worksheets",
+                            )
+                        })?;
+                    let mut last_sheet = None;
+                    for offset in 0..count {
+                        let insertion_index =
+                            base_insertion_index.checked_add(offset).ok_or_else(|| {
+                                OmError::invalid_argument("Worksheets.Add Count is too large")
+                            })?;
+                        last_sheet = Some(self.copy_basic_worksheet_to_workbook(
+                            template_workbook,
+                            template_sheet_id,
+                            workbook,
+                            insertion_index,
+                        )?);
                     }
-                    buffer.clear();
-                }
+                    Ok(last_sheet.expect("Worksheets.Add count should be positive"))
+                })();
+                let close_result = self.close_workbook(template_workbook);
+                return match (result, close_result) {
+                    (Ok(value), Ok(())) => Ok(value),
+                    (Ok(_), Err(error)) => Err(error),
+                    (Err(error), _) => Err(error),
+                };
+            }
 
-                let relationship_id = (1..)
-                    .map(|index| format!("rId{index}"))
-                    .find(|candidate| !used_relationship_ids.contains(candidate))
-                    .expect("workbook relationship id");
-                let sheet_kind = sheet_template.sheet_kind();
-                let mut used_part_names = runtime
-                    .loaded
-                    .package
-                    .parts()
-                    .iter()
-                    .map(|part| part.name.clone())
-                    .collect::<BTreeSet<_>>();
-                let (part_uri, sheet_part_content_type, workbook_relationship_type) =
-                    match sheet_template {
-                        RuntimeSheetTemplate::Chart => (
-                            next_available_sequential_part_uri(
-                                &mut used_part_names,
-                                "xl/chartsheets/sheet",
-                                ".xml",
-                            ),
-                            CHARTSHEET_PART_CONTENT_TYPE,
-                            CHARTSHEET_RELATIONSHIP_TYPE,
-                        ),
-                        RuntimeSheetTemplate::DialogSheet => (
-                            next_available_sequential_part_uri(
-                                &mut used_part_names,
-                                "xl/dialogsheets/sheet",
-                                ".xml",
-                            ),
-                            DIALOGSHEET_PART_CONTENT_TYPE,
-                            DIALOGSHEET_RELATIONSHIP_TYPE,
-                        ),
-                        RuntimeSheetTemplate::Excel4MacroSheet
-                        | RuntimeSheetTemplate::Excel4IntlMacroSheet => (
-                            next_available_sequential_part_uri(
-                                &mut used_part_names,
-                                "xl/macrosheets/sheet",
-                                ".xml",
-                            ),
-                            MACROSHEET_PART_CONTENT_TYPE,
-                            MACROSHEET_RELATIONSHIP_TYPE,
-                        ),
-                        _ => (
-                            next_available_sequential_part_uri(
-                                &mut used_part_names,
-                                "xl/worksheets/sheet",
-                                ".xml",
-                            ),
-                            WORKSHEET_PART_CONTENT_TYPE,
-                            WORKSHEET_RELATIONSHIP_TYPE,
-                        ),
-                    };
-                let relationship_target = part_uri
-                    .strip_prefix("xl/")
-                    .unwrap_or(part_uri.as_str())
-                    .to_string();
-                let mut content_types_xml = append_content_type_override_if_missing(
-                    content_types_xml.as_slice(),
-                    part_uri.as_str(),
-                    sheet_part_content_type,
-                )?;
+            let default_chart_type = self.default_chart_type.clone();
+            let default_chart_axes = default_chart_axes_for_type(&default_chart_type);
+            let mut last_sheet_id = None;
+            for offset in 0..count {
+                let insertion_index =
+                    base_insertion_index.checked_add(offset).ok_or_else(|| {
+                        OmError::invalid_argument("Worksheets.Add Count is too large")
+                    })?;
+                let sheet_id = {
+                    let runtime = self.runtime_workbook_mut(workbook)?;
+                    if runtime.read_only {
+                        return Err(OmError::new(
+                            OmErrorCode::InvalidState,
+                            "cannot modify a read-only workbook",
+                        ));
+                    }
 
-                let mut chart_sheet_assets = None;
-                let sheet_xml = if sheet_template == RuntimeSheetTemplate::Chart {
-                    let chart_id = ChartId(
+                    let workbook_xml = runtime
+                        .loaded
+                        .package
+                        .part(WORKBOOK_PART_NAME)
+                        .ok_or_else(|| {
+                            OmError::new(
+                                OmErrorCode::Parse,
+                                format!("workbook package is missing {WORKBOOK_PART_NAME}"),
+                            )
+                        })?
+                        .bytes
+                        .clone();
+                    let content_types_xml = runtime
+                        .loaded
+                        .package
+                        .part(CONTENT_TYPES_PART_NAME)
+                        .ok_or_else(|| {
+                            OmError::new(
+                                OmErrorCode::Parse,
+                                format!("workbook package is missing {CONTENT_TYPES_PART_NAME}"),
+                            )
+                        })?
+                        .bytes
+                        .clone();
+                    let workbook_rels_part = runtime.loaded.package.part(WORKBOOK_RELS_PART_NAME);
+                    let workbook_rels_xml = workbook_rels_part
+                        .map(|part| part.bytes.clone())
+                        .unwrap_or_else(|| {
+                            br#"<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+</Relationships>"#
+                                .to_vec()
+                        });
+                    let workbook_rels_compression = workbook_rels_part
+                        .map(|part| part.compression)
+                        .unwrap_or(CompressionMethod::Stored);
+                    let worksheet_compression = runtime
+                        .loaded
+                        .package
+                        .parts()
+                        .iter()
+                        .find(|part| {
+                            part.name.starts_with("xl/worksheets/") && part.name.ends_with(".xml")
+                        })
+                        .map(|part| part.compression)
+                        .unwrap_or(CompressionMethod::Stored);
+
+                    let worksheet_name = unique_worksheet_name_with_prefix(
+                        runtime.loaded.state.worksheets(),
+                        sheet_template.worksheet_name_prefix(),
+                    );
+                    let sheet_id = SheetId(
                         runtime
                             .loaded
                             .state
-                            .charts
-                            .keys()
-                            .map(|chart_id| chart_id.0)
+                            .worksheets()
+                            .iter()
+                            .map(|worksheet| worksheet.id.0)
                             .max()
-                            .unwrap_or_default()
+                            .unwrap_or(0)
                             + 1,
                     );
-                    let drawing_id = DrawingId(
-                        runtime
-                            .loaded
-                            .state
-                            .drawings
-                            .keys()
-                            .map(|drawing_id| drawing_id.0)
-                            .max()
-                            .unwrap_or_default()
-                            + 1,
-                    );
-                    let chart_object_id = ChartObjectId(
-                        runtime
-                            .loaded
-                            .state
-                            .drawings
-                            .values()
-                            .flat_map(|drawing| drawing.objects.iter())
-                            .filter_map(|object| match object {
-                                DrawingObjectModel::ChartFrame(chart_object) => {
-                                    Some(chart_object.id.0)
+                    let mut used_relationship_ids = BTreeSet::new();
+                    let mut reader = Reader::from_reader(Cursor::new(workbook_rels_xml.as_slice()));
+                    reader.config_mut().trim_text(true);
+                    let mut buffer = Vec::new();
+                    loop {
+                        match reader.read_event_into(&mut buffer) {
+                            Ok(Event::Start(element)) | Ok(Event::Empty(element))
+                                if xml_local_name(element.name().as_ref()) == b"Relationship" =>
+                            {
+                                for attr in element.attributes() {
+                                    let attr = attr.map_err(runtime_xml_error)?;
+                                    if attr.key.as_ref() != b"Id" {
+                                        continue;
+                                    }
+                                    used_relationship_ids.insert(
+                                        attr.decode_and_unescape_value(reader.decoder())
+                                            .map_err(runtime_xml_error)?
+                                            .into_owned(),
+                                    );
                                 }
-                                DrawingObjectModel::UnsupportedRaw { id, .. } => Some(id.0),
-                            })
-                            .max()
-                            .unwrap_or_default()
-                            + 1,
-                    );
-                    let drawing_part_uri = next_available_sequential_part_uri(
-                        &mut used_part_names,
-                        "xl/drawings/drawing",
-                        ".xml",
-                    );
-                    let drawing_rels_part_uri =
-                        worksheet_relationships_part_uri_for(drawing_part_uri.as_str());
-                    used_part_names.insert(drawing_rels_part_uri.clone());
-                    let chart_part_uri = next_available_sequential_part_uri(
-                        &mut used_part_names,
-                        "xl/charts/chart",
-                        ".xml",
-                    );
-                    let chartsheet_rels_part_uri =
-                        worksheet_relationships_part_uri_for(part_uri.as_str());
-                    used_part_names.insert(chartsheet_rels_part_uri.clone());
-                    let sheet_drawing_relationship_id = "rId1";
-                    let drawing_chart_relationship_id = "rId1";
-                    let chart_object_name = "Chart 1";
-                    let escaped_chart_object_name = partial_escape(chart_object_name).to_string();
-                    let chart = ChartModel {
-                        id: chart_id,
-                        workbook_id: runtime.loaded.state.model().id,
-                        chart_type: default_chart_type.clone(),
-                        style: None,
-                        series: Vec::new(),
-                        title: None,
-                        legend: None,
-                        axes: default_chart_axes.clone(),
-                        groups: Vec::new(),
-                        vary_by_categories: None,
-                        gap_width: None,
-                        gap_depth: None,
-                        overlap: None,
-                        bar_shape: None,
-                        has_series_lines: None,
-                        has_drop_lines: None,
-                        has_hi_lo_lines: None,
-                        has_up_down_bars: None,
-                        first_slice_angle: None,
-                        explosion: None,
-                        bubble_scale: None,
-                        show_negative_bubbles: None,
-                        has_3d_shading: None,
-                        doughnut_hole_size: None,
-                        second_plot_size: None,
-                        size_represents: None,
-                        split_type: None,
-                        split_value: None,
-                        data_labels: None,
-                        data_table: None,
-                        data_table_dirty: false,
-                        plot_area_layout: None,
-                        plot_area_layout_dirty: false,
-                        show_data_labels_over_maximum: None,
-                        display_blanks_as: None,
-                        plot_visible_only: None,
-                        view_3d: None,
-                        view_3d_dirty: false,
-                        rounded_corners: None,
-                        protection: None,
-                        protection_dirty: false,
-                        raw_part_uri: Some(chart_part_uri.clone()),
-                        series_topology_dirty: false,
-                        content_dirty: false,
-                        dirty: false,
-                    };
-                    let drawing = DrawingModel {
-                        id: drawing_id,
-                        workbook_id: runtime.loaded.state.model().id,
-                        host_sheet_id: sheet_id,
-                        objects: vec![DrawingObjectModel::ChartFrame(ChartObjectModel {
-                            id: chart_object_id,
-                            anchor_attrs: BTreeMap::new(),
-                            position_attrs: BTreeMap::new(),
-                            extents_attrs: BTreeMap::new(),
-                            marker_attrs: Default::default(),
-                            graphic_frame_attrs: BTreeMap::new(),
-                            graphic_frame_transform_xml: None,
-                            graphic_data_attrs: BTreeMap::new(),
-                            graphic_data_child_xmls: Vec::new(),
-                            chart_reference_attrs: BTreeMap::new(),
-                            non_visual_frame_attrs: BTreeMap::new(),
-                            graphic_attrs: BTreeMap::new(),
-                            non_visual_id: u32::try_from(chart_object_id.0).ok(),
-                            non_visual_attrs: BTreeMap::new(),
-                            non_visual_child_xml: None,
-                            non_visual_frame_properties_xml: None,
-                            client_data_attrs: BTreeMap::new(),
-                            client_data_xml: None,
-                            anchor_extension_xmls: Vec::new(),
+                            }
+                            Ok(Event::Eof) => break,
+                            Ok(_) => {}
+                            Err(error) => return Err(runtime_xml_error(error)),
+                        }
+                        buffer.clear();
+                    }
+
+                    let relationship_id = (1..)
+                        .map(|index| format!("rId{index}"))
+                        .find(|candidate| !used_relationship_ids.contains(candidate))
+                        .expect("workbook relationship id");
+                    let sheet_kind = sheet_template.sheet_kind();
+                    let mut used_part_names = runtime
+                        .loaded
+                        .package
+                        .parts()
+                        .iter()
+                        .map(|part| part.name.clone())
+                        .collect::<BTreeSet<_>>();
+                    let (part_uri, sheet_part_content_type, workbook_relationship_type) =
+                        match sheet_template {
+                            RuntimeSheetTemplate::Chart => (
+                                next_available_sequential_part_uri(
+                                    &mut used_part_names,
+                                    "xl/chartsheets/sheet",
+                                    ".xml",
+                                ),
+                                CHARTSHEET_PART_CONTENT_TYPE,
+                                CHARTSHEET_RELATIONSHIP_TYPE,
+                            ),
+                            RuntimeSheetTemplate::DialogSheet => (
+                                next_available_sequential_part_uri(
+                                    &mut used_part_names,
+                                    "xl/dialogsheets/sheet",
+                                    ".xml",
+                                ),
+                                DIALOGSHEET_PART_CONTENT_TYPE,
+                                DIALOGSHEET_RELATIONSHIP_TYPE,
+                            ),
+                            RuntimeSheetTemplate::Excel4MacroSheet
+                            | RuntimeSheetTemplate::Excel4IntlMacroSheet => (
+                                next_available_sequential_part_uri(
+                                    &mut used_part_names,
+                                    "xl/macrosheets/sheet",
+                                    ".xml",
+                                ),
+                                MACROSHEET_PART_CONTENT_TYPE,
+                                MACROSHEET_RELATIONSHIP_TYPE,
+                            ),
+                            _ => (
+                                next_available_sequential_part_uri(
+                                    &mut used_part_names,
+                                    "xl/worksheets/sheet",
+                                    ".xml",
+                                ),
+                                WORKSHEET_PART_CONTENT_TYPE,
+                                WORKSHEET_RELATIONSHIP_TYPE,
+                            ),
+                        };
+                    let relationship_target = part_uri
+                        .strip_prefix("xl/")
+                        .unwrap_or(part_uri.as_str())
+                        .to_string();
+                    let mut content_types_xml = append_content_type_override_if_missing(
+                        content_types_xml.as_slice(),
+                        part_uri.as_str(),
+                        sheet_part_content_type,
+                    )?;
+
+                    let mut chart_sheet_assets = None;
+                    let sheet_xml = if sheet_template == RuntimeSheetTemplate::Chart {
+                        let chart_id = ChartId(
+                            runtime
+                                .loaded
+                                .state
+                                .charts
+                                .keys()
+                                .map(|chart_id| chart_id.0)
+                                .max()
+                                .unwrap_or_default()
+                                + 1,
+                        );
+                        let drawing_id = DrawingId(
+                            runtime
+                                .loaded
+                                .state
+                                .drawings
+                                .keys()
+                                .map(|drawing_id| drawing_id.0)
+                                .max()
+                                .unwrap_or_default()
+                                + 1,
+                        );
+                        let chart_object_id = ChartObjectId(
+                            runtime
+                                .loaded
+                                .state
+                                .drawings
+                                .values()
+                                .flat_map(|drawing| drawing.objects.iter())
+                                .filter_map(|object| match object {
+                                    DrawingObjectModel::ChartFrame(chart_object) => {
+                                        Some(chart_object.id.0)
+                                    }
+                                    DrawingObjectModel::UnsupportedRaw { id, .. } => Some(id.0),
+                                })
+                                .max()
+                                .unwrap_or_default()
+                                + 1,
+                        );
+                        let drawing_part_uri = next_available_sequential_part_uri(
+                            &mut used_part_names,
+                            "xl/drawings/drawing",
+                            ".xml",
+                        );
+                        let drawing_rels_part_uri =
+                            worksheet_relationships_part_uri_for(drawing_part_uri.as_str());
+                        used_part_names.insert(drawing_rels_part_uri.clone());
+                        let chart_part_uri = next_available_sequential_part_uri(
+                            &mut used_part_names,
+                            "xl/charts/chart",
+                            ".xml",
+                        );
+                        let chartsheet_rels_part_uri =
+                            worksheet_relationships_part_uri_for(part_uri.as_str());
+                        used_part_names.insert(chartsheet_rels_part_uri.clone());
+                        let sheet_drawing_relationship_id = "rId1";
+                        let drawing_chart_relationship_id = "rId1";
+                        let chart_object_name = "Chart 1";
+                        let escaped_chart_object_name =
+                            partial_escape(chart_object_name).to_string();
+                        let chart = ChartModel {
+                            id: chart_id,
+                            workbook_id: runtime.loaded.state.model().id,
+                            chart_type: default_chart_type.clone(),
+                            style: None,
+                            series: Vec::new(),
+                            title: None,
+                            legend: None,
+                            axes: default_chart_axes.clone(),
+                            groups: Vec::new(),
+                            vary_by_categories: None,
+                            gap_width: None,
+                            gap_depth: None,
+                            overlap: None,
+                            bar_shape: None,
+                            has_series_lines: None,
+                            has_drop_lines: None,
+                            has_hi_lo_lines: None,
+                            has_up_down_bars: None,
+                            first_slice_angle: None,
+                            explosion: None,
+                            bubble_scale: None,
+                            show_negative_bubbles: None,
+                            has_3d_shading: None,
+                            doughnut_hole_size: None,
+                            second_plot_size: None,
+                            size_represents: None,
+                            split_type: None,
+                            split_value: None,
+                            data_labels: None,
+                            data_table: None,
+                            data_table_dirty: false,
+                            plot_area_layout: None,
+                            plot_area_layout_dirty: false,
+                            show_data_labels_over_maximum: None,
+                            display_blanks_as: None,
+                            plot_visible_only: None,
+                            view_3d: None,
+                            view_3d_dirty: false,
+                            rounded_corners: None,
+                            protection: None,
+                            protection_dirty: false,
+                            raw_part_uri: Some(chart_part_uri.clone()),
+                            series_topology_dirty: false,
+                            content_dirty: false,
+                            dirty: false,
+                        };
+                        let drawing = DrawingModel {
+                            id: drawing_id,
                             workbook_id: runtime.loaded.state.model().id,
                             host_sheet_id: sheet_id,
-                            chart_id,
-                            name: chart_object_name.to_string(),
-                            anchor: Some(DrawingAnchor::Absolute(AbsoluteAnchor {
-                                position: PointEmu {
-                                    x: office_common::Emu(0),
-                                    y: office_common::Emu(0),
-                                },
-                                extents: SizeEmu {
-                                    cx: office_common::Emu(5_486_400),
-                                    cy: office_common::Emu(3_200_400),
-                                },
-                            })),
-                            placement: ObjectPlacement::FreeFloating,
-                            z_order: Some(0),
-                            raw_binding: Some(format!(
-                                "{drawing_part_uri}#{drawing_chart_relationship_id}"
-                            )),
+                            objects: vec![DrawingObjectModel::ChartFrame(ChartObjectModel {
+                                id: chart_object_id,
+                                anchor_attrs: BTreeMap::new(),
+                                position_attrs: BTreeMap::new(),
+                                extents_attrs: BTreeMap::new(),
+                                marker_attrs: Default::default(),
+                                graphic_frame_attrs: BTreeMap::new(),
+                                graphic_frame_transform_xml: None,
+                                graphic_data_attrs: BTreeMap::new(),
+                                graphic_data_child_xmls: Vec::new(),
+                                chart_reference_attrs: BTreeMap::new(),
+                                non_visual_frame_attrs: BTreeMap::new(),
+                                graphic_attrs: BTreeMap::new(),
+                                non_visual_id: u32::try_from(chart_object_id.0).ok(),
+                                non_visual_attrs: BTreeMap::new(),
+                                non_visual_child_xml: None,
+                                non_visual_frame_properties_xml: None,
+                                client_data_attrs: BTreeMap::new(),
+                                client_data_xml: None,
+                                anchor_extension_xmls: Vec::new(),
+                                workbook_id: runtime.loaded.state.model().id,
+                                host_sheet_id: sheet_id,
+                                chart_id,
+                                name: chart_object_name.to_string(),
+                                anchor: Some(DrawingAnchor::Absolute(AbsoluteAnchor {
+                                    position: PointEmu {
+                                        x: office_common::Emu(0),
+                                        y: office_common::Emu(0),
+                                    },
+                                    extents: SizeEmu {
+                                        cx: office_common::Emu(5_486_400),
+                                        cy: office_common::Emu(3_200_400),
+                                    },
+                                })),
+                                placement: ObjectPlacement::FreeFloating,
+                                z_order: Some(0),
+                                raw_binding: Some(format!(
+                                    "{drawing_part_uri}#{drawing_chart_relationship_id}"
+                                )),
+                                dirty: false,
+                            })],
+                            raw_part_uri: Some(drawing_part_uri.clone()),
                             dirty: false,
-                        })],
-                        raw_part_uri: Some(drawing_part_uri.clone()),
-                        dirty: false,
-                    };
+                        };
 
-                    runtime.loaded.package.add_part(OpcPart {
+                        runtime.loaded.package.add_part(OpcPart {
                         name: chartsheet_rels_part_uri,
                         content_type: Some(RELATIONSHIPS_PART_CONTENT_TYPE.to_string()),
                         compression: worksheet_compression,
@@ -20778,20 +5546,20 @@ impl ExcelRuntime {
                         )
                         .into_bytes(),
                     })?;
-                    runtime.loaded.package.add_part(OpcPart {
-                        name: drawing_rels_part_uri,
-                        content_type: Some(RELATIONSHIPS_PART_CONTENT_TYPE.to_string()),
-                        compression: worksheet_compression,
-                        bytes: format!(
-                            r#"<?xml version="1.0" encoding="UTF-8"?>
+                        runtime.loaded.package.add_part(OpcPart {
+                            name: drawing_rels_part_uri,
+                            content_type: Some(RELATIONSHIPS_PART_CONTENT_TYPE.to_string()),
+                            compression: worksheet_compression,
+                            bytes: format!(
+                                r#"<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="{drawing_chart_relationship_id}" Type="{CHART_RELATIONSHIP_TYPE}" Target="{}"/>
 </Relationships>"#,
-                            relative_relationship_target(&drawing_part_uri, &chart_part_uri)
-                        )
-                        .into_bytes(),
-                    })?;
-                    runtime.loaded.package.add_part(OpcPart {
+                                relative_relationship_target(&drawing_part_uri, &chart_part_uri)
+                            )
+                            .into_bytes(),
+                        })?;
+                        runtime.loaded.package.add_part(OpcPart {
                         name: drawing_part_uri.clone(),
                         content_type: Some(DRAWING_PART_CONTENT_TYPE.to_string()),
                         compression: worksheet_compression,
@@ -20812,167 +5580,168 @@ impl ExcelRuntime {
                         )
                         .into_bytes(),
                     })?;
-                    runtime.loaded.package.add_part(OpcPart {
-                        name: chart_part_uri.clone(),
-                        content_type: Some(CHART_PART_CONTENT_TYPE.to_string()),
-                        compression: worksheet_compression,
-                        bytes: encode_chart_model_xml(None, &chart)?,
-                    })?;
-                    content_types_xml = append_content_type_override_if_missing(
-                        content_types_xml.as_slice(),
-                        drawing_part_uri.as_str(),
-                        DRAWING_PART_CONTENT_TYPE,
-                    )?;
-                    content_types_xml = append_content_type_override_if_missing(
-                        content_types_xml.as_slice(),
-                        chart_part_uri.as_str(),
-                        CHART_PART_CONTENT_TYPE,
-                    )?;
-                    chart_sheet_assets = Some((chart, drawing));
-                    format!(
+                        runtime.loaded.package.add_part(OpcPart {
+                            name: chart_part_uri.clone(),
+                            content_type: Some(CHART_PART_CONTENT_TYPE.to_string()),
+                            compression: worksheet_compression,
+                            bytes: encode_chart_model_xml(None, &chart)?,
+                        })?;
+                        content_types_xml = append_content_type_override_if_missing(
+                            content_types_xml.as_slice(),
+                            drawing_part_uri.as_str(),
+                            DRAWING_PART_CONTENT_TYPE,
+                        )?;
+                        content_types_xml = append_content_type_override_if_missing(
+                            content_types_xml.as_slice(),
+                            chart_part_uri.as_str(),
+                            CHART_PART_CONTENT_TYPE,
+                        )?;
+                        chart_sheet_assets = Some((chart, drawing));
+                        format!(
                         r#"<?xml version="1.0" encoding="UTF-8"?>
 <chartsheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <drawing r:id="{sheet_drawing_relationship_id}"/>
 </chartsheet>"#
                     )
                     .into_bytes()
-                } else if sheet_template == RuntimeSheetTemplate::DialogSheet {
-                    blank_dialogsheet_xml_bytes()
-                } else if matches!(
-                    sheet_template,
-                    RuntimeSheetTemplate::Excel4MacroSheet
-                        | RuntimeSheetTemplate::Excel4IntlMacroSheet
-                ) {
-                    br#"<?xml version="1.0" encoding="UTF-8"?>
+                    } else if sheet_template == RuntimeSheetTemplate::DialogSheet {
+                        blank_dialogsheet_xml_bytes()
+                    } else if matches!(
+                        sheet_template,
+                        RuntimeSheetTemplate::Excel4MacroSheet
+                            | RuntimeSheetTemplate::Excel4IntlMacroSheet
+                    ) {
+                        br#"<?xml version="1.0" encoding="UTF-8"?>
 <xm:macrosheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>"#
                         .to_vec()
-                } else {
-                    blank_worksheet_xml_bytes()
-                };
+                    } else {
+                        blank_worksheet_xml_bytes()
+                    };
 
-                runtime
-                    .loaded
-                    .package
-                    .replace_part_bytes(CONTENT_TYPES_PART_NAME, content_types_xml)?;
-                runtime.loaded.package.replace_part_bytes(
-                    WORKBOOK_PART_NAME,
-                    insert_sheet_into_workbook_xml(
-                        workbook_xml.as_slice(),
-                        insertion_index,
-                        worksheet_name.as_str(),
-                        sheet_id,
-                        relationship_id.as_str(),
-                    )?,
-                )?;
-                let updated_workbook_rels = append_empty_xml_child_before_container_end(
-                    workbook_rels_xml.as_slice(),
-                    b"Relationships",
-                    {
-                        let mut element = BytesStart::new("Relationship");
-                        element.push_attribute(("Id", relationship_id.as_str()));
-                        element.push_attribute(("Type", workbook_relationship_type));
-                        element.push_attribute(("Target", relationship_target.as_str()));
-                        element
-                    },
-                )?;
-                if runtime.loaded.package.contains(WORKBOOK_RELS_PART_NAME) {
                     runtime
                         .loaded
                         .package
-                        .replace_part_bytes(WORKBOOK_RELS_PART_NAME, updated_workbook_rels)?;
-                } else {
-                    runtime.loaded.package.add_part(OpcPart {
-                        name: WORKBOOK_RELS_PART_NAME.to_string(),
-                        content_type: Some(
-                            "application/vnd.openxmlformats-package.relationships+xml".to_string(),
-                        ),
-                        compression: workbook_rels_compression,
-                        bytes: updated_workbook_rels,
-                    })?;
-                }
-                runtime.loaded.package.add_part(OpcPart {
-                    name: part_uri.clone(),
-                    content_type: Some(sheet_part_content_type.to_string()),
-                    compression: worksheet_compression,
-                    bytes: sheet_xml.clone(),
-                })?;
-                if let Some((chart, drawing)) = chart_sheet_assets {
-                    let chart_id = chart.id;
-                    let drawing_id = drawing.id;
-                    runtime.loaded.state.charts.insert(chart_id, chart);
-                    runtime.loaded.state.drawings.insert(drawing_id, drawing);
-                    runtime.loaded.state.chart_sheets.insert(
-                        sheet_id,
-                        ChartSheetBinding {
+                        .replace_part_bytes(CONTENT_TYPES_PART_NAME, content_types_xml)?;
+                    runtime.loaded.package.replace_part_bytes(
+                        WORKBOOK_PART_NAME,
+                        insert_sheet_into_workbook_xml(
+                            workbook_xml.as_slice(),
+                            insertion_index,
+                            worksheet_name.as_str(),
                             sheet_id,
-                            chart_id,
-                            drawing_id: Some(drawing_id),
-                            raw_part_uri: Some(part_uri.clone()),
+                            relationship_id.as_str(),
+                        )?,
+                    )?;
+                    let updated_workbook_rels = append_empty_xml_child_before_container_end(
+                        workbook_rels_xml.as_slice(),
+                        b"Relationships",
+                        {
+                            let mut element = BytesStart::new("Relationship");
+                            element.push_attribute(("Id", relationship_id.as_str()));
+                            element.push_attribute(("Type", workbook_relationship_type));
+                            element.push_attribute(("Target", relationship_target.as_str()));
+                            element
                         },
-                    );
-                }
+                    )?;
+                    if runtime.loaded.package.contains(WORKBOOK_RELS_PART_NAME) {
+                        runtime
+                            .loaded
+                            .package
+                            .replace_part_bytes(WORKBOOK_RELS_PART_NAME, updated_workbook_rels)?;
+                    } else {
+                        runtime.loaded.package.add_part(OpcPart {
+                            name: WORKBOOK_RELS_PART_NAME.to_string(),
+                            content_type: Some(
+                                "application/vnd.openxmlformats-package.relationships+xml"
+                                    .to_string(),
+                            ),
+                            compression: workbook_rels_compression,
+                            bytes: updated_workbook_rels,
+                        })?;
+                    }
+                    runtime.loaded.package.add_part(OpcPart {
+                        name: part_uri.clone(),
+                        content_type: Some(sheet_part_content_type.to_string()),
+                        compression: worksheet_compression,
+                        bytes: sheet_xml.clone(),
+                    })?;
+                    if let Some((chart, drawing)) = chart_sheet_assets {
+                        let chart_id = chart.id;
+                        let drawing_id = drawing.id;
+                        runtime.loaded.state.charts.insert(chart_id, chart);
+                        runtime.loaded.state.drawings.insert(drawing_id, drawing);
+                        runtime.loaded.state.chart_sheets.insert(
+                            sheet_id,
+                            ChartSheetBinding {
+                                sheet_id,
+                                chart_id,
+                                drawing_id: Some(drawing_id),
+                                raw_part_uri: Some(part_uri.clone()),
+                            },
+                        );
+                    }
 
-                let worksheet_index =
-                    insertion_index.min(runtime.loaded.state.worksheets().len());
-                runtime.loaded.state.insert_worksheet_with_data(
-                    worksheet_index,
-                    WorksheetModel {
-                        id: sheet_id,
-                        workbook_id: runtime.loaded.state.model().id,
-                        name: worksheet_name,
-                        kind: sheet_kind,
-                        visibility: SheetVisibility::Visible,
-                        relationship_id: Some(relationship_id),
-                        part_uri: Some(part_uri.clone()),
-                    },
-                    WorksheetData {
-                        source_xml: sheet_xml,
-                        ..WorksheetData::default()
-                    },
-                )?;
-                if sheet_kind == SheetKind::Worksheet {
-                    runtime.loaded.worksheet_support_parts.insert(
-                        sheet_id,
-                        WorksheetSupportParts {
-                            worksheet_part_uri: Some(part_uri),
-                            relationships_part_uri: None,
-                            relationships_part_source_bytes: None,
-                            relationships_summary: None,
-                            hyperlinks_part_summary: None,
-                            comment_part_uris: Vec::new(),
-                            comment_anchor_refs: BTreeMap::new(),
-                            comment_part_source_bytes: BTreeMap::new(),
-                            comment_summaries: BTreeMap::new(),
-                            vml_drawing_part_uris: Vec::new(),
-                            vml_drawing_part_source_bytes: BTreeMap::new(),
-                            vml_drawing_summaries: BTreeMap::new(),
-                            hyperlink_summaries: Vec::new(),
-                            hyperlink_refs: Vec::new(),
-                            hyperlink_bindings: Vec::new(),
-                            hyperlink_relationship_ids: Vec::new(),
-                            legacy_drawing_relationships: Vec::new(),
-                            legacy_drawing_relationship_ids: Vec::new(),
-                            legacy_drawing_summaries: Vec::new(),
-                            comment_relationships: Vec::new(),
-                            comment_relationship_ids: Vec::new(),
+                    let worksheet_index =
+                        insertion_index.min(runtime.loaded.state.worksheets().len());
+                    runtime.loaded.state.insert_worksheet_with_data(
+                        worksheet_index,
+                        WorksheetModel {
+                            id: sheet_id,
+                            workbook_id: runtime.loaded.state.model().id,
+                            name: worksheet_name,
+                            kind: sheet_kind,
+                            visibility: SheetVisibility::Visible,
+                            relationship_id: Some(relationship_id),
+                            part_uri: Some(part_uri.clone()),
                         },
-                    );
-                }
-                runtime.mark_semantic_dirty();
+                        WorksheetData {
+                            source_xml: sheet_xml,
+                            ..WorksheetData::default()
+                        },
+                    )?;
+                    if sheet_kind == SheetKind::Worksheet {
+                        runtime.loaded.worksheet_support_parts.insert(
+                            sheet_id,
+                            WorksheetSupportParts {
+                                worksheet_part_uri: Some(part_uri),
+                                relationships_part_uri: None,
+                                relationships_part_source_bytes: None,
+                                relationships_summary: None,
+                                hyperlinks_part_summary: None,
+                                comment_part_uris: Vec::new(),
+                                comment_anchor_refs: BTreeMap::new(),
+                                comment_part_source_bytes: BTreeMap::new(),
+                                comment_summaries: BTreeMap::new(),
+                                vml_drawing_part_uris: Vec::new(),
+                                vml_drawing_part_source_bytes: BTreeMap::new(),
+                                vml_drawing_summaries: BTreeMap::new(),
+                                hyperlink_summaries: Vec::new(),
+                                hyperlink_refs: Vec::new(),
+                                hyperlink_bindings: Vec::new(),
+                                hyperlink_relationship_ids: Vec::new(),
+                                legacy_drawing_relationships: Vec::new(),
+                                legacy_drawing_relationship_ids: Vec::new(),
+                                legacy_drawing_summaries: Vec::new(),
+                                comment_relationships: Vec::new(),
+                                comment_relationship_ids: Vec::new(),
+                            },
+                        );
+                    }
+                    runtime.mark_semantic_dirty();
 
-                sheet_id
-            };
-            last_sheet_id = Some(sheet_id);
-        }
+                    sheet_id
+                };
+                last_sheet_id = Some(sheet_id);
+            }
 
-        let sheet_id = last_sheet_id.expect("Worksheets.Add count should be positive");
+            let sheet_id = last_sheet_id.expect("Worksheets.Add count should be positive");
 
-        self.invalidate_workbook_calc_chain(workbook)?;
-        self.find_state = None;
-        self.cut_copy_mode = None;
-        self.clipboard = None;
-        self.set_selection(workbook, sheet_id, Rect::single_cell(1, 1));
-        Ok(self.register_worksheet_handle(workbook, sheet_id))
+            self.invalidate_workbook_calc_chain(workbook)?;
+            self.find_state = None;
+            self.cut_copy_mode = None;
+            self.clipboard = None;
+            self.set_selection(workbook, sheet_id, Rect::single_cell(1, 1));
+            Ok(self.register_worksheet_handle(workbook, sheet_id))
         })();
 
         if result.is_err() {
@@ -21066,31 +5835,25 @@ impl ExcelRuntime {
             let source_pending_drawing_relationship_graph = source_drawing
                 .as_ref()
                 .map(|drawing| {
-                    self.pending_drawing_relationship_graph_for_drawing(
-                        workbook, sheet_id, drawing,
-                    )
+                    self.pending_drawing_relationship_graph_for_drawing(workbook, sheet_id, drawing)
                 })
                 .transpose()?
                 .flatten();
-            let source_primary_chart = self
-                .chart_model(workbook, source_primary_chart_id)?
-                .clone();
+            let source_primary_chart = self.chart_model(workbook, source_primary_chart_id)?.clone();
             let source_primary_pending_chart_relationship_graph = self
                 .pending_chart_relationship_graph_for_chart(
                     workbook,
                     sheet_id,
                     &source_primary_chart,
                 )?;
-            let requires_full_drawing_copy = source_drawing
-                .as_ref()
-                .is_some_and(|drawing| {
-                    !matches!(
-                        drawing.objects.as_slice(),
-                        [DrawingObjectModel::ChartFrame(chart_object)]
-                            if chart_object.chart_id == source_primary_chart_id
-                    )
-                })
-                || source_pending_drawing_relationship_graph.is_some()
+            let requires_full_drawing_copy = source_drawing.as_ref().is_some_and(|drawing| {
+                !matches!(
+                    drawing.objects.as_slice(),
+                    [DrawingObjectModel::ChartFrame(chart_object)]
+                        if chart_object.chart_id == source_primary_chart_id
+                )
+            }) || source_pending_drawing_relationship_graph
+                .is_some()
                 || source_primary_pending_chart_relationship_graph.is_some();
 
             if requires_full_drawing_copy {
@@ -21108,9 +5871,7 @@ impl ExcelRuntime {
                         .worksheets()
                         .iter()
                         .find(|worksheet| worksheet.id == sheet_id)
-                        .ok_or_else(|| {
-                            OmError::new(OmErrorCode::NotFound, "unknown worksheet")
-                        })?;
+                        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "unknown worksheet"))?;
                     let chart_binding = runtime
                         .loaded
                         .state
@@ -21138,17 +5899,12 @@ impl ExcelRuntime {
                                 }
                             }
                             DrawingObjectModel::UnsupportedRaw {
-                                id,
-                                raw_anchor_xml,
-                                ..
+                                id, raw_anchor_xml, ..
                             } => {
                                 if raw_anchor_xml.trim().is_empty() {
                                     return Err(OmError::new(
                                         OmErrorCode::InvalidState,
-                                        format!(
-                                            "opaque drawing object {} has no anchor XML",
-                                            id.0
-                                        ),
+                                        format!("opaque drawing object {} has no anchor XML", id.0),
                                     ));
                                 }
                             }
@@ -21188,11 +5944,7 @@ impl ExcelRuntime {
                     .map(|(chart_id, chart)| {
                         Ok((
                             *chart_id,
-                            self.chart_support_part_sources_for_chart(
-                                workbook,
-                                sheet_id,
-                                chart,
-                            )?,
+                            self.chart_support_part_sources_for_chart(workbook, sheet_id, chart)?,
                         ))
                     })
                     .collect::<OmResult<BTreeMap<_, _>>>()?;
@@ -21223,25 +5975,26 @@ impl ExcelRuntime {
                             "cannot modify a read-only workbook",
                         ));
                     }
-                    let copied_name = if runtime.loaded.state.worksheets().iter().all(|worksheet| {
-                        !worksheet.name.eq_ignore_ascii_case(source_name.as_str())
-                    }) {
-                        source_name.clone()
-                    } else {
-                        let mut suffix = 2usize;
-                        loop {
-                            let suffix_text = format!(" ({suffix})");
-                            let base_len = 31usize.saturating_sub(suffix_text.chars().count());
-                            let base = source_name.chars().take(base_len).collect::<String>();
-                            let candidate = format!("{base}{suffix_text}");
-                            if runtime.loaded.state.worksheets().iter().all(|worksheet| {
-                                !worksheet.name.eq_ignore_ascii_case(candidate.as_str())
-                            }) {
-                                break candidate;
+                    let copied_name =
+                        if runtime.loaded.state.worksheets().iter().all(|worksheet| {
+                            !worksheet.name.eq_ignore_ascii_case(source_name.as_str())
+                        }) {
+                            source_name.clone()
+                        } else {
+                            let mut suffix = 2usize;
+                            loop {
+                                let suffix_text = format!(" ({suffix})");
+                                let base_len = 31usize.saturating_sub(suffix_text.chars().count());
+                                let base = source_name.chars().take(base_len).collect::<String>();
+                                let candidate = format!("{base}{suffix_text}");
+                                if runtime.loaded.state.worksheets().iter().all(|worksheet| {
+                                    !worksheet.name.eq_ignore_ascii_case(candidate.as_str())
+                                }) {
+                                    break candidate;
+                                }
+                                suffix += 1;
                             }
-                            suffix += 1;
-                        }
-                    };
+                        };
                     (
                         runtime.loaded.state.model().id,
                         SheetId(
@@ -21313,8 +6066,8 @@ impl ExcelRuntime {
                             copied_chart.content_dirty = true;
                             copied_chart.dirty = true;
                             copied_charts.insert(copied_chart_id, copied_chart);
-                            if let Some(support_sources) = source_chart_support_part_sources
-                                .get(&source_chart_object.chart_id)
+                            if let Some(support_sources) =
+                                source_chart_support_part_sources.get(&source_chart_object.chart_id)
                                 && !support_sources.is_empty()
                             {
                                 copied_chart_support_part_sources
@@ -21416,11 +6169,7 @@ impl ExcelRuntime {
                 self.find_state = None;
                 self.cut_copy_mode = None;
                 self.clipboard = None;
-                self.set_selection(
-                    target_workbook,
-                    copied_sheet_id,
-                    Rect::single_cell(1, 1),
-                );
+                self.set_selection(target_workbook, copied_sheet_id, Rect::single_cell(1, 1));
                 return Ok(self.register_worksheet_handle(target_workbook, copied_sheet_id));
             }
 
@@ -21469,11 +6218,8 @@ impl ExcelRuntime {
                     }
                     (worksheet.name.clone(), worksheet.visibility, chart)
                 };
-                let source_chart_support_parts = self.chart_support_part_sources_for_chart(
-                    workbook,
-                    sheet_id,
-                    &source_chart,
-                )?;
+                let source_chart_support_parts =
+                    self.chart_support_part_sources_for_chart(workbook, sheet_id, &source_chart)?;
 
                 let placement_args = {
                     let worksheets = &self
@@ -21902,9 +6648,7 @@ impl ExcelRuntime {
                 .map(|(chart_id, chart)| {
                     Ok((
                         *chart_id,
-                        self.pending_chart_relationship_graph_for_chart(
-                            workbook, sheet_id, chart,
-                        )?,
+                        self.pending_chart_relationship_graph_for_chart(workbook, sheet_id, chart)?,
                     ))
                 })
                 .collect::<OmResult<BTreeMap<_, _>>>()?;
@@ -22112,9 +6856,7 @@ impl ExcelRuntime {
                 .flat_map(|drawing| drawing.objects.iter())
             {
                 let DrawingObjectModel::UnsupportedRaw {
-                    id,
-                    raw_anchor_xml,
-                    ..
+                    id, raw_anchor_xml, ..
                 } = object
                 else {
                     continue;
@@ -22551,11 +7293,7 @@ impl ExcelRuntime {
                                         copied_chart.raw_part_uri = None;
                                         copied_chart.content_dirty = true;
                                         copied_chart.dirty = true;
-                                        runtime
-                                            .loaded
-                                            .state
-                                            .charts
-                                            .insert(chart_id, copied_chart);
+                                        runtime.loaded.state.charts.insert(chart_id, copied_chart);
                                         if let Some(support_sources) =
                                             source_chart_support_part_sources
                                                 .get(&source_chart_object.chart_id)
@@ -22589,16 +7327,13 @@ impl ExcelRuntime {
                                         u32::try_from(chart_object_id.0).ok();
                                     copied_chart_object.raw_binding = None;
                                     copied_chart_object.dirty = true;
-                                    copied_objects.push(DrawingObjectModel::ChartFrame(
-                                        copied_chart_object,
-                                    ));
+                                    copied_objects
+                                        .push(DrawingObjectModel::ChartFrame(copied_chart_object));
                                 }
                                 DrawingObjectModel::UnsupportedRaw { .. } => {
                                     let mut copied_object = object.clone();
                                     let DrawingObjectModel::UnsupportedRaw {
-                                        id,
-                                        raw_part_uri,
-                                        ..
+                                        id, raw_part_uri, ..
                                     } = &mut copied_object
                                     else {
                                         unreachable!("opaque drawing object clone")
@@ -22623,10 +7358,8 @@ impl ExcelRuntime {
                                 .state
                                 .drawings
                                 .insert(drawing_id, copied_drawing);
-                            if let Some(graph) = source_drawing
-                                .raw_part_uri
-                                .as_ref()
-                                .and_then(|part_uri| {
+                            if let Some(graph) =
+                                source_drawing.raw_part_uri.as_ref().and_then(|part_uri| {
                                     source_pending_drawing_relationship_graphs.get(part_uri)
                                 })
                             {
@@ -22812,10 +7545,7 @@ impl ExcelRuntime {
             .clone();
         runtime.loaded.package.replace_part_bytes(
             WORKBOOK_PART_NAME,
-            reorder_workbook_sheet_entries(
-                workbook_xml.as_slice(),
-                &reordered_worksheets,
-            )?,
+            reorder_workbook_sheet_entries(workbook_xml.as_slice(), &reordered_worksheets)?,
         )?;
         runtime
             .loaded
@@ -22914,9 +7644,7 @@ impl ExcelRuntime {
                     .filter(|drawing| drawing.host_sheet_id == sheet_id)
                     .flat_map(|drawing| drawing.objects.iter())
                     .filter_map(|object| match object {
-                        DrawingObjectModel::ChartFrame(chart_object) => {
-                            Some(chart_object.chart_id)
-                        }
+                        DrawingObjectModel::ChartFrame(chart_object) => Some(chart_object.chart_id),
                         DrawingObjectModel::UnsupportedRaw { .. } => None,
                     })
                     .collect::<BTreeSet<_>>();
@@ -22926,17 +7654,21 @@ impl ExcelRuntime {
                 let charts = hosted_chart_ids
                     .into_iter()
                     .filter(|chart_id| {
-                        !state.chart_sheets.iter().any(|(candidate_sheet_id, binding)| {
-                            *candidate_sheet_id != sheet_id && binding.chart_id == *chart_id
-                        }) && !state.drawings.values().any(|drawing| {
-                            drawing.host_sheet_id != sheet_id
-                                && drawing.objects.iter().any(|object| match object {
-                                    DrawingObjectModel::ChartFrame(chart_object) => {
-                                        chart_object.chart_id == *chart_id
-                                    }
-                                    DrawingObjectModel::UnsupportedRaw { .. } => false,
-                                })
-                        })
+                        !state
+                            .chart_sheets
+                            .iter()
+                            .any(|(candidate_sheet_id, binding)| {
+                                *candidate_sheet_id != sheet_id && binding.chart_id == *chart_id
+                            })
+                            && !state.drawings.values().any(|drawing| {
+                                drawing.host_sheet_id != sheet_id
+                                    && drawing.objects.iter().any(|object| match object {
+                                        DrawingObjectModel::ChartFrame(chart_object) => {
+                                            chart_object.chart_id == *chart_id
+                                        }
+                                        DrawingObjectModel::UnsupportedRaw { .. } => false,
+                                    })
+                            })
                     })
                     .filter_map(|chart_id| state.charts.get(&chart_id).cloned())
                     .collect::<Vec<_>>();
@@ -22962,21 +7694,17 @@ impl ExcelRuntime {
                     continue;
                 };
                 removed_owner_part_uris.insert(chart_part_uri.clone());
-                if let Some(graph) = self.pending_chart_relationship_graph_for_chart(
-                    workbook,
-                    sheet_id,
-                    &chart,
-                )? {
+                if let Some(graph) =
+                    self.pending_chart_relationship_graph_for_chart(workbook, sheet_id, &chart)?
+                {
                     chart_graphs.push(graph);
                 }
             }
             let mut drawing_graphs = Vec::new();
             for drawing in drawings {
-                if let Some(graph) = self.pending_drawing_relationship_graph_for_drawing(
-                    workbook,
-                    sheet_id,
-                    &drawing,
-                )? {
+                if let Some(graph) = self
+                    .pending_drawing_relationship_graph_for_drawing(workbook, sheet_id, &drawing)?
+                {
                     drawing_graphs.push(graph);
                 }
             }
@@ -22994,226 +7722,230 @@ impl ExcelRuntime {
 
         let snapshot = self.begin_runtime_workbook_mutation(workbook)?;
         let result = (|| {
-        let (removed_chart_object_ids, removed_chart_ids) = {
-            let runtime = self.runtime_workbook_mut(workbook)?;
-            let (_, removed_worksheet, _) = runtime
-                .loaded
-                .state
-                .remove_worksheet_with_data(sheet_id)?;
-            let removed_support_parts = runtime.loaded.worksheet_support_parts.remove(&sheet_id);
-            let removed_sheet_drawing_support_parts =
-                runtime.loaded.sheet_drawing_support_parts.remove(&sheet_id);
-            let removed_chart_sheet_binding = runtime.loaded.state.chart_sheets.remove(&sheet_id);
-            let removed_drawing_ids = runtime
-                .loaded
-                .state
-                .drawings
-                .iter()
-                .filter_map(|(drawing_id, drawing)| {
-                    (drawing.host_sheet_id == sheet_id).then_some(*drawing_id)
-                })
-                .collect::<Vec<_>>();
-            let mut removed_chart_object_ids = BTreeSet::new();
-            let mut removed_chart_ids = BTreeSet::new();
-            let mut drawing_chart_part_uris_to_remove = BTreeSet::<String>::new();
-            for drawing_id in removed_drawing_ids {
-                runtime
+            let (removed_chart_object_ids, removed_chart_ids) = {
+                let runtime = self.runtime_workbook_mut(workbook)?;
+                let (_, removed_worksheet, _) =
+                    runtime.loaded.state.remove_worksheet_with_data(sheet_id)?;
+                let removed_support_parts =
+                    runtime.loaded.worksheet_support_parts.remove(&sheet_id);
+                let removed_sheet_drawing_support_parts =
+                    runtime.loaded.sheet_drawing_support_parts.remove(&sheet_id);
+                let removed_chart_sheet_binding =
+                    runtime.loaded.state.chart_sheets.remove(&sheet_id);
+                let removed_drawing_ids = runtime
                     .loaded
-                    .pending_drawing_relationship_graphs
-                    .remove(&drawing_id);
-                if let Some(drawing) = runtime.loaded.state.drawings.remove(&drawing_id) {
-                    if let Some(part_uri) = drawing.raw_part_uri {
-                        drawing_chart_part_uris_to_remove
-                            .insert(worksheet_relationships_part_uri_for(part_uri.as_str()));
+                    .state
+                    .drawings
+                    .iter()
+                    .filter_map(|(drawing_id, drawing)| {
+                        (drawing.host_sheet_id == sheet_id).then_some(*drawing_id)
+                    })
+                    .collect::<Vec<_>>();
+                let mut removed_chart_object_ids = BTreeSet::new();
+                let mut removed_chart_ids = BTreeSet::new();
+                let mut drawing_chart_part_uris_to_remove = BTreeSet::<String>::new();
+                for drawing_id in removed_drawing_ids {
+                    runtime
+                        .loaded
+                        .pending_drawing_relationship_graphs
+                        .remove(&drawing_id);
+                    if let Some(drawing) = runtime.loaded.state.drawings.remove(&drawing_id) {
+                        if let Some(part_uri) = drawing.raw_part_uri {
+                            drawing_chart_part_uris_to_remove
+                                .insert(worksheet_relationships_part_uri_for(part_uri.as_str()));
+                            drawing_chart_part_uris_to_remove.insert(part_uri);
+                        }
+                        for object in drawing.objects {
+                            if let DrawingObjectModel::ChartFrame(chart_object) = object {
+                                removed_chart_object_ids.insert(chart_object.id);
+                                removed_chart_ids.insert(chart_object.chart_id);
+                            }
+                        }
+                    }
+                }
+                if let Some(binding) = removed_chart_sheet_binding {
+                    removed_chart_ids.insert(binding.chart_id);
+                }
+                let removed_chart_ids = removed_chart_ids
+                    .into_iter()
+                    .filter(|chart_id| {
+                        !runtime
+                            .loaded
+                            .state
+                            .chart_sheets
+                            .values()
+                            .any(|binding| binding.chart_id == *chart_id)
+                            && !runtime.loaded.state.drawings.values().any(|drawing| {
+                                drawing.objects.iter().any(|object| match object {
+                                    DrawingObjectModel::ChartFrame(chart_object) => {
+                                        chart_object.chart_id == *chart_id
+                                    }
+                                    DrawingObjectModel::UnsupportedRaw { .. } => false,
+                                })
+                            })
+                    })
+                    .collect::<Vec<_>>();
+                let removed_chart_ids_for_handles = removed_chart_ids.clone();
+                let mut removed_chart_part_uris = BTreeSet::<String>::new();
+                for chart_id in removed_chart_ids {
+                    runtime
+                        .loaded
+                        .pending_chart_relationship_graphs
+                        .remove(&chart_id);
+                    runtime.chart_support_part_sources.remove(&chart_id);
+                    if let Some(chart) = runtime.loaded.state.charts.remove(&chart_id)
+                        && let Some(part_uri) = chart.raw_part_uri
+                    {
+                        removed_chart_part_uris.insert(part_uri.clone());
                         drawing_chart_part_uris_to_remove.insert(part_uri);
                     }
-                    for object in drawing.objects {
-                        if let DrawingObjectModel::ChartFrame(chart_object) = object {
-                            removed_chart_object_ids.insert(chart_object.id);
-                            removed_chart_ids.insert(chart_object.chart_id);
+                }
+                if let Some(support_parts) = removed_sheet_drawing_support_parts.as_ref() {
+                    drawing_chart_part_uris_to_remove
+                        .extend(support_parts.drawing_part_uris.iter().cloned());
+                    drawing_chart_part_uris_to_remove.extend(
+                        support_parts
+                            .drawing_relationships_part_uris
+                            .iter()
+                            .cloned(),
+                    );
+                    for chart_part_uri in &removed_chart_part_uris {
+                        if let Some(summary) = support_parts.chart_summaries.get(chart_part_uri) {
+                            if let Some(chart_rels_part_uri) =
+                                summary.relationships_part_uri.as_ref()
+                            {
+                                drawing_chart_part_uris_to_remove
+                                    .insert(chart_rels_part_uri.clone());
+                            }
+                            for relationship in &summary.support_relationships {
+                                drawing_chart_part_uris_to_remove
+                                    .insert(relationship.target.clone());
+                            }
                         }
                     }
                 }
-            }
-            if let Some(binding) = removed_chart_sheet_binding {
-                removed_chart_ids.insert(binding.chart_id);
-            }
-            let removed_chart_ids = removed_chart_ids
-                .into_iter()
-                .filter(|chart_id| {
-                    !runtime
+
+                let workbook_xml = runtime
+                    .loaded
+                    .package
+                    .part(WORKBOOK_PART_NAME)
+                    .ok_or_else(|| {
+                        OmError::new(
+                            OmErrorCode::Parse,
+                            format!("workbook package is missing {WORKBOOK_PART_NAME}"),
+                        )
+                    })?
+                    .bytes
+                    .clone();
+                runtime.loaded.package.replace_part_bytes(
+                    WORKBOOK_PART_NAME,
+                    strip_workbook_sheet_entry(
+                        workbook_xml.as_slice(),
+                        sheet_id,
+                        removed_worksheet.relationship_id.as_deref(),
+                    )?,
+                )?;
+
+                let workbook_rels_part_name = runtime
+                    .loaded
+                    .support_parts
+                    .workbook_relationships_part_uri
+                    .clone()
+                    .unwrap_or_else(|| WORKBOOK_RELS_PART_NAME.to_string());
+                let mut relationship_ids_to_strip = Vec::<String>::new();
+                if let Some(relationship_id) = removed_worksheet.relationship_id.as_ref() {
+                    relationship_ids_to_strip.push(relationship_id.clone());
+                }
+                if !relationship_ids_to_strip.is_empty()
+                    && let Some(workbook_rels_xml) = runtime
                         .loaded
-                        .state
-                        .chart_sheets
-                        .values()
-                        .any(|binding| binding.chart_id == *chart_id)
-                        && !runtime.loaded.state.drawings.values().any(|drawing| {
-                            drawing.objects.iter().any(|object| match object {
-                                DrawingObjectModel::ChartFrame(chart_object) => {
-                                    chart_object.chart_id == *chart_id
-                                }
-                                DrawingObjectModel::UnsupportedRaw { .. } => false,
-                            })
-                        })
-                })
-                .collect::<Vec<_>>();
-            let removed_chart_ids_for_handles = removed_chart_ids.clone();
-            let mut removed_chart_part_uris = BTreeSet::<String>::new();
-            for chart_id in removed_chart_ids {
-                runtime
-                    .loaded
-                    .pending_chart_relationship_graphs
-                    .remove(&chart_id);
-                runtime.chart_support_part_sources.remove(&chart_id);
-                if let Some(chart) = runtime.loaded.state.charts.remove(&chart_id)
-                    && let Some(part_uri) = chart.raw_part_uri
+                        .package
+                        .part(workbook_rels_part_name.as_str())
+                        .map(|part| part.bytes.clone())
                 {
-                    removed_chart_part_uris.insert(part_uri.clone());
-                    drawing_chart_part_uris_to_remove.insert(part_uri);
+                    runtime.loaded.package.replace_part_bytes(
+                        workbook_rels_part_name.as_str(),
+                        strip_relationship_entries_by_id(
+                            workbook_rels_xml.as_slice(),
+                            &relationship_ids_to_strip,
+                        )?,
+                    )?;
                 }
-            }
-            if let Some(support_parts) = removed_sheet_drawing_support_parts.as_ref() {
-                drawing_chart_part_uris_to_remove
-                    .extend(support_parts.drawing_part_uris.iter().cloned());
-                drawing_chart_part_uris_to_remove.extend(
-                    support_parts
-                        .drawing_relationships_part_uris
-                        .iter()
-                        .cloned(),
-                );
-                for chart_part_uri in &removed_chart_part_uris {
-                    if let Some(summary) = support_parts.chart_summaries.get(chart_part_uri) {
-                        if let Some(chart_rels_part_uri) = summary.relationships_part_uri.as_ref() {
-                            drawing_chart_part_uris_to_remove.insert(chart_rels_part_uri.clone());
-                        }
-                        for relationship in &summary.support_relationships {
-                            drawing_chart_part_uris_to_remove.insert(relationship.target.clone());
-                        }
+
+                let mut package_parts_to_remove = BTreeSet::<String>::new();
+                let mut content_type_overrides_to_strip = Vec::<String>::new();
+                if let Some(part_uri) = removed_worksheet.part_uri.as_ref() {
+                    package_parts_to_remove.insert(part_uri.clone());
+                    content_type_overrides_to_strip.push(part_uri.clone());
+                    if removed_support_parts.is_none() {
+                        package_parts_to_remove
+                            .insert(worksheet_relationships_part_uri_for(part_uri));
                     }
                 }
-            }
-
-            let workbook_xml = runtime
-                .loaded
-                .package
-                .part(WORKBOOK_PART_NAME)
-                .ok_or_else(|| {
-                    OmError::new(
-                        OmErrorCode::Parse,
-                        format!("workbook package is missing {WORKBOOK_PART_NAME}"),
-                    )
-                })?
-                .bytes
-                .clone();
-            runtime.loaded.package.replace_part_bytes(
-                WORKBOOK_PART_NAME,
-                strip_workbook_sheet_entry(
-                    workbook_xml.as_slice(),
-                    sheet_id,
-                    removed_worksheet.relationship_id.as_deref(),
-                )?,
-            )?;
-
-            let workbook_rels_part_name = runtime
-                .loaded
-                .support_parts
-                .workbook_relationships_part_uri
-                .clone()
-                .unwrap_or_else(|| WORKBOOK_RELS_PART_NAME.to_string());
-            let mut relationship_ids_to_strip = Vec::<String>::new();
-            if let Some(relationship_id) = removed_worksheet.relationship_id.as_ref() {
-                relationship_ids_to_strip.push(relationship_id.clone());
-            }
-            if !relationship_ids_to_strip.is_empty()
-                && let Some(workbook_rels_xml) = runtime
-                    .loaded
-                    .package
-                    .part(workbook_rels_part_name.as_str())
-                    .map(|part| part.bytes.clone())
-            {
-                runtime.loaded.package.replace_part_bytes(
-                    workbook_rels_part_name.as_str(),
-                    strip_relationship_entries_by_id(
-                        workbook_rels_xml.as_slice(),
-                        &relationship_ids_to_strip,
-                    )?,
-                )?;
-            }
-
-            let mut package_parts_to_remove = BTreeSet::<String>::new();
-            let mut content_type_overrides_to_strip = Vec::<String>::new();
-            if let Some(part_uri) = removed_worksheet.part_uri.as_ref() {
-                package_parts_to_remove.insert(part_uri.clone());
-                content_type_overrides_to_strip.push(part_uri.clone());
-                if removed_support_parts.is_none() {
-                    package_parts_to_remove.insert(worksheet_relationships_part_uri_for(part_uri));
+                if let Some(relationships_part_uri) = removed_support_parts
+                    .as_ref()
+                    .and_then(|support_parts| support_parts.relationships_part_uri.as_deref())
+                {
+                    package_parts_to_remove.insert(relationships_part_uri.to_string());
                 }
+                for part_uri in drawing_chart_part_uris_to_remove {
+                    package_parts_to_remove.insert(part_uri.clone());
+                    content_type_overrides_to_strip.push(part_uri);
+                }
+                for part_uri in removed_package_graph_part_uris {
+                    package_parts_to_remove
+                        .insert(worksheet_relationships_part_uri_for(part_uri.as_str()));
+                    package_parts_to_remove.insert(part_uri.clone());
+                    content_type_overrides_to_strip.push(part_uri);
+                }
+                for part_uri in package_parts_to_remove {
+                    runtime.loaded.package.remove_part(part_uri.as_str());
+                }
+                if !content_type_overrides_to_strip.is_empty()
+                    && let Some(content_types_xml) = runtime
+                        .loaded
+                        .package
+                        .part(CONTENT_TYPES_PART_NAME)
+                        .map(|part| part.bytes.clone())
+                {
+                    runtime.loaded.package.replace_part_bytes(
+                        CONTENT_TYPES_PART_NAME,
+                        strip_content_type_overrides(
+                            content_types_xml.as_slice(),
+                            &content_type_overrides_to_strip,
+                        )?,
+                    )?;
+                }
+
+                runtime.mark_semantic_dirty();
+                (
+                    removed_chart_object_ids.into_iter().collect::<Vec<_>>(),
+                    removed_chart_ids_for_handles,
+                )
+            };
+
+            self.invalidate_workbook_calc_chain(workbook)?;
+            self.invalidate_sheet_object_handles(workbook, sheet_id);
+            for chart_object_id in removed_chart_object_ids {
+                self.stale_chart_object_handles_for_id(workbook, chart_object_id);
             }
-            if let Some(relationships_part_uri) = removed_support_parts
-                .as_ref()
-                .and_then(|support_parts| support_parts.relationships_part_uri.as_deref())
+            for chart_id in removed_chart_ids {
+                self.stale_chart_handles_for_chart(workbook, chart_id);
+            }
+            if deleted_was_active {
+                self.set_selection(workbook, replacement_sheet_id, Rect::single_cell(1, 1));
+            }
+            self.find_state = None;
+            self.cut_copy_mode = None;
+            self.clipboard = None;
+            if let Some((chart_workbook, chart_id, _)) = self.active_chart
+                && chart_workbook == workbook
+                && self.chart_model(workbook, chart_id).is_err()
             {
-                package_parts_to_remove.insert(relationships_part_uri.to_string());
-            }
-            for part_uri in drawing_chart_part_uris_to_remove {
-                package_parts_to_remove.insert(part_uri.clone());
-                content_type_overrides_to_strip.push(part_uri);
-            }
-            for part_uri in removed_package_graph_part_uris {
-                package_parts_to_remove.insert(
-                    worksheet_relationships_part_uri_for(part_uri.as_str()),
-                );
-                package_parts_to_remove.insert(part_uri.clone());
-                content_type_overrides_to_strip.push(part_uri);
-            }
-            for part_uri in package_parts_to_remove {
-                runtime.loaded.package.remove_part(part_uri.as_str());
-            }
-            if !content_type_overrides_to_strip.is_empty()
-                && let Some(content_types_xml) = runtime
-                    .loaded
-                    .package
-                    .part(CONTENT_TYPES_PART_NAME)
-                    .map(|part| part.bytes.clone())
-            {
-                runtime.loaded.package.replace_part_bytes(
-                    CONTENT_TYPES_PART_NAME,
-                    strip_content_type_overrides(
-                        content_types_xml.as_slice(),
-                        &content_type_overrides_to_strip,
-                    )?,
-                )?;
+                self.active_chart = None;
             }
 
-            runtime.mark_semantic_dirty();
-            (
-                removed_chart_object_ids.into_iter().collect::<Vec<_>>(),
-                removed_chart_ids_for_handles,
-            )
-        };
-
-        self.invalidate_workbook_calc_chain(workbook)?;
-        self.invalidate_sheet_object_handles(workbook, sheet_id);
-        for chart_object_id in removed_chart_object_ids {
-            self.stale_chart_object_handles_for_id(workbook, chart_object_id);
-        }
-        for chart_id in removed_chart_ids {
-            self.stale_chart_handles_for_chart(workbook, chart_id);
-        }
-        if deleted_was_active {
-            self.set_selection(workbook, replacement_sheet_id, Rect::single_cell(1, 1));
-        }
-        self.find_state = None;
-        self.cut_copy_mode = None;
-        self.clipboard = None;
-        if let Some((chart_workbook, chart_id, _)) = self.active_chart
-            && chart_workbook == workbook
-            && self.chart_model(workbook, chart_id).is_err()
-        {
-            self.active_chart = None;
-        }
-
-        Ok(true)
+            Ok(true)
         })();
 
         if result.is_err() {
@@ -24112,10 +8844,7 @@ impl ExcelRuntime {
             }) {
                 return Err(OmError::new(
                     OmErrorCode::InvalidState,
-                    format!(
-                        "drawing {} relationship summary is missing",
-                        drawing.id.0
-                    ),
+                    format!("drawing {} relationship summary is missing", drawing.id.0),
                 ));
             }
             return Ok(None);
@@ -24178,8 +8907,7 @@ impl ExcelRuntime {
             .iter()
             .filter_map(|object| match object {
                 DrawingObjectModel::UnsupportedRaw {
-                    relationship_ids,
-                    ..
+                    relationship_ids, ..
                 } => Some(relationship_ids),
                 DrawingObjectModel::ChartFrame(_) => None,
             })
@@ -24264,9 +8992,7 @@ impl ExcelRuntime {
             .ok_or_else(|| {
                 OmError::new(
                     OmErrorCode::InvalidState,
-                    format!(
-                        "chart relationship part is missing: {root_relationships_part_uri}"
-                    ),
+                    format!("chart relationship part is missing: {root_relationships_part_uri}"),
                 )
             })?;
         let root_relationships_part_source_bytes = support_parts
@@ -25006,9 +9732,10 @@ impl ExcelRuntime {
             }
             for part_uri in removed_chart_graph_part_uris {
                 runtime.loaded.package.remove_part(part_uri.as_str());
-                runtime.loaded.package.remove_part(
-                    worksheet_relationships_part_uri_for(part_uri.as_str()).as_str(),
-                );
+                runtime
+                    .loaded
+                    .package
+                    .remove_part(worksheet_relationships_part_uri_for(part_uri.as_str()).as_str());
                 content_type_overrides_to_strip.push(part_uri);
             }
             if !content_type_overrides_to_strip.is_empty()
@@ -25068,17 +9795,10 @@ impl ExcelRuntime {
             .chart_model(workbook, source_chart_object.chart_id)?
             .clone();
         let host_sheet_id = source_chart_object.host_sheet_id;
-        let source_chart_support_part_sources = self.chart_support_part_sources_for_chart(
-            workbook,
-            host_sheet_id,
-            &source_chart,
-        )?;
+        let source_chart_support_part_sources =
+            self.chart_support_part_sources_for_chart(workbook, host_sheet_id, &source_chart)?;
         let source_pending_chart_relationship_graph = self
-            .pending_chart_relationship_graph_for_chart(
-                workbook,
-                host_sheet_id,
-                &source_chart,
-            )?;
+            .pending_chart_relationship_graph_for_chart(workbook, host_sheet_id, &source_chart)?;
 
         let runtime = self.runtime_workbook_mut(workbook)?;
         if runtime.read_only {
@@ -25208,9 +9928,7 @@ impl ExcelRuntime {
                 .chart_support_part_sources
                 .insert(new_chart_id, source_chart_support_part_sources);
         }
-        if let Some(pending_chart_relationship_graph) =
-            source_pending_chart_relationship_graph
-        {
+        if let Some(pending_chart_relationship_graph) = source_pending_chart_relationship_graph {
             runtime
                 .loaded
                 .pending_chart_relationship_graphs
@@ -25565,7 +10283,10 @@ impl ExcelRuntime {
         else {
             return Ok(false);
         };
-        Ok(chart_source_full_category_is_filtered(source, category_index))
+        Ok(chart_source_full_category_is_filtered(
+            source,
+            category_index,
+        ))
     }
 
     fn chart_group_radar_axis_index(
@@ -25655,16 +10376,24 @@ impl ExcelRuntime {
             .chart_model(workbook, chart_id)?
             .axes
             .iter()
-            .position(|axis| axis.deleted != Some(true) && match axis_type {
-                XL_CATEGORY => {
-                    axis.axis_group == axis_group
-                        && matches!(axis.kind, ChartAxisKind::Category | ChartAxisKind::Date)
-                }
-                XL_VALUE => axis.axis_group == axis_group && axis.kind == ChartAxisKind::Value,
-                XL_SERIES_AXIS => {
-                    axis.axis_group == axis_group && axis.kind == ChartAxisKind::Series
-                }
-                _ => false,
+            .position(|axis| {
+                axis.deleted != Some(true)
+                    && match axis_type {
+                        XL_CATEGORY => {
+                            axis.axis_group == axis_group
+                                && matches!(
+                                    axis.kind,
+                                    ChartAxisKind::Category | ChartAxisKind::Date
+                                )
+                        }
+                        XL_VALUE => {
+                            axis.axis_group == axis_group && axis.kind == ChartAxisKind::Value
+                        }
+                        XL_SERIES_AXIS => {
+                            axis.axis_group == axis_group && axis.kind == ChartAxisKind::Series
+                        }
+                        _ => false,
+                    }
             }))
     }
 
@@ -25736,13 +10465,9 @@ impl ExcelRuntime {
                         (XL_CATEGORY, ChartAxisGroup::Primary) => (ChartAxisKind::Category, 10),
                         (XL_VALUE, ChartAxisGroup::Primary) => (ChartAxisKind::Value, 20),
                         (XL_SERIES_AXIS, ChartAxisGroup::Primary) => (ChartAxisKind::Series, 30),
-                        (XL_CATEGORY, ChartAxisGroup::Secondary) => {
-                            (ChartAxisKind::Category, 40)
-                        }
+                        (XL_CATEGORY, ChartAxisGroup::Secondary) => (ChartAxisKind::Category, 40),
                         (XL_VALUE, ChartAxisGroup::Secondary) => (ChartAxisKind::Value, 50),
-                        (XL_SERIES_AXIS, ChartAxisGroup::Secondary) => {
-                            (ChartAxisKind::Series, 60)
-                        }
+                        (XL_SERIES_AXIS, ChartAxisGroup::Secondary) => (ChartAxisKind::Series, 60),
                         _ => unreachable!("axis type validated above"),
                     };
                     topology_changed =
@@ -26652,11 +11377,7 @@ impl ExcelRuntime {
         }
     }
 
-    fn stale_chart_group_handles_for_chart(
-        &mut self,
-        workbook: WorkbookHandle,
-        chart_id: ChartId,
-    ) {
+    fn stale_chart_group_handles_for_chart(&mut self, workbook: WorkbookHandle, chart_id: ChartId) {
         let stale_object_ids = self
             .objects
             .iter()
@@ -29011,11 +13732,7 @@ fn validate_optional_text_arg(args: &[OmValue], index: usize, label: &str) -> Om
     }
 }
 
-fn unsupported_execution_backend(
-    object_name: &str,
-    member: &str,
-    backend_name: &str,
-) -> OmError {
+fn unsupported_execution_backend(object_name: &str, member: &str, backend_name: &str) -> OmError {
     OmError::unsupported(format!(
         "{object_name}.{member} is unsupported because no {backend_name} backend is configured"
     ))
@@ -29300,9 +14017,7 @@ fn file_format_from_path(path: &Path, current_format: FileFormat) -> Option<File
         .map(|value| value.to_ascii_lowercase())
         .as_deref()
     {
-        Some("xlsx") if current_format == FileFormat::StrictXlsx => {
-            Some(FileFormat::StrictXlsx)
-        }
+        Some("xlsx") if current_format == FileFormat::StrictXlsx => Some(FileFormat::StrictXlsx),
         Some("xlsx") => Some(FileFormat::Xlsx),
         Some("xlsm") => Some(FileFormat::Xlsm),
         Some("xltx") => Some(FileFormat::Xltx),
@@ -29378,11 +14093,8 @@ fn retag_loaded_workbook_format(
     retagged
         .package
         .replace_part_bytes(CONTENT_TYPES_PART_NAME, content_types_xml)?;
-    retagged.package = retag_package_part_content_type(
-        retagged.package,
-        workbook_part_name,
-        content_type,
-    )?;
+    retagged.package =
+        retag_package_part_content_type(retagged.package, workbook_part_name, content_type)?;
     retagged.support_parts.content_types_source_bytes = None;
     retagged.support_parts.content_types_summary = None;
     retagged.detected_format = format;
@@ -29525,13 +14237,11 @@ fn materialize_chart_support_relationships(
     used_part_names: &mut BTreeSet<String>,
     sources: &[RuntimeChartSupportPartSource],
 ) -> OmResult<(MaterializedChartSupportRelationships, Vec<u8>)> {
-    let mut used_relationship_ids = parse_pending_package_relationships(
-        relationship_bytes.as_slice(),
-        chart_part_uri,
-    )?
-    .into_iter()
-    .map(|relationship| relationship.relationship_id)
-    .collect::<BTreeSet<_>>();
+    let mut used_relationship_ids =
+        parse_pending_package_relationships(relationship_bytes.as_slice(), chart_part_uri)?
+            .into_iter()
+            .map(|relationship| relationship.relationship_id)
+            .collect::<BTreeSet<_>>();
     let mut relationships = Vec::with_capacity(sources.len());
     let mut part_bytes = BTreeMap::new();
     let mut content_types_dirty = false;
@@ -29574,17 +14284,9 @@ fn materialize_chart_support_relationships(
                     == CHART_COLOR_STYLE_RELATIONSHIP_TYPE
                     || file_name.starts_with("colors")
                 {
-                    next_available_sequential_part_uri(
-                        used_part_names,
-                        "xl/charts/colors",
-                        ".xml",
-                    )
+                    next_available_sequential_part_uri(used_part_names, "xl/charts/colors", ".xml")
                 } else {
-                    next_available_sequential_part_uri(
-                        used_part_names,
-                        "xl/charts/style",
-                        ".xml",
-                    )
+                    next_available_sequential_part_uri(used_part_names, "xl/charts/style", ".xml")
                 };
                 package.add_part(OpcPart {
                     name: target_part_uri.clone(),
@@ -29658,13 +14360,9 @@ fn validate_pending_runtime_relationship(
             "opaque package relationship requires an id, type, and target",
         ));
     }
-    if relationship
-        .target_mode
-        .as_deref()
-        .is_some_and(|mode| {
-            !mode.eq_ignore_ascii_case("External") && !mode.eq_ignore_ascii_case("Internal")
-        })
-    {
+    if relationship.target_mode.as_deref().is_some_and(|mode| {
+        !mode.eq_ignore_ascii_case("External") && !mode.eq_ignore_ascii_case("Internal")
+    }) {
         return Err(OmError::new(
             OmErrorCode::InvalidState,
             format!(
@@ -29693,9 +14391,7 @@ fn collect_pending_package_part_graph(
     let relationships_part_uri = worksheet_relationships_part_uri_for(source_part_uri);
     let relationships_part = package.part(&relationships_part_uri);
     let relationships = relationships_part
-        .map(|part| {
-            parse_pending_package_relationships(part.bytes.as_slice(), source_part_uri)
-        })
+        .map(|part| parse_pending_package_relationships(part.bytes.as_slice(), source_part_uri))
         .transpose()?
         .unwrap_or_default();
     parts.insert(
@@ -31115,10 +15811,7 @@ fn volume_stock_series_count(chart_type: &ChartType) -> Option<usize> {
     }
 }
 
-fn chart_type_for_axis_group(
-    chart: &ChartModel,
-    axis_group: ChartAxisGroup,
-) -> ChartType {
+fn chart_type_for_axis_group(chart: &ChartModel, axis_group: ChartAxisGroup) -> ChartType {
     match (&chart.chart_type, axis_group) {
         (ChartType::StockVHLC | ChartType::StockVOHLC, ChartAxisGroup::Primary) => {
             ChartType::Column
@@ -31150,7 +15843,13 @@ fn series_collection_indices(
 ) -> Vec<usize> {
     let group_raw_indices = group_index_filter
         .and_then(|group_index| chart.groups.get(group_index))
-        .map(|group| group.series_raw_indices.iter().copied().collect::<BTreeSet<_>>());
+        .map(|group| {
+            group
+                .series_raw_indices
+                .iter()
+                .copied()
+                .collect::<BTreeSet<_>>()
+        });
     let mut indices = chart
         .series
         .iter()
@@ -31727,7 +16426,10 @@ fn chart_type_supports_first_slice_angle(chart_type: &ChartType) -> bool {
 }
 
 fn chart_type_supports_doughnut_hole_size(chart_type: &ChartType) -> bool {
-    matches!(chart_type, ChartType::Doughnut | ChartType::DoughnutExploded)
+    matches!(
+        chart_type,
+        ChartType::Doughnut | ChartType::DoughnutExploded
+    )
 }
 
 fn chart_type_supports_of_pie_settings(chart_type: &ChartType) -> bool {
@@ -32242,7 +16944,9 @@ fn chart_series_category_count(series: &SeriesModel, full: bool) -> usize {
                 source
                     .full_reference
                     .as_ref()
-                    .map(|reference| chart_reference_target_point_count(reference.resolved.as_ref()))
+                    .map(|reference| {
+                        chart_reference_target_point_count(reference.resolved.as_ref())
+                    })
                     .unwrap_or_else(|| chart_source_point_count(source))
             } else {
                 chart_source_point_count(source)
@@ -32257,12 +16961,9 @@ fn chart_source_point_count(source: &ChartSourceExpr) -> usize {
 
 fn chart_reference_target_point_count(target: Option<&ReferenceTarget>) -> usize {
     match target {
-        Some(ReferenceTarget::Range(range)) => range
-            .areas()
-            .iter()
-            .fold(0usize, |total, area| {
-                total.saturating_add(chart_range_area_point_count(area))
-            }),
+        Some(ReferenceTarget::Range(range)) => range.areas().iter().fold(0usize, |total, area| {
+            total.saturating_add(chart_range_area_point_count(area))
+        }),
         Some(ReferenceTarget::Array(array)) => array.rows.saturating_mul(array.cols),
         Some(ReferenceTarget::Value(_)) => 1,
         Some(_) | None => 1,
@@ -32730,19 +17431,24 @@ fn chart_axis_cross_target_id(axes: &[AxisModel], axis: &AxisModel) -> Option<St
             .iter()
             .find(|candidate| {
                 candidate.axis_group == axis.axis_group
-                    && matches!(candidate.kind, ChartAxisKind::Category | ChartAxisKind::Date)
+                    && matches!(
+                        candidate.kind,
+                        ChartAxisKind::Category | ChartAxisKind::Date
+                    )
             })
             .or_else(|| {
                 axes.iter().find(|candidate| {
                     candidate.axis_group == ChartAxisGroup::Primary
-                        && matches!(candidate.kind, ChartAxisKind::Category | ChartAxisKind::Date)
+                        && matches!(
+                            candidate.kind,
+                            ChartAxisKind::Category | ChartAxisKind::Date
+                        )
                 })
             }),
         ChartAxisKind::Category | ChartAxisKind::Date | ChartAxisKind::Series => axes
             .iter()
             .find(|candidate| {
-                candidate.axis_group == axis.axis_group
-                    && candidate.kind == ChartAxisKind::Value
+                candidate.axis_group == axis.axis_group && candidate.kind == ChartAxisKind::Value
             })
             .or_else(|| {
                 axes.iter().find(|candidate| {
@@ -32751,8 +17457,7 @@ fn chart_axis_cross_target_id(axes: &[AxisModel], axis: &AxisModel) -> Option<St
                 })
             })
             .or_else(|| {
-                axes
-                    .iter()
+                axes.iter()
                     .find(|candidate| candidate.kind == ChartAxisKind::Value)
             }),
     }
@@ -32783,19 +17488,9 @@ fn normalize_volume_stock_chart(chart: &mut ChartModel) -> bool {
             changed = true;
         }
     }
-    changed |= ensure_chart_axis(
-        chart,
-        ChartAxisKind::Category,
-        ChartAxisGroup::Primary,
-        10,
-    );
+    changed |= ensure_chart_axis(chart, ChartAxisKind::Category, ChartAxisGroup::Primary, 10);
     changed |= ensure_chart_axis(chart, ChartAxisKind::Value, ChartAxisGroup::Primary, 20);
-    changed |= ensure_chart_axis(
-        chart,
-        ChartAxisKind::Value,
-        ChartAxisGroup::Secondary,
-        50,
-    );
+    changed |= ensure_chart_axis(chart, ChartAxisKind::Value, ChartAxisGroup::Secondary, 50);
     changed |= reconcile_chart_axis_crossings(&mut chart.axes);
     changed
 }
@@ -33110,11 +17805,7 @@ fn chart_object_z_order_operation(command: &OmValue, surface: &str) -> OmResult<
 
 fn chart_group_axis_groups(chart: &ChartModel) -> Vec<ChartAxisGroup> {
     if chart_group_overlay_is_stable(chart) {
-        return chart
-            .groups
-            .iter()
-            .map(|group| group.axis_group)
-            .collect();
+        return chart.groups.iter().map(|group| group.axis_group).collect();
     }
     if chart_type_is_volume_stock(&chart.chart_type) {
         return vec![ChartAxisGroup::Primary, ChartAxisGroup::Secondary];
@@ -33138,20 +17829,16 @@ fn chart_group_axis_groups(chart: &ChartModel) -> Vec<ChartAxisGroup> {
     groups
 }
 
-fn chart_group_indices(
-    chart: &ChartModel,
-    shortcut: Option<ChartGroupShortcutKind>,
-) -> Vec<usize> {
+fn chart_group_indices(chart: &ChartModel, shortcut: Option<ChartGroupShortcutKind>) -> Vec<usize> {
     chart_group_axis_groups(chart)
         .iter()
         .enumerate()
         .filter_map(|(index, _)| {
             shortcut
                 .is_none_or(|shortcut| {
-                    chart_group_chart_type(chart, index)
-                        .is_ok_and(|chart_type| {
-                            chart_type_matches_group_shortcut(&chart_type, shortcut)
-                        })
+                    chart_group_chart_type(chart, index).is_ok_and(|chart_type| {
+                        chart_type_matches_group_shortcut(&chart_type, shortcut)
+                    })
                 })
                 .then_some(index)
         })
@@ -33213,7 +17900,10 @@ fn chart_type_matches_group_shortcut(
                 | ChartType::PyramidColumnStacked100
         ),
         ChartGroupShortcutKind::Doughnut => {
-            matches!(chart_type, ChartType::Doughnut | ChartType::DoughnutExploded)
+            matches!(
+                chart_type,
+                ChartType::Doughnut | ChartType::DoughnutExploded
+            )
         }
         ChartGroupShortcutKind::Line => matches!(
             chart_type,
@@ -33304,10 +17994,7 @@ fn chart_group_overlay_is_stable(chart: &ChartModel) -> bool {
     grouped_raw_indices.len() == series_by_raw_index.len()
 }
 
-fn chart_group_index_for_series_raw_index(
-    chart: &ChartModel,
-    raw_index: u32,
-) -> OmResult<usize> {
+fn chart_group_index_for_series_raw_index(chart: &ChartModel, raw_index: u32) -> OmResult<usize> {
     let mut matches = chart
         .groups
         .iter()
@@ -33353,9 +18040,10 @@ fn resolve_series_insert_group(
         ));
     }
     let group_index = if let Some(group_index) = requested_group_index {
-        let group = chart.groups.get(group_index).ok_or_else(|| {
-            OmError::new(OmErrorCode::NotFound, "target chart group not found")
-        })?;
+        let group = chart
+            .groups
+            .get(group_index)
+            .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "target chart group not found"))?;
         if group.axis_group != axis_group {
             return Err(OmError::invalid_argument(
                 "target chart group does not use the requested axis group",
@@ -33464,13 +18152,12 @@ fn ensure_loaded_chart_group_target_axes(
     source_group_index: usize,
     axis_group: ChartAxisGroup,
 ) -> OmResult<(Vec<String>, bool)> {
-    let source_group = chart.groups.get(source_group_index).ok_or_else(|| {
-        OmError::new(OmErrorCode::NotFound, "source chart group not found")
-    })?;
+    let source_group = chart
+        .groups
+        .get(source_group_index)
+        .ok_or_else(|| OmError::new(OmErrorCode::NotFound, "source chart group not found"))?;
     let source_chart_type = source_group.chart_type.clone();
-    if axis_group == ChartAxisGroup::Secondary
-        && chart_type_supports_3d_view(&source_chart_type)
-    {
+    if axis_group == ChartAxisGroup::Secondary && chart_type_supports_3d_view(&source_chart_type) {
         return Err(OmError::invalid_argument(
             "3D chart groups can only use the primary axis group",
         ));
@@ -33500,9 +18187,7 @@ fn ensure_loaded_chart_group_target_axes(
     let mut axis_topology_changed = false;
     let source_uses_value_axis_pair = chart_type_uses_xy_values(&source_chart_type)
         && source_axes.len() == 2
-        && source_axes
-            .iter()
-            .all(|kind| *kind == ChartAxisKind::Value);
+        && source_axes.iter().all(|kind| *kind == ChartAxisKind::Value);
     let target_axis_ids = if source_uses_value_axis_pair {
         let bound_target_value_axis_ids = chart.groups.iter().find_map(|group| {
             (group.axis_group == axis_group
@@ -33604,26 +18289,28 @@ fn ensure_loaded_chart_group_target_axes(
         source_axis_ids
             .iter()
             .zip(source_axes.iter())
-            .map(|(source_axis_id, source_axis_kind)| match source_axis_kind {
-                ChartAxisKind::Value => Ok(target_value_axis_id.clone()),
-                ChartAxisKind::Category | ChartAxisKind::Date => Ok(chart
-                    .axes
-                    .iter()
-                    .find(|axis| {
-                        axis.axis_group == axis_group
-                            && (axis.kind == *source_axis_kind
-                                || matches!(
-                                    (axis.kind, source_axis_kind),
-                                    (ChartAxisKind::Category, ChartAxisKind::Date)
-                                        | (ChartAxisKind::Date, ChartAxisKind::Category)
-                                ))
-                    })
-                    .and_then(|axis| axis.raw_id.clone())
-                    .unwrap_or_else(|| source_axis_id.clone())),
-                ChartAxisKind::Series => Err(OmError::unsupported(
-                    "moving a loaded target series-axis group is not supported losslessly",
-                )),
-            })
+            .map(
+                |(source_axis_id, source_axis_kind)| match source_axis_kind {
+                    ChartAxisKind::Value => Ok(target_value_axis_id.clone()),
+                    ChartAxisKind::Category | ChartAxisKind::Date => Ok(chart
+                        .axes
+                        .iter()
+                        .find(|axis| {
+                            axis.axis_group == axis_group
+                                && (axis.kind == *source_axis_kind
+                                    || matches!(
+                                        (axis.kind, source_axis_kind),
+                                        (ChartAxisKind::Category, ChartAxisKind::Date)
+                                            | (ChartAxisKind::Date, ChartAxisKind::Category)
+                                    ))
+                        })
+                        .and_then(|axis| axis.raw_id.clone())
+                        .unwrap_or_else(|| source_axis_id.clone())),
+                    ChartAxisKind::Series => Err(OmError::unsupported(
+                        "moving a loaded target series-axis group is not supported losslessly",
+                    )),
+                },
+            )
             .collect::<OmResult<Vec<_>>>()?
     };
     Ok((target_axis_ids, axis_topology_changed))
@@ -33654,30 +18341,28 @@ fn move_series_to_chart_group(
     }
     let source_chart_type = chart.groups[source_group_index].chart_type.clone();
     let mut axis_topology_changed = false;
-    let target_group_index = if let Some(group_index) = chart
-        .groups
-        .iter()
-        .position(|group| group.axis_group == axis_group && group.chart_type == source_chart_type)
-    {
-        group_index
-    } else {
-        let (target_axis_ids, changed) =
-            ensure_loaded_chart_group_target_axes(chart, source_group_index, axis_group)?;
-        axis_topology_changed |= changed;
-        let mut new_group = chart.groups[source_group_index].clone();
-        new_group.loaded_index = None;
-        new_group.axis_group = axis_group;
-        new_group.axis_ids = target_axis_ids;
-        new_group.series_raw_indices.clear();
-        new_group.dirty = true;
-        let target_group_index = chart.groups.len();
-        chart.groups.push(new_group);
-        target_group_index
-    };
+    let target_group_index =
+        if let Some(group_index) = chart.groups.iter().position(|group| {
+            group.axis_group == axis_group && group.chart_type == source_chart_type
+        }) {
+            group_index
+        } else {
+            let (target_axis_ids, changed) =
+                ensure_loaded_chart_group_target_axes(chart, source_group_index, axis_group)?;
+            axis_topology_changed |= changed;
+            let mut new_group = chart.groups[source_group_index].clone();
+            new_group.loaded_index = None;
+            new_group.axis_group = axis_group;
+            new_group.axis_ids = target_axis_ids;
+            new_group.series_raw_indices.clear();
+            new_group.dirty = true;
+            let target_group_index = chart.groups.len();
+            chart.groups.push(new_group);
+            target_group_index
+        };
     detach_series_from_chart_group(chart, raw_index)?;
     attach_series_to_chart_group(chart, target_group_index, raw_index);
-    let (group_topology_changed, removed_axes) =
-        prune_empty_chart_group(chart, source_group_index);
+    let (group_topology_changed, removed_axes) = prune_empty_chart_group(chart, source_group_index);
     Ok((
         axis_topology_changed || removed_axes,
         group_topology_changed,
@@ -33872,7 +18557,6 @@ fn coerce_evaluate_expression_arg<'a>(args: &'a [OmValue], context: &str) -> OmR
         ))),
     }
 }
-
 
 #[cfg(test)]
 mod tests;
