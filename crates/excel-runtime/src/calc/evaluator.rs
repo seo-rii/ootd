@@ -125,13 +125,13 @@ impl<'a> FormulaEvaluator<'a> {
         })
     }
 
-    /// Formula cells a formula references lexically, through A1, 3D, and defined-name references.
-    /// Function-call names and string literals are skipped; references computed at run time
-    /// (`INDIRECT`, `OFFSET`) are resolved by ordinary evaluation instead.
-    pub(super) fn lexical_formula_precedents(
+    /// Referenced areas including blank coordinates, shared by dependency ordering and
+    /// incremental invalidation. String literals and function names are skipped. References
+    /// computed at run time (`INDIRECT`, `OFFSET`) are resolved by ordinary evaluation instead.
+    pub(crate) fn lexical_reference_areas(
         &mut self,
         key: (SheetId, u32, u32),
-    ) -> Vec<(SheetId, u32, u32)> {
+    ) -> Vec<(SheetId, Rect)> {
         let Some(formula_text) = self.cell_formula_a1_text(key) else {
             return Vec::new();
         };
@@ -173,8 +173,16 @@ impl<'a> FormulaEvaluator<'a> {
                 parser.index += ch.len_utf8();
             }
         }
+        areas
+    }
+
+    /// Formula cells referenced through A1, 3D, and defined-name references.
+    pub(super) fn lexical_formula_precedents(
+        &mut self,
+        key: (SheetId, u32, u32),
+    ) -> Vec<(SheetId, u32, u32)> {
         let mut precedents = Vec::new();
-        for (area_sheet_id, rect) in areas {
+        for (area_sheet_id, rect) in self.lexical_reference_areas(key) {
             let Some(worksheet) = self.state.formula_sheet_data(area_sheet_id) else {
                 continue;
             };

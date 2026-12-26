@@ -5,7 +5,9 @@ mod persistence;
 mod recalculation;
 
 pub use environment::{RuntimeClock, RuntimeDateOrder, RuntimeEnvironment, RuntimeLocale};
-pub use recalculation::{CalculationCell, CalculationCellError, CalculationReport};
+pub use recalculation::{
+    CalculationCell, CalculationCellError, CalculationReport, IncrementalCalculationReport,
+};
 
 use calc::{
     FormulaArrayResult, FormulaEvaluator, convert_formula_a1_to_r1c1,
@@ -700,6 +702,7 @@ struct RuntimeWorkbook {
     package_graph_dirty: bool,
     external_refresh_dirty: bool,
     calculation_snapshot: Option<RuntimeCalculationSnapshot>,
+    incremental_index: Option<std::sync::Arc<recalculation::IncrementalIndex>>,
 }
 
 #[derive(Debug)]
@@ -1712,6 +1715,7 @@ impl ExcelRuntime {
                 package_graph_dirty: false,
                 external_refresh_dirty: false,
                 calculation_snapshot: None,
+                incremental_index: None,
             },
         );
         self.objects.insert(

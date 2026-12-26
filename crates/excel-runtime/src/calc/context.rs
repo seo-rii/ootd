@@ -54,7 +54,7 @@ impl CalcContext {
         self
     }
 
-    pub(super) fn locale(&self) -> RuntimeLocale {
+    pub(crate) fn locale(&self) -> RuntimeLocale {
         self.locale
     }
 
@@ -79,7 +79,7 @@ impl CalcContext {
         self.cell_results.borrow().get(&key).cloned()
     }
 
-    pub(super) fn remember_cell_result(&self, key: (SheetId, u32, u32), result: &CalcCellResult) {
+    pub(crate) fn remember_cell_result(&self, key: (SheetId, u32, u32), result: &CalcCellResult) {
         self.cell_results.borrow_mut().insert(key, result.clone());
     }
 

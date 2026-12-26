@@ -35,6 +35,7 @@
     mod chart_paste_values_transaction;
     mod defined_name_semantics;
     mod implicit_intersection;
+    mod incremental;
     mod iterative_calculation;
     mod legacy_array_calculation;
     mod range_copy_spill;
