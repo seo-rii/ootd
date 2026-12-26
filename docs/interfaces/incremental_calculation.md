@@ -27,3 +27,17 @@ transitions, independently of the serialization dirty flags that a save can clea
 This is an evaluation optimization. Detecting edits, producing the complete address-level
 report and maintaining the save snapshot still require work proportional to the workbook's
 materialized cells. No desktop Excel verification is claimed.
+
+## Measure one edit
+
+```sh
+cargo run --locked --release -p excel-runtime --example recalculation_profile -- 1000 5
+cargo run --locked --release -p excel-runtime --example recalculation_profile -- 10000 5
+```
+
+The arguments select 1–100,000 formula rows and 1–100 samples. Two independent
+workbooks start with one input and one formula per row. After a warm pass, each sample
+edits a single input and alternates which calculation runs first. The example reports
+median calculation time, checks identical reports and every output, and requires exactly
+one recalculated formula. Setup, editing and validation are outside the timed section.
+Complex dependency graphs and unsupported inputs need separate measurements.
