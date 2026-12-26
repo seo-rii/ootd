@@ -756,8 +756,15 @@ External data notes:
   `OR`/`XOR` read its logicals and numbers, and `CONCAT`/`TEXTJOIN` join its elements, so
   `=SUMPRODUCT((A1:A3>1)*B1:B3)` and `=SUM(IF(A1:A3>1,B1:B3))` work. A dynamic-array formula
   spills the array its expression computes (`=A1:A3*2`); where one value is wanted, a computed
-  array shows its top-left element. Scalar functions are not yet lifted over array arguments
-  (`=SUM(LEN(A1:A3))`).
+  array shows its top-left element.
+- Numeric functions in the scalar table, including `ABS`, `ROUND`, `POWER`, and `SQRT`, now
+  operate element by element. `=POWER({2;3},{1,2})` produces `{2,4;3,9}`. A domain error affects
+  its own position, so `=INDEX(SQRT({-1,4}),1,2)` returns 2. `ISEVEN`, `ISODD`, and `NOT` retain
+  logical results. `LEN` and `LENB` use their existing character and byte counts per element,
+  so `=SUM(LEN(A1:A3))` adds three lengths. Operators, array `IF`, and numeric functions reject
+  broadcast results larger than 4,194,304 cells with `#NUM!` before allocating the result.
+  `AND` and `OR` still reduce their inputs to a single logical. `MULTINOMIAL` remains scalar-only.
+  Other text functions and error handlers such as `IFERROR` still lack general elementwise evaluation.
 - The evaluator is otherwise numeric-first. It includes focused scalar text and date/time text-parse subsets, but broader string semantics, locale-sensitive date/time parsing, and richer coercion rules are not implemented.
 - Dynamic array support currently covers in-memory `Formula2`/`Formula2Local` spill materialization for the projection functions listed above, spill replacement, and obstruction errors. XLSX dynamic-array metadata round-trip, spill-reference operators, remaining array-producing and higher-order functions, and broader `Formula2` parity remain incomplete.
 - Lookup/reference support now includes workbook and worksheet scoped names, explicit multi-area references for supported functions, and 3D reference expansion for aggregate-style formulas. External workbook references (`[1]Sheet1!A1`) read the cached values in the workbook's `externalLink` parts without opening the linked file. It is still a focused subset and does not model broader lookup/reference families yet.

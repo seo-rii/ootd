@@ -2236,16 +2236,23 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         Ok(format!("{{{}}}", row_texts.join(";")))
     }
 
-    pub(super) fn parse_len_function(&mut self, byte_mode: bool) -> Result<f64, FormulaEvalError> {
-        let text = self.parse_text_value_argument()?;
+    pub(super) fn parse_len_function(
+        &mut self,
+        byte_mode: bool,
+    ) -> Result<FormulaValueProbe, FormulaEvalError> {
+        let value = self.parse_typed_comparison()?;
         self.skip_whitespace();
         if !self.consume_char(')') {
             return Err(FormulaEvalError::Unsupported);
         }
-        Ok(if byte_mode {
-            formula_text_byte_len(text.as_str()) as f64
-        } else {
-            text.chars().count() as f64
+        formula_lift1(value, |value| {
+            let text = self.typed_text(value)?;
+            let length = if byte_mode {
+                formula_text_byte_len(&text)
+            } else {
+                text.chars().count()
+            };
+            Ok(FormulaValueProbe::Number(length as f64))
         })
     }
 

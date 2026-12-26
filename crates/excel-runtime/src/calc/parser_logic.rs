@@ -212,7 +212,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         };
         // An array condition selects element by element.
         if matches!(condition, FormulaValueProbe::Array(_)) {
-            return Ok(formula_select(condition, true_value, false_value));
+            return formula_select(condition, true_value, false_value);
         }
         Ok(if self.typed_number(condition)? != 0.0 {
             true_value

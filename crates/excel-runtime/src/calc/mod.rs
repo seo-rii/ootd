@@ -1896,9 +1896,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if name.eq_ignore_ascii_case("SUBTOTAL") {
             return self.parse_subtotal_function();
         }
-        if let Some(function) = FormulaScalarFunction::from_name(name) {
-            return self.parse_scalar_function(function);
-        }
         if name.eq_ignore_ascii_case("COUNTA") {
             return self.parse_counta_function();
         }
@@ -2915,12 +2912,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
         if name.eq_ignore_ascii_case("CODE") || name.eq_ignore_ascii_case("UNICODE") {
             return self.parse_character_code_function();
         }
-        if name.eq_ignore_ascii_case("LEN") {
-            return self.parse_len_function(false);
-        }
-        if name.eq_ignore_ascii_case("LENB") {
-            return self.parse_len_function(true);
-        }
         if name.eq_ignore_ascii_case("FIND") {
             return self.parse_find_function(false, false);
         }
@@ -3713,28 +3704,6 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 self.parse_value_probe_argument()?;
             }
             needs_separator = true;
-        }
-    }
-
-    fn parse_scalar_function(
-        &mut self,
-        function: FormulaScalarFunction,
-    ) -> Result<f64, FormulaEvalError> {
-        let mut args = Vec::new();
-        loop {
-            self.skip_whitespace();
-            if self.consume_char(')') {
-                return function.evaluate(args.as_slice(), self.evaluator.context);
-            }
-            args.push(self.parse_comparison()?);
-            self.skip_whitespace();
-            if self.consume_char(',') {
-                continue;
-            }
-            if self.consume_char(')') {
-                return function.evaluate(args.as_slice(), self.evaluator.context);
-            }
-            return Err(FormulaEvalError::Unsupported);
         }
     }
 

@@ -83,21 +83,13 @@ fn formula_error_value(
     }
 }
 
-/// Limit typed ranges and matrices, including products of two short vectors.
+/// Limit materialized ranges, matrices, and broadcast results.
 const MAX_TYPED_ARRAY_CELLS: usize = 1 << 22;
 
 pub(super) fn checked_array_len(rows: usize, cols: usize) -> Result<usize, FormulaEvalError> {
     rows.checked_mul(cols)
         .filter(|&count| count <= MAX_TYPED_ARRAY_CELLS)
         .ok_or(FormulaEvalError::Num)
-}
-
-/// The rows and columns of a value: an array's shape, or one cell for a scalar.
-fn formula_value_shape(value: &FormulaValueProbe) -> (usize, usize) {
-    match value {
-        FormulaValueProbe::Array(array) => (array.rows, array.cols),
-        _ => (1, 1),
-    }
 }
 
 /// A one-cell matrix has the same scalar behavior as a one-cell reference,
@@ -141,6 +133,41 @@ fn formula_array_from_probes(
     })
 }
 
+/// Evaluate scalar arguments once. With arrays, compute the common shape before
+/// allocating and keep any evaluation error at its own output coordinate.
+fn formula_broadcast<'a>(
+    inputs: impl IntoIterator<Item = &'a FormulaValueProbe>,
+    mut operation: impl FnMut(usize, usize) -> Result<FormulaValueProbe, FormulaEvalError>,
+) -> Result<FormulaValueProbe, FormulaEvalError> {
+    let shape = inputs
+        .into_iter()
+        .filter_map(|input| match input {
+            FormulaValueProbe::Array(array) => Some((array.rows, array.cols)),
+            _ => None,
+        })
+        .reduce(|(r, c), (rows, cols)| (r.max(rows), c.max(cols)));
+    let Some((rows, cols)) = shape else {
+        return operation(0, 0);
+    };
+    let Ok(count) = checked_array_len(rows, cols) else {
+        return Ok(FormulaValueProbe::Error(FormulaEvalError::Num));
+    };
+    let mut values = Vec::with_capacity(count);
+    for row in 0..rows {
+        for col in 0..cols {
+            let value = formula_error_value(operation(row, col))?;
+            values.push(
+                formula_cell_value_from_probe(value).unwrap_or(CellValue::Error(CellError::Value)),
+            );
+        }
+    }
+    Ok(FormulaValueProbe::Array(FormulaArrayResult {
+        rows,
+        cols,
+        values,
+    }))
+}
+
 /// Applies a binary operator element by element when either operand is an array, broadcasting
 /// to the larger shape as Excel does.
 pub(super) fn formula_lift2(
@@ -155,20 +182,12 @@ pub(super) fn formula_lift2(
     {
         return operation(left, right);
     }
-    let (left_rows, left_cols) = formula_value_shape(&left);
-    let (right_rows, right_cols) = formula_value_shape(&right);
-    let rows = left_rows.max(right_rows);
-    let cols = left_cols.max(right_cols);
-    let mut values = Vec::with_capacity(rows * cols);
-    for row in 0..rows {
-        for col in 0..cols {
-            values.push(operation(
-                formula_value_element(&left, row, col),
-                formula_value_element(&right, row, col),
-            )?);
-        }
-    }
-    Ok(formula_array_from_probes(rows, cols, values))
+    formula_broadcast([&left, &right], |row, col| {
+        operation(
+            formula_value_element(&left, row, col),
+            formula_value_element(&right, row, col),
+        )
+    })
 }
 
 /// `IF` over an array condition: each element selects from the matching element of
@@ -177,27 +196,20 @@ pub(super) fn formula_select(
     condition: FormulaValueProbe,
     when_true: FormulaValueProbe,
     when_false: FormulaValueProbe,
-) -> FormulaValueProbe {
-    let shapes = [&condition, &when_true, &when_false].map(formula_value_shape);
-    let rows = shapes.iter().map(|shape| shape.0).max().unwrap_or(1);
-    let cols = shapes.iter().map(|shape| shape.1).max().unwrap_or(1);
-    let mut values = Vec::with_capacity(rows * cols);
-    for row in 0..rows {
-        for col in 0..cols {
-            values.push(match formula_value_element(&condition, row, col) {
-                FormulaValueProbe::Bool(true) => formula_value_element(&when_true, row, col),
-                FormulaValueProbe::Number(number) if number != 0.0 => {
-                    formula_value_element(&when_true, row, col)
-                }
-                FormulaValueProbe::Bool(false)
-                | FormulaValueProbe::Number(_)
-                | FormulaValueProbe::Blank => formula_value_element(&when_false, row, col),
-                FormulaValueProbe::Error(error) => FormulaValueProbe::Error(error),
-                _ => FormulaValueProbe::Error(FormulaEvalError::Value),
-            });
-        }
-    }
-    formula_array_from_probes(rows, cols, values)
+) -> Result<FormulaValueProbe, FormulaEvalError> {
+    formula_broadcast([&condition, &when_true, &when_false], |row, col| {
+        Ok(match formula_value_element(&condition, row, col) {
+            FormulaValueProbe::Bool(true) => formula_value_element(&when_true, row, col),
+            FormulaValueProbe::Number(number) if number != 0.0 => {
+                formula_value_element(&when_true, row, col)
+            }
+            FormulaValueProbe::Bool(false)
+            | FormulaValueProbe::Number(_)
+            | FormulaValueProbe::Blank => formula_value_element(&when_false, row, col),
+            FormulaValueProbe::Error(error) => FormulaValueProbe::Error(error),
+            _ => FormulaValueProbe::Error(FormulaEvalError::Value),
+        })
+    })
 }
 
 /// Applies a unary operator element by element to an array operand.
@@ -210,7 +222,9 @@ pub(super) fn formula_lift1(
     };
     let mut values = Vec::with_capacity(array.values.len());
     for value in array.values {
-        values.push(operation(formula_value_probe_from_cell_value(value))?);
+        values.push(formula_error_value(operation(
+            formula_value_probe_from_cell_value(value),
+        ))?);
     }
     Ok(formula_array_from_probes(array.rows, array.cols, values))
 }
@@ -624,6 +638,7 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
             "MMULT" => Some(self.parse_mmult_function().map(formula_matrix_value)),
             "MINVERSE" => Some(self.parse_minverse_function().map(formula_matrix_value)),
             "MUNIT" => Some(self.parse_munit_function().map(formula_matrix_value)),
+            "LEN" | "LENB" => Some(self.parse_len_function(upper == "LENB")),
             "LOOKUP" => Some(self.parse_lookup_value_function()),
             "VLOOKUP" => Some(self.parse_table_lookup_value_function(false)),
             "HLOOKUP" => Some(self.parse_table_lookup_value_function(true)),
@@ -653,11 +668,67 @@ impl<'a, 'b, 'state> FormulaParser<'a, 'b, 'state> {
                 Err(error) => return Err(error),
             }
         }
-        let number = self.parse_function(name)?;
-        Ok(if LOGICAL_FUNCTIONS.contains(&upper.as_str()) {
-            FormulaValueProbe::Bool(number != 0.0)
-        } else {
-            FormulaValueProbe::Number(number)
+        let logical = LOGICAL_FUNCTIONS.contains(&upper.as_str());
+        let result = |number: f64| {
+            if logical {
+                FormulaValueProbe::Bool(number != 0.0)
+            } else {
+                FormulaValueProbe::Number(number)
+            }
+        };
+        // AND and OR reduce their inputs to a single logical.
+        if let Some(function) = FormulaScalarFunction::from_name(name)
+            && !matches!(
+                function,
+                FormulaScalarFunction::And | FormulaScalarFunction::Or
+            )
+        {
+            return self.parse_scalar_function(function, result);
+        }
+        self.parse_function(name).map(result)
+    }
+
+    fn parse_scalar_function(
+        &mut self,
+        function: FormulaScalarFunction,
+        result: impl Fn(f64) -> FormulaValueProbe,
+    ) -> Result<FormulaValueProbe, FormulaEvalError> {
+        // Coerce the scalar prefix as we parse it, so a bad argument still
+        // stops evaluation immediately. From the first array onward, errors
+        // depend on the selected elements and their left-to-right order.
+        let mut numbers = Vec::new();
+        let mut operands = Vec::new();
+        loop {
+            self.skip_whitespace();
+            if self.consume_char(')') {
+                break;
+            }
+            let argument = self.parse_typed_comparison()?;
+            if operands.is_empty()
+                && (!matches!(argument, FormulaValueProbe::Array(_))
+                    || function == FormulaScalarFunction::Multinomial)
+            {
+                numbers.push(self.typed_number(argument)?);
+            } else {
+                operands.push(argument);
+            }
+            self.skip_whitespace();
+            if self.consume_char(')') {
+                break;
+            }
+            if !self.consume_char(',') {
+                return Err(FormulaEvalError::Unsupported);
+            }
+        }
+        let prefix = numbers.len();
+        formula_broadcast(&operands, |row, col| {
+            numbers.truncate(prefix);
+            for value in &operands {
+                numbers.push(self.typed_number(formula_value_element(value, row, col))?);
+            }
+            function
+                .evaluate(&numbers, self.evaluator.context)
+                .map(&result)
         })
     }
 

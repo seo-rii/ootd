@@ -439,8 +439,10 @@ Active order:
    arrays and retain reference semantics for ranges. An `INDEX` row or column can spill or feed
    another expression. `MDETERM`, `MINVERSE`, and `MMULT` accept computed matrices. Products,
    inverses, and `MUNIT` identity matrices retain their full shape through expressions and
-   `Formula2` spills. Lifting scalar functions over arrays and a persistent dependency index
-   with dirty propagation remain open under the same IDs. See
+   `Formula2` spills. Numeric scalar functions such as `ABS`, `POWER`, and `ROUND`, plus `LEN`
+   and `LENB`, apply element by element with the same broadcasting rules as operators.
+   Further text and error-handling functions and a persistent dependency index with dirty
+   propagation remain open under the same IDs. See
    `docs/interfaces/excel_runtime_calculation.md` and `docs/interfaces/calculation_order.md`.
 68. Dynamic-array cell metadata is complete (2026-09-30, synthetic, part of
    `OOTD-075`/`OOTD-076`/`OOTD-077`): load resolves the workbook `sheetMetadata` part, and a

@@ -451,3 +451,60 @@ fn single_cell_matrices_are_scalars_and_product_errors_stay_local() {
     ];
     check_array_formulas(&cases, &[], &[]);
 }
+
+#[test]
+fn scalar_functions_broadcast_over_typed_arrays() {
+    let cases = [
+        ("=SUM(ABS({-1,2;-3,-4}))", OmValue::Number(10.0)),
+        (
+            "=SUM(ABS(MMULT({1,-2;3,4},MUNIT(2))))",
+            OmValue::Number(10.0),
+        ),
+        ("=SUM(LEN({\"aa\";\"b\"}))", OmValue::Number(3.0)),
+        ("=SUM(LEN(Q1:Q3))", OmValue::Number(6.0)),
+        ("=SUM(LEN(P1:P3&\"!\"))", OmValue::Number(6.0)),
+        ("=SUM(SQRT({1,4,9}))", OmValue::Number(6.0)),
+        ("=SUM(POWER({2;3},{1,2}))", OmValue::Number(18.0)),
+        ("=SUM(ROUND({1.21,2.42},0))", OmValue::Number(3.0)),
+        ("=SUM(ABS(1-P1:P3))", OmValue::Number(3.0)),
+        ("=INDEX(SQRT({-1,4}),1,2)", OmValue::Number(2.0)),
+        ("=INDEX(SQRT({-1,4}),1,1)", OmValue::Error(CellError::Num)),
+        ("=INDEX(ABS({-1,#N/A}),1,2)", OmValue::Error(CellError::NA)),
+        ("=INDEX(LEN({#N/A,\"ok\"}),1,2)", OmValue::Number(2.0)),
+        (
+            "=INDEX(POWER({2;3;4},{2;3}),3,1)",
+            OmValue::Error(CellError::NA),
+        ),
+        ("=ROWS(POWER({2;3},1/0))", OmValue::Number(2.0)),
+        (
+            "=INDEX(POWER({#N/A;2},1/0),1)",
+            OmValue::Error(CellError::NA),
+        ),
+        ("=INDEX(ISEVEN(SEQUENCE(3)),2)", OmValue::Bool(true)),
+        ("=INDEX(NOT({TRUE,FALSE}),1,1)", OmValue::Bool(false)),
+        ("=SUM(LENB({\"한A\",\"Z\"}))", OmValue::Number(4.0)),
+        ("=SUM(ABS({TRUE,\"-3\"}))", OmValue::Number(4.0)),
+        ("=IFERROR(ROUND(1/0,UNMODELED()),99)", OmValue::Number(99.0)),
+        (
+            "=POWER(SEQUENCE(4096),SEQUENCE(1,4096))",
+            OmValue::Error(CellError::Num),
+        ),
+        ("=AND({TRUE,FALSE})", OmValue::Bool(false)),
+        ("=OR({TRUE,FALSE})", OmValue::Bool(true)),
+    ];
+    check_array_formulas(
+        &cases,
+        &[
+            ("T1", "=POWER({2;3},{1,2})"),
+            ("T4", "=LEN({\"abc\";\"\"})"),
+        ],
+        &[
+            ("T1", 2.0),
+            ("T2", 3.0),
+            ("U1", 4.0),
+            ("U2", 9.0),
+            ("T4", 3.0),
+            ("T5", 0.0),
+        ],
+    );
+}
