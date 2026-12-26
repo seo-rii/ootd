@@ -85,3 +85,16 @@ When opening a change, keep the description specific about:
 - what behavior or contract changed,
 - which crate or boundary owns the change,
 - what verification you ran.
+
+## Dependency changes
+
+Run `python3 scripts/dependency_inventory.py` alongside lockfile checks. It uses locked Cargo
+metadata for all targets, skips local workspace members and compares each crates.io package
+name, version and declared license expression to the recorded TSV. It flags unrecognized sources
+and missing license metadata for explicit review.
+
+For an intentional dependency change, run `python3 scripts/dependency_inventory.py --print`
+and review the proposed rows alongside the lockfile diff. Update
+`docs/test-protocols/dependency_inventory.tsv` in that change after reviewing its origin,
+features, declared licenses and notices. Include transitive and target-specific packages in
+the review. The inventory detects drift and makes no licensing decision.
